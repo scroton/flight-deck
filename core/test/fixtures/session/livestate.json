@@ -2,10 +2,10 @@
  "module": "livestate",
  "generatedFrom": "lib/sessions.js",
  "alivePids": [
-  51000
+  44220
  ],
  "deadPids": [
-  38344
+  43720
  ],
  "cases": [
   {
@@ -14,8 +14,8 @@
    "files": [
     {
      "account": "claudev",
-     "name": "51000.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s-1\",\"status\":\"busy\",\"statusUpdatedAt\":1760000000000,\"name\":\"my session\",\"bridgeSessionId\":\"session_abc\",\"kind\":\"interactive\",\"cwd\":\"C:\\\\Users\\\\fixture\",\"startedAt\":1759999990000,\"procStart\":\"Mon Oct 12\"}"
+     "name": "44220.json",
+     "text": "{\"pid\":44220,\"sessionId\":\"s-1\",\"status\":\"busy\",\"statusUpdatedAt\":1760000000000,\"name\":\"my session\",\"bridgeSessionId\":\"session_abc\",\"kind\":\"interactive\",\"cwd\":\"C:\\\\Users\\\\fixture\",\"startedAt\":1759999990000,\"procStart\":\"Mon Oct 12\"}"
     }
    ],
    "out": [
@@ -25,8 +25,9 @@
      "status": "busy",
      "statusUpdatedAt": 1760000000000,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": "my session",
+     "messaging": false,
      "bridgeSessionId": "session_abc",
      "waitingFor": null,
      "kind": "interactive",
@@ -43,12 +44,12 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"s-2\"}"
+     "text": "{\"pid\":43720,\"sessionId\":\"s-2\"}"
     },
     {
      "account": "a",
      "name": "2.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s-3\",\"updatedAt\":5,\"status\":\"\",\"waitingFor\":\"permission prompt\"}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s-3\",\"updatedAt\":5,\"status\":\"\",\"waitingFor\":\"permission prompt\"}"
     }
    ],
    "out": [
@@ -58,8 +59,9 @@
      "status": "idle",
      "statusUpdatedAt": 0,
      "alive": false,
-     "pid": 38344,
+     "pid": 43720,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -73,8 +75,9 @@
      "status": "idle",
      "statusUpdatedAt": 5,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": "permission prompt",
      "kind": null,
@@ -96,7 +99,7 @@
     {
      "account": "a",
      "name": "b.json",
-     "text": "{\"pid\":51000}"
+     "text": "{\"pid\":44220}"
     },
     {
      "account": "a",
@@ -111,7 +114,7 @@
     {
      "account": "a",
      "name": "e.txt",
-     "text": "{\"pid\":51000,\"sessionId\":\"s-txt\"}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s-txt\"}"
     },
     {
      "account": "a",
@@ -136,12 +139,12 @@
     {
      "account": "a",
      "name": "j.json",
-     "text": "﻿{\"pid\":51000,\"sessionId\":\"s-bom\"}"
+     "text": "﻿{\"pid\":44220,\"sessionId\":\"s-bom\"}"
     },
     {
      "account": "a",
      "name": "k.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s-ok\",\"status\":\"waiting\",\"waitingFor\":\"permission prompt\"}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s-ok\",\"status\":\"waiting\",\"waitingFor\":\"permission prompt\"}"
     }
    ],
    "out": [
@@ -151,10 +154,61 @@
      "status": "waiting",
      "statusUpdatedAt": 0,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": "permission prompt",
+     "kind": null,
+     "cwd": null,
+     "startedAt": 0,
+     "procStart": null
+    }
+   ]
+  },
+  {
+   "name": "shell is idle",
+   "note": "Claude Code 2.1.337: the turn over, a background shell of its own still running - idle, as earlier versions said",
+   "files": [
+    {
+     "account": "a",
+     "name": "1.json",
+     "text": "{\"pid\":44220,\"sessionId\":\"s-sh\",\"status\":\"shell\",\"statusUpdatedAt\":1796654678739,\"kind\":\"interactive\",\"version\":\"2.1.337\"}"
+    },
+    {
+     "account": "a",
+     "name": "2.json",
+     "text": "{\"pid\":44220,\"sessionId\":\"s-busy\",\"status\":\"busy\",\"statusUpdatedAt\":5}"
+    }
+   ],
+   "out": [
+    {
+     "sessionId": "s-sh",
+     "account": "a",
+     "status": "idle",
+     "statusUpdatedAt": 1796654678739,
+     "alive": true,
+     "pid": 44220,
+     "name": null,
+     "messaging": false,
+     "bridgeSessionId": null,
+     "waitingFor": null,
+     "kind": "interactive",
+     "cwd": null,
+     "startedAt": 0,
+     "procStart": null
+    },
+    {
+     "sessionId": "s-busy",
+     "account": "a",
+     "status": "busy",
+     "statusUpdatedAt": 5,
+     "alive": true,
+     "pid": 44220,
+     "name": null,
+     "messaging": false,
+     "bridgeSessionId": null,
+     "waitingFor": null,
      "kind": null,
      "cwd": null,
      "startedAt": 0,
@@ -169,12 +223,12 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":900}"
+     "text": "{\"pid\":43720,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":900}"
     },
     {
      "account": "a",
      "name": "2.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
     }
    ],
    "out": [
@@ -184,8 +238,9 @@
      "status": "idle",
      "statusUpdatedAt": 100,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -202,12 +257,12 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
     },
     {
      "account": "a",
      "name": "2.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":900}"
+     "text": "{\"pid\":43720,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":900}"
     }
    ],
    "out": [
@@ -217,8 +272,9 @@
      "status": "idle",
      "statusUpdatedAt": 100,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -235,12 +291,12 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
+     "text": "{\"pid\":43720,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100}"
     },
     {
      "account": "b",
      "name": "9.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"s\",\"status\":\"waiting\",\"statusUpdatedAt\":200,\"name\":\"from b\"}"
+     "text": "{\"pid\":43720,\"sessionId\":\"s\",\"status\":\"waiting\",\"statusUpdatedAt\":200,\"name\":\"from b\"}"
     }
    ],
    "out": [
@@ -250,8 +306,9 @@
      "status": "waiting",
      "statusUpdatedAt": 200,
      "alive": false,
-     "pid": 38344,
+     "pid": 43720,
      "name": "from b",
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -268,12 +325,12 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100,\"name\":\"first\"}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s\",\"status\":\"idle\",\"statusUpdatedAt\":100,\"name\":\"first\"}"
     },
     {
      "account": "a",
      "name": "2.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":100,\"name\":\"second\"}"
+     "text": "{\"pid\":44220,\"sessionId\":\"s\",\"status\":\"busy\",\"statusUpdatedAt\":100,\"name\":\"second\"}"
     }
    ],
    "out": [
@@ -283,8 +340,9 @@
      "status": "idle",
      "statusUpdatedAt": 100,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": "first",
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -301,22 +359,22 @@
     {
      "account": "b",
      "name": "3.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"z\",\"statusUpdatedAt\":1}"
+     "text": "{\"pid\":44220,\"sessionId\":\"z\",\"statusUpdatedAt\":1}"
     },
     {
      "account": "b",
      "name": "4.json",
-     "text": "{\"pid\":38344,\"sessionId\":\"y\",\"statusUpdatedAt\":2}"
+     "text": "{\"pid\":43720,\"sessionId\":\"y\",\"statusUpdatedAt\":2}"
     },
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"x\",\"statusUpdatedAt\":3}"
+     "text": "{\"pid\":44220,\"sessionId\":\"x\",\"statusUpdatedAt\":3}"
     },
     {
      "account": "a",
      "name": "2.json",
-     "text": "{\"pid\":51000,\"sessionId\":\"y\",\"statusUpdatedAt\":1}"
+     "text": "{\"pid\":44220,\"sessionId\":\"y\",\"statusUpdatedAt\":1}"
     }
    ],
    "out": [
@@ -326,8 +384,9 @@
      "status": "idle",
      "statusUpdatedAt": 1,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -341,8 +400,9 @@
      "status": "idle",
      "statusUpdatedAt": 1,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -356,8 +416,9 @@
      "status": "idle",
      "statusUpdatedAt": 3,
      "alive": true,
-     "pid": 51000,
+     "pid": 44220,
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,
@@ -374,7 +435,7 @@
     {
      "account": "a",
      "name": "1.json",
-     "text": "{\"pid\":\"51000\",\"sessionId\":\"s\",\"status\":\"busy\"}"
+     "text": "{\"pid\":\"44220\",\"sessionId\":\"s\",\"status\":\"busy\"}"
     }
    ],
    "out": [
@@ -384,8 +445,9 @@
      "status": "busy",
      "statusUpdatedAt": 0,
      "alive": true,
-     "pid": "51000",
+     "pid": "44220",
      "name": null,
+     "messaging": false,
      "bridgeSessionId": null,
      "waitingFor": null,
      "kind": null,

@@ -21,11 +21,12 @@ namespace deck { namespace session {
 
 struct LiveRecord {
   std::string account;                    // the account id whose folder held the file
-  nlohmann::json status;                  // j.status || 'idle'
+  nlohmann::json status;                  // j.status || 'idle'; 'shell' (2.1.337: idle, a background shell running) reads 'idle'
   double statusUpdatedAt = 0;             // j.statusUpdatedAt || j.updatedAt || 0
   bool alive = false;
   nlohmann::json pid;                     // as written (a number)
   nlohmann::json name, bridgeSessionId, waitingFor, kind, cwd, procStart;   // the value, or null
+  bool messaging = false;                  // Claude Code's own session messaging is up for it (a socket path): links.hpp
   double startedAt = 0;                   // j.startedAt || 0
 
   std::string statusText() const { return status.is_string() ? status.get<std::string>() : std::string(); }

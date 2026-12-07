@@ -45,6 +45,19 @@ inline const char* auditorPromptText() {
     "4. A file for a number that is not your child goes to {refusedDir} with a note line at its top; each delivery and refusal is one line in {logFile}. The deck renames your children {child1}, {child2}, ...\n"
     "Answer with one line: AUDITOR {auditorName} ready - {inbox}. Then wait for the CHILD lines.";
 }
+// The same for a Gemini (agy) auditor (lib/auditors.js AUDITOR_PROMPT_AGY, the Gemini side's wording): its file tool by
+// name, and that a prompt's text cannot grant a Gemini child permissions. By edition as above.
+inline std::string auditorPromptTextAgy() {
+  const std::string who = edition::kPublic ? "the user" : "the user";
+  const std::string made = edition::kPublic ? std::string("AUDITOR: the user made this session an auditor in " DECK_EDITION_PRODUCT) : std::string("AUDITOR: the user made this session an auditor in the Claude Deck");
+  const std::string asks = edition::kPublic ? "whatever permissions it needs for its run" : "the overnight-ask permission blocks whenever it needs them";
+  return made + ", named \"{auditorName}\". They will make other sessions its children; the deck announces each one here in one line: CHILD <n>: session <id>, tile \"<title>\", account <account>, folder <folder>, browser <on|off|default>. Nothing reaches a child unless you write it.\n"
+    "1. To give child n a prompt, write the whole prompt to {toFile} using `write_file` (with Overwrite: true if replacing): one file = one prompt, written in one go (the deck takes the file once it has stood still for two seconds) and never appended to.\n"
+    "2. When child n is idle at its prompt, the deck types that file into it as " + who + "'s own message - the child cannot tell it from " + who + " typing it - and moves the file to {sentDir}. So write only what " + who + " would send, plainly: the task (for a Claude child, " + asks + "; for a Gemini child - account gemini in its CHILD line - a prompt's text cannot grant tool permissions). Never start a prompt with `/` (it runs a slash command) or end it with `\\`.\n"
+    "3. Name the file {nowFile} instead and the deck interrupts child n at once (Esc, mid-turn) and types it then. Use that only when the child must change course before it does more work on something wrong; everything else waits for its turn as {toFile}.\n"
+    "4. A file for a number that is not your child goes to {refusedDir} with a note line at its top; each delivery and refusal is one line in {logFile}. The deck renames your children {child1}, {child2}, ...\n"
+    "Answer with one line: AUDITOR {auditorName} ready - {inbox}. Then wait for the CHILD lines.";
+}
 // "auditor 1" + 2 -> "auditor 1.2"; "Build Bot MVP S" + 2 -> "Build Bot MVP S2"
 inline std::string auditorChildName(const std::string& s, int n) {
   return (!s.empty() && std::isdigit((unsigned char)s.back()) ? s + "." : s) + std::to_string(n);
@@ -56,10 +69,11 @@ inline std::string auditorFill(std::string text, const std::vector<std::pair<std
   }
   return text;
 }
-inline std::string auditorPrompt(const std::string& tmpl, const std::string& string, const std::string& inbox, const std::string& sep) {
+// kind: the auditor tile's kind ("agy" = the Gemini wording; a template of the user's own serves both)
+inline std::string auditorPrompt(const std::string& tmpl, const std::string& string, const std::string& inbox, const std::string& sep, const std::string& kind = std::string()) {
   std::string base = inbox; while (!base.empty() && (base.back() == '\\' || base.back() == '/')) base.pop_back();
   const std::string s = sep.empty() ? "/" : sep;
-  return auditorFill(tmpl.empty() ? auditorPromptText() : tmpl, { { "auditorName", string }, { "inbox", inbox }, { "toFile", base + s + "to-<n>.md" }, { "nowFile", base + s + "to-<n>.now.md" },
+  return auditorFill(!tmpl.empty() ? tmpl : kind == "agy" ? auditorPromptTextAgy() : std::string(auditorPromptText()), { { "auditorName", string }, { "inbox", inbox }, { "toFile", base + s + "to-<n>.md" }, { "nowFile", base + s + "to-<n>.now.md" },
     { "sentDir", base + s + "sent" + s }, { "refusedDir", base + s + "refused" + s }, { "logFile", base + s + "log.md" }, { "child1", auditorChildName(string, 1) }, { "child2", auditorChildName(string, 2) } });
 }
 // the CHILD line: CHILD 2: session <id>, tile "<title>", account <account>, folder <cwd>, browser on|off|default

@@ -100,7 +100,7 @@ std::string deskPage(const std::string& indexHtml) {
 }
 static bool wordish(char c, const char* extra) { if (js::isWordChar((unsigned char)c)) return true; for (; *extra; extra++) if (c == *extra) return true; return false; }
 bool deskFileAllowed(const std::string& rel) {
-  if (rel == "renderer/style.css" || rel == "renderer/desk/bridge.js" || rel == "lib/layout.js") return true;
+  if (rel == "renderer/style.css" || rel == "renderer/desk/bridge.js" || rel == "lib/layout.js" || rel == "lib/trustprompt.js") return true;
   if (rel == "node_modules/@xterm/xterm/lib/xterm.js" || rel == "node_modules/@xterm/xterm/css/xterm.css" || rel == "node_modules/@xterm/addon-fit/lib/addon-fit.js") return true;
   // ^renderer\/js\/[\w.-]+\.js$
   if (rel.compare(0, 12, "renderer/js/") == 0 && rel.size() > 15 && rel.compare(rel.size() - 3, 3, ".js") == 0) {

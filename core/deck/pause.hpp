@@ -213,7 +213,11 @@ struct Pauses {
     for (const View* v : uniq) {
       auto it = m.find(v->id);
       if (it != m.end() && it->second.sid.empty() && !v->sid.empty()) it->second.sid = v->sid;   // saved before it kept its session id
+      // ...and while the RESUME turn runs, a prompt of the person's OWN after it ends the "resuming" too: the session has
+      // moved on (2026-12-07: a message queued behind the RESUME; the session went from that turn straight into the
+      // next, was never seen idle, and the tile said "resuming" for the 20 minutes that turn took)
       if (it != m.end() && ((it->second.state != "resuming" && v->hasPrompt && v->promptKind != "pause" && v->promptAt > it->second.at)
+          || (it->second.state == "resuming" && v->hasPrompt && v->promptKind == "other" && v->promptAt > it->second.resumeAt)
           || (!it->second.sid.empty() && !v->sid.empty() && v->sid != it->second.sid))) {
         m.erase(it); cleared.push_back(v->id); changed = true; continue;
       }

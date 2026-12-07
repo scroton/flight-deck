@@ -64,6 +64,7 @@ struct EditBox {
   float lineHeight = 0;                 // css line-height in px (the cloud dialog's boxes: 13px/1.4 = 18.2); 0 = the font's own
   int seenCaret = -1; size_t seenLen = 0; float seenW = -1;   // a textarea follows its caret when the caret or the text moved, not on every paint (the wheel scrolls it)
   bool readOnly = false;                // selectable and copyable, never changed (the phone link)
+  int maxLen = 0;                       // an <input maxlength>: at most this many UTF-16 units (0 = no limit); what does not fit is not typed
   std::string owner;                    // who answers Enter / Escape / a change (the app's editKey)
   std::function<void()> onChange;
   // where it was last drawn: the mouse functions and the caret's scroll answer from these
@@ -83,6 +84,10 @@ struct EditBox {
     std::wstring s;
     for (wchar_t c : s0) { if (c == L'\r') continue; if (c == L'\n' && !multiline) { s.push_back(L' '); continue; } if (c == L'\t') { s.push_back(L' '); continue; } if (c < 0x20 && c != L'\n') continue; s.push_back(c); }
     eraseSel();
+    if (maxLen > 0) {                   // maxlength: the browser drops what does not fit, never half a surrogate pair
+      const int room = std::max(0, maxLen - (int)text.size());
+      if ((int)s.size() > room) { int n = room; if (n > 0 && s[(size_t)n - 1] >= 0xD800 && s[(size_t)n - 1] <= 0xDBFF) n--; s.resize((size_t)n); }
+    }
     text.insert(caret, s); caret += (int)s.size(); anchor = caret;
     changed();
   }

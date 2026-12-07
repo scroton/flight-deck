@@ -55,27 +55,53 @@ function layoutGroups() {
 }
 
 // ---- small context menus (tile right-click, group bar right-click)
-// An item: { label, run, checked, dim } or '-'; an item with `sub` (a list of items) opens a submenu in the menu's
-// place (Right, Enter or a click), and Left goes back to the menu it came from. The keyboard (2026-11-23):
-// Up / Down move, Enter picks, Esc closes, Right opens a submenu, Left closes it; opts.keyboard (Shift+F10, the Menu
-// key) lights the first item at once.
-let ctxMenu = null, ctxLevel = null;   // ctxLevel: { items, rows, active, at, parent }
-function closeCtxMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } ctxLevel = null; }
-function showCtxMenu(ev, items, opts = {}) {
-  closeCtxMenu();
-  const m = document.createElement('div'); m.className = 'ctx-menu';
-  const level = { items, rows: [], active: -1, at: { clientX: ev.clientX, clientY: ev.clientY, screenX: ev.screenX, screenY: ev.screenY }, parent: opts.parent || null };
+// An item: { label, run, checked, dim } or '-'; an item with `sub` (a list of items, or a function making one) opens a
+// submenu as a second panel BESIDE its row, and the menu it came from STAYS (2026-12-07): hover a row with a
+// submenu for CTX_HOVER_MS, or click it (at once), Right/Enter on the keyboard. Submenus nest; every open level stays
+// until an option is chosen (all close and it runs), Esc, or a click outside. Moving to another row closes the open
+// submenu after the same short wait; a pointer inside a submenu keeps it. The keyboard (2026-11-23): Up / Down
+// move in the deepest level, Enter picks, Esc closes all, Right opens a submenu, Left closes the deepest level;
+// opts.keyboard (Shift+F10, the Menu key) lights the first item at once.
+const CTX_HOVER_MS = 280;
+let ctxMenu = null, ctxLevel = null;   // ctxMenu: the root panel; ctxLevel: the DEEPEST level { el, items, rows, active, open, at }
+let ctxStack = [], ctxTimer = 0, ctxTimerKey = '';
+function ctxClearTimer() { if (ctxTimer) clearTimeout(ctxTimer); ctxTimer = 0; ctxTimerKey = ''; }
+function closeCtxMenu() { ctxClearTimer(); for (const L of ctxStack) L.el.remove(); if (ctxMenu) ctxMenu.remove(); ctxStack = []; ctxMenu = null; ctxLevel = null; }
+// close every level deeper than depth d; the level d has no open row any more
+function ctxCloseBelow(d) {
+  while (ctxStack.length > d + 1) ctxStack.pop().el.remove();
+  const L = ctxStack[d]; if (L) { L.open = -1; L.rows.forEach(r => r && r.classList.remove('open')); }
+  ctxLevel = ctxStack[ctxStack.length - 1] || null;
+}
+// build one panel at (x, y) as level `depth`; `fromRow` (a submenu) positions it beside that row
+function ctxBuild(items, depth, at, fromRow) {
+  const m = document.createElement('div'); m.className = 'ctx-menu' + (depth ? ' ctx-subpanel' : '');
+  const level = { el: m, items, rows: [], active: -1, open: -1, at };
   items.forEach((it, i) => {
     if (it === '-') { const hr = document.createElement('div'); hr.className = 'ctx-sep'; m.appendChild(hr); return; }
     const row = document.createElement('div'); row.className = 'ctx-item' + (it.checked ? ' checked' : '') + (it.dim ? ' dim' : '') + (it.sub ? ' sub' : '');
     row.textContent = it.label; if (it.title) row.title = it.title;
-    row.addEventListener('click', e => { e.stopPropagation(); ctxPick(i); });
-    row.addEventListener('mousemove', () => ctxLight(i));
+    row.addEventListener('click', e => { e.stopPropagation(); ctxClearTimer(); ctxPick(i, false, depth); });
+    row.addEventListener('mousemove', () => ctxHover(depth, i));
     m.appendChild(row); level.rows[i] = row;
   });
-  document.body.appendChild(m); ctxMenu = m; ctxLevel = level;
-  const x = Math.min(ev.clientX, window.innerWidth - m.offsetWidth - 6), y = Math.min(ev.clientY, window.innerHeight - m.offsetHeight - 6);
-  m.style.left = `${x}px`; m.style.top = `${y}px`;
+  m.addEventListener('mouseenter', () => ctxClearTimer());   // the pointer reached this panel: no pending open / close
+  document.body.appendChild(m);
+  const W = window.innerWidth, H = window.innerHeight;
+  let x, y;
+  if (fromRow) {
+    const r = fromRow.getBoundingClientRect(), pr = fromRow.parentNode.getBoundingClientRect();
+    x = r.right - 4; if (x + m.offsetWidth > W - 6) x = pr.left - m.offsetWidth + 4;   // to the right, to the left when there is no room
+    x = Math.max(6, x); y = Math.min(r.top - 4, H - m.offsetHeight - 6);
+  } else { x = Math.min(at.clientX, W - m.offsetWidth - 6); y = Math.min(at.clientY, H - m.offsetHeight - 6); }
+  m.style.left = `${x}px`; m.style.top = `${Math.max(0, y)}px`;
+  return level;
+}
+function showCtxMenu(ev, items, opts = {}) {
+  if (typeof connectPickEnd === 'function') connectPickEnd();   // another menu cancels connect-picking (30-tiles.js)
+  closeCtxMenu();
+  const level = ctxBuild(items, 0, { clientX: ev.clientX, clientY: ev.clientY, screenX: ev.screenX, screenY: ev.screenY }, null);
+  ctxStack = [level]; ctxMenu = level.el; ctxLevel = level;
   if (opts.keyboard || opts.active != null) ctxLight(opts.active != null ? opts.active : ctxStep(-1, 1));
 }
 // the next item from i in direction d (separators skipped, wrapping); -1 when there is none
@@ -86,26 +112,45 @@ function ctxStep(i, d) {
   for (let k = 1; k <= n; k++) { const j = ((i + d * k) % n + n) % n; if (L.items[j] !== '-' && L.rows[j]) return j; }
   return -1;
 }
-function ctxLight(i) {
-  const L = ctxLevel; if (!L) return;
+// light item i of the deepest level (or of level `depth`)
+function ctxLight(i, depth) {
+  const L = depth == null ? ctxLevel : ctxStack[depth]; if (!L) return;
   L.rows.forEach((r, j) => { if (r) r.classList.toggle('active', j === i); });
   L.active = i;
 }
-// pick item i: a submenu opens beside its row; anything else closes the menu and runs
-function ctxPick(i, keyboard) {
-  const L = ctxLevel; const it = L && L.items[i]; if (!it || it === '-') return;
-  if (it.sub) {
-    const r = L.rows[i].getBoundingClientRect();
-    const sub = typeof it.sub === 'function' ? it.sub() : it.sub;
-    showCtxMenu({ clientX: r.right - 4, clientY: r.top, screenX: L.at.screenX, screenY: L.at.screenY }, sub, { keyboard, parent: { items: L.items, at: L.at, active: i, parent: L.parent } });
-    return;
-  }
+// the pointer is over row i of level d: light it; a submenu row opens after the short wait, any other row closes what is
+// open to its right after the same wait (a pointer already inside that panel cancels it: mouseenter)
+function ctxHover(d, i) {
+  const L = ctxStack[d]; if (!L) return;
+  ctxLight(i, d);
+  const it = L.items[i], want = it && it !== '-' && it.sub ? i : -1;
+  if (L.open === want && ctxStack.length === d + (want >= 0 ? 2 : 1)) { ctxClearTimer(); return; }
+  const key = d + ':' + i; if (ctxTimerKey === key) return;
+  ctxClearTimer(); ctxTimerKey = key;
+  ctxTimer = setTimeout(() => { ctxTimer = 0; ctxTimerKey = ''; if (want >= 0) ctxPick(i, false, d); else ctxCloseBelow(d); }, CTX_HOVER_MS);
+}
+// open the submenu of row i at level d as a panel beside it; the levels to its right are replaced, the parent stays
+function ctxOpenSub(d, i, keyboard) {
+  const L = ctxStack[d], it = L && L.items[i]; if (!it || !it.sub) return;
+  ctxCloseBelow(d);
+  const sub = typeof it.sub === 'function' ? it.sub() : it.sub;
+  if (!sub || !sub.length) return;
+  L.open = i; L.rows[i].classList.add('open');
+  const level = ctxBuild(sub, d + 1, L.at, L.rows[i]);
+  ctxStack.push(level); ctxLevel = level;
+  if (keyboard) ctxLight(ctxStep(-1, 1), d + 1);
+}
+// pick item i (of level d, default the deepest): a submenu opens beside its row; anything else closes every level and runs
+function ctxPick(i, keyboard, d) {
+  if (d == null) d = ctxStack.length - 1;
+  const L = ctxStack[d]; const it = L && L.items[i]; if (!it || it === '-') return;
+  if (it.sub) { ctxOpenSub(d, i, keyboard); return; }
   closeCtxMenu(); it.run();
 }
-// back to the menu a submenu came from (Left)
+// Left: close the deepest level (the one it opened from stays, its row lit)
 function ctxBack() {
-  const P = ctxLevel && ctxLevel.parent; if (!P) return false;
-  showCtxMenu(P.at, P.items, { parent: P.parent, active: P.active });
+  if (ctxStack.length < 2) return false;
+  ctxCloseBelow(ctxStack.length - 2);
   return true;
 }
 document.addEventListener('click', () => closeCtxMenu());
@@ -149,7 +194,8 @@ function openTileMenuByKey(id) {
   openTileMenu({ clientX: x, clientY: y, screenX: window.screenX + x, screenY: window.screenY + y }, id, { keyboard: true });
 }
 
-function promptInline(ev, placeholder, onDone, initial) {
+function promptInline(ev, placeholder, onDone, initial, opts = {}) {
+  if (typeof connectPickEnd === 'function') connectPickEnd();
   closeCtxMenu();
   const m = document.createElement('div'); m.className = 'ctx-menu';
   const input = document.createElement('input'); input.type = 'text'; input.placeholder = placeholder; input.spellcheck = false; input.className = 'ctx-input';
@@ -157,9 +203,48 @@ function promptInline(ev, placeholder, onDone, initial) {
   m.appendChild(input); document.body.appendChild(m); ctxMenu = m;
   m.style.left = `${Math.min(ev.clientX, window.innerWidth - 200)}px`; m.style.top = `${Math.min(ev.clientY, window.innerHeight - 40)}px`;
   input.addEventListener('click', e => e.stopPropagation());
-  input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const v = input.value.trim(); closeCtxMenu(); if (v) onDone(v); } else if (e.key === 'Escape') closeCtxMenu(); });
+  input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const v = input.value.trim(); closeCtxMenu(); if (v || opts.allowEmpty) onDone(v); } else if (e.key === 'Escape') closeCtxMenu(); });
   input.focus();
   if (initial) input.select();
+}
+
+// Prepare for compaction (2026-12-02): two Next-turn special prompts. First the prep-compact skill with a
+// variant (the session lands its state and ends with a CHECKPOINT block), then the /compact line that makes the
+// summary lead with that block. The held-prompt queue sends one at a time per session, each only when it is idle
+// at its prompt, so /compact goes in after the checkpoint turn ends (and waits if that turn asks a question).
+// Skill: scroton/session-lifecycle-skills skills/prep-compact; why: D:/scratchdir/26-12-01 COMPACT COMMAND.
+const PREP_COMPACT_LINE = '/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; then summarise the rest briefly.';
+const PREP_COMPACT_VARIANTS = [
+  ['Continue', 'continue', 'Save its state to file, then compact and carry on'],
+  ['Park', 'park', 'Also stop what it runs (shells, watches, crons), noting how to restart each: before an account move, a restart or the night'],
+  ['Desk', 'desk', 'For long-running desks (on-call, planner, auditors): also its standing rules and every pending hold'],
+  ['Quick', 'quick', 'Its files are already current: check them, write nothing, then compact'],
+];
+// After the compaction the session must pick its work up by itself (2026-12-07): a third Next-turn prompt for every
+// variant but park (a parked session stays stopped). One shared place: the tile menu and the Send-to-several panel
+// (61-sendmany.js) both queue exactly prepCompactTexts(variant), in order, each awaited before the next.
+const PREP_COMPACT_CARRY_ON = 'Carry on: open the "Read first" file named in the CHECKPOINT block at the top of your summary, then continue with its Next step. If you are a long-running desk, take up your standing duties again.';
+function prepCompactTexts(variant) {
+  return variant === 'park' ? [`/prep-compact ${variant}`, PREP_COMPACT_LINE] : [`/prep-compact ${variant}`, PREP_COMPACT_LINE, PREP_COMPACT_CARRY_ON];
+}
+// The ONE decision (2026-12-07): a session BUSY at the click gets its first prompt as kind `typed` (entered at once, seen at its
+// next step) and as plain words, because a slash command typed mid-turn is not expanded until the turn ends; the rest stay `next`.
+// Not busy (idle, shell, waiting): the slash command and all `next`, as before. busy = the tile's meta status.
+function prepCompactBusyText(variant) {
+  return `Asked while you are working: run the prep-compact skill now with the argument "${variant}" (the same as /prep-compact ${variant}). Do what it says, then end your turn.`;
+}
+function prepCompactSpecs(variant, busy) {
+  const texts = prepCompactTexts(variant);
+  return texts.map((text, i) => (busy && i === 0) ? { kind: 'typed', text: prepCompactBusyText(variant) } : { kind: 'next', text });
+}
+function prepCompactQueue(id, variant, busy) {
+  return prepCompactSpecs(variant, !!busy).reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
+}
+function prepCompactItems(t) {
+  return PREP_COMPACT_VARIANTS.map(([label, variant, title]) => ({ label, title, run: () => {
+    const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
+    prepCompactQueue(t.id, variant, cur.status === 'busy').catch(e => console.error('[prep-compact]', e));
+  } }));
 }
 
 function openTileMenu(ev, id, how = {}) {
@@ -169,16 +254,20 @@ function openTileMenu(ev, id, how = {}) {
     { label: t.pinned ? 'Unpin' : 'Pin', run: () => deck.pin(id, !t.pinned) },
   ];
   // the Special prompt (no longer a button on the strip, 2026-11-23)
-  if (t.kind === 'claude' && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });
+  if ((t.kind === 'claude' || t.kind === 'agy') && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });
+  if (t.kind === 'claude' && !t.exited) items.push({ label: 'Prepare for compaction', sub: prepCompactItems(t) });
   // Prompts: Pause / Resume / Pause until restart (30-tiles.js pauseItems), then the auditors and their children
   // (30-tiles.js auditorItems; "Set as child of…" is a submenu of its own)
   const prompts = [...pauseItems(t).map(p => ({ label: p.label, sub: p.sub.map(s => ({ label: s.label, run: s.run, checked: !!s.checked })) })), ...auditorItems(t, ev).map(a => ({ label: a.label, run: a.run, sub: a.sub }))];
   if (prompts.length) items.push({ label: 'Prompts', sub: prompts });
+  // Connect with… another session, and its connections (30-tiles.js linkItems; lib/links.js)
+  items.push(...linkItems(t, ev).map(l => ({ label: l.label, run: l.run, sub: l.sub, title: l.title })));
   // its questions on an ask page, or its last answers read-only (49-asks.js): the same as F7 with it selected
   { const ask = typeof askMenuItem === 'function' ? askMenuItem(t) : null; if (ask) items.unshift(ask, '-'); }
   // Model and Effort (2026-11-24; lib/tilemodel.js): this tile's own, passed as --model / --effort on every start, never the
   // account's settings. Right-click only. The tick = what the tile runs now (t.model / t.effort from its transcript); "(this tile)" = pinned.
   if (t.kind === 'claude' && state.modelOption && typeof modelMenuItems === 'function') items.push(...modelMenuItems(t));
+  if (t.kind === 'agy' && !t.exited && state.modelOption && typeof agyModelMenuItems === 'function') items.push(...agyModelMenuItems(t, ev));
   // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea, so
   // they only appear on a 2×2 (on bigger grids you place with the key chord or a drag).
   const g = GRID();
@@ -245,6 +334,27 @@ document.addEventListener('click', () => { groupsMenuOpen = false; });
 const TILE_MODELS = [['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
+// A Gemini tile's models: what `agy models` listed on 2026-12-06 (lib/agy.js MODELS is the same list). agy's ids carry the
+// effort, so there is no Effort submenu; "Other..." takes any id `agy models` prints (agy's list changes with its versions).
+const AGY_TILE_MODELS = [
+  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'], ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'], ['gemini-4-neon-high', 'Gemini 4 Neon (High)'], ['gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'],
+  ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'], ['gemini-4-carbon-medium', 'Gemini 4 Carbon (Medium)'], ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
+  ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'], ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'], ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'], ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (XHigh)'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'], ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'], ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+  ['claude-opus-5-5-low', 'Claude Opus 5.5 (Low)'], ['claude-opus-5-5-medium', 'Claude Opus 5.5 (Medium)'], ['claude-opus-5-5-high', 'Claude Opus 5.5 (High)'],
+  ['claude-sonnet-5-5-low', 'Claude Sonnet 5.5 (Low)'], ['claude-sonnet-5-5-medium', 'Claude Sonnet 5.5 (Medium)'], ['claude-sonnet-5-5-high', 'Claude Sonnet 5.5 (High)'],
+];
+const AGY_MODEL_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn)';
+function agyModelMenuItems(t, ev) {
+  const note = t.modelPending ? `${AGY_MODEL_NOTE}. A change is waiting for this tile to go idle.` : AGY_MODEL_NOTE;
+  const pick = v => deck.setTileModel(t.id, { model: v }).catch(e => console.error('[agy model]', e));
+  const rows = [{ label: "agy's default", checked: !t.modelPin, title: note, run: () => pick(null) }];
+  for (const [id, name] of AGY_TILE_MODELS) rows.push({ label: t.modelPin === id ? `${name} (this tile)` : name, checked: t.modelPin === id, title: note, run: () => pick(id) });
+  const other = t.modelPin && !AGY_TILE_MODELS.some(m => m[0] === t.modelPin);
+  rows.push({ label: other ? `Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', checked: !!other, title: 'An id as `agy models` prints it, for a model this list does not have yet',
+    run: () => promptInline(ev, 'model id (agy models)', v => { const id = String(v || '').trim(); if (id) pick(id); }, other ? t.modelPin : '') });
+  return ['-', { label: t.modelPin ? `Model: ${(AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: rows, title: note }];
+}
 function modelMenuItems(t) {
   const note = t.modelPending ? `${MODEL_NOTE}. A change is waiting for this tile to go idle.` : MODEL_NOTE;
   const runs = String(t.model || '').toLowerCase(), runsEffort = String(t.effort || '').toLowerCase();

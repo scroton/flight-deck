@@ -20,6 +20,8 @@ const v = o => ({ id: 'a', kind: 'claude', asleep: false, running: true, ready: 
 const views = [
   [['a'], [v({ ready: false })]], [['a'], [v({})]], [['a'], [v({ background: 2 })]], [['a'], [v({ talking: true })]], [['a'], [v({ lastKeyAt: NOW - 5000 })]], [['a'], [v({ lastKeyAt: NOW - 31000 })]],
   [['a', 'g', 's', 'x'], [v({ asleep: true }), v({ id: 's', kind: 'shell' }), v({ id: 'x', running: false, ready: false })]], [[], [v({})]], [['a', 'b'], [v({}), v({ id: 'b', ready: false })]],
+  // a Gemini tile waits like a Claude one (its `ready` is agy idle at its prompt): 2026-12-06
+  [['g'], [v({ id: 'g', kind: 'agy' })]], [['g'], [v({ id: 'g', kind: 'agy', ready: false })]], [['g'], [v({ id: 'g', kind: 'agy', running: false, ready: false })]], [['g', 'c'], [v({ id: 'g', kind: 'agy', asleep: true }), v({ id: 'c', kind: 'cloud' })]],
 ];
 for (const [pending, vs] of views) out.step.push({ pending, views: vs, now: NOW, out: T.step(pending, vs, NOW) });
 const rid = n => `tm-20261124T1200${String(n).padStart(2, '0')}Z-abcd`;

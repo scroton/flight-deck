@@ -13,6 +13,10 @@ namespace deck { namespace core { namespace platform {
 struct Shell { std::string file; std::vector<std::string> args; std::string name; };
 
 std::string claudeExe(Env& env, Files& files, const std::string& override_ = "");     // CLAUDE_DECK_CLAUDE first
+// Gemini's terminal agent `agy` (lib/platform.js agyExe), "" when it is not installed: Windows
+// %LOCALAPPDATA%\agy\bin\agy.exe, elsewhere ~/.local/bin/agy. One stat, never a process. An override (CLAUDE_DECK_AGY:
+// a test's fake, or a path that does not exist = no agy) is taken as it is, with no fallback.
+std::string agyExe(Env& env, Files& files, const std::string& override_ = "");
 Shell shellCommand(Env& env);                                                          // PowerShell on Windows, the login $SHELL elsewhere
 std::string bashPath(Env& env, Files& files, const std::string& override_ = "");      // Git Bash on Windows
 // the user's copy in ~/.local/bin, else <resources>/bin/userswitch (a packaged build), else <appDir>/bin/userswitch

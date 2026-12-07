@@ -17,7 +17,8 @@ using json = nlohmann::json;
 bool promptVisible(const std::string& recent);
 bool heldInWindow(int mins, int start, int end);
 
-struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; };
+// promptSeen: the tile's own answer to "its prompt is on the screen" (a Gemini tile's: 1 / 0); -1 = promptVisible here
+struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; int promptSeen = -1; };
 
 struct HeldDeps {
   std::function<double()> now;

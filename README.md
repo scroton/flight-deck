@@ -1,11 +1,13 @@
-# scroDeck
+# Flight Deck
+
+*The repository is named scroDeck, and so are the program file (`scroDeck.exe`) and its folders.*
 
 **A vibe-coded deck for Claude Code.** One window holds many terminal sessions - Claude Code sessions and plain
 shells - as tiles in a sidebar and panes in a grid: see which session is working and which one waits for you;
 resume, arrange and group them; drive the same deck from a second PC or a phone.
 
-> scroDeck is an independent project. It is **not made by, endorsed by or affiliated with Anthropic.** "Claude" and
-> "Claude Code" are Anthropic's names for their products. scroDeck runs the `claude` program you installed, under
+> Flight Deck is an independent project. It is **not made by, endorsed by or affiliated with Anthropic.** "Claude" and
+> "Claude Code" are Anthropic's names for their products. Flight Deck runs the `claude` program you installed, under
 > your own sign-in, and needs it to do anything useful with Claude.
 
 This repository is the **native** deck: a C++ core shared by a Win32 / Direct2D shell (Windows) and a Swift / AppKit

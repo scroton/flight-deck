@@ -306,6 +306,8 @@
     unchildTile: (id) => call('unchildTile', id),
     auditorSend: (itemId) => call('auditorSend', itemId),
     auditorDrop: (itemId) => call('auditorDrop', itemId),
+    connectTiles: (a, b, purpose) => call('connectTiles', a, b, purpose),
+    disconnectLink: (id) => call('disconnectLink', id),
     renameTile: (id, title) => call('renameTile', id, title),
     pin: (id, pinned) => call('pin', id, pinned),
     reorder: (ids) => call('reorder', ids),
@@ -356,6 +358,7 @@
     onSettingsToggle: on('settings:toggle'),
     onTileStep: on('tiles:step'),
     onRedraw: on('view:redraw'),
+    onRedrawTiles: on('view:redraw-tiles'),
     onZoom: on('view:zoom'),
     // the ask pane (renderer/js/49-asks.js): its pages come from /ask/<id>.html (lib/phone.js), sandboxed
     onAsks: on('view:asks'),

@@ -22,6 +22,14 @@ std::string claudeExe(Env& env, Files& files, const std::string& override_) {
   return win ? "claude.exe" : "claude";     // a Path lookup
 }
 
+std::string agyExe(Env& env, Files& files, const std::string& override_) {
+  if (!override_.empty()) return files.isFile(override_) ? override_ : std::string();
+  const bool win = env.os() == "win32";
+  const std::string la = env.get("LOCALAPPDATA");
+  const std::string want = win ? (la.empty() ? std::string() : join3(la, "agy", "bin", "agy.exe")) : join3(env.home(), ".local", "bin", "agy");
+  return !want.empty() && files.isFile(want) ? want : std::string();
+}
+
 Shell shellCommand(Env& env) {
   if (env.os() == "win32") return { "powershell.exe", { "-NoLogo" }, "PowerShell" };
   const std::string sh = !env.get("SHELL").empty() ? env.get("SHELL") : std::string("/bin/zsh");

@@ -78,7 +78,7 @@ void testGuard() {
     r.procs.snap = { { 777, 1, "electron.exe", EEXE }, { 778, 777, "electron.exe", EEXE }, { 4242, 1, "ClaudeDeckNative.exe", NATIVE_EXE } };
     Busy b = guardAtStart(r.files, r.procs, r.env, now, oneDeckOpt(), ALIAS, P("C:\\home"));
     check("guard: the Electron deck runs with 5 sessions (its marker): busy", b.busy && b.n == 5 && b.source == "marker" && b.other == "electron", b.why);
-    check("guard: the strip's words", blockedText(b.n) == "The other Claude Deck is running with 5 sessions - quit it first");
+    check("guard: the strip's words", blockedText(b.n) == "The other deck is running with 5 sessions - quit it first");
     r.procs.snap[0].path = P("C:\\x\\notepad.exe");
     b = guardAtStart(r.files, r.procs, r.env, now, oneDeckOpt(), ALIAS, P("C:\\home"));
     check("guard: the marker's pid is another program now: the marker does not count", b.source != "marker", b.why);

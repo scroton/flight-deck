@@ -34,10 +34,10 @@ inline std::string unhex(const std::string& h) {
 }
 inline std::string str(const json& v) { return v.is_string() ? v.get<std::string>() : std::string(); }
 // a recorded route body's { length, sha256 } as THIS edition serves it: the fixtures are the Electron deck's, whose
-// token page says "Claude Deck: this link needs its token"; the public build names itself there (core/deck/edition.hpp)
+// token page says "Flight Deck: this link needs its token"; the public build names itself there (core/deck/edition.hpp)
 inline std::pair<size_t, std::string> editionBody(const json& res) {
   std::pair<size_t, std::string> out{ res["length"].get<size_t>(), str(res["sha256"]) };
-  const std::string from = "Claude Deck: this link needs its token", to = std::string(deck::edition::kProductName) + ": this link needs its token";
+  const std::string from = "Flight Deck: this link needs its token", to = std::string(deck::edition::kProductName) + ": this link needs its token";
   std::string t = str(res.contains("text") ? res["text"] : json());
   if (from == to || t.find(from) == std::string::npos) return out;
   for (size_t at = t.find(from); at != std::string::npos; at = t.find(from, at + to.size())) t.replace(at, from.size(), to);
@@ -49,11 +49,14 @@ void testServer(const std::string& fixtures, const std::string& repoRoot);      
 void testAsks(const std::string& fixtures);                                     // asks_test.cpp      (lib/asks.js)
 void testViewer(const std::string& fixtures);                                   // viewer_test.cpp    (lib/viewer.js)
 void testDeskOpen(const std::string& fixtures);                                 // deskopen_test.cpp  (lib/deskopen.js)
+void testLinksRules(const std::string& fixtures);                               // links_test.cpp (lib/links.js)
 void testTileModelRules(const std::string& fixtures);                           // tilemodel_test.cpp (lib/tilemodel.js)
 void testPauseRules(const std::string& fixtures);                              // pause_test.cpp     (lib/pause.js)
 void testDiverge(const std::string& fixtures);                                    // diverge_test.cpp   (lib/diverge.js)
 void testTuiMode(const std::string& fixtures);                                  // tuimode_test.cpp   (lib/tuimode.js)
 void testCloud(const std::string& fixtures);                                    // cloud_test.cpp     (lib/cloud.js)
+void testAgy(const std::string& fixtures);                                      // agy_test.cpp       (lib/agy.js, lib/agyusage.js)
+void testProviders(const std::string& fixtures);                                // providers_test.cpp (lib/providers.js)
 void testRemoteRules(const std::string& fixtures);                              // remoterule_test.cpp: lib/remoterule.js, lib/driverrule.js, and the deck under them
 void testParity(const std::string& fixtures);                                   // deck_parity_test.cpp: those four as the deck uses them
 void testAskCards(const std::string& fixtures);                                 // askcards_test.cpp: core/deck/askcards (the native ask cards: page.html's logic)

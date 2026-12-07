@@ -13,6 +13,8 @@
 #include "listener.hpp"
 #include "statefile.hpp"
 #include "winhttp.hpp"
+#include "winrun.hpp"
+#include "winwork.hpp"
 #include "winseams.hpp"
 #include "../../core/deck/deck.hpp"
 #include "../../core/deck/hosting.hpp"
@@ -82,6 +84,8 @@ struct LocalDeck::Impl {
   std::unique_ptr<WinListener> listener;
   std::unique_ptr<WinNet> net;
   std::unique_ptr<WinHttpGet> http;
+  std::unique_ptr<WinRunner> runner;           // the Gemini (agy) quota poll: `agy usage --json`, hidden (winrun.hpp)
+  std::unique_ptr<WinWorker> worker;           // a long transcript read and parsed beside the deck's thread (winwork.hpp)
   WinCredentials credentials;
   std::unique_ptr<core::Host> host;            // last: destroyed first (the deck, then its server)
   core::ClientId window = 0;
@@ -218,6 +222,14 @@ LocalDeck::LocalDeck(LocalDeckOptions options, Emit emit) : d(new Impl) {
     sm.http = d->http.get(); sm.credentials = &d->credentials;
   }
 
+  // a short hidden program run (winrun.hpp): only the Gemini (agy) tiles' quota poll uses it, and only while one runs
+  d->runner.reset(new WinRunner([in](std::function<void()> task) { in->task(std::move(task)); }));
+  sm.runner = d->runner.get();
+  // a long transcript (the first read of a session with a history) is read and parsed on a worker thread, not on the
+  // deck's: winFiles() keeps no state, so its calls are safe from there (winwork.hpp: forDeck, and a test's two knobs)
+  d->worker = WinWorker::forDeck([in](std::function<void()> task) { in->task(std::move(task)); });
+  sm.worker = d->worker.get();
+
   // deliverInline: emit is called from inside start(), handle() or pump(), as each frame is raised (localdeck.hpp)
   d->host.reset(new core::Host(built, sm, d->inbox, true));
   Impl* self = d.get();
@@ -239,6 +251,8 @@ void LocalDeck::shutdown() {
   d->down = true;
   d->host->shutdown();                         // the server, the listener (joins the socket thread: nothing is listening after this), every pty
   d->http.reset();                             // joins a request in flight (15 s at most)
+  d->runner.reset();                           // ends a quota poll still running and joins its thread
+  d->worker.reset();                           // tells a transcript read to stop and joins its threads
 }
 ClaudeLaunch LocalDeck::lastClaudeLaunch(const std::string& tileId) const { return d->host->deck().lastClaudeLaunch(tileId); }
 std::vector<uint32_t> LocalDeck::livePids() const { return d->host->deck().livePids(); }

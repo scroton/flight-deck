@@ -141,7 +141,7 @@
       "kind": "next",
       "text": "x"
      },
-     "error": "only a Claude session takes a special prompt",
+     "error": "only a Claude or Gemini session takes a special prompt",
      "list": [],
      "writes": [],
      "changes": 0,
@@ -2576,7 +2576,40 @@
     {
      "op": "tick",
      "now": 90006000,
-     "list": [],
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "when you are done",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at five",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 6000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      }
+     ],
      "writes": [
       [
        "t1",
@@ -2595,9 +2628,2096 @@
        "\r"
       ]
      ],
-     "changes": 14,
+     "changes": 13,
      "saved": {
-      "items": []
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "when you are done",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at five",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 5000,
+        "sentAt": 6000,
+        "doneAt": 6000
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "typed",
+   "steps": [
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "waiting",
+      "recent": "\n> "
+     },
+     "list": [],
+     "writes": [],
+     "changes": 0,
+     "saved": null
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "typed",
+      "text": "see this at your next step"
+     },
+     "result": {
+      "id": "id-1",
+      "tileId": "t1",
+      "kind": "typed",
+      "text": "see this at your next step",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [],
+     "changes": 1,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "next",
+      "text": "after the turn"
+     },
+     "result": {
+      "id": "id-2",
+      "tileId": "t1",
+      "kind": "next",
+      "text": "after the turn",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [],
+     "changes": 2,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 1500,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      }
+     ],
+     "writes": [],
+     "changes": 3,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is waiting for you (a question is up)",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is waiting for you (a question is up)",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "starting",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is waiting for you (a question is up)"
+      }
+     ],
+     "writes": [],
+     "changes": 3,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is waiting for you (a question is up)",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is waiting for you (a question is up)",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2000,
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is still starting"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is still starting"
+      }
+     ],
+     "writes": [],
+     "changes": 4,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is still starting",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is still starting",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "asleep",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is still starting"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is still starting"
+      }
+     ],
+     "writes": [],
+     "changes": 4,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is still starting",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is still starting",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2100,
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is asleep"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is asleep"
+      }
+     ],
+     "writes": [],
+     "changes": 5,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is asleep",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is asleep",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "odd",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is asleep"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is asleep"
+      }
+     ],
+     "writes": [],
+     "changes": 5,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is asleep",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is asleep",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2200,
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is odd"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is odd"
+      }
+     ],
+     "writes": [],
+     "changes": 6,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is odd",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is odd",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": false,
+      "exited": false,
+      "status": "idle",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is odd"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is odd"
+      }
+     ],
+     "writes": [],
+     "changes": 6,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is odd",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is odd",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2300,
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is not running"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is not running"
+      }
+     ],
+     "writes": [],
+     "changes": 7,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is not running",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is not running",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "busy",
+      "recent": "working, no prompt drawn"
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is not running"
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is not running"
+      }
+     ],
+     "writes": [],
+     "changes": 7,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is not running",
+        "at": 1000,
+        "heldSince": 1500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is not running",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2500,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 9,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "another special prompt is going in first",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 3000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 10,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "idle",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 10,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1000,
+        "heldSince": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 4000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~after the turn\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 12,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 5000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "typed",
+      "text": "at a plain prompt"
+     },
+     "result": {
+      "id": "id-3",
+      "tileId": "t1",
+      "kind": "typed",
+      "text": "at a plain prompt",
+      "createdAt": 5000,
+      "state": "held",
+      "at": 5000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "held",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~after the turn\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 13,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "held",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "at a plain prompt",
+        "createdAt": 5000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 5000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "shell",
+      "pty": true,
+      "status": "shell"
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "held",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~after the turn\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 13,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "at a plain prompt",
+        "createdAt": 5000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 5000
+       }
+      ]
+     }
+    },
+    {
+     "op": "reload",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "held",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~after the turn\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 13,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "at a plain prompt",
+        "createdAt": 5000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 5000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 5100,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "sent",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 5100,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~see this at your next step\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~after the turn\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t1",
+       "\u001b[200~at a plain prompt\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 15,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "see this at your next step",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2500,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "after the turn",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 4000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "typed",
+       "text": "at a plain prompt",
+       "createdAt": 5000,
+       "state": "sent",
+       "at": 5000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 5100,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "see this at your next step",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 2500,
+        "doneAt": 2500
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "after the turn",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "heldSince": 1500,
+        "sentAt": 4000,
+        "doneAt": 4000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "typed",
+        "text": "at a plain prompt",
+        "createdAt": 5000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 5000,
+        "sentAt": 5100,
+        "doneAt": 5100
+       }
+      ]
      }
     }
    ]
@@ -4946,6 +7066,1420 @@
         "heldSince": 2002000
        }
       ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "sent-rows-clear",
+   "steps": [
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "idle",
+      "recent": "\n> ",
+      "busyOnEnter": true
+     },
+     "list": [],
+     "writes": [],
+     "changes": 0,
+     "saved": null
+    },
+    {
+     "op": "tile",
+     "id": "t2",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s2",
+      "pty": true,
+      "exited": false,
+      "status": "idle",
+      "recent": "\n> "
+     },
+     "list": [],
+     "writes": [],
+     "changes": 0,
+     "saved": null
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "next",
+      "text": "goes in cleanly"
+     },
+     "result": {
+      "id": "id-1",
+      "tileId": "t1",
+      "kind": "next",
+      "text": "goes in cleanly",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [],
+     "changes": 1,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t2",
+     "spec": {
+      "kind": "next",
+      "text": "typed, never confirmed"
+     },
+     "result": {
+      "id": "id-2",
+      "tileId": "t2",
+      "kind": "next",
+      "text": "typed, never confirmed",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [],
+     "changes": 2,
+     "forTile": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t2",
+     "spec": {
+      "kind": "timed",
+      "text": "never lands",
+      "at": 1500
+     },
+     "result": {
+      "id": "id-3",
+      "tileId": "t2",
+      "kind": "timed",
+      "text": "never lands",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1500,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "writes": [],
+     "changes": 3,
+     "forTile": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1500
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 2000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 6,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "another special prompt is going in first",
+        "at": 1500,
+        "heldSince": 2000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t2",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s2",
+      "pty": true,
+      "exited": false,
+      "status": "busy",
+      "recent": "\n> "
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 6,
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "another special prompt is going in first",
+        "at": 1500,
+        "heldSince": 2000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 542000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 7,
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "goes in cleanly",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "goes in cleanly",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1500,
+        "heldSince": 2000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 602001,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 8,
+     "forTile": [],
+     "saved": {
+      "items": [
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1500,
+        "heldSince": 2000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 21601501,
+     "tileId": "t2",
+     "list": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 9,
+     "forTile": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 1500,
+        "heldSince": 2000,
+        "doneAt": 21601501
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 108002000,
+     "tileId": "t2",
+     "list": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 9,
+     "forTile": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 1500,
+        "heldSince": 2000,
+        "doneAt": 21601501
+       }
+      ]
+     }
+    },
+    {
+     "op": "reload",
+     "list": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 9,
+     "saved": {
+      "items": [
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 1500,
+        "heldSince": 2000,
+        "doneAt": 21601501
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 216002000,
+     "tileId": "t2",
+     "list": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 9,
+     "forTile": [
+      {
+       "id": "id-2",
+       "tileId": "t2",
+       "kind": "next",
+       "text": "typed, never confirmed",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 2000,
+       "lastSentAt": null,
+       "note": "typed, but the session did not turn busy — check it"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-2",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "next",
+        "text": "typed, never confirmed",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": "typed, but the session did not turn busy — check it",
+        "at": 1000,
+        "sentAt": 2000,
+        "doneAt": 2000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 1500,
+        "heldSince": 2000,
+        "doneAt": 21601501
+       }
+      ]
+     }
+    },
+    {
+     "op": "remove",
+     "qid": "id-2",
+     "result": true,
+     "list": [
+      {
+       "id": "id-3",
+       "tileId": "t2",
+       "kind": "timed",
+       "text": "never lands",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 1500,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time"
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 10,
+     "saved": {
+      "items": [
+       {
+        "id": "id-3",
+        "tileId": "t2",
+        "sessionId": "s2",
+        "kind": "timed",
+        "text": "never lands",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 1500,
+        "heldSince": 2000,
+        "doneAt": 21601501
+       }
+      ]
+     }
+    },
+    {
+     "op": "remove",
+     "qid": "id-3",
+     "result": true,
+     "list": [],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~goes in cleanly\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ],
+      [
+       "t2",
+       "\u001b[200~typed, never confirmed\u001b[201~"
+      ],
+      [
+       "t2",
+       "\r"
+      ]
+     ],
+     "changes": 11,
+     "saved": {
+      "items": []
      }
     }
    ]

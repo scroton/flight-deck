@@ -46,8 +46,8 @@ enum DeckPanels {
     case .specialPrompt:                                      // 30-tiles.js renderHoldForm, for the selected Claude session
       guard let id = context.selected, let t = context.meta.tile(id), t.kind == "claude", !t.exited else { return nil }
       return SpecialPromptPanel(context: context, tile: t)
+    case .settings: return SettingsPanel(context: context)    // 50-settings.js (Settings.swift)
     // NOT STARTED — each returns nil and the window says so in a note (mac/PARITY.md has the rows):
-    //   .settings       50-settings.js: every section from `getSettings`, saved with `saveSettings` / `saveAccounts`
     //   .elsewhere      45-elsewhere.js: `externalSessions` -> rows -> `adoptSession`
     //   .past           47-past.js: `pastSessions` -> filter -> `adoptSession`
     //   .moveAll        60-move.js: `moveAll(from, to, continueIfUsage, onlyIds)`

@@ -46,6 +46,17 @@ run('kinds', ['a', 'b', 'c'], [
   { op: 'resume', id: 'a', kind: 'deck', now: T0 + 22 * S },
   { op: 'step', now: T0 + 60 * S, views: ['a', 'b', 'c'].map(id => V(id, { statusAt: T0 + 59 * S, lastText: `RESUMED ${id}`, lastAssistantAt: T0 + 58 * S, prompt: { kind: 'resume', at: T0 + 22 * S } })) },
 ]);
+// while the RESUME turn runs, a prompt of the person's own after it ends the "resuming" (2026-12-07: a message queued
+// behind the RESUME; the session went from one turn into the next and was never seen idle)
+run('resuming, then the person\'s own prompt', ['a', 'b'], [
+  { op: 'pause', id: 'a', now: T0, file: '/s/pause/s-a.md', sid: 's-a', textBefore: 'x' },
+  { op: 'pause', id: 'b', now: T0, file: '/s/pause/s-b.md', sid: 's-b', textBefore: 'x' },
+  { op: 'resume', id: 'a', now: T0 + S }, { op: 'resume', id: 'b', now: T0 + S },
+  { op: 'step', now: T0 + 10 * S, views: ['a', 'b'].map(id => V(id, { statusAt: T0 + 9 * S, lastText: `PAUSED ${id} - f`, lastAssistantAt: T0 + 8 * S })) },
+  { op: 'step', now: T0 + 12 * S, views: ['a', 'b'].map(id => V(id, { status: 'busy', ready: false, statusAt: T0 + 11 * S, prompt: { kind: 'resume', at: T0 + 11 * S } })) },
+  { op: 'step', now: T0 + 13 * S, views: [V('a', { status: 'busy', ready: false, statusAt: T0 + 11 * S, prompt: { kind: 'other', at: T0 + 9 * S } }), V('b', { status: 'busy', ready: false, statusAt: T0 + 11 * S, prompt: { kind: 'pause', at: T0 + 12.5 * S } })] },
+  { op: 'step', now: T0 + 41 * S, views: [V('a', { status: 'busy', ready: false, statusAt: T0 + 40 * S, prompt: { kind: 'other', at: T0 + 40 * S } }), V('b', { status: 'busy', ready: false, statusAt: T0 + 40 * S, prompt: { kind: 'other', at: T0 + 40 * S } })] },
+]);
 // Resume on a tile that is not paused: queued, never into a running turn, typed once, then plain
 run('not paused', ['x', 'y', 'z'], [
   { op: 'resume', id: 'x', kind: 'account', now: T0, file: '/s/pause/s-x.md', sid: 's-x' },

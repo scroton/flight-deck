@@ -10,13 +10,14 @@
 #                                        exe) - also served to a browser desk (/desk/assets/fonts/...)
 #   renderer\phone\*                     the phone page, its icons, manifest and service worker (core/deck/server.cpp)
 #   renderer\index.html, style.css, js\*.js, desk\bridge.js      the browser desk (deskFileAllowed)
-#   lib\layout.js                        the one lib file the desk page loads
+#   lib\layout.js, lib\trustprompt.js    the two lib files the desk page loads (renderer\index.html; core/deck/server.cpp deskFileAllowed)
 #   node_modules\@xterm\...              the three xterm files the routes serve, where the routes look for them
 #   LICENSES\, README.txt, install.ps1, uninstall.ps1, import-from-electron.ps1, ShortcutTools.ps1, setup.ps1
 #   setup\claude-setup-prompt.md        the prompt setup.ps1 hands to a Claude Code session (from setup\ in the repo)
 #   skills\deck-triggers\SKILL.md, scripts\deck-trigger.js, scripts\README.md   a companion the session installs
 #                                        into each account (no tests)
 #   skills\deck-tile-model\SKILL.md, bin\deck-tile-model   the session command that changes its own tile's model / effort
+#   skills\deck-link\SKILL.md, bin\deck-link               the session command for connected sessions (Connect: send / connect / close / list)
 #                                        (the skill goes into each account, the command into ~/.local/bin; 2026-11-24)
 # Nothing else of the repository: no main.js, no other lib file, no source maps, no tests.
 # Without -Exe the exe is built first (windows/build.ps1); with it nothing is compiled. Nothing is installed,
@@ -94,6 +95,7 @@ foreach ($f in [IO.Directory]::GetFiles((Join-Path $Root 'renderer\js'), '*.js')
   if ($n -match '^[\w.-]+\.js$') { Add-File $f (Join-Path 'renderer\js' $n) }
 }
 Add-File (Join-Path $Root 'lib\layout.js') 'lib\layout.js'
+Add-File (Join-Path $Root 'lib\trustprompt.js') 'lib\trustprompt.js'   # index.html loads it since the trust-prompt fix (2026-12-02)
 
 # ---- the vendor files, at the paths the routes read (node_modules\@xterm\...), each package with its licence
 $xterm = Join-Path $Root 'node_modules\@xterm'
@@ -166,6 +168,9 @@ foreach ($s in 'SKILL.md', 'scripts\deck-trigger.js', 'scripts\README.md') { Add
 # the session command that asks the deck for its own tile's model / effort (bin\deck-tile-model, a Node script; the skill says how)
 Add-File (Join-Path $Root 'skills\deck-tile-model\SKILL.md') 'skills\deck-tile-model\SKILL.md'
 Add-File (Join-Path $Root 'bin\deck-tile-model') 'bin\deck-tile-model'
+# the session command for connected sessions (bin\deck-link, a Node script; core/deck/links.hpp answers it; the skill says how)
+Add-File (Join-Path $Root 'skills\deck-link\SKILL.md') 'skills\deck-link\SKILL.md'
+Add-File (Join-Path $Root 'bin\deck-link') 'bin\deck-link'
 $readme = @"
 $($DeckEdition.Shortcut) $Version
 ===========================
@@ -233,7 +238,7 @@ Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Value $readme -Encodin
 # ---- what must be there, and what must not
 $must = $exeName, 'edition.ps1', 'edition.json', 'renderer\phone\index.html', 'renderer\phone\app.js', 'renderer\phone\style.css', 'renderer\phone\sw.js',
   'renderer\phone\manifest.webmanifest', 'renderer\phone\icon-192.png', 'renderer\phone\icon-512.png', 'renderer\index.html', 'renderer\style.css',
-  'renderer\desk\bridge.js', 'renderer\js\90-boot.js', 'lib\layout.js', 'assets\fonts\fonts.css', 'assets\fonts\families.json',
+  'renderer\desk\bridge.js', 'renderer\js\90-boot.js', 'lib\layout.js', 'lib\trustprompt.js', 'assets\fonts\fonts.css', 'assets\fonts\families.json',
   'node_modules\@xterm\xterm\lib\xterm.js', 'node_modules\@xterm\xterm\css\xterm.css', 'node_modules\@xterm\addon-fit\lib\addon-fit.js'
 foreach ($m in $must) { if (-not (Test-Path -LiteralPath (Join-Path $stage $m))) { throw "the package lacks $m" } }
 # every file the desk page itself names must be in the package (a new script in index.html must not be forgotten)

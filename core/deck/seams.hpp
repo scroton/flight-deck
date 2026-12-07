@@ -12,11 +12,14 @@
 //   Env          the parent environment, home, the platform's name
 //   Notifier     a toast, a taskbar flash
 //   Http         one GET (the usage endpoint). Written against fakes only; no shell implements it yet
+//   Runner       one hidden process, its output captured (Gemini's `agy usage --json`, core/deck/agy.hpp). Optional
+//   Worker       a job on another thread, its answer back on the deck's thread (a long transcript read). Optional
 //   Credentials  an account's OAuth token for the usage poll. Fakes only; NO shell implements it (the owner's word)
 //   Listener     a listening TCP socket and its connections (the server's bytes in and out)
 // Every callback into the core happens on the one thread that owns it. Paths are UTF-8.
 #pragma once
 #include "../third_party/nlohmann/json.hpp"
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -38,7 +41,8 @@ class Clock {
   virtual double localOffsetMs(double /*utcMs*/) { return 0; }
 };
 
-struct FileStat { bool exists = false, isDir = false; uint64_t size = 0; double mtimeMs = 0; };
+// birthMs: when the file was made (fs.Stats birthtimeMs), 0 where the shell cannot tell (then mtimeMs stands in)
+struct FileStat { bool exists = false, isDir = false; uint64_t size = 0; double mtimeMs = 0; double birthMs = 0; };
 class Files {
  public:
   virtual ~Files() {}
@@ -49,6 +53,18 @@ class Files {
     if (!readFrom(path, offset, out, nullptr)) return false;
     if (out.size() > length) out.resize((size_t)length);
     return true;
+  }
+  // [offset, end) handed to `sink` a piece at a time (at most `piece` bytes each), until the file ends or sink returns
+  // false: a long read that never holds more than one piece (a transcript's history, on the Worker). A shell overrides
+  // it to open the file once. False when the file cannot be read at all.
+  virtual bool readPieces(const std::string& path, uint64_t offset, uint64_t piece, const std::function<bool(const char*, size_t)>& sink) {
+    for (;;) {
+      std::string b;
+      if (!readRange(path, offset, piece, b)) return false;
+      if (b.empty()) return true;
+      offset += b.size();
+      if (!sink(b.data(), b.size()) || b.size() < piece) return true;
+    }
   }
   virtual FileStat stat(const std::string& path) = 0;
   virtual std::vector<std::string> list(const std::string& dir) = 0;                  // names, sorted; empty when it cannot be read
@@ -160,6 +176,28 @@ class Credentials {
   virtual json readOAuth(const std::string& configDir) = 0;
   // platform.credentialsStamp(dir): changes when the token does; "" when there is none
   virtual std::string stamp(const std::string& configDir) = 0;
+};
+
+// One hidden process (child_process.execFile with windowsHide): the program, its arguments, its WHOLE environment, its
+// folder; stdout captured up to maxOut bytes, ended after timeoutMs. `done` is called later, on the deck's thread (from
+// the shell's pump), exactly once: ok = it ran and exited 0. Never a console window.
+struct RunSpec { std::string file; std::vector<std::string> args; EnvList env; std::string cwd; double timeoutMs = 30000; size_t maxOut = 1 << 20; };
+struct RunResult { bool ok = false; int code = -1; std::string out; std::string error; };
+class Runner {
+ public:
+  virtual ~Runner() {}
+  virtual void run(const RunSpec& spec, std::function<void(const RunResult&)> done) = 0;
+};
+
+// Work that would hold the deck's thread for seconds (reading and parsing a long transcript: core/deck/deck.cpp
+// pollTail). `job` runs on another thread of the shell's and touches NOTHING of the deck's: only what it was handed
+// (a Files call from there must be safe beside the deck's own: the shell's promise). `stop` turns true when the shell
+// is going down: the job then gives up. `done` is called later on the deck's thread (from the shell's pump), once,
+// unless the shell went first. Optional: with none the deck does the work in place, as it always did.
+class Worker {
+ public:
+  virtual ~Worker() {}
+  virtual void run(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) = 0;
 };
 
 // The server's socket side. Connections are numbered by the listener; bytes arrive through

@@ -18,9 +18,9 @@ Electron off.
 |---|---|---|
 | **The deck** (shared) | `core/deck/` | tiles and their processes, the call table (`PHONE_ACTIONS` + the window's IPC handlers), frame dispatch per `core/PROTOCOL.md`, **N clients** (windows, phones, one remote desk) each with its own attached set / shown set / layout / mirror view / rid space, per-client meta (`remoteMeta` clipping, `deskMeta`, the dedupe + 20 s keep-alive), the driver rules (`remoteDrives`, R10's input lock, mirror, resize / nudge arbitration — and, behind an option, the driver as a claim: `driverrule.*`), layout and one-window rules (among the deck's OWN windows: `remoterule.*`, the remote-desk rule of 2026-11-18), persistence shapes (`tiles.json`, `settings.json`, `triggers.json`, `held-prompts.json`, `usage-cache.json`, `running.json`), hibernation + the memory guard, special prompts + triggers + the trigger inbox, restart when quiet + the update offer, Elsewhere / Past / adopt, account moves, the shell-host scan, Claude Code's startup dialogs and the trust prompt, the usage poller, the phone's text view; since 2026-11-19 the ask feed (`asks.*`), the page viewer (`viewer.*`), the on-call's desk requests (`deskopen.*`), cloud sessions (`cloud.*`) and their wiring (`deck_parity.cpp`) |
 | **The server** (shared) | `core/deck/server.*`, `http.*`, `ws.*`, `hash.*` | HTTP request parsing, the token and cookie, every route and its headers, the websocket handshake / frames / heartbeat / close, the 4 MB skip rule, which address to bind, `phoneStatus`, `syncPhone`, the Tailscale Serve link — bytes in, bytes out |
-| **The seams** | `core/deck/seams.hpp` | `Clock`, `Files`, `PtyHost` / `Pty`, `ProcessList`, `Random`, `Env`, `Notifier`, `Http`, `Credentials`, `Listener`, `Net`; `PhoneHost` and `Lifecycle` in `deck.hpp` |
+| **The seams** | `core/deck/seams.hpp` | `Clock`, `Files`, `PtyHost` / `Pty`, `ProcessList`, `Random`, `Env`, `Notifier`, `Http`, `Credentials`, `Listener`, `Net`, `Runner` (optional, 2026-12-03); `PhoneHost` and `Lifecycle` in `deck.hpp` |
 | **Hosting** (shared, 2026-11-19) | `core/deck/options.*`, `core/deck/hosting.*` | how EVERY shell holds a deck: the one options builder (`buildDeckOptions`) and the shipping defaults; the `Inbox` the pty / socket threads post to (the shell gives it a wake), the pump, the shell's windows as clients with exact routing by client id. No thread, no OS call. Tested in both path modes (`core/deck/README.md` "Hosting") |
-| **Windows** | `windows/host/` | `conpty.*` (a process in a pseudoconsole), `statefile.*` (Win32 files, the atomic write, `WinFiles`, `WinClock`), `winseams.*` (`WinPtyHost`, `WinProcessList`, `WinRandom`, `WinEnv`), `listener.*` (`WinListener` on Winsock, `WinNet`), `winhttp.*` (`WinHttpGet`, `WinCredentials` — off unless asked), `localdeck.*` (the seams over a `core::Host`, the wake as a condition variable or a posted message, ONE window client); the app's own `windows/src/deckhost.hpp` is the same over N windows |
+| **Windows** | `windows/host/` | `conpty.*` (a process in a pseudoconsole), `statefile.*` (Win32 files, the atomic write, `WinFiles`, `WinClock`), `winseams.*` (`WinPtyHost`, `WinProcessList`, `WinRandom`, `WinEnv`), `listener.*` (`WinListener` on Winsock, `WinNet`), `winhttp.*` (`WinHttpGet`, `WinCredentials` — off unless asked), `winrun.*` (`WinRunner`: the `Runner` seam), `localdeck.*` (the seams over a `core::Host`, the wake as a condition variable or a posted message, ONE window client); the app's own `windows/src/deckhost.hpp` is the same over N windows |
 
 `core/deck/README.md` has the file-by-file table. The core is **pumped**: `handle(client, frame)`,
 `onPtyData(token, bytes)`, `onPtyExit(token, code)`, `tick()` at least every `nextDueMs()` ms; every frame out goes
@@ -84,7 +84,17 @@ callers, `waitForWork(ms)`):
 - the listener's one thread (`listener.cpp`): it accepts, reads and flushes; a burst from one socket is merged
   into one event, as a pty's is. `send()` writes straight to the socket from the owner's thread and queues only
   what the socket would not take — `buffered()` is that queue, which is `ws.bufferedAmount`;
-- one short-lived thread per usage request (`winhttp.cpp`), when usage polling is on.
+- one short-lived thread per usage request (`winhttp.cpp`), when usage polling is on;
+- one short-lived thread per `Runner` run (`winrun.cpp`): today only `agy usage --json`, every 5 minutes while a
+  Gemini tile runs. **The Runner seam (2026-12-03)**: `RunSpec { file, args, env, cwd, timeoutMs = 30000, maxOut = 1 MiB }`
+  -> `RunResult { ok, code, out, error }`, answered on the deck's thread through the host's task queue (Node's
+  `execFile`). `WinRunner` starts the program with `CREATE_NO_WINDOW` and `SW_HIDE` (no console, ever), stdin and
+  stderr on NUL, stdout through a pipe; a `.cmd` / `.bat` goes through `<system>\cmd.exe /d /s /c ""exe" args"` as
+  Node's `shell: true` does; over `timeoutMs` or `maxOut` the process is ended. The words differ from Node's: "exit
+  code N", "timed out", "maxBuffer exceeded", "spawn failed (error N)". At shutdown every live run is ended and its
+  thread joined. The Mac host has no Runner: the deck then never polls (meta `agyUsage` stays null).
+- `FileStat.birthMs` (2026-12-03): the file's creation time (`statefile.cpp`, `ftCreationTime`; Node's `birthtimeMs`),
+  for agy's conversation claim (a conversation file born after the tile's first prompt is its).
 
 `pump()` drains the queue into the core (`onPtyData` / `onPtyExit`, `Server::onAccept` / `onBytes` / `onClosed`,
 queued tasks), then `Deck::tick()` and `Server::tick()`. **Timers fire only inside `pump()`**: call it on the wake
@@ -133,7 +143,7 @@ reports a clicked toast through `Deck::toastClicked` — `tiles:activate` (the t
 | `adoptSession` `externalSessions` `pastSessions` | **done**. Adopt of a local session is refused while `allowClaude` is off — before the session's process elsewhere is touched. `adoptSession({ cloudId, account })` opens a cloud session as a tile (nothing runs here, so it needs no switch); `externalSessions` lists each account's other live cloud sessions when cloud polling is on |
 | `holdAdd` `holdRemove` `triggersList` `triggerDeclare` `triggerSet` `triggerRemove` | **done** |
 | `restartWhenQuiet` `restartNow` `updateLater` | **done** in the core; a restart needs a `Lifecycle` from the shell, and the Windows shell gives none yet (`restartNow` answers `false`, an armed restart cancels itself when its moment comes) |
-| `transcript(id, opts)` | **done** (the phone's text view) |
+| `transcript(id, opts)` | **partial** since 2026-12-03 (the phone's text view). Electron now also shows a message typed while the session was busy (a `queued_command` attachment, origin human) and reads only the last 16-20 MiB of a transcript past 16 MiB (`clipped`); the core's `transcript_page.cpp` does neither yet. The phone's sent-once outbox needs nothing native (`userInput` already answers) |
 | `refreshUsage` | **done** when usage polling is on; else refused by name |
 | `saveAccounts` | **done** in the core, **refused** unless `allowAccountEdit` (the alias file is the owner's) |
 | `viewHtml` `sessionHtml` | **done** (`lib/viewer.js`): a window, a phone, a desk |

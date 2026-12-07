@@ -41,7 +41,8 @@ read-only.
 | `assets\fonts\**` | 25 | 2,999,243 | the seven bundled console fonts, `fonts.css`, `families.json` and each family's licence. Read by the exe from their files, and served to a browser desk (`/desk/assets/fonts/…`) |
 | `renderer\phone\*` | 7 | — | the phone page: `index.html`, `app.js`, `style.css`, `sw.js`, `manifest.webmanifest`, the two icons (the server serves any file below this folder, and fingerprints four of them) |
 | `renderer\index.html`, `style.css`, `js\*.js` (20), `desk\bridge.js` | 23 | — | the browser desk: exactly what `core/deck/server.cpp` `deskFileAllowed` lets through. `renderer\` is 614,607 bytes in all |
-| `lib\layout.js` | 1 | 13,733 | the one `lib` file the desk page loads |
+| `lib\layout.js` | 1 | 13,733 | a `lib` file the desk page loads |
+| `lib\trustprompt.js` | 1 | 4,409 | the other one (the folder-trust prompt's rules, since 2026-12-02) |
 | `node_modules\@xterm\xterm\lib\xterm.js`, `…\css\xterm.css`, `@xterm\addon-fit\lib\addon-fit.js` + each package's `LICENSE` | 5 | 499,660 | the vendor files, at the paths the routes read (`/vendor/*` and `/desk/node_modules/@xterm/…`). Copied out of `node_modules`; no source maps, no `.mjs` |
 | `LICENSES\` | 16 | 46,464 | `THIRD-PARTY.txt` (the index), xterm.js, addon-fit, nlohmann/json, the WebView2 SDK licence + notice + version, the webview/webview loader licence, `fonts\LICENSES.md` and every family's OFL / UFL |
 | `README.txt` | 1 | 3,131 | start it as the deck (`--local`), as a remote (paste the link), where state lives, how to uninstall |
@@ -49,6 +50,7 @@ read-only.
 | `setup.ps1`, `setup\claude-setup-prompt.md` | 2 | | the first run ("First run" below), added 2026-11-23 |
 | `skills\deck-triggers\SKILL.md`, `scripts\deck-trigger.js`, `scripts\README.md` | 3 | | a companion the setup session copies into each account's `skills\` (no tests), added 2026-11-23 |
 | `skills\deck-tile-model\SKILL.md`, `bin\deck-tile-model` | 2 | | the session command that changes its own tile's model / effort: the skill goes into each account, the command into `~/.local/bin` (setup prompt), added 2026-11-24 |
+| `skills\deck-link\SKILL.md`, `bin\deck-link` | 2 | | the session command for connected sessions (Connect): installed the same way, added 2026-12-03 |
 
 **Not in it**, on purpose (*tested*): `main.js`, `preload.js`, `package.json`, any other `lib` file, source maps,
 tests, docs, `assets\icon.*` (the icon is in the exe). `make-package.ps1` also fails when `renderer\index.html` names a
@@ -119,6 +121,36 @@ One thing to know: on a real run the exe itself makes sure `Claude Deck Native.l
 (`notify.hpp` `ensureShortcut`). When the installer's shortcut is already there and points at this exe, the exe
 keeps its arguments (`--local`) and only re-stamps the id. So an unzip-and-run without `install.ps1` also ends up
 with a Start-menu entry — one that `uninstall.ps1` knows nothing about (README.txt says to delete it by hand).
+
+## The exe's own update takes the whole package (2026-12-06)
+
+The exe checks the releases repo by itself (30 s after a real start, and from the palette: **Check for updates**;
+`windows/src/update.hpp`). Until 2026-12-06 it swapped the exe alone, so an installed deck kept the pages, `bin\deck-link`
+and the skills of the version first installed (the office PC on 2026-12-03: that day's exe beside pages of November 25).
+Now, for an **installed** deck (an `install-manifest.json` beside the exe):
+
+1. `SHA256SUMS` is checked against its signature as before (the release key only, a throwaway keyring).
+2. The release's **zip** is taken instead of the bare exe (the signed list names it; it holds the exe and is smaller).
+   Its SHA-256 must be the list's. It is unpacked with Windows' own `tar.exe`, hidden, in a temp folder that is removed.
+3. The exe inside must be the one the signed list names. Every other file is copied over the install folder; a file
+   that is the same already is left alone; a file that cannot be replaced stops the update with nothing recorded, so
+   the next check does it again. Files the older package installed and the new one no longer has are removed (the
+   manifest's `files`), never a file the installer did not put there.
+4. The exe is swapped as before (the running one becomes `.old`; the new one runs from the next start), and the
+   manifest gets `files` (the new list), `packageSha256` (the zip's signed hash), `updatedAt`, `updatedBy:
+   "self-update"`, `updatedTo` (the tag). Everything `install.ps1` wrote stays (the mode, the shortcuts).
+5. An exe that is current beside a package that is not gets the files alone: "Updated the pages and tools ... No
+   restart needed." `install.ps1` records no package, so the first check after an install takes the zip once, finds
+   every file the same, records it and says nothing: that is "up to date".
+
+An exe with no manifest beside it (copied somewhere by hand), a release without a zip, or a Windows without `tar.exe`
+takes the exe alone, as before.
+
+**Test:** `windows/test/update-package.ps1 -From <signed release folder>`. It needs a folder the release key signed
+(the updater has no way round the signature, on purpose), so it runs when a release is cut, on the folder
+`sign-release.ps1` made, before it is published: a temp install made stale, then checked file by file against the zip.
+With the release's own exe it is case B (the files alone, then "up to date"); with any other build it is case A (the
+exe too). First of all it refuses a zip that is not the one the signed list names and touches nothing.
 
 ## First run: `setup.ps1` - the accounts first, then the rest with Claude Code (v1, 2026-11-23)
 
@@ -215,7 +247,7 @@ first 85 with the HEAD build before it; step 3c is the ten added that day). **13
 step 3's font check was brought up to date: since `255673b` the exe loads the fonts from inside itself and the folder
 is the fallback, so "from inside the exe" passes too (the check had failed on main since then):
 
-1. **the package**: only the listed top-level entries; `lib\` is `layout.js` alone; `node_modules\` is five files; no
+1. **the package**: only the listed top-level entries; `lib\` is `layout.js` and `trustprompt.js`; `node_modules\` is five files; no
    `main.js` / `preload.js` / `package.json` / map / test / doc; licences and README present; fonts whole.
 2. **the zip → install into temp folders** (a fake Programs folder, a fake Start menu, a fake Startup folder,
    `-AutoStart`): 83 files unpack (bracketed font names too); both shortcuts read back — target is the installed

@@ -1,5 +1,7 @@
 // core/deck/rules.cpp — see rules.hpp. Ported from main.js, lib/accounts.js, lib/hibernate.js.
 #include "rules.hpp"
+#include "agy.hpp"
+#include "providers.hpp"
 #include "viewer.hpp"
 #include "../session/jsutil.hpp"
 
@@ -167,6 +169,9 @@ TileSpec newTileSpec(const json& spec) {
   static const json empty = json::object();
   const json& s = truthy(spec) ? spec : empty;
   if (get(s, "kind") == "cloud") throw std::runtime_error("not in the native local deck yet: cloud sessions");
+  // an unknown kind is refused, never started as a Claude session (kind 'agy' is the deck's, before this: deck.cpp newTile)
+  const json& k = get(s, "kind");
+  if (!k.is_null() && k != "claude" && k != "shell") throw std::runtime_error("unknown tile kind: " + (k.is_string() ? k.get<std::string>() : k.is_number() ? toString(k) : k.is_boolean() ? std::string(k.get<bool>() ? "true" : "false") : std::string("[object Object]")));
   TileSpec t;
   t.kind = get(s, "kind") == "shell" ? "shell" : "claude";
   t.account = get(s, "account"); t.sessionId = get(s, "sessionId"); t.cwd = get(s, "cwd");
@@ -192,6 +197,7 @@ ClaudeLaunch claudeLaunch(const ClaudeLaunchInput& in) {
   if (!in.effort.empty()) { out.args.push_back("--effort"); out.args.push_back(in.effort); }
   if (!in.prompt.empty()) out.args.push_back(in.prompt);
   out.env = envFor(in.parentEnv, in.account);
+  if (in.stripEnv.is_array() && !in.stripEnv.empty()) out.env = agy::stripEnv(out.env, in.stripEnv, in.isWin);   // main.js envFor: the provider's strip list, right after the account's environment
   if (in.desk && !in.desk->empty()) envSet(out.env, "CLAUDE_ONCALL_KIND", *in.desk + "-desk");
   out.cwd = in.cwd;
   return out;
@@ -239,6 +245,7 @@ json defaultSettings(const std::string& home, const std::string& cwdOverride) {
     { "barLabels", { { "time", true }, { "day", true } } },
     { "barLabelMode", "reset" },
     { "msgLines", { { "normal", 3 }, { "wide", 10 } } },
+    { "tileButtons", defaultTileButtons() },
     { "notify", { { "waiting", true }, { "done", true }, { "asks", true }, { "minTurnSec", 20 }, { "sound", true } } },
     { "phone", { { "enabled", false }, { "port", 8788 }, { "bind", "tailscale" }, { "token", "" } } },
     { "pages", json::array() },
@@ -249,6 +256,9 @@ json defaultSettings(const std::string& home, const std::string& cwdOverride) {
     { "driver", "auto" },
     { "asks", { { "deckThreshold", nullptr }, { "picker", "alongside" }, { "usePages", true }, { "background", true }, { "showTile", true }, { "showMarks", true }, { "closeOnDone", true } } },
     { "deskOpen", true },
+    // Gemini (agy) tiles (agy.hpp): on/off, the button's label, the start folder ('' = ~/gemini, else home), remote
+    // control, and the environment variables agy never gets. Shown in Settings only when agy is installed.
+    { "agy", agy::defaults() },
   };
 }
 
@@ -282,6 +292,37 @@ json cleanPages(const json& list) {
   return out;
 }
 
+// ---- lib/tilebuttons.js, function for function (fixtures: core/test/deck/gen-tilebuttons.js -> tilebuttons.json)
+static const char* const kTileButtonIds[] = { "move", "refresh", "close", "sleep", "special", "wake", "resume", "bringHere", "restart", "reload", "browser", "retry" };
+static bool tileButtonOffByDefault(const std::string& id) { return id == "sleep" || id == "special"; }
+static std::string cleanTileLabel(const json& v) {
+  if (!v.is_string()) return "";
+  std::string s; for (char ch : str(v)) { const unsigned char u = (unsigned char)ch; if (u < 0x20 || u == 0x7f) continue; s += ch; }
+  s = trim(s);
+  // at most 24 UTF-16 units (lib/tilebuttons.js LABEL_MAX), a cut surrogate pair dropped whole: sliceUnits never splits one
+  const std::string cut = sliceUnits(s, 24);
+  return cut.size() == s.size() ? s : trim(cut);
+}
+json defaultTileButtons() {
+  json o = json::object();
+  for (const char* id : kTileButtonIds) o[id] = { { "on", !tileButtonOffByDefault(id) }, { "label", "" } };
+  return o;
+}
+json cleanTileButtons(const json& v, const json& base) {
+  const json src = v.is_object() ? v : json::object();
+  json out = json::object();
+  for (const char* id : kTileButtonIds) {
+    json p = { { "on", !tileButtonOffByDefault(id) }, { "label", "" } };
+    const json& bb = get(base, id);
+    if (base.is_object() && bb.is_object()) p = { { "on", get(bb, "on").is_boolean() ? get(bb, "on") : p["on"] }, { "label", cleanTileLabel(get(bb, "label")) } };
+    const json& e = get(src, id);
+    const bool isObj = e.is_object();
+    out[id] = { { "on", isObj && get(e, "on").is_boolean() ? get(e, "on") : p["on"] },
+                { "label", isObj && e.find("label") != e.end() ? json(cleanTileLabel(e["label"])) : p["label"] } };
+  }
+  return out;
+}
+
 static json spread(const json& a, const json& b) {         // { ...a, ...b }
   json o = a.is_object() ? a : json::object();
   if (b.is_object()) for (auto it = b.begin(); it != b.end(); ++it) o[it.key()] = it.value();
@@ -298,6 +339,7 @@ json mergeSettings(const json& d, const json& sIn) {
   out["bars"] = bars;
   out["barLabels"] = spread(d["barLabels"], get(s, "barLabels"));
   out["msgLines"] = spread(d["msgLines"], get(s, "msgLines"));
+  out["tileButtons"] = cleanTileButtons(get(s, "tileButtons"));
   out["phone"] = spread(d["phone"], get(s, "phone"));
   return out;
 }
@@ -340,6 +382,8 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   if (get(s, "stateLine").is_boolean()) next["stateLine"] = get(s, "stateLine");
   // auditors (auditors.hpp): false = each file from an auditor waits on its child's tile for Send; a template over the AUDITOR prompt
   if (get(s, "auditorAutoSend").is_boolean()) next["auditorAutoSend"] = get(s, "auditorAutoSend");
+  // connected sessions (links.hpp): false = a session may not open a connection itself (deck-link connect); the menu still can
+  if (get(s, "sessionsMayConnect").is_boolean()) next["sessionsMayConnect"] = get(s, "sessionsMayConnect");
   // the public build's opt-in for the live usage bars (core/deck/edition.hpp; the private edition polls whatever it says)
   if (get(s, "usageLive").is_boolean()) next["usageLive"] = get(s, "usageLive");
   // and its opt-in for the cloud session list (the same token): ignored by the owner's deck, which always lists them
@@ -374,6 +418,8 @@ json applySettings(const json& D, const json& settings, const json& s, const std
     auto c = [&](const char* k) { return finiteNumber(ml, k, &n) ? json((int)clampRound(n, 1, 40)) : D["msgLines"][k]; };
     next["msgLines"] = { { "normal", c("normal") }, { "wide", c("wide") } };
   }
+  // the tile buttons: what came in over what was there (lib/tilebuttons.js clean(s.tileButtons, next.tileButtons))
+  if (get(s, "tileButtons").is_object()) next["tileButtons"] = cleanTileButtons(get(s, "tileButtons"), get(next, "tileButtons"));
   const json& ph = get(s, "phone");
   if (ph.is_object() || ph.is_array()) {
     const json& d = truthy(get(settings, "phone")) ? get(settings, "phone") : D["phone"];
@@ -399,6 +445,11 @@ json applySettings(const json& D, const json& settings, const json& s, const std
       { "usePages", b("usePages") }, { "background", b("background") }, { "showTile", b("showTile") }, { "showMarks", b("showMarks") }, { "closeOnDone", b("closeOnDone") } };
   }
   if (get(s, "stepEscape").is_boolean()) next["stepEscape"] = get(s, "stepEscape");
+  // Gemini (agy) tiles: agy.hpp settingsOf cleans every field (main.js `next.agy = Agy.settingsOf({ ...Agy.settingsOf(settings.agy), ...s.agy })`)
+  if (get(s, "agy").is_object()) { json a = agy::settingsOf(get(settings, "agy")); for (auto it = s["agy"].begin(); it != s["agy"].end(); ++it) a[it.key()] = it.value(); next["agy"] = agy::settingsOf(a); }
+  // Settings > Providers: the variables kept out of Claude sessions (providers.hpp; none by default). main.js:
+  // `if (s.claude && typeof s.claude === 'object' && s.claude.stripEnv !== undefined) next.claude = { stripEnv: cleanStrip(...) }`
+  if (get(s, "claude").is_object() && s["claude"].contains("stripEnv")) next["claude"] = { { "stripEnv", providers::cleanStrip(s["claude"]["stripEnv"], json::array()) } };
   const json& gr = get(s, "grid");
   if (gr.is_object() || gr.is_array()) {
     auto one = [&](const char* k, int& out) {              // Number(v): a missing key is NaN, null is 0 -> clamps to 1

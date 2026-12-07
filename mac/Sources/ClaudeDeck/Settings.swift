@@ -1,0 +1,620 @@
+// mac/Sources/ClaudeDeck/Settings.swift — the Settings panel: every section the deck's `getSettings` answers (Accounts,
+// Tiles, Layout, Asks, Sleep, Notifications, Graphs, Terminal, Phone), saved as 50-settings.js saves it: the accounts
+// (`saveAccounts`), then the labels keyed by what the deck resolved, then everything else (`saveSettings`).
+// The settings themselves are the shared core's (core/deck/deck.cpp getSettings / applySettingsCall /
+// saveAccountRows); this is the form. UNBUILT, UNTESTED on a Mac (written on Windows; the CI's `swift build` compiles it).
+// JS mirrored: renderer/index.html #settings, renderer/js/50-settings.js (openSettings, the save, paintPhone, the new
+// token), 20-terminals.js setupFontControls / effectiveFont. Windows counterpart: windows/src/settings.hpp
+// (settingsFill = openSettings, settingsPayload = the object Save sends), app.cpp saveSettingsNow / settingsSaved.
+// The controls keep the page's ids (set-font, set-effort, ...) so this reads against index.html line by line.
+//
+// It opens over the sidebar's side of the window, from just above the tool row to the top (the page widens the sidebar
+// to 600 px and stands the panel above its tool row). Esc or Cancel closes it; the gear or Cmd+, again closes it too.
+import AppKit
+
+/// Esc anywhere in the panel closes it: a focused control's cancelOperation travels up the responder chain to here
+private final class SettingsRootView: NSView {
+  var onCancel: (() -> Void)?
+  override var acceptsFirstResponder: Bool { true }           // it holds the keys while no box does, so Esc lands here
+  override func cancelOperation(_ sender: Any?) { onCancel?() }
+  override func keyDown(with event: NSEvent) { if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) } }
+}
+private final class SettingsFlippedView: NSView { override var isFlipped: Bool { true } }
+/// a label that does something when clicked (a checkbox row's label ticks its box, the phone link copies itself)
+private final class SettingsLabel: NSTextField {
+  var onClick: (() -> Void)?
+  override func mouseDown(with event: NSEvent) { if let f = onClick { f() } else { super.mouseDown(with: event) } }
+}
+
+final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewDelegate {
+  private let root = SettingsRootView()
+  var view: NSView { root }
+  private let ctx: DeckPanelContext
+  private let scroll = NSScrollView()
+  private let doc = SettingsFlippedView()
+  private let stack = NSStackView()
+  private let status = NSTextField(labelWithString: "")
+  private var width: CGFloat = 532                           // the body's width: the panel's less its 14 px margins
+  private var closeTimer: Timer?
+
+  // the controls, under the page's ids
+  private var checks: [String: NSButton] = [:]
+  private var selects: [String: NSPopUpButton] = [:]
+  private var fields: [String: NSTextField] = [:]
+  private var wells: [String: NSColorWell] = [:]
+  private var askDeps: [NSView] = []
+  private final class Acct { let row: NSStackView; let kw: NSTextField, dir: NSTextField, label: NSTextField; let key: String
+    init(row: NSStackView, kw: NSTextField, dir: NSTextField, label: NSTextField, key: String) { self.row = row; self.kw = kw; self.dir = dir; self.label = label; self.key = key } }
+  private var accts: [Acct] = []
+  private let acctStack = NSStackView()
+  private var aliases: JSONObject = [:]
+  private var pages: NSTextView?
+  private let phoneLink = SettingsLabel(frame: .zero), phoneState = SettingsLabel(frame: .zero), phoneAssets = SettingsLabel(frame: .zero)
+  private var fontPop: NSPopUpButton?, fontBox: NSTextField?
+  private var fontSource = "select"                          // effectiveFont: the list or the box, whichever was touched last
+
+  init(context: DeckPanelContext) {
+    ctx = context
+    super.init()
+    root.onCancel = { [weak self] in self?.close() }
+    root.wantsLayer = true
+    root.layer?.backgroundColor = Theme.rgb(0x141414).cgColor        // css .panel: #141414, a 1 px #2a2a2a line on top
+    root.shadow = { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.66); s.shadowBlurRadius = 30; s.shadowOffset = NSSize(width: 0, height: 8); return s }()
+    let line = NSView(); line.wantsLayer = true; line.layer?.backgroundColor = Theme.rgb(0x2a2a2a).cgColor
+
+    // .panel-head: Settings · the status · Cancel · Save (it stays; the body scrolls)
+    let title = NSTextField(labelWithString: "Settings"); title.font = NSFont.systemFont(ofSize: 14); title.textColor = Theme.fg
+    status.font = Theme.subFont; status.textColor = Theme.rgb(0x8c8c8c); status.alignment = .right; status.lineBreakMode = .byTruncatingHead
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelClicked)); cancel.bezelStyle = .rounded
+    let save = NSButton(title: "Save", target: self, action: #selector(save)); save.bezelStyle = .rounded
+    let head = NSStackView(views: [title, status, cancel, save]); head.orientation = .horizontal; head.spacing = 8; head.alignment = .centerY; head.distribution = .fill
+
+    stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
+    stack.edgeInsets = NSEdgeInsets(top: 4, left: 14, bottom: 14, right: 14)
+    doc.addSubview(stack)
+    scroll.documentView = doc; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+    for v in [line, head, scroll, stack, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+    for v in [line, head, scroll] as [NSView] { root.addSubview(v) }
+    NSLayoutConstraint.activate([
+      line.topAnchor.constraint(equalTo: root.topAnchor), line.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      line.trailingAnchor.constraint(equalTo: root.trailingAnchor), line.heightAnchor.constraint(equalToConstant: 1),
+      head.topAnchor.constraint(equalTo: root.topAnchor, constant: 9), head.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+      head.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12), head.heightAnchor.constraint(equalToConstant: 26),
+      scroll.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 6), scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+      doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+      stack.topAnchor.constraint(equalTo: doc.topAnchor), stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor), stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+    ])
+    status.stringValue = "Loading\u{2026}"
+    load()
+  }
+
+  // ---- DeckPanel
+  /// over the sidebar's side (settings.sidebarSide), from just above the tool row up; 600 px wide, or 70 % of a narrower window
+  func preferredFrame(in b: CGRect) -> CGRect {
+    let w = min(600, max(320, b.width * 0.7)), bottom: CGFloat = 40
+    width = w - 28
+    let right = ctx.meta.settings.str("sidebarSide") == "right"
+    return CGRect(x: right ? b.width - w : 0, y: bottom, width: w, height: max(200, b.height - bottom))
+  }
+  func opened(in window: NSWindow) { window.makeFirstResponder(root) }
+  func handleKey(_ event: NSEvent) -> Bool {                 // Cmd+S saves (the window's other Cmd keys go on as usual)
+    if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "s" { save(); return true }
+    return false
+  }
+
+  // ---- openSettings(): every control takes the deck's value, or its default where the deck has none
+  private func load() {
+    ctx.conn.call("getSettings", []) { [weak self] r in
+      guard let self = self else { return }
+      switch r {
+      case .success(let v): self.build(v as? JSONObject ?? [:]); self.status.stringValue = ""
+      case .failure(let e): self.status.stringValue = "Not loaded: \(e.message)"
+      }
+    }
+  }
+
+  private static let options: [String: [(String, String)]] = [
+    "set-effort": [("tag", "tag"), ("color", "color (left border; whole border when selected)"), ("none", "nothing")],
+    "set-side": [("left", "left"), ("right", "right")],
+    "set-pinside": [("edge", "window edge"), ("centre", "terminal side")],
+    "set-driver": [("auto", "auto: whoever is looking (a phone, else a remote desk, else the office deck)"), ("office", "the office deck (the deck's own windows)"),
+                   ("phone", "the phone"), ("remote", "the remote desk (for the sessions it shows)")],
+    "set-ask-picker": [("alongside", "shown, with a page beside it"), ("pane", "not shown: its questions go on a page")],
+    "set-lbl-mode": [("reset", "reset time and reset day"), ("countdown", "time until reset (hours; days for the week, hours under 24 h; one line when both reset together)")],
+    "set-resume": [("ask", "ask me each time"), ("full", "always resume the full session"), ("never", "full session, and tell Claude not to ask again for that session"), ("summary", "always resume from summary")],
+    "set-phone-bind": [("tailscale", "the Tailscale interface only"), ("all", "every interface (the house LAN too)"), ("localhost", "localhost only (behind Tailscale Serve)")],
+  ]
+  /// 20-terminals.js setupFontControls: the deck's fonts, then the ones used before on this Mac (fontHistory)
+  private static let fontNames = ["Cascadia Mono (default)", "Reddit Mono", "JetBrains Mono", "Fira Code", "Source Code Pro", "IBM Plex Mono", "Inconsolata", "Ubuntu Mono"]
+  private static let barDefaults: [(String, String, String, String)] = [("session", "Session (5 h)", "#22c55e", "#ef4444"), ("week", "Week", "#22c55e", "#ef4444"),
+                                                                        ("fable", "Fable (if applicable)", "#22d3ee", "#d946ef"), ("context", "Context", "#fbbf24", "#f97316")]
+
+  private func build(_ s: JSONObject) {
+    for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
+    checks = [:]; selects = [:]; fields = [:]; wells = [:]; askDeps = []; accts = []; pages = nil
+    aliases = s.obj("aliases")
+    func num(_ v: Any?, _ d: String) -> String {               // a JSON number as the box shows it (true/false are NSNumbers too: not numbers here)
+      if let t = v as? String { return t }
+      guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return d }
+      let x = n.doubleValue; return x == x.rounded() && abs(x) < 1e15 ? String(Int64(x)) : String(x)
+    }
+    func on(_ o: JSONObject, _ k: String, _ d: Bool) -> Bool { (o[k] as? Bool) ?? ((o[k] as? NSNumber).map { $0.boolValue } ?? d) }
+
+    h3("Accounts")
+    hint("One row per Claude account: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar. Saving writes the alias file that userswitch reads too. Sign in from the row's button once; the email appears after.")
+    acctStack.orientation = .vertical; acctStack.alignment = .leading; acctStack.spacing = 5
+    for v in acctStack.arrangedSubviews { acctStack.removeArrangedSubview(v); v.removeFromSuperview() }
+    addRow(acctStack)
+    for r in s.arr("accountRows").compactMap({ $0 as? JSONObject }) { addAcct(r) }
+    let addBtn = smallButton("+ add account") { [weak self] in self?.addAcct(["keywords": [Any](), "dir": ""]) }
+    stack.addArrangedSubview(addBtn)
+
+    h3("Tiles")
+    selectField("Effort level shown as", "set-effort", s.str("effortStyle"))
+    selectField("Sidebar on the", "set-side", s.str("sidebarSide"))
+    selectField("Pin sits on the", "set-pinside", s.str("pinSide"))
+    selectField("Size is driven by", "set-driver", SettingsPanel.driverMode(s.str("driver")))
+    numField("Away after", [("set-away", "minutes with no input on any screen (0 = never); what sessions read as \"away\"", num(s["awayMinutes"], "30"))],
+             tip: "The sessions the deck hosts can read where you are (deck-state.json): the office PC, a remote desk, or the phone - wherever you typed last. After this long with no input anywhere it says 'away'.")
+    let ml = s.obj("msgLines")
+    numField("Preview lines", [("set-msg-normal", "normal", num(ml["normal"], "3")), ("set-msg-wide", "wide", num(ml["wide"], "10"))])
+    checkField("A line under each tile's name: where its conversation stands", "set-state-line", on(s, "stateLine", false))
+    hint("The question a session asks you (its DECIDE, and the tile turns orange), else what it is waiting on, else Claude Code's recap, else the last paragraph of its last answer. The name is written from the first message and never changes; this line follows the conversation.")
+
+    h3("Layout")
+    hint("The terminal area is a grid of up to 4\u{00D7}4. Place a session with the number keys (hold the cells you want, in reading order \u{2014} 1\u{00A0}2\u{00A0}3 top row, 4\u{00A0}5\u{00A0}6 next \u{2014} and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.")
+    let gr = s.obj("grid")
+    numField("Grid", [("set-grid-rows", "rows", num(gr["rows"], "2")), ("set-grid-cols", "cols", num(gr["cols"], "2"))], between: "\u{00D7}")
+    checkField("A session shows in one window at a time", "set-one-window", on(s, "oneWindow", true),
+               tip: ctx.conn.isLocal ? "" : "The office deck's own windows. It changes nothing on this remote desk, which shows any session whatever a window there holds.")
+    hint("On: moving a session to another window removes it from the one it was in (growing into a neighbouring region never removes). Off: it can be on screen in several windows; the focused window drives its size.")
+    checkField("Esc during an F11 / F12 walk returns to where you started", "set-step-esc", on(s, "stepEscape", true))
+    hint("Stepping with F11 / F12 (or Up / Down) is a preview until you click or type; the first Esc undoes the walk and reaches no session.")
+
+    h3("Asks")
+    hint("Claude sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.")
+    subhead("How sessions in the deck ask you")
+    let ak = s.obj("asks")
+    checkField("Use ask pages", "set-ask-pages", on(ak, "usePages", true),
+               tip: "On: sessions use ask pages, by the rules below.\nOff: sessions in the deck never make a page; every question is asked in their terminal, Claude Code's own picker included. Nothing new shows in the asks tile (the recently answered stay).")
+    checks["set-ask-pages"]?.target = self; checks["set-ask-pages"]?.action = #selector(paintAskDeps)
+    numField("A page when a session has more than", [("set-ask-threshold", "questions", num(ak["deckThreshold"], ""))], dep: true, placeholder: "3",
+             tip: "A session puts its questions on a page when it has MORE than this many at once; at or under it, it asks in its terminal.\nBlank = the skill's own number (3). 0 = always the page, never the terminal. A big number (99) = practically never a page by itself.")
+    checkField("Also list terminal questions in the asks tile", "set-ask-background", on(ak, "background", true), dep: true,
+               tip: "On: a question asked in the terminal (at or under the number above, or in Claude Code's own picker) also gets a page in the asks tile. Answer it in either place; answered from the tile, Done types your answers into the session and it carries on.\nOff: terminal questions stay in the terminal only.")
+    selectField("Claude Code's own question picker", "set-ask-picker", ak.str("picker") == "pane" ? "pane" : "alongside", dep: true,
+                tip: "Claude Code's own question picker (the numbered options in the terminal).\nShown: it appears as usual, with the same questions on a page beside it (F7); answer either one.\nNot shown: the session puts its questions on a page instead, and waits for your Done.")
+    hint("\u{24D8} Questions in the terminal, answers from the asks tile too: hover here for the settings that do it.", color: Theme.ask).toolTip =
+      "Every question in the terminal, every one answerable from the asks tile:\n1. Use ask pages: on\n2. A page when more than: 99 (no page on its own)\n3. Also list terminal questions in the asks tile: on\n4. Claude Code's own question picker: shown\nEach question then appears in its session's terminal AND in the asks tile. Answer in the terminal as usual, or in the tile: Done saves your answers to a file and tells the session where it is in one line; it reads them and carries on."
+    subhead("What the deck shows")
+    checkField("The asks tile at the top of the sidebar", "set-ask-tile", on(ak, "showTile", true),
+               tip: "The asks tile at the top of the sidebar: every session's waiting questions and the recently answered ones. Off hides it; F7 on a session and the palette still open the asks.")
+    checkField("Ask marks on session tiles and panes", "set-ask-marks", on(ak, "showMarks", true),
+               tip: "A small ? mark with the number of questions on a session's tile and on its pane name: hollow = waiting, filled = answers in progress, a tick = sent and not yet read. Off hides the marks (the asks tile keeps its own).")
+    subhead("After Done")
+    checkField("Close the ask (F7 shows your answers again, read-only)", "set-ask-close", on(ak, "closeOnDone", true),
+               tip: "On: Done closes a session's ask. F7 on that session shows what you sent, read-only, until it asks again. In the every-session view (F6 on the asks tile) it closes only when no other session is waiting.\nOff: it stays open, showing your answers read-only.")
+    hint("Sessions in the deck read the first four at their next question (the deck writes them to deck.json in the skill's state folder). Sessions outside the deck keep the skill's own settings.")
+    paintAskDeps()
+
+    h3("Sleep")
+    hint("A session nobody is looking at has its process killed and comes back with --resume the moment it is wanted \u{2014} on screen, typed into, or holding a prompt that is due. The conversation is untouched and resuming costs no tokens; a Claude process is about 244\u{00A0}MB, so this is where the deck\u{2019}s memory goes. A session that is busy, waiting on you, or holding a prompt never sleeps.")
+    let hb = s.obj("hibernate")
+    checkField("Sleep idle sessions", "set-hib-enabled", on(hb, "enabled", true))
+    numField("After", [("set-hib-idle", "minutes idle", num(hb["idleMinutes"], "30"))])
+    checkField("Keep pinned sessions awake", "set-hib-pinned", on(hb, "keepPinned", true))
+
+    h3("Notifications")
+    hint("Notifications while the deck is not the focused window. Clicking one brings the session up.")
+    let nf = s.obj("notify")
+    checksField("Notify when", [("set-notify-waiting", "a session waits for you", on(nf, "waiting", true)), ("set-notify-done", "a turn finishes", on(nf, "done", true)),
+                                ("set-notify-asks", "a session asks you on a page", on(nf, "asks", true))])
+    numField("Only turns longer than", [("set-notify-min", "seconds", num(nf["minTurnSec"], "20"))])
+    checkField("Sound", "set-notify-sound", on(nf, "sound", true))
+
+    h3("Graphs")
+    let bl = s.obj("barLabels")
+    checksField("Labels", [("set-lbl-time", "session", on(bl, "time", true)), ("set-lbl-day", "week", on(bl, "day", true))])
+    selectField("Labels show", "set-lbl-mode", s.str("barLabelMode"))
+    for (k, name, from, to) in SettingsPanel.barDefaults {                    // #bar-rows: show | name | from -> to
+      let c = s.obj("bars").obj(k)
+      let show = NSButton(checkboxWithTitle: "", target: nil, action: nil); show.state = on(c, "show", true) ? .on : .off; checks["b-show:" + k] = show
+      let nm = field(c["name"] as? String ?? name, key: "b-name:" + k); nm.setContentHuggingPriority(.defaultLow, for: .horizontal)
+      let f = well(c.str("from").isEmpty ? from : c.str("from"), key: "\(k):from", tip: "color at 0 %")
+      let t = well(c.str("to").isEmpty ? to : c.str("to"), key: "\(k):to", tip: "color at 100 %")
+      let row = hrow([show, nm, f, t]); row.distribution = .fill
+      addRow(row)
+    }
+
+    h3("Terminal")
+    numField("Font size", [("set-font", "", num(s["fontSize"], "14"))])
+    numField("Zoomed pane font size", [("set-zoomfont", "", num(s["zoomFontSize"], "0"))],
+             tip: "Font size while a pane is zoomed to fill the terminal area (double-click its name / F6). 0 = same as Font size.")
+    fontRow(s.str("fontFamily").trimmingCharacters(in: .whitespaces))
+    hint("Any font installed on this Mac works. The list names the deck's own (Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata, Ubuntu Mono) and the ones used before here; the Mac app does not bundle them yet, so each works once it is installed. Blank = Cascadia Mono if installed, else SF Mono, Menlo or Monaco.")
+    textField("New session folder", "set-cwd", s.str("cwd"))
+    checkField("Answer the home-folder trust prompt automatically", "set-autotrust", on(s, "autoTrust", true))
+    selectField("Large-session resume prompt", "set-resume", s.str("resumeChoice"))
+    hint("Claude Code asks this whenever a big session is resumed, which the deck does on every restart, refresh and account move; the prompt itself costs nothing. Full keeps every detail (the first message afterwards re-reads the history once); summary shrinks the context so later turns cost less. Only \"don't ask again\" is remembered by Claude Code, per session.")
+    checkField("Animations (rainbow drift for max, purple pulse for ultracode)", "set-anim", on(s, "animations", true))
+    hint("Claude Code never remembers trust for a session rooted at your home folder, so it asks on every launch. With this on, the deck picks \"Yes, I trust this folder\" for you.")
+    checkField("Type each file an auditor writes into its child without asking (off: each waits on the child's tile for Send)", "set-auditor-autosend", on(s, "auditorAutoSend", !Edition.isPublic))
+    if !Edition.isPublic { hint("An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n; the deck types that file into the child as your own message once the child is idle, and moves it to sent. A to-<n>.now.md file is typed at once, interrupting the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.") }
+    else { hint("An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n. You delegate that writing to it: each file waits on the child's tile until you press Send (or, with this box ticked, is typed in for you once the child is idle), then moves to sent. A to-<n>.now.md file interrupts the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.") }
+    checkField("Send RESUME after a restart to paused sessions", "set-resume-after-restart", on(s, "resumeAfterRestart", true))
+    hint("At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.")
+    if Edition.isPublic {                                     // the public build's opt-ins (core/deck/edition.hpp)
+      h3("Usage")
+      checkField("Live usage bars", "set-usage-live", on(s, "usageLive", false))
+      hint("Reads your Claude Code sign-in to fetch your usage from Anthropic; not an official API. Off (the default): the deck reads none of it and the usage bars stay empty.")
+      checkField("Cloud session list", "set-cloud-live", on(s, "cloudLive", false))
+      hint("Reads your Claude Code sign-in to list your cloud sessions; not an official API. Off (the default): the deck reads none of it, lists no cloud session under Elsewhere and shows no cloud tile's status.")
+    }
+
+    h3("Phone")
+    hint("Serves this deck as a phone-sized page: the same tiles, usage bars and account moves, plus the terminals themselves. It listens on the Tailscale interface only \u{2014} not the house LAN, never the internet \u{2014} and the token in the link guards it anyway. The sessions stay on this Mac; the phone is a second view of them.")
+    let ph = s.obj("phoneStatus")
+    checkField("Serve the phone view", "set-phone-on", on(ph, "enabled", false))
+    numField("Port", [("set-phone-port", "", num(ph["port"], "8788"))])
+    selectField("Listen on", "set-phone-bind", ph.str("bind"))
+    let linkLabel = label("Link")
+    let copy = smallButton("copy") { [weak self] in self?.copyLink() }
+    let newToken = smallButton("new token") { [weak self] in self?.askNewToken() }; newToken.contentTintColor = Theme.danger
+    let lr = NSStackView(); lr.orientation = .horizontal; lr.spacing = 4
+    lr.addView(linkLabel, in: .leading); lr.addView(copy, in: .trailing); lr.addView(newToken, in: .trailing)
+    addRow(lr)
+    for l in [phoneLink, phoneState, phoneAssets] { SettingsPanel.wrapping(l, width: width) }
+    phoneLink.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular); phoneLink.textColor = Theme.fg; phoneLink.toolTip = "Click to copy the link"
+    phoneLink.onClick = { [weak self] in self?.copyLink() }                 // clicking the link copies it too (50-settings.js)
+    phoneState.font = Theme.subFont; phoneState.textColor = Theme.rgb(0x8c8c8c)
+    phoneAssets.font = Theme.subFont; phoneAssets.textColor = Theme.rgb(0xf87171)
+    for l in [phoneLink, phoneState, phoneAssets] { stack.addArrangedSubview(l) }
+    paintPhone(ph)
+    stack.addArrangedSubview(label("Pages on the phone"))
+    let ps = NSTextView.scrollableTextView(); let tv = ps.documentView as! NSTextView
+    tv.isRichText = false; tv.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular); tv.textColor = Theme.fg; tv.backgroundColor = Theme.rgb(0x0f0f0f)
+    tv.insertionPointColor = Theme.fg; tv.isAutomaticQuoteSubstitutionEnabled = false; tv.isAutomaticDashSubstitutionEnabled = false; tv.isContinuousSpellCheckingEnabled = false
+    tv.string = s.arr("pages").compactMap { $0 as? JSONObject }.map { "\($0.str("label")) = \($0.str("file"))" }.joined(separator: "\n")
+    tv.delegate = self
+    ps.borderType = .bezelBorder; ps.hasVerticalScroller = true
+    ps.heightAnchor.constraint(equalToConstant: 3 * 17 + 10).isActive = true
+    addRow(ps); pages = tv
+    hint("One per line, Label = full path of an .html file. Each becomes a button in the phone's top bar that opens the file as it is on this Mac now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.")
+  }
+
+  // ---- the page's blocks
+  private func h3(_ t: String) {
+    if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(16, after: last) }
+    let l = NSTextField(labelWithString: t.uppercased()); l.font = NSFont.systemFont(ofSize: 11, weight: .semibold); l.textColor = Theme.rgb(0xb4b4b4)
+    stack.addArrangedSubview(l)
+  }
+  private func subhead(_ t: String) {
+    if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(12, after: last) }
+    let l = NSTextField(labelWithString: t); l.font = NSFont.systemFont(ofSize: 11, weight: .semibold); l.textColor = Theme.fgDim
+    stack.addArrangedSubview(l)
+  }
+  @discardableResult private func hint(_ t: String, color: NSColor = Theme.rgb(0x8c8c8c)) -> NSTextField {
+    let l = SettingsLabel(frame: .zero); l.stringValue = t; SettingsPanel.wrapping(l, width: width); l.font = Theme.subFont; l.textColor = color
+    stack.addArrangedSubview(l); return l
+  }
+  private static func wrapping(_ l: NSTextField, width: CGFloat) {
+    l.isEditable = false; l.isSelectable = false; l.isBordered = false; l.drawsBackground = false
+    l.lineBreakMode = .byWordWrapping; l.cell?.wraps = true; l.cell?.isScrollable = false; l.maximumNumberOfLines = 0
+    l.preferredMaxLayoutWidth = width
+  }
+  private func label(_ t: String, width w: CGFloat = 0) -> SettingsLabel {
+    let l = SettingsLabel(frame: .zero); l.stringValue = t; SettingsPanel.wrapping(l, width: w > 0 ? w : width); l.font = Theme.menuFont; l.textColor = Theme.fg
+    return l
+  }
+  private func hrow(_ views: [NSView]) -> NSStackView { let r = NSStackView(views: views); r.orientation = .horizontal; r.spacing = 6; r.alignment = .centerY; return r }
+  /// a row as wide as the body (the stack's width less its 14 px insets, so a scroller that takes room narrows it too)
+  private func addRow(_ row: NSView) {
+    stack.addArrangedSubview(row)
+    row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true
+  }
+  private func field(_ value: String, key: String, w: CGFloat = 0, placeholder: String = "") -> NSTextField {
+    let f = NSTextField(string: value); f.font = Theme.menuFont; f.placeholderString = placeholder; f.delegate = self
+    if w > 0 { f.widthAnchor.constraint(equalToConstant: w).isActive = true }
+    fields[key] = f
+    return f
+  }
+  private func well(_ hex: String, key: String, tip: String) -> NSColorWell {
+    let w = NSColorWell(frame: NSRect(x: 0, y: 0, width: 34, height: 20)); w.color = SettingsPanel.color(hex) ?? .white; w.toolTip = tip
+    w.widthAnchor.constraint(equalToConstant: 34).isActive = true; w.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    wells[key] = w
+    return w
+  }
+  private final class Action: NSObject { let run: () -> Void; init(_ run: @escaping () -> Void) { self.run = run }; @objc func fire() { run() } }
+  private var actions: [Action] = []                         // the small buttons' closures (a button holds its target weakly)
+  private func smallButton(_ title: String, _ run: @escaping () -> Void) -> NSButton {
+    let a = Action(run); actions.append(a)
+    let b = NSButton(title: title, target: a, action: #selector(Action.fire)); b.bezelStyle = .rounded; b.controlSize = .small; b.font = NSFont.systemFont(ofSize: 11)
+    return b
+  }
+  /// .field.check: the box, then its label (clicking the label ticks the box too); `dep`: greyed with "Use ask pages" off
+  private func checkField(_ text: String, _ key: String, _ value: Bool, dep: Bool = false, tip: String = "") {
+    let b = NSButton(checkboxWithTitle: "", target: nil, action: nil); b.state = value ? .on : .off
+    let l = label(text, width: width - 26)
+    l.onClick = { [weak b] in guard let b = b, b.isEnabled else { return }; b.state = b.state == .on ? .off : .on; b.sendAction(b.action, to: b.target) }
+    let row = hrow([b, l]); row.alignment = .top
+    if !tip.isEmpty { row.toolTip = tip; l.toolTip = tip; b.toolTip = tip }
+    checks[key] = b
+    if dep { askDeps.append(row) }
+    addRow(row)
+  }
+  /// .field: the label left, the list right (its list opens as the system's menu)
+  private func selectField(_ text: String, _ key: String, _ value: String, dep: Bool = false, tip: String = "") {
+    let p = NSPopUpButton(frame: .zero, pullsDown: false); p.font = Theme.menuFont
+    for (v, t) in SettingsPanel.options[key] ?? [] { p.addItem(withTitle: t); p.lastItem?.representedObject = v }
+    if let i = (SettingsPanel.options[key] ?? []).firstIndex(where: { $0.0 == value }) { p.selectItem(at: i) } else { p.selectItem(at: 0) }
+    p.widthAnchor.constraint(lessThanOrEqualToConstant: width * 0.58).isActive = true
+    let l = label(text, width: width * 0.4)
+    let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8; row.alignment = .centerY
+    row.addView(l, in: .leading); row.addView(p, in: .trailing)
+    if !tip.isEmpty { row.toolTip = tip; l.toolTip = tip; p.toolTip = tip }
+    selects[key] = p
+    if dep { askDeps.append(row) }
+    addRow(row)
+  }
+  /// label ... [number] hint [number] hint
+  private func numField(_ text: String, _ nums: [(String, String, String)], between: String? = nil, dep: Bool = false, placeholder: String = "", tip: String = "") {
+    let row = NSStackView(); row.orientation = .horizontal; row.spacing = 4; row.alignment = .centerY
+    let l = label(text, width: width * 0.45); row.addView(l, in: .leading)
+    for (i, n) in nums.enumerated() {
+      if i > 0, let b = between { row.addView(hintLabel(b), in: .trailing) }
+      row.addView(field(n.2, key: n.0, w: 64, placeholder: placeholder), in: .trailing)
+      if !n.1.isEmpty { row.addView(hintLabel(n.1, maxWidth: width * 0.5), in: .trailing) }
+    }
+    if !tip.isEmpty { row.toolTip = tip; l.toolTip = tip }
+    if dep { askDeps.append(row) }
+    addRow(row)
+  }
+  private func hintLabel(_ t: String, maxWidth: CGFloat = 0) -> NSTextField {
+    let l = NSTextField(labelWithString: t); l.font = Theme.subFont; l.textColor = Theme.rgb(0x8c8c8c)
+    if maxWidth > 0 { SettingsPanel.wrapping(l, width: maxWidth); l.font = Theme.subFont }
+    return l
+  }
+  private func textField(_ text: String, _ key: String, _ value: String) {
+    let f = field(value, key: key); f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    let row = hrow([label(text, width: width * 0.4), f]); row.distribution = .fill
+    addRow(row)
+  }
+  /// .labels-field: the label, then ticks along the row
+  private func checksField(_ text: String, _ cs: [(String, String, Bool)]) {
+    var views: [NSView] = [label(text, width: width * 0.3)]
+    for c in cs { let b = NSButton(checkboxWithTitle: c.1, target: nil, action: nil); b.state = c.2 ? .on : .off; b.font = NSFont.systemFont(ofSize: 12); checks[c.0] = b; views.append(b) }
+    let row = hrow(views); row.spacing = 10
+    addRow(row)
+  }
+  /// Font: the list (the deck's fonts and the ones used before) and the free-text box; the one touched last counts, the other is greyed
+  private func fontRow(_ cur: String) {
+    var names = SettingsPanel.fontNames
+    for h in SettingsPanel.fontHistory where !h.isEmpty && !names.contains(where: { $0.lowercased() == h.lowercased() }) { names.append(h) }
+    let p = NSPopUpButton(frame: .zero, pullsDown: false); p.font = Theme.menuFont; p.toolTip = "Fonts the deck knows and ones you have used before"
+    for n in names { p.addItem(withTitle: n); p.lastItem?.representedObject = n == "Cascadia Mono (default)" ? "" : n }
+    let inList = cur.isEmpty || names.contains { $0.lowercased() == cur.lowercased() }
+    if inList, let i = names.firstIndex(where: { (cur.isEmpty && $0 == "Cascadia Mono (default)") || $0.lowercased() == cur.lowercased() }) { p.selectItem(at: i) }
+    p.target = self; p.action = #selector(fontPicked)
+    p.widthAnchor.constraint(equalToConstant: max(120, (width - 60) / 2)).isActive = true
+    let box = field(cur, key: "set-fontfamily", placeholder: "or type a font name"); box.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    fontPop = p; fontBox = box; fontSource = inList ? "select" : "box"
+    let row = hrow([label("Font", width: 40), p, box]); row.distribution = .fill
+    addRow(row)
+    paintFont()
+  }
+  @objc private func fontPicked() { fontSource = "select"; fontBox?.stringValue = (fontPop?.selectedItem?.representedObject as? String) ?? ""; paintFont() }
+  private func paintFont() { fontPop?.alphaValue = fontSource == "select" ? 1 : 0.45; fontBox?.alphaValue = fontSource == "box" ? 1 : 0.45 }
+  private var effectiveFont: String {
+    (fontSource == "select" ? (fontPop?.selectedItem?.representedObject as? String) : fontBox?.stringValue)?.trimmingCharacters(in: .whitespaces) ?? ""
+  }
+  /// fontHistory (20-terminals.js rememberFont): the fonts saved before on this Mac, newest first
+  private static var fontHistory: [String] { UserDefaults.standard.stringArray(forKey: "fontHistory") ?? [] }
+  private static func rememberFont(_ f: String) {
+    guard !f.isEmpty else { return }
+    var h = fontHistory.filter { $0.lowercased() != f.lowercased() }; h.insert(f, at: 0)
+    UserDefaults.standard.set(Array(h.prefix(12)), forKey: "fontHistory")
+  }
+  /// one Accounts row: keywords | config folder | label | the email or "log in" | remove
+  private func addAcct(_ r: JSONObject) {
+    let email = r.str("email"), id = r.str("id"), key = email.isEmpty ? id : email
+    let kws = r.arr("keywords").compactMap { $0 as? String }.joined(separator: ", ")
+    let kw = NSTextField(string: kws); kw.placeholderString = "keyword(s)"; kw.font = Theme.menuFont; kw.delegate = self; kw.widthAnchor.constraint(equalToConstant: 120).isActive = true
+    let dir = NSTextField(string: r.str("dir")); dir.placeholderString = "~/.claude-name"; dir.font = Theme.menuFont; dir.delegate = self
+    dir.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    let lb = NSTextField(string: aliases.str(key)); lb.placeholderString = "label"; lb.font = Theme.menuFont; lb.delegate = self; lb.widthAnchor.constraint(equalToConstant: 56).isActive = true
+    let who: NSView
+    if !email.isEmpty { let l = NSTextField(labelWithString: email); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; l.lineBreakMode = .byTruncatingMiddle
+      l.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true; who = l }
+    else if !id.isEmpty { let b = smallButton("log in") { [weak self] in self?.logIn(id) }; b.toolTip = "Opens a Claude session under this account so you can sign in"; who = b }
+    else { let l = NSTextField(labelWithString: "save, then log in"); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; who = l }
+    let row = hrow([kw, dir, lb, who]); row.distribution = .fill; row.spacing = 6
+    let a = Acct(row: row, kw: kw, dir: dir, label: lb, key: key)
+    let rm = smallButton("\u{00D7}") { [weak self, weak a] in guard let self = self, let a = a else { return }; self.accts.removeAll { $0 === a }; self.acctStack.removeArrangedSubview(a.row); a.row.removeFromSuperview() }
+    rm.toolTip = "Remove this account from the list (its folder is left alone)"; rm.contentTintColor = Theme.danger
+    row.addArrangedSubview(rm)
+    accts.append(a)
+    acctStack.addArrangedSubview(row)
+    row.widthAnchor.constraint(equalTo: acctStack.widthAnchor).isActive = true
+  }
+  private func logIn(_ account: String) { close(); ctx.controller?.newTile(["kind": "claude", "account": account]) }
+
+  // "Use ask pages" off: the three settings that shape a page do nothing, so they grey out
+  @objc private func paintAskDeps() {
+    let on = checks["set-ask-pages"]?.state == .on
+    for row in askDeps {
+      row.alphaValue = on ? 1 : 0.45
+      SettingsPanel.controls(in: row).forEach { $0.isEnabled = on }
+    }
+  }
+  private static func controls(in v: NSView) -> [NSControl] {
+    var out: [NSControl] = []
+    for s in v.subviews {                                     // buttons and lists (a list is a button), and the boxes you type in
+      if let b = s as? NSButton { out.append(b) } else if let f = s as? NSTextField, f.isEditable { out.append(f) }
+      out += controls(in: s)
+    }
+    return out
+  }
+
+  // ---- the phone (50-settings.js paintPhone): the link, and what the server is doing
+  private func paintPhone(_ ph: JSONObject) {
+    var url = ph.str("url")
+    if url.isEmpty && !ph.str("address").isEmpty { url = "http://\(ph.str("address")):\(ph.int("port") ?? 0)/?t=\(ph.str("token"))" }
+    phoneLink.stringValue = url; phoneLink.isHidden = url.isEmpty
+    let clients = ph.int("clients") ?? 0, port = String(ph.int("port") ?? 0), at = "\(ph.str("address")):\(port)"
+    let n = "\(clients) phone\(clients == 1 ? "" : "s") connected"
+    let truthy = { (k: String) -> Bool in let v = ph[k]; if let b = v as? Bool { return b }; if let s = v as? String { return !s.isEmpty }; if let x = v as? NSNumber { return x.doubleValue != 0 }; return false }
+    let st: String
+    if truthy("error") { st = "Not serving: \(ph.str("error"))" }
+    else if !truthy("enabled") { st = truthy("tailscale") ? "Off. This machine is \(ph.str("tailscale")) on the tailnet." : "Off. Tailscale is not running, so there is no tailnet address to serve on." }
+    else if truthy("running") && ph.str("bind") == "localhost" && truthy("serve") { st = "Behind Tailscale Serve: the link above is the HTTPS front door (\(ph.str("serve"))); the server itself listens on \(at). \(n). Open the link on the phone once; after that the app remembers it." }
+    else if truthy("running") && ph.str("bind") == "localhost" { st = "Serving on \(at) \u{00B7} \(n). On no network of its own, and Tailscale Serve is not forwarding to this port, so the link above works only on this Mac: run `tailscale serve --bg https / http://localhost:\(port)` once, which gives the page HTTPS and lets Chrome install it as an app." }
+    else if truthy("running") { st = "Serving on \(at) \u{00B7} \(n). Open the link on the phone once; after that it is installable from Chrome's menu (\"Install app\"), which needs HTTPS \u{2014} see mobile.md." }
+    else { st = "Starting\u{2026}" }
+    phoneState.stringValue = st
+    // the native deck's own two fields (HOST-NOTES.md): `assets` 'ok' | 'missing', `assetRoot` the folder tried
+    if ph.str("assets") == "missing" {
+      let r = ph.str("assetRoot")
+      phoneAssets.stringValue = "The phone's pages were not found (renderer/phone/index.html): " + (r.isEmpty ? "no folder holding them was found" : "looked in \(r)") + ". A phone or a remote desk that opens the link gets no page until the deck's renderer, lib and node_modules/@xterm folders are found (or --assets names them)."
+      phoneAssets.isHidden = false
+    } else { phoneAssets.stringValue = ""; phoneAssets.isHidden = true }
+  }
+  private func copyLink() {
+    let v = phoneLink.stringValue; guard !v.isEmpty else { return }
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(v, forType: .string)
+    status.stringValue = "Link copied."; status.toolTip = status.stringValue
+  }
+  private func phoneBlock(newToken: Bool = false) -> JSONObject {
+    var p: JSONObject = ["enabled": checks["set-phone-on"]?.state == .on, "port": fields["set-phone-port"]?.stringValue ?? "", "bind": sel("set-phone-bind")]
+    if newToken { p["newToken"] = true }
+    return p
+  }
+  /// a new token locks out every phone that has the old one; that is the point of it
+  private func askNewToken() {
+    guard let w = root.window else { return }
+    let a = NSAlert(); a.messageText = "Issue a new token?"; a.informativeText = "Any phone using the old link stops working until it opens the new one."
+    a.addButton(withTitle: "New token"); a.addButton(withTitle: "Cancel")
+    a.beginSheetModal(for: w) { [weak self] r in
+      guard r == .alertFirstButtonReturn, let self = self else { return }
+      self.ctx.conn.call("saveSettings", [["phone": self.phoneBlock(newToken: true)] as [String: Any]]) { [weak self] r in
+        switch r {
+        case .success(let v): self?.paintPhone((v as? JSONObject)?.obj("phoneStatus") ?? [:])
+        case .failure(let e): self?.status.stringValue = "Not saved: \(e.message)"
+        }
+      }
+    }
+  }
+
+  // ---- Save: accounts -> the alias file, then the labels keyed by what the deck resolved, then everything else
+  private func sel(_ k: String) -> String { (selects[k]?.selectedItem?.representedObject as? String) ?? "" }
+  private func val(_ k: String) -> String { fields[k]?.stringValue ?? "" }
+  private func on(_ k: String) -> Bool { checks[k]?.state == .on }
+  private func payload() -> JSONObject {
+    var bars: JSONObject = [:]
+    for (k, _, _, _) in SettingsPanel.barDefaults {
+      bars[k] = ["show": on("b-show:" + k), "name": val("b-name:" + k), "from": SettingsPanel.hex(wells["\(k):from"]?.color), "to": SettingsPanel.hex(wells["\(k):to"]?.color)] as [String: Any]
+    }
+    let th = val("set-ask-threshold").trimmingCharacters(in: .whitespaces)
+    let pagesList: [[String: String]] = (pages?.string ?? "").components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { l in
+      if let i = l.firstIndex(of: "="), i > l.startIndex { return ["label": String(l[..<i]).trimmingCharacters(in: .whitespaces), "file": String(l[l.index(after: i)...]).trimmingCharacters(in: .whitespaces)] }
+      return ["label": "", "file": l]
+    }
+    // one key at a time: a single literal this size of mixed values is slow for the type checker
+    var out: JSONObject = ["aliasesExplicit": true]
+    out["fontSize"] = val("set-font"); out["zoomFontSize"] = val("set-zoomfont"); out["fontFamily"] = effectiveFont
+    out["cwd"] = val("set-cwd"); out["autoTrust"] = on("set-autotrust"); out["resumeChoice"] = sel("set-resume")
+    out["animations"] = on("set-anim"); out["stateLine"] = on("set-state-line")
+    out["auditorAutoSend"] = on("set-auditor-autosend"); out["resumeAfterRestart"] = on("set-resume-after-restart")
+    out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["driver"] = sel("set-driver")
+    out["bars"] = bars
+    out["barLabels"] = ["time": on("set-lbl-time"), "day": on("set-lbl-day")] as [String: Any]; out["barLabelMode"] = sel("set-lbl-mode")
+    out["grid"] = ["rows": val("set-grid-rows"), "cols": val("set-grid-cols")] as [String: Any]
+    out["oneWindow"] = on("set-one-window"); out["stepEscape"] = on("set-step-esc"); out["awayMinutes"] = val("set-away")
+    var asks: JSONObject = ["picker": sel("set-ask-picker"), "usePages": on("set-ask-pages"), "background": on("set-ask-background")]
+    asks["showTile"] = on("set-ask-tile"); asks["showMarks"] = on("set-ask-marks"); asks["closeOnDone"] = on("set-ask-close")
+    asks["deckThreshold"] = th.isEmpty ? NSNull() : th as Any          // blank = the skill's own number
+    out["asks"] = asks
+    out["hibernate"] = ["enabled": on("set-hib-enabled"), "idleMinutes": val("set-hib-idle"), "keepPinned": on("set-hib-pinned")] as [String: Any]
+    var notify: JSONObject = ["waiting": on("set-notify-waiting"), "done": on("set-notify-done"), "asks": on("set-notify-asks")]
+    notify["minTurnSec"] = val("set-notify-min"); notify["sound"] = on("set-notify-sound")
+    out["notify"] = notify
+    out["msgLines"] = ["normal": val("set-msg-normal"), "wide": val("set-msg-wide")] as [String: Any]
+    out["phone"] = phoneBlock(); out["pages"] = pagesList
+    if Edition.isPublic { out["usageLive"] = on("set-usage-live"); out["cloudLive"] = on("set-cloud-live") }
+    return out
+  }
+  private static func splitKw(_ s: String) -> [String] { s.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init) }
+  @objc private func save() {
+    guard !accts.isEmpty || !checks.isEmpty else { return }       // nothing loaded yet
+    status.stringValue = ""
+    let rows = accts.map { (kw: $0.kw.stringValue, dir: $0.dir.stringValue, label: $0.label.stringValue.trimmingCharacters(in: .whitespaces), key: $0.key) }
+    ctx.conn.call("saveAccounts", [rows.map { ["keywords": $0.kw, "dir": $0.dir] }]) { [weak self] r in
+      guard let self = self else { return }
+      guard case .success(let v) = r else { if case .failure(let e) = r { self.status.stringValue = "Not saved: \(e.message)" }; return }
+      let resolved = (v as? [Any] ?? []).compactMap { $0 as? JSONObject }
+      var aliases: JSONObject = [:]
+      for row in rows {
+        let kws = SettingsPanel.splitKw(row.kw)
+        let match = resolved.first { a in kws.contains { k in a.arr("keywords").contains { ($0 as? String) == k } } }
+        let mk = match.map { $0.str("email").isEmpty ? $0.str("id") : $0.str("email") } ?? ""
+        let key = !mk.isEmpty ? mk : !row.key.isEmpty ? row.key : (kws.first ?? "")
+        if !key.isEmpty && !row.label.isEmpty { aliases[key] = row.label }
+      }
+      var p = self.payload(); p["aliases"] = aliases
+      self.ctx.conn.call("saveSettings", [p]) { [weak self] r in
+        guard let self = self else { return }
+        switch r {
+        case .success(let v): self.saved(v as? JSONObject ?? [:])
+        case .failure(let e): self.status.stringValue = "Not saved: \(e.message)"
+        }
+      }
+    }
+  }
+  /// after `saveSettings` answered: the font is remembered on this Mac; the panel says "Saved" and closes, or says the
+  /// chosen font is not on this Mac and stays
+  private func saved(_ s: JSONObject) {
+    if let ph = s["phoneStatus"] as? JSONObject { paintPhone(ph) }
+    let fam = s.str("fontFamily").trimmingCharacters(in: .whitespaces)
+    SettingsPanel.rememberFont(fam)
+    if !fam.isEmpty && NSFont(name: fam, size: 12) == nil && !NSFontManager.shared.availableFontFamilies.contains(where: { $0.lowercased() == fam.lowercased() }) {
+      status.stringValue = "Saved. \"\(fam)\" is not installed on this Mac, so the default font is used until it is."; status.toolTip = status.stringValue
+      return
+    }
+    status.stringValue = "Saved"
+    closeTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in self?.close() }   // 'Saved' shows for a moment
+  }
+
+  @objc private func cancelClicked() { close() }
+  private func close() { closeTimer?.invalidate(); ctx.controller?.closePanel() }
+
+  // ---- text boxes: Esc closes the panel (a field editor's own Esc would open the completion list); the font box counts once typed in
+  func controlTextDidChange(_ obj: Notification) {
+    if (obj.object as? NSTextField) === fontBox { fontSource = "box"; paintFont() }
+  }
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if selector == #selector(NSResponder.cancelOperation(_:)) { close(); return true }
+    return false
+  }
+  func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if selector == #selector(NSResponder.cancelOperation(_:)) { close(); return true }
+    return false
+  }
+
+  // ---- helpers
+  /// 80-sidebar.js driverMode: 'desk' (the word before the claim) reads as 'office'
+  private static func driverMode(_ v: String) -> String { v == "desk" ? "office" : (["auto", "office", "phone", "remote"].contains(v) ? v : "auto") }
+  private static func color(_ hex: String) -> NSColor? {
+    var h = hex.trimmingCharacters(in: .whitespaces); if h.hasPrefix("#") { h.removeFirst() }
+    guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+    return Theme.rgb(v)
+  }
+  /// an <input type="color"> value: "#rrggbb", lower case, sRGB
+  private static func hex(_ c: NSColor?) -> String {
+    guard let s = c?.usingColorSpace(.sRGB) else { return "" }
+    let r = Int((s.redComponent * 255).rounded()), g = Int((s.greenComponent * 255).rounded()), b = Int((s.blueComponent * 255).rounded())
+    return String(format: "#%02x%02x%02x", max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+  }
+}

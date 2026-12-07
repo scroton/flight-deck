@@ -103,6 +103,7 @@ core::FileStat PosixFiles::stat(const std::string& path) {
   if (::stat(path.c_str(), &st) != 0) return r;
   r.exists = true; r.isDir = S_ISDIR(st.st_mode); r.size = (uint64_t)st.st_size;
   r.mtimeMs = (double)st.st_mtimespec.tv_sec * 1000.0 + (double)st.st_mtimespec.tv_nsec / 1e6;   // Darwin's name for st_mtim
+  r.birthMs = (double)st.st_birthtimespec.tv_sec * 1000.0 + (double)st.st_birthtimespec.tv_nsec / 1e6;   // Node's birthtimeMs (agy's conversation claim)
   return r;
 }
 std::vector<std::string> PosixFiles::list(const std::string& dir) {

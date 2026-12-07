@@ -12,7 +12,7 @@ namespace deck { namespace core {
 namespace js = deck::session::js;
 
 static const double HOLD_WINDOW = 6 * 3600 * 1000.0;
-static const double KEEP_DONE = 24 * 3600 * 1000.0;
+static const double SENT_KEEP = 10 * 60 * 1000.0;   // a clean send stays listed this long; failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
 static const int DAY = 24 * 60;
 
@@ -79,7 +79,7 @@ void HeldPrompts::changed() {
   if (d_.save) d_.save(json{ { "items", items_ } }.dump(2, ' ', false, json::error_handler_t::replace));
   if (d_.onChange) d_.onChange();
 }
-static bool oneShot(const json& i) { const std::string k = js::str(js::get(i, "kind")); return k == "timed" || k == "next"; }
+static bool oneShot(const json& i) { const std::string k = js::str(js::get(i, "kind")); return k == "timed" || k == "next" || k == "typed"; }
 double HeldPrompts::sortKey(const json& i) const { return oneShot(i) ? num(js::get(i, "at")) : num(js::get(i, "createdAt")); }
 
 json HeldPrompts::pub(const json& i) const {
@@ -94,7 +94,7 @@ json HeldPrompts::pub(const json& i) const {
 json HeldPrompts::add(const std::string& tileId, const json& spec) {
   const HeldTile t = d_.tile(tileId);
   if (!t.exists) throw std::runtime_error("no such session");
-  if (t.kind != "claude") throw std::runtime_error("only a Claude session takes a special prompt");
+  if (t.kind != "claude" && t.kind != "agy") throw std::runtime_error("only a Claude or Gemini session takes a special prompt");   // a Gemini tile since 2026-12-03
   const json& rawText = js::get(spec, "text");
   std::string text = rawText.is_null() ? std::string() : js::toString(rawText);
   { std::string n; for (size_t k = 0; k < text.size(); k++) { if (text[k] == '\r') { n += '\n'; if (k + 1 < text.size() && text[k + 1] == '\n') k++; } else n += text[k]; } text = js::trim(n); }
@@ -110,7 +110,7 @@ json HeldPrompts::add(const std::string& tileId, const json& spec) {
     const double when = n("at");
     if (!(when > 0)) throw std::runtime_error("no time given");
     base["at"] = numJ(when);
-  } else if (kind == "next") {
+  } else if (kind == "next" || kind == "typed") {
     base["at"] = numJ(now);
   } else if (kind == "recurring") {
     const double every = js::round(n("everyMin"));
@@ -187,7 +187,7 @@ void HeldPrompts::tick() {
     json& i = *ip;
     const std::string state = js::str(js::get(i, "state"));
     if (state == "sent" || state == "failed") {
-      if (now - num(js::get(i, "doneAt")) > KEEP_DONE) { items_.erase(items_.begin() + (ip - &items_[0])); dirty = true; }
+      if (state == "sent" && !js::truthy(js::get(i, "note")) && now - num(js::get(i, "doneAt")) > SENT_KEEP) { items_.erase(items_.begin() + (ip - &items_[0])); dirty = true; }
       continue;
     }
     if (state == "sending") continue;
@@ -203,12 +203,20 @@ void HeldPrompts::tick() {
       dirty = true; continue;
     }
     std::string reason;
-    if (t.status == "busy") reason = "the session is busy";
+    if (js::str(js::get(i, "kind")) == "typed") {   // "as if typed": no wait for idle, never into a question, no Esc, no prompt-marker test
+      if (t.status == "waiting") reason = "the session is waiting for you (a question is up)";
+      else if (t.status == "starting") reason = "the session is still starting";
+      else if (t.status == "asleep") reason = "the session is asleep";
+      else if (t.status == "nostatus") reason = "Gemini reports no status (agy's statusLine bridge is not running)";
+      else if (t.status != "busy" && t.status != "idle" && t.status != "shell") reason = "the session is " + t.status;
+    }
+    else if (t.status == "busy") reason = "the session is busy";
     else if (t.status == "waiting") reason = "the session is waiting for you (a question is up)";
     else if (t.status == "starting") reason = "the session is still starting";
     else if (t.status == "asleep") reason = "the session is asleep";
+    else if (t.status == "nostatus") reason = "Gemini reports no status (agy's statusLine bridge is not running)";
     else if (t.status != "idle") reason = "the session is " + t.status;
-    else if (!promptVisible(d_.recentOutput(tileId))) reason = "no prompt on the screen yet";
+    else if (!(t.promptSeen >= 0 ? t.promptSeen == 1 : promptVisible(d_.recentOutput(tileId)))) reason = "no prompt on the screen yet";
     if (!reason.empty()) {
       if (oneShot(i) && now - at > HOLD_WINDOW) fail(i, "not delivered: " + reason + " for 6 hours after its time");
       else hold(i, reason);

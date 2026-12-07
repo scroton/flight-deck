@@ -126,6 +126,7 @@ function createTerm(id) {
   term.onBinary(d => deck.input(id, d));
   let keyNotedAt = 0;
   let manualPasteAt = 0;                                        // when Cmd+V was last pasted by hand (see the paste listener)
+  let copiedAt = 0;                                             // this pane's last copy (Ctrl+C or Ctrl+Shift+C on a selection, copy on select): the Ctrl+C guard
   // A real key press: the tile is no longer fresh, and it is being typed into NOW. Every few seconds, not
   // just the first key: the sleep timer reads this, and a one-shot signal let a session with a half-typed
   // prompt look idle and be slept, text and all (Alex, 2026-09-28).
@@ -168,11 +169,20 @@ function createTerm(id) {
     // Claude session, and Ctrl+Shift+C opens Chrome DevTools"). The same in the desktop app, as Windows Terminal
     // does it. Not on a Mac, where Cmd+C copies and Ctrl+C is documented as always the interrupt. preventDefault:
     // the browser's own copy would otherwise run after the selection is cleared and put nothing on the clipboard.
+    // A CTRL+C JUST AFTER A COPY is not sent either (2026-12-03, through his Gemini session: a Gemini session in
+    // a PowerShell tile was ended by Ctrl+C pressed to copy. agy exits at its second Ctrl+C, and a second press "to be
+    // sure", or a press after the session's own redraw had cleared the selection, reached it). ONE press with nothing
+    // selected, within COPY_GUARD_MS of this pane's last copy, is dropped with a note in the pane; the next press is
+    // the interrupt as ever. A held key's repeats after a copy are dropped too (a held Ctrl+C would otherwise send
+    // 0x03 thirty times a second once the first repeat had used the guard up).
     if (!mac && ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey && k === 'c') {
       const s = term.hasSelection() ? term.getSelection() : '';
-      if (s) { ev.preventDefault(); deck.writeClipboard(s); term.clearSelection(); return false; }
+      if (s) { ev.preventDefault(); deck.writeClipboard(s); term.clearSelection(); copiedAt = Date.now(); return false; }
+      const guarded = !!copiedAt && (ev.repeat || Date.now() - copiedAt < COPY_GUARD_MS);
+      if (!ev.repeat) copiedAt = 0;
+      if (guarded) { ev.preventDefault(); if (!ev.repeat) deskCopiedNote(wrap, 'Ctrl+C not sent (you just copied): press it again to interrupt', 2500); return false; }
     }
-    if (ev.ctrlKey && ev.shiftKey && k === 'c') { const s = term.getSelection(); if (s) deck.writeClipboard(s); return false; }
+    if (ev.ctrlKey && ev.shiftKey && k === 'c') { const s = term.getSelection(); if (s) { deck.writeClipboard(s); copiedAt = Date.now(); } return false; }
     // macOS: Cmd+C copies the selection (Ctrl+C stays the interrupt), Cmd+V pastes; both bypass the
     // Edit-menu roles, which only reach ordinary text fields, not the terminal
     if (mac && ev.metaKey && !ev.shiftKey && !ev.altKey && !ev.ctrlKey && k === 'c') { const s = term.getSelection(); if (s) deck.writeClipboard(s); return false; }
@@ -260,7 +270,7 @@ function createTerm(id) {
   deskSelectByDrag(term);
   if (onDesk) deskPaste(id, wrap);
   if (onDesk) deskNoReplies(term, id);
-  if (onDesk) deskCopyOnSelect(term, wrap);
+  deskCopyOnSelect(term, wrap, () => onDesk || copyOnSelectKind(id), () => { copiedAt = Date.now(); });   // every pane on a desk; in the desktop app, not a Claude tile
   if (onDesk) deskTouchSelect(term, wrap);
   if (onDesk) deskClickThrough(id, term, wrap);
   const rec = { term, fit, wrap };
@@ -338,23 +348,31 @@ function deskPastePicture(id, file, wrap) {
 // copied the moment the mouse is released over it (a drag, a double or triple click, Shift+click), with a short
 // "Copied" in the pane. The selection stays on screen; Ctrl+C and the right click are unchanged. Per BROWSER, on by
 // default: localStorage 'deck.desk.copyOnSelect' = '0' turns it off (the palette's "Copy on select" toggles it).
-// The desktop app is untouched (select, then Ctrl+C or right-click, as before). Checked by test/desk/desk-test.js.
+// Checked by test/desk/desk-test.js.
+// THE DESKTOP APP TOO, for every tile that is not a Claude session: a PowerShell tile, a Gemini tile (the user,
+// 2026-12-03, through his Gemini session: "select-to-copy on desktop shell and gemini tiles"; copying took a Ctrl+C,
+// and a Ctrl+C too many ended a Gemini session; see the Ctrl+C guard in createTerm). A Claude tile is left as it
+// was: Claude Code's full-screen TUI selects and copies on release itself, and xterm makes no selection there
+// unless Shift is held. The same switch (this window's localStorage) and palette entry. test/copyguard-e2e.js.
+const COPY_GUARD_MS = 3000;   // a Ctrl+C with nothing selected this soon after a copy is not sent (once)
+function copyOnSelectKind(id) { const t = state.tiles.find(x => x.id === id); return !!t && t.kind !== 'claude'; }
 function deskCopyOnSelectOn() { try { return localStorage.getItem('deck.desk.copyOnSelect') !== '0'; } catch { return true; } }
 function setDeskCopyOnSelect(on) { try { localStorage.setItem('deck.desk.copyOnSelect', on ? '1' : '0'); } catch { /* this browser keeps nothing: on, as by default */ } }
-function deskCopyOnSelect(term, wrap) {
+function deskCopyOnSelect(term, wrap, wanted = () => true, onCopy = () => {}) {
   let down = false;
   wrap.addEventListener('mousedown', ev => { if (ev.button === 0) down = true; }, true);
   // on the window: a drag may end outside the pane
   window.addEventListener('mouseup', ev => {
     if (!down || ev.button !== 0) return;
     down = false;
-    if (!deskCopyOnSelectOn()) return;
+    if (!deskCopyOnSelectOn() || !wanted()) return;
     setTimeout(() => {                       // after xterm has finished the selection (a double click makes it on this same release)
       const s = term.hasSelection() ? term.getSelection() : '';
       if (!s) return;
       // the copy may go through a hidden textarea (a page that is not https has no navigator.clipboard): the
       // keyboard comes back to the terminal after it
       Promise.resolve(deck.writeClipboard(s)).finally(() => { try { term.focus(); } catch { /* gone */ } });
+      onCopy();
       deskCopiedNote(wrap);
     }, 0);
   }, true);
@@ -451,7 +469,7 @@ function deskClickThrough(id, term, wrap) {
     }, 0);
   }, true);
 }
-function deskCopiedNote(wrap, text = 'Copied') {
+function deskCopiedNote(wrap, text = 'Copied', ms = 900) {
   let n = wrap.querySelector(':scope > .desk-copied');
   if (!n) {
     n = document.createElement('div'); n.className = 'desk-copied';
@@ -460,7 +478,7 @@ function deskCopiedNote(wrap, text = 'Copied') {
     wrap.appendChild(n);
   }
   n.textContent = text; n.style.opacity = '1';
-  clearTimeout(n._t); n._t = setTimeout(() => { n.style.opacity = '0'; }, 900);
+  clearTimeout(n._t); n._t = setTimeout(() => { n.style.opacity = '0'; }, ms);
 }
 
 // In a remote desk a plain drag selects text even while the application has mouse tracking on (Claude Code's
@@ -567,6 +585,9 @@ function redrawTile(id) {
   }, 50);
 }
 deck.onRedraw(() => { if (state.active) redrawTile(state.active); });
+// the deck's own redraw of these sessions (main.js redrawTiles: once the restore after a restart is over, the user
+// 2026-12-02) - the same as clicking each pane's name
+if (deck.onRedrawTiles) deck.onRedrawTiles(ids => { for (const id of Array.isArray(ids) ? ids : []) if (terms.has(id)) redrawTile(id); });
 
 function applyFontSize(px) {
   for (const r of terms.values()) { if (r.term.options.fontSize !== px) r.term.options.fontSize = px; }

@@ -80,6 +80,8 @@ struct HostSeams {
   Http* http = nullptr; Credentials* credentials = nullptr;
   Notifier* notifier = nullptr; Lifecycle* lifecycle = nullptr;
   Log* log = nullptr;                       // optional: <state dir>/deck.log (seams.hpp Log)
+  Runner* runner = nullptr;                 // optional: Gemini's quota poll (core/deck/agy.hpp); none = the bars come from agy's status file only
+  Worker* worker = nullptr;                 // optional: a long transcript is read off the deck's thread; none = in place
 };
 
 class Host {

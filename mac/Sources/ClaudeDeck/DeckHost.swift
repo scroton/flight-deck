@@ -27,6 +27,7 @@ final class DeckHost {
     var servePort: Int32 = 0
     var allowClaude = false           // THE SWITCH: decided by AppDelegate.shippingAllowClaude (never on in a test run)
     var persistShells = false
+    var allowAccountEdit = false      // Settings -> Accounts may write the alias file: the real app on its own folder (AppDelegate.shippingOwnerSwitches)
     var asks = false
     var usagePolling = false          // the owner's to allow: nothing in the app turns it on
     var test = false                  // a test run: loopback ports 8811-8819 only, no network looked at, no login shell
@@ -58,6 +59,7 @@ final class DeckHost {
     let resources = Bundle.main.resourcePath ?? ""
     o.allow_claude = options.allowClaude ? 1 : 0
     o.persist_shells = options.persistShells ? 1 : 0
+    o.allow_account_edit = options.allowAccountEdit ? 1 : 0
     o.asks = options.asks ? 1 : 0
     o.usage_polling = options.usagePolling ? 1 : 0
     o.serve_port = options.servePort

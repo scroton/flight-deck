@@ -18,7 +18,7 @@
 // A panel that owns the keyboard is open: settings, the move menu, elsewhere/past, search, the palette.
 function panelOpen() {
   const open = id => { const el = document.getElementById(id); return el && !el.hidden; };
-  return open('settings') || open('moveall-menu') || open('pull-menu') || open('search-pane') || open('palette');
+  return open('settings') || open('moveall-menu') || open('sendmany-menu') || open('pull-menu') || open('search-pane') || open('palette');
 }
 // Does the deck's chrome hold the keyboard for this event? False when focus is in a control (a rename
 // box, the hold form, a button), inside a terminal, or a panel is open.

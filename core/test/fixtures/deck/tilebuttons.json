@@ -1,0 +1,1244 @@
+{
+  "defaults": {
+    "move": {
+      "on": true,
+      "label": ""
+    },
+    "refresh": {
+      "on": true,
+      "label": ""
+    },
+    "close": {
+      "on": true,
+      "label": ""
+    },
+    "sleep": {
+      "on": false,
+      "label": ""
+    },
+    "special": {
+      "on": false,
+      "label": ""
+    },
+    "wake": {
+      "on": true,
+      "label": ""
+    },
+    "resume": {
+      "on": true,
+      "label": ""
+    },
+    "bringHere": {
+      "on": true,
+      "label": ""
+    },
+    "restart": {
+      "on": true,
+      "label": ""
+    },
+    "reload": {
+      "on": true,
+      "label": ""
+    },
+    "browser": {
+      "on": true,
+      "label": ""
+    },
+    "retry": {
+      "on": true,
+      "label": ""
+    }
+  },
+  "cases": [
+    {
+      "in": null,
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": null,
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": [],
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": "x",
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {},
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "sleep": {
+          "on": true
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "move": {
+          "label": "  go to  "
+        },
+        "nope": {
+          "on": false
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": "go to"
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "close": {
+          "on": "no",
+          "label": 7
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "refresh": {
+          "label": "re\u0007fresh\nnow"
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": "refreshnow"
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "refresh": {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "wake": {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxx😀"
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "wake": {
+          "label": "xxxxxxxxxxxxxxxxxxxxxx😀"
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": "xxxxxxxxxxxxxxxxxxxxxx😀"
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "resume": {
+          "label": "  spaced 　"
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": "spaced"
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "special": {
+          "on": true,
+          "label": "later"
+        },
+        "sleep": {
+          "on": false
+        }
+      },
+      "base": null,
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": true,
+          "label": "later"
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "restart": []
+      },
+      "base": {
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "move": {
+          "on": false,
+          "label": "go"
+        }
+      },
+      "out": {
+        "move": {
+          "on": false,
+          "label": "go"
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "refresh": {
+          "on": false
+        }
+      },
+      "base": {
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "move": {
+          "on": false,
+          "label": "go"
+        }
+      },
+      "out": {
+        "move": {
+          "on": false,
+          "label": "go"
+        },
+        "refresh": {
+          "on": false,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "sleep": {
+          "label": ""
+        }
+      },
+      "base": {
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "move": {
+          "on": false,
+          "label": "go"
+        }
+      },
+      "out": {
+        "move": {
+          "on": false,
+          "label": "go"
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "sleep": {
+          "label": null
+        }
+      },
+      "base": {
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "move": {
+          "on": false,
+          "label": "go"
+        }
+      },
+      "out": {
+        "move": {
+          "on": false,
+          "label": "go"
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": null,
+      "base": {
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "move": {
+          "on": false,
+          "label": "go"
+        }
+      },
+      "out": {
+        "move": {
+          "on": false,
+          "label": "go"
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": true,
+          "label": "zz"
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    },
+    {
+      "in": {
+        "retry": {
+          "on": true
+        }
+      },
+      "base": {
+        "retry": [],
+        "close": "x"
+      },
+      "out": {
+        "move": {
+          "on": true,
+          "label": ""
+        },
+        "refresh": {
+          "on": true,
+          "label": ""
+        },
+        "close": {
+          "on": true,
+          "label": ""
+        },
+        "sleep": {
+          "on": false,
+          "label": ""
+        },
+        "special": {
+          "on": false,
+          "label": ""
+        },
+        "wake": {
+          "on": true,
+          "label": ""
+        },
+        "resume": {
+          "on": true,
+          "label": ""
+        },
+        "bringHere": {
+          "on": true,
+          "label": ""
+        },
+        "restart": {
+          "on": true,
+          "label": ""
+        },
+        "reload": {
+          "on": true,
+          "label": ""
+        },
+        "browser": {
+          "on": true,
+          "label": ""
+        },
+        "retry": {
+          "on": true,
+          "label": ""
+        }
+      }
+    }
+  ]
+}

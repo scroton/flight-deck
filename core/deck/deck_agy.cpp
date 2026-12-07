@@ -1,0 +1,215 @@
+// core/deck/deck_agy.cpp — Gemini (agy) tiles on Deck::Impl: main.js agyFiles / agyClaimTick / agyTileTick / agyWatch /
+// agyLive / syncAgyUsage / agyRecheck / agyOn, and lib/agyusage.js's poller (AgyUsage) on the Runner seam. The rules
+// themselves (claims, transcript, status file, permission prompt, `agy usage --json`) are core/deck/agy.cpp.
+//
+// Everything here runs only while an agy tile exists: no agy tile = no list, no poller, no process. A deck that found no
+// agy (agyExePath "") never calls any of it (deck.cpp collectMeta), and offers nothing.
+#include "deck_impl.hpp"
+#include "platform.hpp"
+
+namespace deck { namespace core {
+
+using D = Deck::Impl;
+
+// installed here, switched on in Settings, and this deck may start sessions at all (a --no-claude deck never starts agy:
+// its tests run without it, and its meta offers no button)
+bool D::agyOn() const { return !agyExePath.empty() && opt.allowClaude && js::get(agy::settingsOf(js::get(settings, "agy")), "enabled") == json(true); }
+
+// Settings opened: look for agy again, so installing (or removing) it shows without a restart. One stat.
+bool D::agyRecheck() {
+  const std::string found = platform::agyExe(*sm.env, *sm.files, sm.env->get("CLAUDE_DECK_AGY"));
+  if (found != agyExePath) {
+    agyExePath = found;
+    if (agyPoll.made) { if (agyPoll.timer) clearTimer(agyPoll.timer); agyPoll = AgyPoll(); agyPoll.gen++; }
+    logEvent("agy", found.empty() ? std::string("agy is gone: no Gemini tiles") : "found " + found);
+    syncAgyUsage(); pushMetaSoon();
+  }
+  return !agyExePath.empty();
+}
+
+// a Gemini account's conversations folder: name -> born, so each file is stat'ed once (agy.hpp accountDirs)
+agy::FileTimes D::agyFiles(const json& acct) {
+  const std::string dir = agy::accountDirs(acct, *sm.env, home).conversations;
+  agy::FileTimes& known = agyKnown[dir];
+  const agy::FileTimes files = agy::listConversations(dir, known, *sm.files);
+  for (const auto& kv : files) known[kv.first] = kv.second;
+  return files;
+}
+agy::Dirs D::agyDirsOf(const Tile& t) { return agy::accountDirs(agy::accountOf(js::get(settings, "agy"), t.agyAccount), *sm.env, home); }
+// A Gemini tile's turn for what acts on an idle session - special prompts, auditors (main.js agyTurn). `fresh` reads its
+// status file again first (a check a few seconds after typing must not see the last tick's).
+std::string D::agyTurn(Tile& t, bool fresh) {
+  if (fresh && t.pty) t.agyStatus = agy::readStatus(agy::statusFileFor(agyDirsOf(t).status, t.s.id, t.agyConversation), t.agyStatus, *sm.files);
+  return agy::turnOf(!!t.pty, t.agyWaiting, agyLive(t));
+}
+bool D::agyAtPrompt(Tile& t) { return agyTurn(t, false) == "idle" && agy::promptVisible(t.replay.all()); }
+
+// A tile holds the first conversation file that appears around its first Enter and that no other tile holds (one list a
+// meta tick, and only while an agy tile that was prompted holds none yet). Where agy's statusLine bridge runs (its folder
+// exists), the status file that names the tile is the claim, and the only one.
+void D::agyClaimTick() {
+  const double at = now();
+  if (agyUnsaved && !restoring(at)) { agyUnsaved = false; saveState(); }
+  std::vector<Tile*> waiting;
+  for (auto& t : tiles) if (t->s.kind == "agy" && t->pty && t->agyConversation.empty() && (t->agySubmitAt != 0 || t->agyRc)) waiting.push_back(t.get());
+  if (waiting.empty()) return;
+  // at most every 2 s (a tile with remote control waits from its start, prompted or not)
+  bool due = false; for (Tile* t : waiting) if (at - t->agyScanAt >= agy::SCAN_MS) due = true;
+  if (!due) return;
+  for (Tile* t : waiting) t->agyScanAt = at;
+  // one Gemini account (agy install) at a time: a tile claims only from its own install's folders
+  std::map<std::string, std::vector<Tile*>> byAccount;
+  for (auto& t : tiles) if (t->s.kind == "agy") byAccount[t->agyAccount.empty() ? std::string(agy::DEFAULT_ACCOUNT) : t->agyAccount].push_back(t.get());
+  bool claimed = false;
+  for (const auto& kv : byAccount) {
+    bool any = false; for (Tile* t : kv.second) if (std::find(waiting.begin(), waiting.end(), t) != waiting.end()) any = true;
+    if (any && agyClaimIn(agy::accountOf(js::get(settings, "agy"), kv.first), kv.second)) claimed = true;
+  }
+  if (claimed) { if (restoring(at)) agyUnsaved = true; else saveState(); }
+}
+// the claim among one Gemini account's tiles, from its install's folders
+bool D::agyClaimIn(const json& acct, const std::vector<Tile*>& list) {
+  std::vector<agy::ClaimTile> views;
+  for (Tile* t : list) {
+    agy::ClaimTile v; v.id = t->s.id; v.conversationId = t->agyConversation; v.startedAt = t->s.startedAt;
+    v.hasSeen = t->agyHasSeen; v.seen = t->agySeen; v.submitAt = t->agySubmitAt; v.rc = t->agyRc;
+    views.push_back(v);
+  }
+  const agy::Dirs dirs = agy::accountDirs(acct, *sm.env, home);
+  const bool bridge = sm.files->isDir(dirs.status);
+  bool claimed = false;
+  for (const agy::Claim& c : bridge ? agy::claimByStatus(dirs.status, views, *sm.files) : agy::claimConversations(views, agyFiles(acct))) {
+    Tile* t = tileById(c.id);
+    if (!t || !t->agyConversation.empty()) continue;
+    t->agyConversation = c.conversationId; claimed = true;
+    logEvent("agy", "tile " + id8(t->s.id) + " holds conversation " + c.conversationId);
+  }
+  return claimed;
+}
+
+// A Gemini tile's title and last message, from its conversation's transcript, and its turn, effort, context and quota
+// from agy's statusLine: a stat or two a tick per running agy tile; a file is read only when it changed. A tile whose
+// agy has exited keeps its title and message and has no status.
+void D::agyTileTick() {
+  for (auto& tp : tiles) {
+    Tile& t = *tp;
+    if (t.s.kind != "agy") continue;
+    const agy::Dirs dirs = agyDirsOf(t);   // its Gemini account's folders
+    const std::string& dir = dirs.status;
+    const std::string& convDir = dirs.conversations;
+    if (t.pty) t.agyStatus = agy::readStatus(agy::statusFileFor(dir, t.s.id, t.agyConversation), t.agyStatus, *sm.files);
+    if (t.agyWaiting && t.agyStatus && t.agyStatus->at > t.agyWaitSince && t.agyStatus->agentState && !t.agyStatus->agentState->empty() && *t.agyStatus->agentState != "tool_use") t.agyWaiting = false;
+    if (t.agyConversation.empty() || (!t.pty && t.agyHasView)) continue;
+    t.agyView = agy::transcriptView(agy::transcriptPath(convDir, t.agyConversation), t.agyHasView ? &t.agyView : nullptr, *sm.files);
+    t.agyHasView = true;
+  }
+}
+
+// agy's permission prompt in a Gemini tile's output: the tile waits for its person until a key is typed into it
+// (writeTile) or agy's statusLine moves past the tool (an answer from the phone; agyTileTick)
+void D::agyWatch(Tile& t, const std::string& d) {
+  const double at = now();
+  if (at < t.agyQuietUntil) { t.agyTail.clear(); return; }
+  const agy::Watch r = agy::watchPermission(t.agyTail, d);
+  t.agyTail = r.tail;
+  if (r.waiting && !t.agyWaiting) { t.agyWaiting = true; t.agyWaitSince = at; pushMetaSoon(); }
+}
+
+// the status this tile's running agy wrote (one written before this process started is the last one's: none)
+const agy::Status* D::agyLive(const Tile& t) const {
+  return (t.pty && t.agyStatus && t.agyStatus->at >= t.s.startedAt - 1000) ? &*t.agyStatus : nullptr;
+}
+
+// A Gemini tile to another Gemini account (main.js moveAgyTile): its agy stops gently, its conversation is copied into the
+// other install's folders (what was there set aside) and resumed there. Built, not run against a real second install
+// (2026-12-03: "build it how we think it would work ... and then leave it in untested").
+void D::moveAgyTile(Tile& tile, const std::string& targetId, std::function<void()> ok, std::function<void(const std::string&)> err) {
+  const json set = js::get(settings, "agy");
+  bool known = targetId == agy::DEFAULT_ACCOUNT;
+  const json st = agy::settingsOf(set);                // kept: a range-for over a temporary's member would dangle
+  for (const json& a : st["accounts"]) if (a["id"] == targetId) known = true;
+  if (!known) throw std::runtime_error("unknown Gemini account: " + targetId);
+  const json from = agy::accountOf(set, tile.agyAccount), to = agy::accountOf(set, targetId);
+  if (from["id"] == to["id"]) throw std::runtime_error("the conversation is already in that Gemini account");
+  if (js::str(to["exe"]).empty() && agyExePath.empty()) throw std::runtime_error("no agy for the Gemini account " + js::str(to["label"]));
+  const std::string id = tile.s.id;
+  killPty(tile, [this, id, from, to, ok, err] {
+    Tile* t = tileById(id);
+    if (!t) { ok(); return; }
+    std::string note = "no conversation yet: starts afresh there";
+    if (!t->agyConversation.empty()) {
+      try {
+        const json r = agy::copyConversation(agy::accountDirs(from, *sm.env, home).conversations, agy::accountDirs(to, *sm.env, home).conversations, t->agyConversation, now(), *sm.files);
+        note = "copied"; for (const json& n : r["copied"]) note += " " + js::str(n);
+        if (!r["setAside"].empty()) note += "; the copy already there set aside";
+      } catch (const std::exception& e) {   // nothing copied: the tile resumes where it was
+        SpawnSpec back; back.kind = "agy"; back.cwd = t->s.cwd;
+        try { spawnTile(back, t); } catch (...) { /* the error below says what happened */ }
+        pushMeta();
+        err(std::string("could not copy the conversation (") + e.what() + "); it is back on " + js::str(from["label"]));
+        return;
+      }
+    }
+    logEvent("move", "gemini " + id8(id) + " " + js::str(from["id"]) + " -> " + js::str(to["id"]) + ": " + note);
+    t->tail.reset();
+    resetTile(id);
+    SpawnSpec sp; sp.kind = "agy"; sp.cwd = t->s.cwd; sp.agyAccount = to["id"] == agy::DEFAULT_ACCOUNT ? std::string() : js::str(to["id"]);
+    try { spawnTile(sp, t); pushMeta(); ok(); } catch (const std::exception& e) { err(e.what()); }
+  });
+}
+
+// ---------------------------------------------------------------- agy's quota (lib/agyusage.js AgyUsage)
+// polled while an agy tile runs, stopped when none does: `agy usage --json` every 5 min through the Runner seam (hidden,
+// no console window: the host's job). A host without a Runner polls nothing: the bars come from the status file only.
+void D::syncAgyUsage() {
+  bool want = !agyExePath.empty();
+  if (want) { want = false; for (auto& t : tiles) if (t->s.kind == "agy" && t->pty) want = true; }
+  if (want) {
+    if (!agyPoll.made) {
+      const uint64_t gen = agyPoll.gen;
+      agyPoll = AgyPoll(); agyPoll.gen = gen; agyPoll.made = true;
+      const json a = agy::settingsOf(js::get(settings, "agy"));
+      agyPoll.exe = agyExePath;
+      agyPoll.cwd = agy::startFolder(a, home, *sm.files);
+      agyPoll.env = agy::stripEnv(baseEnv(sm.env->environment()), a["stripEnv"], sm.env->os() == "win32");
+    }
+    if (!agyPoll.running) {
+      agyPoll.running = true;
+      agyPoll.timer = setTimer(agy::USAGE_EVERY_MS, [this] { agyPollNow(); }, agy::USAGE_EVERY_MS);
+      agyPollNow();
+    }
+  } else if (agyPoll.made && agyPoll.running) {
+    if (agyPoll.timer) clearTimer(agyPoll.timer);
+    agyPoll.timer = 0; agyPoll.running = false;
+  }
+}
+void D::agyPollNow() {
+  if (agyPoll.inFlight || agyPoll.exe.empty() || !sm.runner) return;
+  agyPoll.inFlight = true;
+  RunSpec rs;
+  rs.file = agyPoll.exe; rs.args = { "usage", "--json" }; rs.env = agyPoll.env; rs.cwd = sm.env->resolvePath(agyPoll.cwd);
+  rs.timeoutMs = agy::USAGE_TIMEOUT_MS; rs.maxOut = 1 << 20;
+  const std::shared_ptr<bool> alive = agyAlive;
+  const uint64_t gen = agyPoll.gen;
+  sm.runner->run(rs, [this, alive, gen](const RunResult& r) {
+    if (!*alive || down || gen != agyPoll.gen || !agyPoll.made) return;   // the deck went, or the poller was remade
+    agyPoll.inFlight = false;
+    const json v = r.ok ? agy::parseUsage(r.out) : json();
+    if (!v.is_null()) { agyPoll.last = v; agyPoll.at = now(); agyPoll.error.clear(); }
+    else {
+      std::string e = r.ok ? std::string("no usage in its answer") : (r.error.empty() ? "exit code " + std::to_string(r.code) : r.error);
+      const size_t nl = e.find('\n'); if (nl != std::string::npos) e = e.substr(0, nl);
+      agyPoll.error = e.empty() ? std::string("no usage in its answer") : e;
+    }
+    pushMetaSoon();
+  });
+}
+// AgyUsage.view(): { ...last, at } once read, { error } after a failed read with none before, else null
+json D::agyUsageView() const {
+  if (!agyPoll.made) return json();
+  if (!agyPoll.last.is_null()) { json v = agyPoll.last; v["at"] = numJ(agyPoll.at); return v; }
+  if (!agyPoll.error.empty()) return { { "error", agyPoll.error } };
+  return json();
+}
+
+}}  // namespace deck::core

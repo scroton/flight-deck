@@ -24,6 +24,9 @@ const { TranscriptTail, cronOnceAt } = require(path.join(ROOT, 'lib', 'transcrip
 const { readLive } = require(path.join(ROOT, 'lib', 'sessions.js'));
 const hibernate = require(path.join(ROOT, 'lib', 'hibernate.js'));
 const QR = require(path.join(ROOT, 'lib', 'quietrestart.js'));
+const Agy = require(path.join(ROOT, 'lib', 'agy.js'));
+const TileButtons = require(path.join(ROOT, 'lib', 'tilebuttons.js'));   // DEFAULT_SETTINGS holds TileButtons.defaults()
+const Providers = require(path.join(ROOT, 'lib', 'providers.js'));       // envFor is the registry's rule (the account's folder), then the provider's strip list (none here)
 
 function write(name, data) {
   const f = path.join(FX, name + '.json');
@@ -353,6 +356,8 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
   run('defaults', [{ id: 'a', files: { '1.json': J({ pid: dead, sessionId: 's-2' }), '2.json': J({ pid: alive, sessionId: 's-3', updatedAt: 5, status: '', waitingFor: 'permission prompt' }) } }], 'status idle, time 0, the rest null');
   run('not records', [{ id: 'a', files: { 'a.json': 'not json', 'b.json': J({ pid: alive }), 'c.json': J({ sessionId: 's-x' }), 'd.json': J({ pid: 0, sessionId: 's-0' }), 'e.txt': J({ pid: alive, sessionId: 's-txt' }), 'f.json': 'null', 'g.json': '[1]', 'h.json': '"s"', 'i.json': '', 'j.json': '\ufeff' + J({ pid: alive, sessionId: 's-bom' }), 'k.json': J({ pid: alive, sessionId: 's-ok', status: 'waiting', waitingFor: 'permission prompt' }) } },
     { id: 'nofolder' }]);
+  run('shell is idle', [{ id: 'a', files: { '1.json': J({ pid: alive, sessionId: 's-sh', status: 'shell', statusUpdatedAt: 1796654678739, kind: 'interactive', version: '2.1.337' }), '2.json': J({ pid: alive, sessionId: 's-busy', status: 'busy', statusUpdatedAt: 5 }) } }],
+    'Claude Code 2.1.337: the turn over, a background shell of its own still running - idle, as earlier versions said');
   run('live beats dead', [{ id: 'a', files: { '1.json': J({ pid: dead, sessionId: 's', status: 'busy', statusUpdatedAt: 900 }), '2.json': J({ pid: alive, sessionId: 's', status: 'idle', statusUpdatedAt: 100 }) } }]);
   run('live is not replaced by a newer dead one', [{ id: 'a', files: { '1.json': J({ pid: alive, sessionId: 's', status: 'idle', statusUpdatedAt: 100 }), '2.json': J({ pid: dead, sessionId: 's', status: 'busy', statusUpdatedAt: 900 }) } }]);
   run('newer wins between two dead, across accounts', [{ id: 'a', files: { '1.json': J({ pid: dead, sessionId: 's', status: 'idle', statusUpdatedAt: 100 }) } }, { id: 'b', files: { '9.json': J({ pid: dead, sessionId: 's', status: 'waiting', statusUpdatedAt: 200, name: 'from b' }) } }]);
@@ -389,6 +394,10 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
     isResumable: t => !!t._resumable, restoring: () => box._restoring, _restoring: false,
     maybeNotify: (t, status, turnMs) => notes.push({ id: t.id, status, turnMs }), saveState: () => {},
     cloudSpec: () => { throw new Error('cloud'); },
+    // Gemini (agy) tiles (lib/agy.js): DEFAULT_SETTINGS holds Agy.DEFAULTS; no agy on the fixture machine (AGY_EXE
+    // null: collectMeta sends no agy keys, a kind 'agy' is refused). The deck's agy side is core/test/deck's "agy".
+    Agy, AGY_EXE: null, agyLive: () => null, agyOn: () => false, agyUsage: null,
+    TileButtons, Providers,
   };
   vm.runInNewContext(src, box);
   const A = box.api;
@@ -408,8 +417,8 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
   ].map(c => { box.process.env = { ...c.parent }; const out = c.acct ? A.envFor(c.acct) : A.baseEnv(); return { ...c, out }; });
   box.process.env = {};
   const specCases = [{ kind: 'shell' }, { kind: 'shell', cwd: 'D:\\x', account: 'a', browser: true }, { kind: 'claude', account: 'claudev' }, { account: 'claudev', sessionId: 's-1', cwd: 'C:\\p', browser: false },
-    { kind: 'claude', account: 'a', browser: null }, { kind: 'claude', account: 'a', browser: 'yes' }, { kind: 'weird', account: 'a' }, null]
-    .map(s => ({ in: s, out: JSON.parse(JSON.stringify(A.newTileSpec(s))), hasBrowser: 'browser' in A.newTileSpec(s) }));
+    { kind: 'claude', account: 'a', browser: null }, { kind: 'claude', account: 'a', browser: 'yes' }, { kind: 'weird', account: 'a' }, { kind: 'agy' }, null]
+    .map(s => { try { const o = A.newTileSpec(s); return { in: s, out: JSON.parse(JSON.stringify(o)), hasBrowser: 'browser' in o }; } catch (e) { return { in: s, error: e.message }; } });   // an unknown kind, an absent agy: refused
 
   // ---- collectMeta
   const T0 = Date.UTC(2026, 9, 12, 9, 0, 0);

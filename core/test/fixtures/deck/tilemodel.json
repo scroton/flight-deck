@@ -1062,6 +1062,112 @@
     ],
     "drop": []
    }
+  },
+  {
+   "pending": [
+    "g"
+   ],
+   "views": [
+    {
+     "id": "g",
+     "kind": "agy",
+     "asleep": false,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [
+     "g"
+    ],
+    "drop": []
+   }
+  },
+  {
+   "pending": [
+    "g"
+   ],
+   "views": [
+    {
+     "id": "g",
+     "kind": "agy",
+     "asleep": false,
+     "running": true,
+     "ready": false,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [],
+    "drop": []
+   }
+  },
+  {
+   "pending": [
+    "g"
+   ],
+   "views": [
+    {
+     "id": "g",
+     "kind": "agy",
+     "asleep": false,
+     "running": false,
+     "ready": false,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [
+     "g"
+    ],
+    "drop": []
+   }
+  },
+  {
+   "pending": [
+    "g",
+    "c"
+   ],
+   "views": [
+    {
+     "id": "g",
+     "kind": "agy",
+     "asleep": true,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    },
+    {
+     "id": "c",
+     "kind": "cloud",
+     "asleep": false,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [],
+    "drop": [
+     "g",
+     "c"
+    ]
+   }
   }
  ],
  "requests": [

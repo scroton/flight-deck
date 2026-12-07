@@ -65,6 +65,8 @@ struct State {
   std::string hover;                    // tile id under the mouse
   std::string hoverPart;                // the Hit.kind under the mouse (buttons light up)
   std::string hoverArg;                 // its Hit.arg (which button of a row)
+  std::string pickFrom;                 // connect-picking (30-tiles.js connectPick): the tile it started from ('' = not picking)
+  std::set<std::string> pickOk;         // ...and the tiles a click may connect it with (lit); every other tile is dimmed
   std::string pressed;                  // Hit.kind+id held down
   bool sidebarOpen = true;
   float sidebarWidth = 300;             // css: #sidebar width (dragged with the resizer)
@@ -156,7 +158,8 @@ void drawHoldPop(Gfx& g, const json& meta, const State& st, HoldForm& f, float v
 
 // ---- overlays: small things drawn over the window, each a model the app fills and a painter in sidebar.cpp
 // 35-groups.js showCtxMenu / promptInline (css .ctx-menu)
-// sub: a submenu (35-groups.js `sub`): Right, Enter or a click opens it in the menu's place; Left goes back
+// sub: a submenu (35-groups.js `sub`): hovering its row a moment, a click, Right or Enter opens it as a panel beside the row,
+// the menu it came from STAYS (2026-12-07); Left closes the deepest panel
 struct MenuItem { std::wstring label; bool sep = false, checked = false, dim = false; std::function<void()> run; std::vector<MenuItem> sub;
   std::string icon; bool iconOff = false; Rgba iconColor;   // a sidebar tool icon before the label (the "..." menu); its colour
 };
@@ -165,9 +168,14 @@ struct CtxMenu {
   float x = 0, y = 0;                   // where it was asked for (the click), before clamping to the window
   std::vector<MenuItem> items;
   int hover = -1;                       // the lit row: under the pointer, or walked to with the arrows
-  struct Level { float x = 0, y = 0; std::vector<MenuItem> items; int hover = -1; };
-  std::vector<Level> parents;           // the menus a submenu came from (Left goes back to the last)
+  int hover2 = -1;                      // a second lit row (a parent panel: the open row AND the row under the pointer)
+  float anchorL = -1;                   // the left edge of the panel this one opened from (no room on the right: it opens to the left of it)
+  // a parent panel, still on screen: where it was asked, its rows, the row whose submenu is open (hover), the row under the pointer (hot);
+  // box and rows are what the painter drew last
+  struct Level { float x = 0, y = 0; std::vector<MenuItem> items; int hover = -1, hot = -1; RectF box; std::vector<RectF> rows; };
+  std::vector<Level> parents;           // the menus a submenu came from, shallowest first (Left closes the deepest panel, going back to the last)
   EditBox input; std::function<void(const std::wstring&)> onDone;
+  bool allowEmpty = false;              // the prompt's Enter on an empty box still answers (35-groups.js promptInline opts.allowEmpty)
   std::string owner;                    // 'groups' = the groups button's menu (the button closes its own menu)
   RectF box; std::vector<RectF> rows;   // filled by the painter (rows[i] is empty for a separator)
   int itemAt(float px, float py) const { for (size_t i = 0; i < rows.size(); i++) if (rows[i].w > 0 && rows[i].has(px, py)) return (int)i; return -1; }
@@ -241,8 +249,28 @@ struct MoveAll {
 };
 void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const RectF& sidebarArea);
 
+// 61-sendmany.js (css #sendmany-menu, the move-all panel's look): send one thing to several sessions. The app fills
+// rows / accts / the labels (smRebuild) before each paint; the painter only draws them.
+struct SendManyRow { std::string id; std::wstring name, why; bool on = false; };   // why: the reason this tile cannot take the action ('' = it can)
+struct SendMany {
+  bool open = false, asking = false, busy = false;
+  std::string action = "compact"; std::map<std::string, std::string> sub;   // the chosen action; per action its sub-choice
+  std::set<std::string> want;                       // ticked tile ids (a wish: a tile that cannot act shows unticked)
+  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label)
+  std::wstring actionLabel, subLabel, sendLabel, status, question; bool hasSub = true, canSend = false;
+  std::map<std::string, std::wstring> refused;      // tile id -> why it refused, after a send
+  EditBox text;                                     // "A prompt of my own"
+  bool typed = false;                               // its checkbox "Don't wait for the turn to end": queue it as kind `typed`
+  float pickScroll = 0;
+  RectF box; std::vector<OZone> zones;
+};
+void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const RectF& sidebarArea);
+
 // 50-settings.js (index.html #settings): what the panel's controls hold, keyed by the page's element ids
-struct SettingsAcct { EditBox kw, dir, label; std::string id, email, key; };
+// One row of Settings > Accounts, for an account of ANY provider (core/deck/providers.hpp accountRows): kw is its
+// command (a Claude account's keywords; a Gemini account's own agy), dir its folder (config folder; home folder).
+// fixed: a provider's built-in account (Gemini's: the agy the deck found) - its label only, and no remove.
+struct SettingsAcct { EditBox kw, dir, label; std::string id, email, key; std::string provider = "claude"; bool fixed = false; };
 struct Settings {
   bool open = false; float scroll = 0, contentH = 0;
   bool newDriver = false;                        // the deck speaks the claim's words (newDriverWords): set-driver lists the four. Set BEFORE settingsFill
@@ -250,9 +278,12 @@ struct Settings {
   std::map<std::string, std::string> selects;    // set-effort … -> the option's value
   std::map<std::string, EditBox> edits;          // set-font …, b-name:<bar>, set-phone-url, set-phone-pages
   std::map<std::string, std::string> colors;     // <bar>:from / <bar>:to -> #rrggbb
+  std::map<std::string, bool> folds;             // a <details> open (set-tb: Tiles -> Tile buttons). Not cleared by settingsFill: the page's element keeps its state between opens
   std::vector<std::unique_ptr<SettingsAcct>> accts;
   std::vector<std::string> fontNames; std::string fontSource = "select";   // 20-terminals.js setupFontControls
   std::vector<std::string> fontHistory;          // fonts used before on this machine (localStorage deck.fonthistory). Set BEFORE settingsFill
+  bool providersSent = false;                    // getSettings sent `providers`: Settings > Providers shows (a deck of an earlier build sends none)
+  bool agyFound = false;                         // getSettings agyFound: the Gemini (agy) section exists only while agy is installed (50-settings.js paintAgySettings)
   bool bundledFonts = true;                      // the bundled fonts' files were found (Gfx::loadFontFolder): the hint under the control says so when not
   std::wstring status, phoneState;
   std::wstring phoneAssets;                      // phoneStatus.assets === 'missing' (the native deck's own field): the pages the server serves were not found
@@ -289,6 +320,7 @@ bool parseTimeMs(const json& v, double& ms);                // an ISO time or a 
 //   "tile-pin"    its pin (id)                        "tile-acct"   its account chip (id)
 //   "group"       a group header (id = group name)    "asks"        the asks tile
 //   "new-tile"    the New terminal tile               "new-acct"    an account button on it (id = account id)
+//   "new-agy"     a Gemini (agy) square (meta allAccounts; id = "agy" for the install the deck found, else the Gemini account's id)
 //   "elsewhere" "past"                                the two links on the New terminal tile
 //   "tool"        a button of #sb-tools (id = the element id: collapse, search-btn, groups-btn, msgs-btn,
 //                 bars-btn, moveall-btn, drive-btn, restart-btn, settings-btn)

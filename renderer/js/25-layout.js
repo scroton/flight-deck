@@ -58,7 +58,7 @@ function paintWindowTitle() {
   if (fills && !Layout.isEmpty(state.layout)) { const r = Layout.rect(Layout.occupancy(state.layout, vis[0], GRID()), GRID()); fills = !!r && r.w === 1 && r.h === 1; }
   const t = fills && state.tiles.find(x => x.id === vis[0]);
   const n = state.tiles.filter(x => !x.exited).length;
-  const name = (state.edition && state.edition.name) || 'Claude Deck';   // a public native build names itself in meta.edition (70-meta.js)
+  const name = (state.edition && state.edition.name) || 'Flight Deck';   // a public native build names itself in meta.edition (70-meta.js)
   const want = t ? tileTitle(t) : (state.windowIndex ? name + ' · auxiliary [' : name + ' [') + n + ']';
   if (document.title !== want) document.title = want;
 }

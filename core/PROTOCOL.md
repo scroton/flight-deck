@@ -43,7 +43,7 @@ The window messages are accepted only after `call deskInit` (below) registered t
 | `reset` | `id` | clear the tile's screen (a wake, a refresh, a move) |
 | `ok` | `rid`, `result` | reply to a `call` |
 | `err` | `rid`, `error` | a `call` failed (`error` is the message) |
-| `event` | `name`, `payload` | **window:** a channel the main process pushes to one window or all — the names are preload.js's: `layout:evict` (`[ids]` this window lost to another — under the remote-desk rule never sent to a remote desk by the deck's own windows, and a desk's `layout` evicts nothing there), `layout:leaving` (`{ id, on }`), `grid:changed` (`{ rows, cols }`; every layout was cleared), `tiles:activate` (`id`, a clicked toast), `screen:probe` (`{ id, req }`, answered by `call screenProbeReply`; defined, but main's `probeTrust` is not called today) |
+| `event` | `name`, `payload` | **window:** a channel the main process pushes to one window or all — the names are preload.js's: `layout:evict` (`[ids]` this window lost to another — under the remote-desk rule never sent to a remote desk by the deck's own windows, and a desk's `layout` evicts nothing there), `layout:leaving` (`{ id, on }`), `grid:changed` (`{ rows, cols }`; every layout was cleared), `tiles:activate` (`id`, a clicked toast), `view:redraw-tiles` (`[ids]`: redraw these panes as a click on each pane's name does - sent to every window and remote desk once the restore after a start is over, 2026-12-02), `screen:probe` (`{ id, req }`, answered by `call screenProbeReply`; defined, but main's `probeTrust` is not called today) |
 
 **Heartbeat (2026-11-18).** The server sends a WebSocket ping to every client every 15 s and terminates one that
 left two in a row unanswered. A client must answer pings with pongs (browsers and WinHTTP do it themselves) or
@@ -259,6 +259,20 @@ the browser's own, no wire.
 | `onData` `onExit` `onReset` `onMeta` | messages `data` `exit` `reset` `meta` | |
 | `onLayoutEvict` `onLeaving` `onGridChanged` `onActivate` `onScreenProbe` | `event` by name | |
 | `onTileStep` `onRedraw` `onPalette` `onSidebarToggle` `onSettingsToggle` | local (the key handler) | |
+
+**Gemini (agy) tiles (2026-12-03, main.js / lib/agy.js; the core's `deck_agy.cpp`).** `newTile({ kind: 'agy', cwd? })`
+starts one; it is refused with "Gemini (agy) is not installed on this machine", "Gemini (agy) tiles are switched off in
+Settings", (a native local deck) "starting sessions is switched off in the native local deck (allowClaude)"; any other
+unknown kind with "unknown tile kind: X". `getSettings()` answers `agyFound` (looked for again on each call) and
+`settings.agy` `{ enabled, label, remoteControl, cwd, stripEnv }`; `saveSettings({ agy })` takes the same (stripEnv as
+a list or a string split on spaces and commas; the label cut to 8). **meta**, only while agy is found (absent = no key
+at all): `agyFound: true`, `agyOption` (found, switched on, and the deck may start sessions: the gm square and the
+palette entry), `agyLabel` (the square's words, "gm"), `agyUsage` (agy's quota from the `agy usage --json` poll:
+`null` until read, `{ error }` when it failed; polled every 5 minutes while a Gemini tile runs). **meta.tiles[]** of
+kind `agy`: `status` 'shell' while it runs (never sleeps, takes no held prompt), `conversationId` (null until claimed),
+`agyState` ('busy' / 'idle' / 'waiting' or null: its statusLine, else the permission watcher), `agyModel`, `agyUsage`
+(the status file's quota, the same shape, or null), and `title` / `lastText` / `effort` / `contextPct` from agy's
+transcript and status file.
 
 Phone-only calls, also in the table main keeps (`PHONE_ACTIONS`): `transcript(id, opts)` (the text view's
 reader) and `POST /upload` (a file for the session; HTTP, not the socket).

@@ -79,8 +79,20 @@ if (-not (Test-Path $stub)) {
 }
 
 Write-Host 'link'
-& $gpp @opt -municode -mwindows -static -static-libgcc -static-libstdc++ ('-B' + ($noDefault -replace '\\', '/') + '/') @objects $res -o $out `
+# The exe that ships is stripped. The same link WITH its symbols is kept beside it as <exe>.sym.exe (never shipped;
+# kept with each release): the stall logger writes the main thread's stack as ClaudeDeckNative+0x..., and
+# windows/tools/stall-symbols.ps1 names those from the sym.exe. Stripping moves no code: the offsets are the same.
+$strip = Join-Path $bin 'strip.exe'
+$keepSyms = (-not $Debug) -and (Test-Path $strip)
+$sym = $out -replace '\.exe$', '.sym.exe'
+$linkOpt = @(if ($keepSyms) { $opt | Where-Object { $_ -ne '-s' } } else { $opt })   # (an array even with one option left: a lone string would be splatted letter by letter)
+$target = if ($keepSyms) { $sym } else { $out }
+& $gpp @linkOpt -municode -mwindows -static -static-libgcc -static-libstdc++ ('-B' + ($noDefault -replace '\\', '/') + '/') @objects $res -o $target `
   -ld2d1 -ldwrite -lwindowscodecs -lwinhttp -lcrypt32 -ldwmapi -lcomctl32 -lshell32 -lole32 -luuid -lgdi32 -luser32 -lshlwapi -limm32 -lws2_32 -liphlpapi -lsecur32
 if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+if ($keepSyms) {
+  & $strip -s -o $out $sym
+  if ($LASTEXITCODE -ne 0) { throw 'strip failed' }
+}
 $f = Get-Item $out
 Write-Host ("built {0} ({1:N0} bytes)" -f $f.FullName, $f.Length)

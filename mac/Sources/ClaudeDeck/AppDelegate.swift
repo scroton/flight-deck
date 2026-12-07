@@ -46,7 +46,10 @@ struct LaunchOptions {
   /// THE SHIPPING DEFAULT of allowClaude, as windows/host/localdeck.cpp decides it: ON only for the real app (a
   /// bundle with our identifier) on its own state folder; OFF for a scratch `--state-dir` deck, a bare `swift run`
   /// binary, and any test; the flags win, the last one said.
-  var shippingAllowClaude: Bool { allowClaude ?? (Bundle.main.bundleIdentifier == AppDelegate.bundleId && stateDir.isEmpty && !test) }
+  var shippingAllowClaude: Bool { allowClaude ?? shippingOwnerSwitches }
+  /// windows/host/localdeck.cpp shippingOwnerSwitchesHere: what touches the owner's own things (the alias file that
+  /// Settings -> Accounts writes) is on in the real app on its own state folder, off under --state-dir and in a test
+  var shippingOwnerSwitches: Bool { Bundle.main.bundleIdentifier == AppDelegate.bundleId && stateDir.isEmpty && !test }
   var shippingAsks: Bool { asks ?? ((Bundle.main.bundleIdentifier == AppDelegate.bundleId && stateDir.isEmpty && !test) || ProcessInfo.processInfo.environment["ASK_PAGE_STATE_DIR"] != nil) }
 }
 
@@ -76,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     var o = DeckHost.Options()
     o.stateDir = options.stateDir; o.assetRoot = options.assets; o.servePort = options.servePort
     o.allowClaude = options.shippingAllowClaude; o.asks = options.shippingAsks; o.test = options.test
+    o.allowAccountEdit = options.shippingOwnerSwitches
     guard let host = DeckHost(options: o, shell: self) else { fail("The deck could not start (see Console for the reason)."); return }
     localHost = host
     setUpNotifications()

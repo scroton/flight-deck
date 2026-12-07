@@ -17,7 +17,7 @@ using namespace deck::core;
 using fake::P;
 
 struct Rig {
-  fake::Clock clock; fake::MemFiles files; fake::Ptys ptys; fake::Procs procs; fake::Random random; fake::Env env; fake::Notifier notes; fake::Log log; fake::Life life; fake::Http http; fake::Creds creds;
+  fake::Clock clock; fake::MemFiles files; fake::Ptys ptys; fake::Procs procs; fake::Random random; fake::Env env; fake::Notifier notes; fake::Log log; fake::Life life; fake::Http http; fake::Creds creds; fake::Runner runner; fake::Worker worker; bool offThread = false;
   DeckOptions opt;
   std::unique_ptr<Deck> deck;
   std::map<ClientId, std::vector<json>> out;
@@ -37,6 +37,8 @@ struct Rig {
   void make() {
     Seams sm; sm.clock = &clock; sm.files = &files; sm.ptys = &ptys; sm.procs = &procs; sm.random = &random; sm.env = &env; sm.notifier = &notes; sm.lifecycle = &life; sm.log = &log;
     if (usage || cloud) { sm.http = &http; sm.credentials = &creds; }
+    sm.runner = &runner;                       // only a Gemini (agy) tile's quota poll ever calls it
+    if (offThread) sm.worker = &worker;        // a long transcript read goes to the fake worker: the test runs it
     opt.usagePolling = usage; opt.cloudPolling = cloud;
     sm.phone = phone;
     deck.reset(new Deck(opt, sm, [this](ClientId c, const json& f) { if (busy.count(c)) return false; out[c].push_back(f); return true; }));

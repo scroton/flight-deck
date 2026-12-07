@@ -112,11 +112,12 @@ function connect() {
 function sendRaw(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 function call(fn, ...args) {
   return new Promise((resolve, reject) => {
-    if (!ws || ws.readyState !== 1) return reject(new Error('not connected'));
+    // noAnswer: the PC never answered (the outbox's `got`); an 'err' answer is still an answer
+    if (!ws || ws.readyState !== 1) return reject(Object.assign(new Error('not connected'), { noAnswer: true }));
     const rid = ++callId;
     pending.set(rid, { resolve, reject });
     sendRaw({ t: 'call', rid, fn, args });
-    setTimeout(() => { if (pending.delete(rid)) reject(new Error('timed out')); }, 120000);
+    setTimeout(() => { if (pending.delete(rid)) reject(Object.assign(new Error('timed out'), { noAnswer: true })); }, 120000);
   });
 }
 // Reload onto a newer build, but never more than twice per session: if a reload does not actually
@@ -615,7 +616,7 @@ async function askCopyP(sid) {
 function applyMeta() {
   // the home title carries the count of open sessions
   // (a PUBLIC native build names itself in meta.edition.name, core/deck/edition.hpp; every other deck sends none)
-  const name = (state.edition && state.edition.name) || 'Claude Deck';
+  const name = (state.edition && state.edition.name) || 'Flight Deck';
   { const n = state.tiles.filter(t => !t.exited).length; const bt = document.querySelector('#s-list .bar-title'); if (bt) bt.textContent = name + ' [' + n + ']'; }
   if (state.edition && state.edition.name && document.title !== name) document.title = name;
   // ... and with { moveAll: false } the move-every-session tab is not shown
@@ -2275,7 +2276,9 @@ function sendToSession(text) {
     ? ESC + '[200~' + text + ESC + '[201~'                 // bracketed: one message, and no command list for a slash
     : text;
   sendRaw({ t: 'input', id, d: body + CR });
-  sendRaw({ t: 'call', rid: 0, fn: 'userInput', args: [id] });
+  // A call with an answer, not rid 0: it goes down the same socket right after the text, and the PC answers in
+  // order, so its answer means the PC HAS the text (the outbox never pastes such a send again). False: no answer.
+  const got = call('userInput', id).then(() => true, e => !(e && e.noAnswer));
   // The Enter can be swallowed — the session still finishing an answer, a prompt just closing — and the
   // text then sits in its input line, where the next send is glued onto it. So look at the prompt row a
   // moment later; if the message is still there, press Enter again (twice at most).
@@ -2291,14 +2294,15 @@ function sendToSession(text) {
     return false;
   };
   setTimeout(() => { if (stillTyped()) { sendRaw({ t: 'input', id, d: CR }); setTimeout(() => { if (stillTyped()) sendRaw({ t: 'input', id, d: CR }); }, 2500); } }, 1500);
+  return got;
 }
 function sendComposed() {
   const box = $('#compose-input');
   const text = box.value;
   if (!termId || (!text && viewMode === 'text')) return;
   if (viewMode === 'text') showSentOptimistically(text);
-  sendToSession(text);
-  if (!isShellTile()) outboxAdd(termId, text);    // the outbox confirms against a transcript; a shell has none
+  const got = sendToSession(text);
+  if (!isShellTile()) outboxAdd(termId, text, got);    // the outbox confirms against a transcript; a shell has none
   box.value = '';
   growCompose();
   saveDraft();
@@ -2309,15 +2313,25 @@ function sendComposed() {
 // What the desk's terminal gives you for free: a message you send is not lost. Here a send is
 // only bytes into a pty over a link that can drop, so every send is KEPT until the session's
 // transcript shows it arrived. A checker looks every few seconds and after a reconnect: still
-// sitting in the prompt row — press Enter again; gone without a trace and the session idle —
-// send it again (three times at most); the session busy — wait, it will take it when free.
+// sitting in the prompt row — press Enter again; the session busy — wait, it will take it when free.
+// Sent ONCE (2026-12-03: "the remote from the phone resends previous sent asks ... i never intended to send
+// any of the things ive double sent"). The checker used to paste the whole text again, up to three times, whenever
+// it could not find it in the transcript - and it often could not (a transcript too long to read, a message queued
+// while the session was busy, a chatty session pushing it out of the last 12 entries), so asks went in 2-4 times
+// and one started its work again. Now the text goes again only when the PC never answered for it (`got` false: the
+// call after it was refused, as the link was down, or had no answer in 2 minutes), and then once. A send the PC
+// answered for, or whose answer is not in yet, is never pasted again: at most an Enter, if it still sits in the
+// prompt row, for 10 minutes. Items saved by the page before this (no `v`) are treated the same.
 let outbox = (() => { try { return JSON.parse(localStorage.getItem('deck.outbox') || '[]'); } catch { return []; } })();
 function outboxSave() { try { localStorage.setItem('deck.outbox', JSON.stringify(outbox.slice(-40))); } catch { /* private mode */ } }
-function outboxAdd(id, text) {
+function outboxAdd(id, text, got) {
   if (!text.trim()) return;
-  outbox.push({ id, text, sentAt: Date.now(), tries: 1, checkedAt: 0 });
+  const item = { v: 2, id, text, sentAt: Date.now(), tries: 1, checkedAt: 0, got: null };
+  outbox.push(item);
   outboxSave();
+  if (got) got.then(ok => { if (outbox.includes(item)) { item.got = ok; outboxSave(); } });
 }
+const OUTBOX_KEEP_MS = 10 * 60 * 1000;   // a send that was not lost is watched this long for a swallowed Enter
 let outboxBusy = false;
 async function pumpOutbox() {
   if (outboxBusy || !state.connected || !outbox.length) return;
@@ -2330,25 +2344,28 @@ async function pumpOutbox() {
       const t = tileById(item.id);
       if (!t || t.exited || t.kind === 'shell') { outbox = outbox.filter(x => x !== item); continue; }   // the session is gone (or is a shell, which has no transcript to confirm against): nothing to deliver to
       if (now - item.sentAt > 6 * 3600 * 1000) { outbox = outbox.filter(x => x !== item); continue; }   // stale beyond use
+      const lost = !!item.v && item.got === false;                    // the PC never answered for it: it may not have arrived
+      if (!lost && now - item.sentAt > OUTBOX_KEEP_MS) { outbox = outbox.filter(x => x !== item); continue; }
       let seen = false;
       try {
-        const p = await call('transcript', item.id, { limit: 12 });
+        const p = await call('transcript', item.id, { limit: 40 });
         const head = item.text.trim().slice(0, 40);
         seen = p.entries.some(e => e.role === 'user' && ((e.at && Date.parse(e.at) >= item.sentAt - 3000) || (head && e.text.trim().startsWith(head))));
       } catch { continue; }                                         // no reading: try later
       if (seen) { outbox = outbox.filter(x => x !== item); continue; }
       if (t.status === 'busy') continue;                              // it will take the queued line when free
-      if (item.tries >= 4) continue;                                  // said enough: the mark stays 'not seen'
+      if (item.tries >= (lost ? 2 : 3)) continue;                     // said enough: the mark stays 'not seen'
       const head = item.text.trim().slice(0, 24);
       const onPrompt = item.id === termId && term && (() => {
         const buf = term.buffer.active, n = term.rows;
         for (let i = 0; i < n; i++) { const l = buf.getLine(buf.baseY + i); if (l && /^[\u276f>]\s/.test(l.translateToString(true)) && l.translateToString(true).includes(head)) return true; }
         return false;
       })();
+      if (!lost && !onPrompt) continue;                               // the PC has it (or may): never pasted again
       item.tries++;
       if (onPrompt) sendRaw({ t: 'input', id: item.id, d: CR });     // typed but not sent: Enter
-      else sendRaw({ t: 'input', id: item.id, d: ESC + '[200~' + item.text + ESC + '[201~' + CR });   // gone: again, whole
-      sendRaw({ t: 'call', rid: 0, fn: 'userInput', args: [item.id] });
+      else sendRaw({ t: 'input', id: item.id, d: ESC + '[200~' + item.text + ESC + '[201~' + CR });   // never reached the PC: again, whole, once
+      call('userInput', item.id).then(() => true, e => !(e && e.noAnswer)).then(ok => { if (ok && outbox.includes(item)) { item.got = true; outboxSave(); } });
     }
     outboxSave();
   } finally { outboxBusy = false; }
@@ -2378,7 +2395,7 @@ function showSentOptimistically(text) {
       node.classList.add('unconfirmed');
       return;
     }
-    call('transcript', termId, { limit: 8 })
+    call('transcript', termId, { limit: 20 })
       .then(p => {
         const seen = p.entries.some(e => e.role === 'user' && (
           (e.at && Date.parse(e.at) >= sentAt - 3000) ||
@@ -2800,6 +2817,9 @@ function hasSelection() {
   const s = window.getSelection && window.getSelection();
   return !!(s && !s.isCollapsed && String(s).trim());
 }
+// the top of the text view when nothing older is offered: the session's start, or (a transcript too long to read
+// whole: lib/transcript-page.js TAIL_MIN) as far back as the deck reads
+function tvStartLine(p) { return p && p.clipped ? 'older messages are not shown: this conversation is too long to read whole' : 'the start of this session'; }
 function loadTranscript(fresh) {
   if (!termId || tvLoading) return;
   if (isShellTile()) { $('#tv-top').textContent = 'a shell has no transcript — this is the terminal'; return; }   // never asked for; a guard
@@ -2818,7 +2838,7 @@ function loadTranscript(fresh) {
       for (const e of p.entries) frag.appendChild(tvEntry(e));
       if (fresh) list.appendChild(frag); else list.insertBefore(frag, list.firstChild);
       tvFrom = p.from;
-      $('#tv-top').textContent = tvFrom > 0 ? `${tvFrom} earlier message${tvFrom === 1 ? '' : 's'} — scroll up for more` : 'the start of this session';
+      $('#tv-top').textContent = tvFrom > 0 ? `${tvFrom} earlier message${tvFrom === 1 ? '' : 's'} — scroll up for more` : tvStartLine(p);
       if (fresh) box.scrollTop = box.scrollHeight;
       else box.scrollTop = keepTop + (box.scrollHeight - keepH);      // keep the reader's place
     })
@@ -2921,7 +2941,7 @@ function openHoldSheet(id) {
   box.textContent = '';
   if (sheet.hidden) showSheet();
   const note = (s, cls) => box.appendChild(el('div', 'note' + (cls ? ' ' + cls : ''), s));
-  note('Claude Deck on the desktop holds this and types it into this session at the time you pick. If the session is busy then, it goes in as soon as it is idle at its prompt. The desktop deck must be running.');
+  note('Flight Deck on the desktop holds this and types it into this session at the time you pick. If the session is busy then, it goes in as soon as it is idle at its prompt. The desktop deck must be running.');
   const ta = el('textarea', 'hold-text'); ta.rows = 4; ta.placeholder = 'the prompt'; ta.spellcheck = false;
   ta.value = loadDraft(id);
   box.appendChild(ta);
@@ -3022,7 +3042,7 @@ function openSheet(id, mode) {
             list.textContent = '';
             for (const e of p.entries) list.appendChild(tvEntry(e));
             tvFrom = p.from; tvTotal = p.total;
-            $('#tv-top').textContent = 'the start of this session';
+            $('#tv-top').textContent = tvStartLine(p);
             $('#textview').scrollTop = 0;
           })
           .catch(e => toast(String(e.message || e)));

@@ -24,10 +24,12 @@
 #include "deckhost.hpp"
 #include "notify.hpp"
 #include "lifecycle.hpp"
+#include "../host/stall.hpp"                    // the stall logger: what the main thread was doing when the window stopped answering
 #include "asks.hpp"
 #include "cloud.hpp"
 #include "../../core/deck/version.hpp"
 #include "../../core/deck/hash.hpp"
+#include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
 #include "update.hpp"
 #include "../../core/model/layout.hpp"
 #include "../../core/proto/frames.hpp"
@@ -58,6 +60,7 @@ static const char* const kDeckVersion = deck::core::kNativeDeckVersion;
 static const UINT_PTR TIMER_TIP = 8;
 static const UINT_PTR TIMER_BOUNDS = 106;           // local mode: the window's place, told to the deck a moment after it stopped changing
 static const UINT_PTR TIMER_ASKWARM = 105;          // the ask pane's web view, made ahead of an open: the pointer has rested on the asks tile (asks.hpp ASK_WARM_HOVER_MS)
+static const UINT_PTR TIMER_CTXHOVER = 110;         // a menu row with a submenu rests under the pointer: its panel opens (ctxArm / ctxHoverFire)
 static const UINT_PTR TIMER_UPDATE = 109;           // the first update check, a while after the start (update.hpp)
 static const UINT_PTR TIMER_QUIETREDRAW = 108;     // a pane whose size changed takes the replay since the change (queueQuietRedraw)
 static const UINT_PTR TIMER_WEBIDLE = 107;          // a cloud pane is off screen and still has its page: looked at again until its grace runs out (cloud.hpp)
@@ -348,7 +351,7 @@ class App {
     if (!title.empty()) return title;
     std::string kind = str(t, "kind");
     if (kind == "shell") { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "PowerShell" : s; }
-    return kind == "cloud" ? "New cloud session" : "New session";
+    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : "New session";
   }
   std::string acctAbbr(const json& t) const {
     std::string kind = str(t, "kind"); if (kind != "claude" && kind != "cloud") return "";
@@ -462,7 +465,7 @@ class App {
     thumbDrag = false; dragScrollAmt = 0; mousePane.clear(); mouseButtons = 0; focusPane.clear();
     chordPressed.clear(); chordHeld.clear();
     stepSnap = StepSnap(); stepLeavingElsewhere.clear();
-    closeCtxMenu(); closePalette(); closePull(); closeMoveMenu(); closeCloudDialog();
+    closeCtxMenu(); closePalette(); closePull(); closeMoveMenu(); closeSendMany(); closeCloudDialog();
     askPane.asksBlur(); askPane.closePane();            // the page reloads: the ask pane is shut with everything else
     if (sset.open || widthBeforeSettings >= 0) closeSettings();
     st.renaming.clear(); st.renameEdit = nullptr;
@@ -984,6 +987,7 @@ class App {
     //   asked long ago types the answer into whatever runs now. The one replay that is answered is the first
     //   screen of a process that has only just started (output it wrote before its pane was attached).
   void feedPane(const std::string& did, const std::string& d, bool replay) {
+    stall::Scope doing(replay ? "terminal replay (parse)" : "terminal output (parse)", did);
     auto it = terms.find(did); if (it == terms.end()) return;
     TermView& v = *it->second;
     const bool fresh = startPending.count(did) != 0;   // a process that has just come up and has shown nothing yet
@@ -1125,6 +1129,9 @@ class App {
       else if (name == "sidebar:toggle") setCollapsed(st.sidebarOpen);
       else if (name == "tiles:step" && payload.is_number()) stepTile(payload.get<int>());
       else if (name == "view:redraw") { if (!st.selected.empty()) redrawTile(st.selected); }
+      // the deck's own redraw of these sessions' panes (core D::redrawTiles: once the restore after a restart is over,
+      // 2026-12-02) - the same as clicking each pane's name
+      else if (name == "view:redraw-tiles" && payload.is_array()) { for (const auto& v : payload) if (v.is_string() && terms.count(v.get<std::string>())) redrawTile(v.get<std::string>()); }
       else if (name == "view:zoom") { if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected); }
       else if (name == "view:asks") { askSync(); askPane.asksKey(st.selected); }
     }
@@ -1583,7 +1590,7 @@ class App {
     if (!copyOnSelectOn() || !v.sel.active) return;
     const std::wstring s = v.selectionText();
     if (s.empty()) return;
-    setClipboard(s);
+    setClipboard(s); v.copiedAt = GetTickCount64();
     note("Copied", 900);
     if (testRun()) logLine("copy on select: " + std::to_string(s.size()) + " chars");
   }
@@ -1828,7 +1835,7 @@ class App {
   bool overCloudPane(const RectF& pr) {
     if (pal.open || ctx.open || !st.notice.empty() || !dragSrc.empty() || cdlg.open) return true;
     const RectF mr = mainRect(); RectF nb;
-    if ((mv.open && meets(mv.box, pr)) || (pull.open && meets(pull.box, pr)) || (sset.open && meets(sset.box, pr))) return true;
+    if ((mv.open && meets(mv.box, pr)) || (sm.open && meets(sm.box, pr)) || (pull.open && meets(pull.box, pr)) || (sset.open && meets(sset.box, pr))) return true;
     if (paneNoteBox(mr, nb) && meets(nb, pr)) return true;
     if (zoom.empty() && !leaving.empty() && L::isLegal(leaving, grid) && meets(setRect(leaving, mr), pr)) return true;
     return false;
@@ -1879,7 +1886,7 @@ class App {
       // our own hand-off of the keyboard, arriving after the selection has moved on (the page came up late): it is
       // not a click, so it selects nothing; the keys go back to the window unless another page is to have them
       if (!byUser && st.selected != id) { if (hwnd && !cloudPanes.isCloud(st.selected)) SetFocus(hwnd); return; }
-      if (byUser) { stepPreviewCommit(); closeCtxMenu(); closePull(); closeMoveMenu(); }
+      if (byUser) { stepPreviewCommit(); closeCtxMenu(); closePull(); closeMoveMenu(); closeSendMany(); }
       windowFocused = true;
       if (st.selected != id && tile(id)) activate(id, true);
       st.focusInTerminal = true; invalidate();
@@ -1921,9 +1928,9 @@ class App {
     if (!askPane.isOpen()) return false;
     if (pal.open || ctx.open || !st.notice.empty() || !dragSrc.empty() || cdlg.open) return true;
     const RectF mr = mainRect();
-    return (mv.open && meets(mv.box, mr)) || (pull.open && meets(pull.box, mr)) || (sset.open && meets(sset.box, mr));
+    return (mv.open && meets(mv.box, mr)) || (sm.open && meets(sm.box, mr)) || (pull.open && meets(pull.box, mr)) || (sset.open && meets(sset.box, mr));
   }
-  void askSync() { askPane.layout(mainRect(), gfx.scale); askPane.cover(overAskPane()); askPane.minimised(minimised()); }
+  void askSync() { stall::Scope doing("ask pane sync (the web view)"); askPane.layout(mainRect(), gfx.scale); askPane.cover(overAskPane()); askPane.minimised(minimised()); }
   void openAsks(const std::string& mode, const std::string& scrollTo = "") { askSync(); askPane.openPane(mode, scrollTo); }
   // the keys are a terminal's only while no ask pane is over the terminals (49-asks.js: a terminal that takes the
   // focus behind the pane gives it back)
@@ -2053,7 +2060,9 @@ class App {
     o += b; o += st.claudeOff ? "L|" : "R|"; o += st.ownLayoutOnly ? "o|" : "-|"; o += st.officeScreen ? "O|" : "-|"; o += st.animOn ? "A|" : "a|"; o += st.shellName; o += '|';
     // a css transition under way (the last draw said so): every frame is another step of it, until it has settled
     if (st.transOn && sidebar.transActive()) { snprintf(b, sizeof b, "T%.0f|", st.transMs); o += b; } else o += st.transOn ? "T|" : "t|";
-    for (const std::string* s : { &st.selected, &st.hover, &st.hoverPart, &st.hoverArg, &st.pressed, &st.search, &st.renaming, &st.dragging, &st.dropMark, &st.notice, &st.noticeDetail, &st.asksPick }) { o += *s; o += '|'; }
+    for (const std::string* s : { &st.selected, &st.hover, &st.hoverPart, &st.hoverArg, &st.pressed, &st.search, &st.renaming, &st.dragging, &st.dropMark, &st.notice, &st.noticeDetail, &st.asksPick, &st.pickFrom }) { o += *s; o += '|'; }
+    for (const auto& s : st.pickOk) { o += s; o += ','; }   // connect-picking: the lit tiles
+    o += '|';
     o += st.dropBefore ? "b|" : "a|";
     for (const auto& s : st.shown) { o += s; o += ','; }
     o += '|';
@@ -2509,11 +2518,13 @@ class App {
   ui::Palette pal;
   ui::PullMenu pull; json pullList = json::array(); std::vector<int> pullShown;
   ui::MoveAll mv;
+  ui::SendMany sm;                                      // 61-sendmany.js: send one thing to several sessions
   ULONGLONG pullBadgeAt = 0, pastBadgeAt = 0; bool pullBadgeOff = false, pastBadgeOff = false;
 
   static std::string lowerA(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
   static std::vector<std::string> wordsOf(const std::string& s) { std::vector<std::string> out; std::istringstream is(lowerA(s)); std::string w; while (is >> w) out.push_back(w); return out; }
   std::string shellName() const { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "terminal" : s; }
+  std::string agyLabel() const { const std::string l = str(meta, "agyLabel"); return l.empty() ? std::string("gm") : l; }   // meta agyLabel: the gm square's words
   std::string acctLabelOf(const std::string& id) const {
     if (meta.contains("accounts") && meta["accounts"].is_array()) for (const auto& a : meta["accounts"]) if (a.is_object() && str(a, "id") == id) return str(a, "label");
     return id;
@@ -2533,12 +2544,16 @@ class App {
     const json accounts = meta.contains("accounts") && meta["accounts"].is_array() ? meta["accounts"] : json::array();
     for (const auto& t : tiles) {
       const std::string id = str(t, "id"), status = str(t, "status");
-      const std::string label = str(t, "kind") == "shell" ? shellName() : acctLabelOf(str(t, "account")) + " " + (str(t, "title").empty() ? "New session" : str(t, "title"));
+      const std::string label = str(t, "kind") == "shell" ? shellName()
+        : str(t, "kind") == "agy" ? agyLabel() + "  " + (str(t, "title").empty() ? "Gemini" : str(t, "title"))   // a Gemini tile: its button's label
+        : acctLabelOf(str(t, "account")) + " " + (str(t, "title").empty() ? "New session" : str(t, "title"));
       items.push_back(pi("sessions", widen(label), status == "busy" ? L"busy" : status == "waiting" ? L"waiting for you" : L"", [this, id] { activate(id, true); }));
     }
     for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New Claude session: " + str(a, "label")), widen(str(a, "email").empty() ? aid : str(a, "email")), [this, aid] { newTile({ { "kind", "claude" }, { "account", aid } }); })); }
     if (meta.value("browserOption", false)) for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New Claude session with the browser: " + str(a, "label")), widen(str(a, "email").empty() ? aid : str(a, "email")), [this, aid] { newTile({ { "kind", "claude" }, { "account", aid }, { "browser", true } }); })); }
     if (meta.value("cloudOption", false)) for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New cloud session: " + str(a, "label")), L"runs on claude.ai", [this, aid] { openCloudDialog(aid); })); }
+    // Gemini (agy): only when the deck offers it (agy installed here and switched on)
+    if (meta.value("agyOption", false)) items.push_back(pi("new", L"New Gemini session (agy)", widen(agyLabel()), [this] { newTile({ { "kind", "agy" } }); }));
     items.push_back(pi("new", widen("New " + shellName()), L"", [this] { newTile({ { "kind", "shell" } }); }));
     const json* curp = tile(st.selected);
     if (curp) {
@@ -2557,6 +2572,7 @@ class App {
         items.push_back(pi("this session", L"Close session", L"confirm on the tile", [this, cid] { st.confirm[cid] = { "close", "", -1 }; invalidate(); }));
         for (const PauseItem& p : pauseItems(cur)) for (const PauseSub& s : p.sub) { const std::string fn = s.fn; const json args = s.args; items.push_back(pi("this session", p.palette + L": " + s.palette, p.hint, [this, fn, args, none] { call(fn, args, none); })); }
         for (const AuditorItem& a : auditorItems(cur, viewW / 2 - 100, viewH / 3, true)) items.push_back(pi("this session", a.label, a.hint, a.run));   // auditors (88-palette.js)
+        for (const AuditorItem& l : linkItems(cur, viewW / 2 - 100, viewH / 3, true)) items.push_back(pi("this session", l.label, l.hint, l.run));   // connected sessions (88-palette.js)
       }
       // "Rename tile" is the tile's right-click menu (the palette sends the tile a contextmenu event)
       items.push_back(pi("this session", L"Rename tile", L"", [this, cid] { RectF r; if (sidebar.tileRect(cid, r)) openTileMenu(r.x, r.y, cid); else startRename(cid); }));
@@ -2574,6 +2590,7 @@ class App {
     const size_t askLog = meta.contains("askLog") && meta["askLog"].is_array() ? meta["askLog"].size() : 0;
     if (askLog) items.push_back(pi("asks", L"Recently answered", widen("the last " + std::to_string(askLog) + ", read-only"), [this] { openAsks("all", asks::AskPane::RECENT); }));
     if (!deck::edition::kPublic) items.push_back(pi("deck", L"Move every session\x2026", L"", [this] { openMoveMenu(); }));   // the public build has no move-all (core/deck/edition.hpp)
+    items.push_back(pi("deck", L"Send to several sessions\x2026", L"compact, pause, resume or a prompt, to the ones you tick", [this] { openSendMany(); }));   // 61-sendmany.js
     // Pause / Resume every session (main.js pauseAll / resumeAll; 88-palette.js)
     // one row per reason (pauseKindRows; 2026-12-01); "Resume every session" reaches the ones not paused too
     { bool canPause = false, canResumeAny = false; int paused = 0;
@@ -2648,7 +2665,7 @@ class App {
     pal.index = std::min(pal.index, std::max(0, (int)pal.items.size() - 1));
     invalidate();
   }
-  void openPalette() { pal.input.set(L""); pal.index = 0; pal.scroll = 0; pal.open = true; renderPalette(); focusEdit(&pal.input); }
+  void openPalette() { connectPickEnd(); pal.input.set(L""); pal.index = 0; pal.scroll = 0; pal.open = true; renderPalette(); focusEdit(&pal.input); }
   void closePalette() { if (!pal.open) return; pal.open = false; if (st.focusEdit == &pal.input) st.focusEdit = nullptr; focusTerminal(); }
   void runPalette(int i) { std::function<void()> run = i >= 0 && i < (int)pal.items.size() ? pal.items[i].run : nullptr; closePalette(); if (run) run(); }
   void togglePalette() { if (pal.open) closePalette(); else openPalette(); }
@@ -2863,6 +2880,130 @@ class App {
     if (headless()) mv.status = L"Moving\x2026";
   }
 
+  // ---- send one thing to several sessions (61-sendmany.js; 2026-12-07)
+  // The panel only LOOPS over the per-tile calls the tile's own menu makes (Prepare for compaction: two holdAdd; Pause /
+  // Pause until restart / Resume: pauseItems' calls; a prompt of his own: one holdAdd), each tile with its own call.
+  struct SmSub { std::string value; std::wstring label; };
+  std::vector<SmSub> smSubs(const std::string& a) {
+    std::vector<SmSub> o;
+    if (a == "compact") o = { { "continue", L"Continue" }, { "park", L"Park" }, { "desk", L"Desk" }, { "quick", L"Quick" } };
+    else if (a == "pause" || a == "pauseRestart" || a == "resume") for (const PauseKind& k : pauseKindRows()) {
+      if (a == "pauseRestart" && k.kind != "deck" && k.kind != "pc") continue;
+      o.push_back({ k.kind, a == "resume" ? k.resume : k.label });
+    }
+    return o;
+  }
+  static std::wstring smActionName(const std::string& a) {
+    return a == "compact" ? L"Prepare for compaction" : a == "pause" ? L"Pause" : a == "pauseRestart" ? L"Pause until restart" : a == "resume" ? L"Resume" : L"A prompt of my own";
+  }
+  std::string smSubValue() {
+    const std::vector<SmSub> l = smSubs(sm.action); auto it = sm.sub.find(sm.action);
+    if (it != sm.sub.end()) for (const SmSub& s : l) if (s.value == it->second) return s.value;
+    return l.empty() ? std::string() : l[0].value;
+  }
+  // Can this tile take the chosen action? The SAME conditions as its right-click menu; L"" = yes, else the reason.
+  std::wstring smWhy(const json& t) {
+    const std::string kind = str(t, "kind"), a = sm.action;
+    const bool exited = t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>();
+    if (a == "prompt") { if (kind != "claude" && kind != "agy") return L"not a Claude or Gemini session"; return exited ? L"the session has exited" : L""; }
+    if (kind != "claude") return L"not a Claude session";
+    if (exited) return L"the session has exited";
+    if (a == "compact") return L"";
+    const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
+    for (const PauseItem& p : pauseItems(t)) if (p.label == label) return L"";
+    if (a == "resume") return L"already resuming";
+    const std::string s = str(t, "status");
+    return s == "asleep" || s == "off" ? L"asleep or off" : L"already paused";
+  }
+  void smRebuild() {
+    sm.rows.clear(); sm.accts.clear();
+    int n = 0;
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) {
+      if (!t.is_object()) continue;
+      const std::string kind = str(t, "kind"); if (kind != "claude" && kind != "agy") continue;
+      ui::SendManyRow r; r.id = str(t, "id");
+      r.name = (kind == "agy" ? widen(agyLabel()) : widen(acctLabelOf(str(t, "account")))) + L"  " + (str(t, "title").empty() ? std::wstring(L"New session") : widen(str(t, "title")));
+      r.why = smWhy(t); r.on = r.why.empty() && sm.want.count(r.id) > 0; if (r.on) n++;
+      sm.rows.push_back(r);
+      if (kind == "claude") { const std::string a = str(t, "account"); bool have = false; for (auto& x : sm.accts) if (x.first == a) have = true; if (!have) sm.accts.push_back({ a, widen(acctLabelOf(a)) }); }
+    }
+    sm.actionLabel = smActionName(sm.action);
+    const std::vector<SmSub> subs = smSubs(sm.action); sm.hasSub = !subs.empty(); sm.subLabel.clear();
+    for (const SmSub& s : subs) if (s.value == smSubValue()) sm.subLabel = s.label;
+    sm.canSend = n > 0 && !sm.busy;
+    sm.sendLabel = L"Send to " + std::to_wstring(n) + L" session" + (n == 1 ? L"" : L"s");
+  }
+  void openSendMany() {
+    closeMoveMenu();
+    sm.want.clear();
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && str(t, "kind") == "claude" && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session
+    sm.status.clear(); sm.question.clear(); sm.asking = sm.busy = false; sm.refused.clear(); sm.text.set(L""); sm.typed = false; sm.pickScroll = 0;
+    sm.open = true; smRebuild(); invalidate();
+  }
+  void closeSendMany() { if (sm.open) { sm.open = false; if (st.focusEdit == &sm.text) focusEdit(nullptr); invalidate(); } }
+  void toggleSendMany() { if (sm.open) closeSendMany(); else openSendMany(); }
+  void smQuick(const std::string& id) {
+    smRebuild(); sm.want.clear();
+    for (const auto& r : sm.rows) {
+      if (!r.why.empty() || id == "none") continue;
+      if (id.rfind("acct:", 0) == 0) { const json* t = tile(r.id); if (!(t && str(*t, "kind") == "claude" && str(*t, "account") == id.substr(5))) continue; }
+      sm.want.insert(r.id);
+    }
+    invalidate();
+  }
+  void smSelect(const std::string& which, const RectF& r) {
+    std::vector<ui::MenuItem> items;
+    if (which == "action") for (const char* a : { "compact", "pause", "pauseRestart", "resume", "prompt" }) {
+      const std::string act = a;
+      items.push_back(mi(smActionName(act), [this, act] { sm.action = act; sm.status.clear(); sm.asking = false; sm.refused.clear(); invalidate(); }, sm.action == act));
+    } else for (const SmSub& s : smSubs(sm.action)) {
+      const std::string v = s.value;
+      items.push_back(mi(s.label, [this, v] { sm.sub[sm.action] = v; sm.status.clear(); sm.asking = false; invalidate(); }, smSubValue() == v));
+    }
+    showCtxMenu(r.x, r.b(), items, "select");
+  }
+  std::vector<std::string> smTicked() { smRebuild(); std::vector<std::string> o; for (const auto& r : sm.rows) if (r.on) o.push_back(r.id); return o; }
+  void smAsk() {
+    const std::vector<std::string> ids = smTicked(); const size_t n = ids.size();
+    sm.asking = false; sm.refused.clear();
+    if (!n) return;
+    if (sm.action == "prompt" && trim(sm.text.text).empty()) { sm.status = L"Type the prompt first."; return; }
+    sm.question = L"Send " + (sm.action == "prompt" ? std::wstring(L"your prompt") : smActionName(sm.action) + L": " + sm.subLabel) + L" to " + std::to_wstring(n) + L" session" + (n == 1 ? L"" : L"s") + L"? ";
+    sm.asking = true; sm.status.clear();
+  }
+  struct SmRun { int ok = 0, left = 0, n = 0; std::map<std::string, std::wstring> refused; };
+  void smDone(const std::shared_ptr<SmRun>& run, const std::string& id, bool ok, const std::wstring& why) {
+    if (ok) run->ok++; else run->refused[id] = why;
+    if (--run->left > 0) return;
+    sm.busy = false; sm.refused = run->refused;
+    if (run->refused.empty()) { sm.status.clear(); closeSendMany(); }
+    else sm.status = L"Sent to " + std::to_wstring(run->ok) + L" of " + std::to_wstring(run->n) + L".";
+    invalidate();
+  }
+  void smSendOne(const std::shared_ptr<SmRun>& run, const std::string& id, const std::string& sub, const std::string& text) {
+    auto fin = [this, run, id](bool ok, const json& e) { smDone(run, id, ok, ok ? std::wstring() : widen(errText(e))); };
+    const json* tp = tile(id);
+    if (!tp) { smDone(run, id, false, L"the session is gone"); return; }
+    const std::string a = sm.action;
+    if (a == "compact") { prepCompactQueue(id, sub, fin); return; }   // the tile menu's own queue (two prompts for park, three otherwise)
+    if (a == "prompt") { call("holdAdd", json::array({ id, json{ { "kind", sm.typed ? "typed" : "next" }, { "text", text } } }), fin); return; }
+    const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
+    for (const PauseItem& p : pauseItems(*tp)) if (p.label == label) for (const PauseSub& s : p.sub) {
+      if (s.args.is_array() && s.args.size() > 1 && s.args[1].is_object() && s.args[1].value("kind", std::string()) == sub) { call(s.fn, s.args, fin); return; }
+    }
+    smDone(run, id, false, smWhy(*tp).empty() ? std::wstring(L"not available now") : smWhy(*tp));
+  }
+  void smYes() {
+    const std::vector<std::string> ids = smTicked();
+    sm.asking = false; sm.refused.clear();
+    if (ids.empty()) return;
+    const std::string sub = smSubValue(), text = narrow(trim(sm.text.text));
+    auto run = std::make_shared<SmRun>(); run->n = run->left = (int)ids.size();
+    sm.busy = true; sm.status = L"Sending\x2026";
+    for (const auto& id : ids) smSendOne(run, id, sub, text);
+    smRebuild();
+  }
+
   // ---- the Special prompt form (30-tiles.js renderHoldForm)
   // The Electron form's time box is <input type="datetime-local">: its VALUE is `YYYY-MM-DDTHH:MM` (local time, to
   // the minute: the default step of 60 s, no min, no max), which Chromium on an en-US box SHOWS as
@@ -3014,6 +3155,7 @@ class App {
     if (id == "hold-from") return &hold.from;
     if (id == "hold-to") return &hold.to;
     if (id == "hold-trig") return &hold.trig;
+    if (id == "sm-text") return &sm.text;
     if (id == "cdlg-task") return &cdlg.task;
     if (id == "cdlg-folder") return &cdlg.folder;
     if (id == "cp-hex") return &cpick.hex;
@@ -3036,6 +3178,7 @@ class App {
       if (vk == VK_RETURN) { closeColorPick(false); return true; }
       return false;
     }
+    if (e == &sm.text) { if (vk == VK_ESCAPE) { closeSendMany(); return true; } return false; }   // 61-sendmany.js: Esc shuts the panel
     if (e == &cdlg.task || e == &cdlg.folder) {          // 48-cloud.js: the box's own keydown
       if (vk == VK_ESCAPE) { closeCloudDialog(); return true; }
       if (vk == VK_RETURN && m.ctrl) { cloudStart(); return true; }
@@ -3052,7 +3195,7 @@ class App {
     if (e == &pull.filter) { if (vk == VK_ESCAPE) { closePull(); return true; } return false; }
     return settingsEditKey(e, vk, m);
   }
-  bool anyPanelOpen() const { return pal.open || pull.open || mv.open || settingsOpen() || cdlg.open; }
+  bool anyPanelOpen() const { return pal.open || pull.open || mv.open || sm.open || settingsOpen() || cdlg.open; }
   bool panelKey(UINT vk, const Mods& m) {
     if (vk == VK_ESCAPE && hold.pop == 1 && st.hold) { hold.pop = 0; invalidate(); return true; }   // the calendar first
     if (cpick.open) {                                   // the picker first: Esc puts the colour back, Enter keeps it
@@ -3069,6 +3212,7 @@ class App {
     if (vk == VK_ESCAPE) {                              // 50-settings.js: Esc closes the settings panel, else the move menu
       if (sset.open) { closeSettings(); return true; }
       if (mv.open) { closeMoveMenu(); return true; }
+      if (sm.open) { closeSendMany(); return true; }
     }
     return false;
   }
@@ -3093,6 +3237,7 @@ class App {
   // under the context menu, over the sidebar: the menus that hang off the bottom block, and Settings
   bool panelHitUnder(float x, float y, ui::Hit& h) {
     if (mv.open && mv.box.has(x, y)) { const ui::OZone* z = ozAt(mv.zones, x, y); if (z) ozHit(*z, h); else h.kind = "panel"; return true; }
+    if (sm.open && sm.box.has(x, y)) { const ui::OZone* z = ozAt(sm.zones, x, y); if (z) ozHit(*z, h); else h.kind = "panel"; return true; }
     if (pull.open && pull.box.has(x, y)) { const ui::OZone* z = ozAt(pull.zones, x, y); if (z) ozHit(*z, h); else h.kind = "panel"; return true; }
     return settingsHit(x, y, h);
   }
@@ -3102,8 +3247,17 @@ class App {
     int ph = h.kind == "pull-row" ? atoi(h.id.c_str()) : -1;
     if (ph != pull.hover) { pull.hover = ph; invalidate(); }
   }
-  bool panelCovers(float x, float y) { return cpick.open || (holdPopNow() && hold.popBox.has(x, y)) || cdlg.open || pal.open || (mv.open && mv.box.has(x, y)) || (pull.open && pull.box.has(x, y)) || settingsCovers(x, y); }
-  std::wstring panelTip(const ui::Hit& h, float x, float y) { return settingsTip(h, x, y); }
+  bool panelCovers(float x, float y) { return cpick.open || (holdPopNow() && hold.popBox.has(x, y)) || cdlg.open || pal.open || (mv.open && mv.box.has(x, y)) || (sm.open && sm.box.has(x, y)) || (pull.open && pull.box.has(x, y)) || settingsCovers(x, y); }
+  std::wstring panelTip(const ui::Hit& h, float x, float y) {
+    if (sm.open && sm.box.has(x, y)) {                  // a dimmed row says why it cannot take the action
+      if (h.kind == "sm-pick") for (const auto& r : sm.rows) if (r.id == h.id && !r.why.empty()) {
+        std::wstring act = sm.action == "prompt" ? std::wstring(L"take a prompt") : sm.actionLabel; if (sm.action != "prompt") for (auto& c : act) c = (wchar_t)towlower(c);
+        return L"Cannot " + act + L": " + r.why;
+      }
+      return L"";
+    }
+    return settingsTip(h, x, y);
+  }
   // true = the click was a panel's. A click outside an open menu closes it (and is still a click on what is there).
   bool panelClick(const ui::Hit& h, float x, float y, int count) {
     const std::string& k = h.kind;
@@ -3138,15 +3292,28 @@ class App {
       if (mv.box.has(x, y)) return true;
       if (!(k == "tool" && h.id == "moveall-btn")) closeMoveMenu();
     }
+    if (sm.open) {
+      if (k == "sm-quick") { smQuick(h.id); return true; }
+      if (k == "sm-pick") { smRebuild(); for (const auto& r : sm.rows) if (r.id == h.id && r.why.empty()) { if (sm.want.count(h.id)) sm.want.erase(h.id); else sm.want.insert(h.id); } sm.status.clear(); sm.asking = false; sm.refused.clear(); invalidate(); return true; }
+      if (k == "sm-select") { smSelect(h.id, h.rect); return true; }
+      if (k == "sm-send") { smAsk(); invalidate(); return true; }
+      if (k == "sm-yes") { smYes(); invalidate(); return true; }
+      if (k == "sm-typed") { sm.typed = !sm.typed; sm.status.clear(); sm.asking = false; invalidate(); return true; }
+      if (k == "sm-no") { sm.asking = false; sm.status.clear(); invalidate(); return true; }
+      if (k == "edit" && h.id == "sm-text") return true;
+      if (sm.box.has(x, y)) return true;
+      if (!(k == "tool" && h.id == "sendmany-btn")) closeSendMany();
+    }
     return settingsClick(h, x, y, count);
   }
-  bool panelRightClick(const ui::Hit& h, float, float) { return cdlg.open || pal.open || h.kind == "panel" || h.kind.rfind("move-", 0) == 0 || h.kind.rfind("pull-", 0) == 0 || h.kind.rfind("set-", 0) == 0; }
+  bool panelRightClick(const ui::Hit& h, float, float) { return cdlg.open || pal.open || h.kind == "panel" || h.kind.rfind("move-", 0) == 0 || h.kind.rfind("sm-", 0) == 0 || h.kind.rfind("pull-", 0) == 0 || h.kind.rfind("set-", 0) == 0; }
   bool panelWheel(const ui::Hit&, float x, float y, int delta) {
     const float d = delta / 120.f * 60;
     if (cdlg.open) { if (cdlg.task.rect.has(x, y) || (y >= cdlg.task.rect.y - 7 && y < cdlg.task.rect.b() + 7 && cdlg.box.has(x, y))) { cdlg.task.scrollBy(-d); invalidate(); } return true; }
     if (pal.open) { if (pal.box.has(x, y)) { pal.scroll -= d; invalidate(); } return true; }
     if (pull.open && pull.box.has(x, y)) { pull.scroll -= d; if (pull.scroll < 0) pull.scroll = 0; invalidate(); return true; }
     if (mv.open && mv.box.has(x, y)) { mv.pickScroll -= d; if (mv.pickScroll < 0) mv.pickScroll = 0; invalidate(); return true; }
+    if (sm.open && sm.box.has(x, y)) { sm.pickScroll -= d; if (sm.pickScroll < 0) sm.pickScroll = 0; invalidate(); return true; }
     return settingsWheel(x, y, d);
   }
   bool panelZone(const std::string& kind, const std::string& id, RectF& r) {
@@ -3157,9 +3324,9 @@ class App {
       if (kind == "pal") { const std::wstring want = widen(id); for (size_t i = 0; i < pal.items.size() && i < pal.rows.size(); i++) if (pal.rows[i].w > 0 && pal.items[i].label.compare(0, want.size(), want) == 0) { r = pal.rows[i]; return true; } }
       return false;
     }
-    const std::vector<ui::OZone>* lists[3] = { &mv.zones, &pull.zones, settingsZones() };
+    const std::vector<ui::OZone>* lists[4] = { &mv.zones, &sm.zones, &pull.zones, settingsZones() };
     for (const std::vector<ui::OZone>* v : lists) {
-      if (!v || (v == &mv.zones && !mv.open) || (v == &pull.zones && !pull.open)) continue;
+      if (!v || (v == &mv.zones && !mv.open) || (v == &sm.zones && !sm.open) || (v == &pull.zones && !pull.open)) continue;
       for (const auto& z : *v) if (z.kind == kind && (id == "-" || z.id == id)) { r = z.rect; return true; }
     }
     return false;
@@ -3181,6 +3348,13 @@ class App {
     if (pal.open) { o << "palette " << rc(pal.box) << " index " << pal.index << "\n"; for (auto& it : pal.items) o << "  " << it.group << " | " << narrow(it.label) << " | " << narrow(it.hint) << "\n"; }
     if (pull.open) { o << "pull " << pull.which << " " << rc(pull.box) << " rows " << pull.rows.size() << " note '" << narrow(pull.note) << "' empty '" << narrow(pull.empty) << "'\n"; for (auto& z : pull.zones) o << "  " << z.kind << " " << z.id << " " << rc(z.rect) << "\n"; }
     if (mv.open) { o << "moveall " << rc(mv.box) << " from " << mv.from << " to " << mv.to << " adv " << mv.advanced << " status '" << narrow(mv.status) << "' asking " << mv.asking << " '" << narrow(mv.question) << "'\n"; for (auto& z : mv.zones) o << "  " << z.kind << " " << z.id << " " << rc(z.rect) << "\n"; }
+    if (sm.open) {
+      smRebuild();
+      int n = 0; for (auto& r : sm.rows) if (r.on) n++;
+      o << "sendmany " << rc(sm.box) << " action " << sm.action << " sub " << smSubValue() << " ticked " << n << " canSend " << sm.canSend << " send '" << narrow(sm.sendLabel) << "' status '" << narrow(sm.status) << "' asking " << sm.asking << " '" << narrow(sm.question) << "'\n";
+      for (auto& r : sm.rows) { o << "  row " << r.id << " " << (r.on ? "on" : "off") << " '" << narrow(r.name) << "'"; if (!r.why.empty()) o << " why '" << narrow(r.why) << "'"; auto rf = sm.refused.find(r.id); if (rf != sm.refused.end()) o << " refused '" << narrow(rf->second) << "'"; o << "\n"; }
+      for (auto& z : sm.zones) o << "  " << z.kind << " " << z.id << " " << rc(z.rect) << "\n";
+    }
     settingsDump(o);
   }
   void panelTick() { refreshBadges(); }
@@ -3191,6 +3365,7 @@ class App {
     drawSettings(sr);
     if (pull.open) ui::drawPullMenu(gfx, meta, st, pull, sr, sidebar.bottomTop());
     if (mv.open) ui::drawMoveAll(gfx, meta, st, mv, sr);
+    if (sm.open) { smRebuild(); ui::drawSendMany(gfx, meta, st, sm, sr); }
   }
   void drawPanelsTop() {
     if (pal.open) ui::drawPalette(gfx, meta, st, pal, viewW, viewH);
@@ -3207,6 +3382,7 @@ class App {
   void initSettings() {}
   bool settingsOpen() const { return sset.open; }
   void openSettings() {
+    connectPickEnd();
     if (widthBeforeSettings < 0) {                      // widenForSettings
       widthBeforeSettings = st.sidebarWidth; st.toolsWidth = st.sidebarWidth - 8;
       st.sidebarWidth = std::min(std::max(600.f, widthBeforeSettings), viewW * 0.7f);
@@ -3342,7 +3518,9 @@ class App {
     // known, else by the account's keyword; 3. everything else
     struct RowIn { std::string keywords, dir, label, key; };
     std::vector<RowIn> rows; json send = json::array();
-    for (auto& a : sset.accts) { rows.push_back({ narrow(a->kw.text), narrow(a->dir.text), narrow(trim(a->label.text)), a->key }); send.push_back({ { "keywords", rows.back().keywords }, { "dir", rows.back().dir } }); }
+    // the Claude rows of the one account table; the other providers' rows go out inside settings (ui::settingsPayload:
+    // core/deck/providers.hpp splitRows), with the calls an earlier build's deck knows too
+    for (auto& a : sset.accts) { if (a->provider != "claude") continue; rows.push_back({ narrow(a->kw.text), narrow(a->dir.text), narrow(trim(a->label.text)), a->key }); send.push_back({ { "keywords", rows.back().keywords }, { "dir", rows.back().dir } }); }
     sset.status = L"";
     call("saveAccounts", json::array({ send }), [this, rows](bool ok, const json& resolved) {
       if (!ok) { sset.status = widen("Not saved: " + (resolved.is_string() ? resolved.get<std::string>() : resolved.dump())); invalidate(); return; }
@@ -3383,6 +3561,7 @@ class App {
     const std::string& k = h.kind;
     auto blurAccts = [this] { for (auto& a : sset.accts) if (st.focusEdit == &a->kw || st.focusEdit == &a->dir || st.focusEdit == &a->label) st.focusEdit = nullptr; };
     if (k == "set-check") { sset.checks[h.id] = !sset.checks[h.id]; invalidate(); return true; }
+    if (k == "set-fold") { sset.folds[h.id] = !sset.folds[h.id]; invalidate(); return true; }   // a <details> summary: open / shut (Tiles -> Tile buttons)
     if (k == "set-select") {
       std::vector<ui::MenuItem> items; const std::string key = h.id;
       if (key == "set-fontsel") sset.fontSource = "select";              // sel.onfocus: touching the list makes it the one that counts
@@ -3400,7 +3579,13 @@ class App {
       else if (h.id == "cancel") closeSettings();
       else if (h.id == "acct-add") sset.accts.push_back(std::unique_ptr<ui::SettingsAcct>(new ui::SettingsAcct()));
       else if (h.id.rfind("acct-rm:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 8); blurAccts(); if (i < sset.accts.size()) sset.accts.erase(sset.accts.begin() + i); }
-      else if (h.id.rfind("acct-login:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.accts.size()) { const std::string aid = sset.accts[i]->id; closeSettings(); newTile({ { "kind", "claude" }, { "account", aid } }); } }
+      // sign in: a new session on that account - the program's own sign-in runs in the tile (a Gemini account: its agy install)
+      else if (h.id.rfind("acct-login:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.accts.size()) {
+        const std::string aid = sset.accts[i]->id; const bool gem = sset.accts[i]->provider == "gemini"; closeSettings();
+        if (gem) { json spec = { { "kind", "agy" } }; if (aid != "default") spec["agyAccount"] = aid; newTile(spec); }
+        else newTile({ { "kind", "claude" }, { "account", aid } }); } }
+      // a new row's provider: Claude <-> Gemini (only offered while the deck found agy)
+      else if (h.id.rfind("acct-prov:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 10); if (i < sset.accts.size() && sset.accts[i]->id.empty()) sset.accts[i]->provider = sset.accts[i]->provider == "gemini" ? "claude" : "gemini"; }
       else if (h.id == "phone-copy") copyPhoneUrl();
       else if (h.id == "phone-newtoken") {
         // 50-settings.js: confirm('Issue a new token? …'), then saveSettings({ phone: { …, newToken: true } }). No
@@ -3473,6 +3658,7 @@ class App {
         if (!a) return;
         for (const auto& l : lines) a->appLog(l);   // every step, in the exe's own log (not only in a test)
         if (r.state == 2) { updateReadyFlag() = true; a->note("Updated" + (r.version.empty() ? std::string() : " to " + r.version) + ": restart " DECK_EDITION_PRODUCT " to use it (palette: Restart to finish the update).", 9000); }
+        else if (r.state == 3) a->note("Updated the pages and tools beside " DECK_EDITION_PRODUCT + (r.version.empty() ? std::string() : " to " + r.version) + ". No restart needed.", 9000);
         else if (byHand) a->note(r.state == 1 ? std::string(DECK_EDITION_PRODUCT " is up to date.") : "No update: " + r.why, 6000);
       });
     }).detach();
@@ -3674,7 +3860,7 @@ class App {
       return false;
     }
     if (e == &ctx.input) {                                 // 35-groups.js promptInline
-      if (vk == VK_RETURN) { std::wstring v = trim(ctx.input.text); auto done = ctx.onDone; closeCtxMenu(); if (!v.empty() && done) done(v); return true; }
+      if (vk == VK_RETURN) { std::wstring v = trim(ctx.input.text); auto done = ctx.onDone; const bool any = ctx.allowEmpty; closeCtxMenu(); if ((!v.empty() || any) && done) done(v); return true; }
       if (vk == VK_ESCAPE) { closeCtxMenu(); return true; }
       return false;
     }
@@ -3700,7 +3886,7 @@ class App {
   }
 
   // ------------------------------------------------------------ search (46-search.js)
-  void openSearch() { st.searchOpen = true; st.searchEdit = &searchEdit; searchEdit.selectAll(); focusEdit(&searchEdit); clampScroll(); invalidate(); }
+  void openSearch() { connectPickEnd(); st.searchOpen = true; st.searchEdit = &searchEdit; searchEdit.selectAll(); focusEdit(&searchEdit); clampScroll(); invalidate(); }
   void closeSearch() { st.searchOpen = false; st.search.clear(); searchEdit.set(L""); if (st.focusEdit == &searchEdit) st.focusEdit = nullptr; invalidate(); }
 
   // ------------------------------------------------------------ the selected tile's action row (30-tiles.js renderActions)
@@ -3755,14 +3941,16 @@ class App {
   static ui::MenuItem sep() { ui::MenuItem i; i.sep = true; return i; }
   void showCtxMenu(float x, float y, std::vector<ui::MenuItem> items, const std::string& owner = "") {
     const std::string own = owner;                      // (a reference into ctx would be cleared by the close)
+    connectPickEnd();                                   // another menu cancels connect-picking
     closeCtxMenu();
-    ctx.open = true; ctx.prompt = false; ctx.x = x; ctx.y = y; ctx.items = std::move(items); ctx.owner = own; ctx.hover = -1; ctx.rows.clear();
+    ctx.open = true; ctx.prompt = false; ctx.x = x; ctx.y = y; ctx.items = std::move(items); ctx.owner = own; ctx.hover = -1; ctx.rows.clear(); ctx.box = RectF(); ctx.hover2 = -1; ctx.anchorL = -1;
     invalidate();
   }
   void closeCtxMenu() {
+    ctxClearTimer();
     if (!ctx.open) return;
     if (st.focusEdit == &ctx.input) st.focusEdit = nullptr;
-    ctx.open = false; ctx.prompt = false; ctx.items.clear(); ctx.rows.clear(); ctx.onDone = nullptr; ctx.owner.clear(); ctx.parents.clear();
+    ctx.open = false; ctx.prompt = false; ctx.items.clear(); ctx.rows.clear(); ctx.onDone = nullptr; ctx.allowEmpty = false; ctx.owner.clear(); ctx.parents.clear();
     invalidate();
   }
   // 35-groups.js ctxStep: the next row from i in direction d (separators skipped, wrapping); -1 when there is none
@@ -3775,11 +3963,12 @@ class App {
   // a submenu in the menu's place, beside its row (Right, Enter or a click); Left comes back (ctxBack)
   void openCtxSub(int i, bool keyboard) {
     if (!ctx.open || ctx.prompt || i < 0 || i >= (int)ctx.items.size() || ctx.items[i].sub.empty()) return;
-    ui::CtxMenu::Level lv; lv.x = ctx.x; lv.y = ctx.y; lv.items = ctx.items; lv.hover = i;
+    ctxClearTimer();
+    ui::CtxMenu::Level lv; lv.x = ctx.x; lv.y = ctx.y; lv.items = ctx.items; lv.hover = i; lv.box = ctx.box; lv.rows = ctx.rows;
     const RectF row = i < (int)ctx.rows.size() && ctx.rows[i].w > 0 ? ctx.rows[i] : RectF(ctx.x, ctx.y, 150, 20);
     std::vector<ui::MenuItem> sub = ctx.items[i].sub;
     std::vector<ui::CtxMenu::Level> parents = ctx.parents; parents.push_back(lv);
-    showCtxMenu(row.r() - 4, row.y, std::move(sub), ctx.owner);
+    showCtxMenu(row.r() - 4, row.y - 4, std::move(sub), ctx.owner);   // beside the row, its first row level with it
     ctx.parents = std::move(parents);
     if (keyboard) ctx.hover = ctxStep(-1, 1);
   }
@@ -3787,10 +3976,49 @@ class App {
     if (!ctx.open || ctx.parents.empty()) return false;
     std::vector<ui::CtxMenu::Level> parents = ctx.parents; ui::CtxMenu::Level lv = parents.back(); parents.pop_back();
     showCtxMenu(lv.x, lv.y, lv.items, ctx.owner);
-    ctx.parents = std::move(parents); ctx.hover = lv.hover;
+    ctx.parents = std::move(parents); ctx.hover = lv.hover; ctx.rows = lv.rows; ctx.box = lv.box;
     return true;
   }
+  // ---- cascading menus (2026-12-07; 35-groups.js ctxHover): a row with a submenu, rested on for CTX_HOVER_MS, opens its panel
+  // beside the row and the panels before it STAY; moving to another row changes / closes it after the same wait; a click opens at once.
+  // Levels: parents[0..n-1] are the panels on screen to the left, the current menu (ctx.items) is level n.
+  static constexpr UINT CTX_HOVER_MS = 280;
+  int ctxHovK = -1, ctxHovI = -1;                       // the row the wait is for
+  void ctxClearTimer() { if (hwnd) KillTimer(hwnd, TIMER_CTXHOVER); ctxHovK = ctxHovI = -1; }
+  const std::vector<ui::MenuItem>& ctxItemsAt(int k) const { return k < (int)ctx.parents.size() ? ctx.parents[k].items : ctx.items; }
+  // close every panel right of level k: level k is the current menu again
+  void ctxTruncate(int k) { while (ctx.open && !ctx.prompt && (int)ctx.parents.size() > k) if (!ctxBack()) break; }
+  void ctxArm(int k, int i) {
+    const int n = (int)ctx.parents.size();
+    if (k < 0 || k > n) return;
+    const auto& items = ctxItemsAt(k);
+    const bool sub = i >= 0 && i < (int)items.size() && !items[i].sep && !items[i].sub.empty();
+    const bool already = k < n ? (sub && ctx.parents[k].hover == i) : !sub;   // its submenu is the one open / a plain row with nothing open to its right
+    if (already) { ctxClearTimer(); return; }
+    if (ctxHovK == k && ctxHovI == i) return;           // already waiting for this row
+    ctxClearTimer(); ctxHovK = k; ctxHovI = i;
+    if (hwnd) SetTimer(hwnd, TIMER_CTXHOVER, CTX_HOVER_MS, nullptr);
+  }
+  void ctxHoverFire() {
+    const int k = ctxHovK, i = ctxHovI; ctxClearTimer();
+    if (!ctx.open || ctx.prompt || k < 0 || k > (int)ctx.parents.size()) return;
+    const std::vector<ui::MenuItem> items = ctxItemsAt(k);
+    const bool sub = i >= 0 && i < (int)items.size() && !items[i].sep && !items[i].sub.empty();
+    ctxTruncate(k);
+    ctx.hover = ctx.itemAt(st.mouseX, st.mouseY);
+    if (sub) openCtxSub(i, false);
+    invalidate();
+  }
+  // a click on a row of a panel that is not the current one: a submenu opens at once, anything else closes every panel and runs
+  void ctxPickLevel(int k, int i) {
+    if (k >= (int)ctx.parents.size()) { ctxPick(i, false); return; }
+    if (k < 0 || i < 0 || i >= (int)ctx.parents[k].items.size() || ctx.parents[k].items[i].sep) return;
+    const ui::MenuItem it = ctx.parents[k].items[i];
+    if (!it.sub.empty()) { ctxTruncate(k); openCtxSub(i, false); return; }
+    std::function<void()> run = it.run; closeCtxMenu(); if (run) run();
+  }
   // a row picked (Enter, or a click): a submenu opens, anything else closes the menu and runs
+  bool ctxOver(float x, float y) const { if (ctx.box.has(x, y)) return true; for (auto& lv : ctx.parents) if (lv.box.has(x, y)) return true; return false; }
   void ctxPick(int i, bool keyboard) {
     if (!ctx.open || i < 0 || i >= (int)ctx.items.size() || ctx.items[i].sep) return;
     if (!ctx.items[i].sub.empty()) { openCtxSub(i, keyboard); return; }
@@ -3804,9 +4032,11 @@ class App {
     openTileMenu(x, y, id);
     if (ctx.open && !ctx.prompt) { ctx.hover = ctxStep(-1, 1); invalidate(); }
   }
-  void promptInline(float x, float y, const wchar_t* placeholder, std::function<void(const std::wstring&)> done, const std::wstring& initial = std::wstring()) {
+  // allowEmpty: Enter on an empty box answers "" (35-groups.js opts.allowEmpty: Connect's optional "what for?")
+  void promptInline(float x, float y, const wchar_t* placeholder, std::function<void(const std::wstring&)> done, const std::wstring& initial = std::wstring(), bool allowEmpty = false) {
+    connectPickEnd();
     closeCtxMenu();
-    ctx.open = ctx.prompt = true; ctx.x = x; ctx.y = y; ctx.input.set(initial); ctx.input.placeholder = placeholder; ctx.onDone = done;
+    ctx.open = ctx.prompt = true; ctx.allowEmpty = allowEmpty; ctx.x = x; ctx.y = y; ctx.input.set(initial); ctx.input.placeholder = placeholder; ctx.onDone = done;
     focusEdit(&ctx.input);
   }
   std::vector<std::string> groupNames() const {
@@ -3865,7 +4095,7 @@ class App {
   std::vector<AuditorItem> auditorItems(const json& t, float x, float y, bool flat) {
     std::vector<AuditorItem> out;
     auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
-    if (str(t, "kind") != "claude" || exitedOf(t)) return out;
+    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || exitedOf(t)) return out;   // a Gemini tile too (2026-12-03)
     const std::string id = str(t, "id");
     auto none = orSay(id);
     const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
@@ -3892,6 +4122,100 @@ class App {
     }
     if (ch.is_object()) out.push_back({ L"Un-child (child " + std::to_wstring(ch.contains("n") && ch["n"].is_number() ? ch["n"].get<int>() : 0) + L" of " + widen(str(ch, "auditorName")) + L")", L"the auditor's files no longer reach it", [this, id, none] { call("unchildTile", json::array({ id }), none); } });
     if (t.contains("auditorMail") && t["auditorMail"].is_array()) for (const auto& m : t["auditorMail"]) if (str(m, "state") == "hold") { const std::string mid = str(m, "id"); out.push_back({ L"Send " + widen(str(m, "name")) + L" from " + widen(str(m, "from")), widen(str(m, "firstLine")), [this, mid, none] { call("auditorSend", json::array({ mid }), none); } }); }
+    return out;
+  }
+  // Connected sessions (30-tiles.js linkItems; core/deck/links.hpp; 2026-12-03): "Connect with…" another Claude tile, then an
+  // optional "what for?" line (Enter alone = none), and the tile's links, each with Disconnect. Only when the deck sends `links`
+  // with the tile (a deck without connections sends none). The tile menu (x, y: where it opened; the others in a submenu) and
+  // the palette (flat: one row each) list the same. Every action is the deck's (connectTiles, disconnectLink): local and remote alike.
+  static std::string linkName(const json* x) {
+    const std::string t = x ? str(*x, "title") : std::string(); if (!t.empty()) return t;
+    const std::string sid = x ? str(*x, "sessionId") : std::string(); return sid.empty() ? std::string("a session") : sid.substr(0, 8);
+  }
+  // Who a tile CAN connect with (30-tiles.js connectCandidates): the other live Claude sessions it has no link to yet. The list
+  // and the picking mode share it.
+  std::vector<const json*> connectCandidates(const json& t) {
+    std::vector<const json*> out;
+    auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
+    if (str(t, "kind") != "claude" || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
+    const std::string id = str(t, "id");
+    std::set<std::string> linked; for (const auto& l : t["links"]) linked.insert(str(l, "other"));
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& o : meta["tiles"]) {
+      const std::string oid = str(o, "id");
+      if (oid == id || str(o, "kind") != "claude" || exitedOf(o) || str(o, "sessionId").empty() || linked.count(oid)) continue;
+      out.push_back(&o);
+    }
+    return out;
+  }
+  // PICKING MODE (30-tiles.js connectPickStart; 2026-12-07: "can I click the tile instead of the list?"): the tiles it can
+  // connect with are lit (sidebar.cpp, st.pickOk), the rest dimmed; a click on a lit one asks "what for?" and connects, and is
+  // not a click on the tile. Esc, a click anywhere else, a right click, or opening another menu / palette / settings cancels.
+  std::string pickHint;                                 // the note's text while picking (cleared with the mode)
+  void connectPickStart(const std::string& id, float x, float y) {
+    connectPickEnd();
+    const json* t = tile(id); if (!t) return;
+    for (const json* o : connectCandidates(*t)) st.pickOk.insert(str(*o, "id"));
+    if (st.pickOk.empty()) return;
+    st.pickFrom = id;
+    pickHint = "Click a tile to connect it with " + linkName(t) + " \xC2\xB7 Esc cancels";
+    paneNoteText = pickHint; paneNoteUntil = 0;         // the pane note stays until the mode ends
+    invalidate();
+  }
+  bool connectPickEnd() {
+    if (st.pickFrom.empty()) return false;
+    st.pickFrom.clear(); st.pickOk.clear();
+    if (paneNoteText == pickHint) { paneNoteText.clear(); paneNoteUntil = 0; }
+    pickHint.clear(); invalidate();
+    return true;
+  }
+  // the release of a click while picking: true = taken (the click is the mode's, never the tile's)
+  bool connectPickClick(const ui::Hit& h, float x, float y) {
+    if (st.pickFrom.empty()) return false;
+    const std::string from = st.pickFrom; const bool ok = inTile(h.kind) && st.pickOk.count(h.id);
+    connectPickEnd();
+    if (ok) {
+      const std::string other = h.id; auto none = orSay(from);
+      promptInline(x, y, L"what for? (optional; Enter)", [this, from, other, none](const std::wstring& v) { call("connectTiles", json::array({ from, other, narrow(v) }), none); }, std::wstring(), true);
+    }
+    return true;
+  }
+  std::vector<AuditorItem> linkItems(const json& t, float x, float y, bool flat) {
+    std::vector<AuditorItem> out;
+    auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
+    if (str(t, "kind") != "claude" || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
+    const std::string id = str(t, "id");
+    auto none = orSay(id);
+    const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
+    const std::wstring hint = L"each is told who the other is and how to message it; nothing is sent as you";
+    auto connect = [this, id, px, py, none](const std::string& other) {
+      promptInline(px, py, L"what for? (optional; Enter)", [this, id, other, none](const std::wstring& v) { call("connectTiles", json::array({ id, other, narrow(v) }), none); }, std::wstring(), true);
+    };
+    std::vector<ui::MenuItem> sub;
+    for (const json* o : connectCandidates(t)) {
+      const std::string oid = str(*o, "id");
+      const std::wstring nm = widen(linkName(o));
+      if (flat) out.push_back({ L"Connect with " + nm, hint, [connect, oid] { connect(oid); } });
+      else sub.push_back(mi(nm, [connect, oid] { connect(oid); }));
+    }
+    // 2026-12-07: "Connect with…" starts PICKING (click a tile; connectPickStart), the list stays under "From a list…"
+    // (the tile may be in the deck's other window)
+    if (!sub.empty()) {
+      out.push_back({ L"Connect with\x2026 (click a tile)", L"the tiles it can connect with light up: click one", [this, id, x, y] { connectPickStart(id, x, y); } });
+      out.push_back({ L"From a list\x2026", hint, [this, sub, x, y] { showCtxMenu(x, y, sub); }, sub });
+    }
+    std::vector<AuditorItem> rows;
+    for (const auto& l : t["links"]) {
+      const std::string lid = str(l, "id"), other = str(l, "other"), by = str(l, "by"), purpose = str(l, "purpose");
+      const json* o = tile(other);
+      const std::string name = o ? linkName(o) : !str(l, "otherTitle").empty() ? str(l, "otherTitle") : other.substr(0, 8);
+      const std::string how = std::string(str(l, "channel") == "native" ? "their own messaging" : "through the deck") + (by == "me" ? ", this session opened it" : by == "other" ? ", the other session opened it" : "") + (purpose.empty() ? std::string() : ": " + purpose);
+      rows.push_back({ L"Disconnect " + widen(name), widen("link " + lid + ", " + how), [this, lid, none] { call("disconnectLink", json::array({ lid }), none); } });
+    }
+    if (flat || rows.size() == 1) out.insert(out.end(), rows.begin(), rows.end());
+    else if (!rows.empty()) {
+      std::vector<ui::MenuItem> rs; for (const AuditorItem& r : rows) rs.push_back(mi(r.label, r.run));
+      out.push_back({ L"Connected (" + std::to_wstring(rows.size()) + L")", L"", [this, rs, x, y] { showCtxMenu(x, y, rs); }, rs });
+    }
     return out;
   }
   // The Model and Effort submenus of a Claude tile (35-groups.js modelMenuItems). Full ids, never aliases. The tick is what the
@@ -3930,6 +4254,71 @@ class App {
     ui::MenuItem em = mi(pinE.empty() ? L"Effort" : L"Effort: " + widen(pinE), nullptr); em.sub = erows; out.push_back(em);
     return out;
   }
+  // A Gemini tile's Model submenu (35-groups.js agyModelMenuItems): agy's own ids, which carry the effort, so there is no
+  // Effort submenu; "Other..." takes any id `agy models` prints. The list is core/deck/agy.cpp models().
+  std::vector<ui::MenuItem> agyModelMenuItems(const json& t, float x, float y) {
+    const std::string id = str(t, "id");
+    auto none = orSay(id);
+    const std::string pin = str(t, "modelPin");
+    const bool pending = t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();
+    const std::wstring note = pending ? L"restarts this tile when it goes idle (a change is waiting)" : L"restarts this tile at its next idle, its conversation resumed";
+    auto setM = [this, id, none](const json& v) { call("setTileModel", json::array({ id, json{ { "model", v } } }), none); };
+    std::vector<ui::MenuItem> rows;
+    rows.push_back(mi(L"agy's default", [setM] { setM(nullptr); }, pin.empty()));
+    std::wstring name; bool listed = false;
+    for (const auto& m : deck::core::agy::models()) {
+      const std::string mid = m.id; const bool pinned = pin == mid;
+      if (pinned) { name = widen(m.name); listed = true; }
+      rows.push_back(mi(pinned ? widen(m.name) + L" (this tile)" : widen(m.name), [setM, mid] { setM(mid); }, pinned));
+    }
+    const bool other = !pin.empty() && !listed;
+    const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
+    rows.push_back(mi(other ? L"Other: " + widen(pin) + L" (this tile)\x2026" : std::wstring(L"Other\x2026"), [this, setM, px, py, pin, other] {
+      promptInline(px, py, L"model id (agy models)", [setM](const std::wstring& v) { const std::string s = narrow(v); if (!s.empty()) setM(s); }, other ? widen(pin) : std::wstring());
+    }, other));
+    rows.push_back(sep()); rows.push_back(mi(note, [] {}, false, true));
+    std::vector<ui::MenuItem> out;
+    out.push_back(sep());
+    ui::MenuItem mm = mi(pin.empty() ? L"Model" : L"Model: " + (name.empty() ? widen(pin) : name), nullptr); mm.sub = rows; out.push_back(mm);
+    return out;
+  }
+  // Prepare for compaction's held prompts, in ONE place (35-groups.js prepCompactTexts; 2026-12-07: "it doesn't resume on its
+  // own"): the skill, the /compact line, and - for every variant but park, which stays stopped - a carry-on that makes the session
+  // pick its work up again. The tile menu and the Send-to-several panel both queue exactly these, each only after the deck took the one before.
+  static std::vector<std::string> prepCompactTexts(const std::string& variant) {
+    static const char* const kLine = "/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; then summarise the rest briefly.";
+    static const char* const kCarryOn = "Carry on: open the \"Read first\" file named in the CHECKPOINT block at the top of your summary, then continue with its Next step. If you are a long-running desk, take up your standing duties again.";
+    std::vector<std::string> o = { "/prep-compact " + variant, kLine };
+    if (variant != "park") o.push_back(kCarryOn);
+    return o;
+  }
+  // The ONE decision (35-groups.js prepCompactSpecs; 2026-12-07): a session BUSY at the click (its meta status) gets its first prompt as
+  // kind `typed` and as plain words (a slash command typed mid-turn is not expanded until the turn ends); the rest stay `next`.
+  // Not busy: the slash command and all `next`, as before. The tile menu and the Send-to-several panel both go through prepCompactQueue.
+  static std::string prepCompactBusyText(const std::string& variant) {
+    return "Asked while you are working: run the prep-compact skill now with the argument \"" + variant + "\" (the same as /prep-compact " + variant + "). Do what it says, then end your turn.";
+  }
+  static std::vector<std::pair<std::string, std::string>> prepCompactSpecs(const std::string& variant, bool busy) {
+    std::vector<std::pair<std::string, std::string>> o;
+    const std::vector<std::string> texts = prepCompactTexts(variant);
+    for (size_t i = 0; i < texts.size(); i++) {
+      if (busy && i == 0) o.push_back({ "typed", prepCompactBusyText(variant) });
+      else o.push_back({ "next", texts[i] });
+    }
+    return o;
+  }
+  void holdQueueFrom(const std::string& id, const std::shared_ptr<std::vector<std::pair<std::string, std::string>>>& specs, size_t i, const std::function<void(bool, const json&)>& done) {
+    if (i >= specs->size()) { if (done) done(true, json()); return; }
+    call("holdAdd", json::array({ id, json{ { "kind", (*specs)[i].first }, { "text", (*specs)[i].second } } }), [this, id, specs, i, done](bool ok, const json& e) {
+      if (!ok) { if (done) done(false, e); return; }
+      holdQueueFrom(id, specs, i + 1, done);
+    });
+  }
+  void prepCompactQueue(const std::string& id, const std::string& variant, const std::function<void(bool, const json&)>& done) {
+    const json* tp = tile(id);
+    const bool busy = tp && str(*tp, "status") == "busy";
+    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(prepCompactSpecs(variant, busy)), 0, done);
+  }
   void openTileMenu(float x, float y, const std::string& id) {
     const json* tp = tile(id); if (!tp) return;
     const json& t = *tp;
@@ -3941,7 +4330,18 @@ class App {
     items.push_back(mi(L"Rename", [this, id] { startRename(id); }));
     items.push_back(mi(pinned ? L"Unpin" : L"Pin", [this, id, pinned, none] { call("pin", json::array({ id, !pinned }), none); }));
     // the Special prompt (no longer a button on the strip, 2026-11-23)
-    if (kind == "claude" && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));
+    if ((kind == "claude" || kind == "agy") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));
+    // Prepare for compaction (35-groups.js prepCompactItems, 2026-12-02): the prep-compact skill with a variant, then
+    // the /compact line, as two Next-turn special prompts; the deck's queue sends the second only after the first turn ends.
+    if (kind == "claude" && !exited) {
+      static const char* const kVariants[][2] = { { "Continue", "continue" }, { "Park", "park" }, { "Desk", "desk" }, { "Quick", "quick" } };
+      ui::MenuItem pc = mi(L"Prepare for compaction", nullptr);
+      for (const auto& v : kVariants) {
+        const std::string variant = v[1];
+        pc.sub.push_back(mi(widen(v[0]), [this, id, variant, none] { prepCompactQueue(id, variant, none); }));   // two or three held prompts (prepCompactTexts)
+      }
+      items.push_back(pc);
+    }
     // Prompts (35-groups.js): Pause / Resume / Pause until restart, then the auditors and their children ("Set as child
     // of…" a submenu of its own)
     std::vector<ui::MenuItem> prompts;
@@ -3952,9 +4352,12 @@ class App {
     }
     for (const AuditorItem& a : auditorItems(t, x, y, false)) { ui::MenuItem m = mi(a.label, a.run); m.sub = a.sub; prompts.push_back(m); }
     if (!prompts.empty()) { ui::MenuItem pm = mi(L"Prompts", nullptr); pm.sub = prompts; items.push_back(pm); }
+    // Connect with… another session, and its connections (30-tiles.js linkItems; core/deck/links.hpp)
+    for (const AuditorItem& l : linkItems(t, x, y, false)) { ui::MenuItem m = mi(l.label, l.run); m.sub = l.sub; items.push_back(m); }
     // Model and Effort (35-groups.js modelMenuItems; core/deck/tilemodel.hpp): this tile's own, passed as --model / --effort on every
     // start, never the account's settings. Right-click only; the deck's `setTileModel` does the rest (local and remote alike).
     if (kind == "claude" && meta.value("modelOption", false)) for (const ui::MenuItem& m : modelMenuItems(t)) items.push_back(m);
+    if (kind == "agy" && !exited && meta.value("modelOption", false)) for (const ui::MenuItem& m : agyModelMenuItems(t, x, y)) items.push_back(m);
     // its questions on an ask page, or its last answers read-only (49-asks.js askMenuItem): first in the menu, as F7 with it selected
     { const asks::MenuItem am = askPane.menuItem(t); if (am.has) { std::function<void()> go = am.run; items.insert(items.begin(), { mi(widen(am.label), [this, go] { askSync(); go(); }), sep() }); } }
     // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea.
@@ -4026,6 +4429,7 @@ class App {
       return true;
     }
     if (act.rfind("open:", 0) == 0) {
+      { const json* tt = tile(id); if (tt && str(*tt, "kind") == "agy") return false; }   // a Gemini move has no browser choice
       const std::string acct = act.substr(5); std::string label = acct;
       if (meta.contains("accounts")) for (const auto& a : meta["accounts"]) if (str(a, "id") == acct) label = str(a, "label");
       showCtxMenu(x, y, { mi(L"Open " + widen(label) + L" " + phrase, [this, id, acct, next] { st.confirm[id] = { "move", acct, next }; invalidate(); }) });
@@ -4105,6 +4509,7 @@ class App {
     // (SendInput KEYEVENTF_UNICODE: on-screen keyboards, dictation): never taken, their text comes as WM_CHAR
     if (vk == VK_PROCESSKEY || vk == VK_PACKET) return false;
     hideTip();
+    if (vk == VK_ESCAPE && connectPickEnd()) return true;   // Esc cancels connect-picking, and goes nowhere else
     Mods m = mods();
     // 25-layout.js: a key that is not a step ends the walk (commits it); Escape puts it back, and goes nowhere
     const bool stepKey = vk == VK_F11 || vk == VK_F12 || ((vk == VK_UP || vk == VK_DOWN) && tileKeysLive());
@@ -4161,13 +4566,21 @@ class App {
     TermView& v = *it->second;
     const json* t = tile(id);
     // 20-terminals.js attachCustomKeyEventHandler
-    if (m.ctrl && m.shift && vk == 'C') { std::wstring s = v.selectionText(); if (!s.empty()) setClipboard(s); return true; }
+    if (m.ctrl && m.shift && vk == 'C') { std::wstring s = v.selectionText(); if (!s.empty()) { setClipboard(s); v.copiedAt = GetTickCount64(); } return true; }
     // Safe copy (a deliberate addition over the Electron deck; 2026-11-18: "Ctrl+C risks interrupting the Claude
     // session"): Ctrl+C with a selection in this pane copies it, clears the selection and sends NOTHING to the pty —
     // the key is taken, so no 0x03 is made from it. With no selection it is the interrupt, as ever. Both modes.
     if (m.ctrl && !m.shift && !m.alt && vk == 'C' && !v.sel.empty()) {
       std::wstring s = v.selectionText();
-      if (!s.empty()) { setClipboard(s); v.sel = Selection(); if (testRun()) logLine("copy (ctrl+c, nothing sent) " + std::to_string(s.size()) + " chars"); invalidate(); return true; }
+      if (!s.empty()) { setClipboard(s); v.sel = Selection(); v.copiedAt = GetTickCount64(); if (testRun()) logLine("copy (ctrl+c, nothing sent) " + std::to_string(s.size()) + " chars"); invalidate(); return true; }
+    }
+    // 20-terminals.js COPY_GUARD_MS (2026-12-03: a Gemini session was ended by Ctrl+C pressed to copy; agy exits at
+    // its second Ctrl+C): ONE press with nothing selected within 3 s of this pane's last copy is not sent, with a note;
+    // the next press is the interrupt. A held key's repeats after a copy are dropped too.
+    if (m.ctrl && !m.shift && !m.alt && vk == 'C') {   // (a selection was copied above and returned)
+      const bool guarded = v.copiedAt && (repeat || GetTickCount64() - v.copiedAt < 3000);
+      if (!repeat) v.copiedAt = 0;
+      if (guarded) { if (!repeat) note("Ctrl+C not sent (you just copied): press it again to interrupt", 2500); if (testRun()) logLine("ctrl+c not sent: just copied"); return true; }
     }
     if (m.ctrl && !m.alt && vk == 'V') { paste(id); return true; }
     // Chromium's own editing keys, which reach xterm's textarea as copy / paste: Ctrl+Insert, Shift+Insert
@@ -4204,7 +4617,12 @@ class App {
       if (ctx.prompt && ctx.box.has(x, y)) { h.kind = "edit"; h.id = "ctx-input"; return h; }
       int i = ctx.itemAt(x, y);
       if (i >= 0) { h.kind = "ctx"; h.id = std::to_string(i); return h; }
-      if (ctx.box.has(x, y)) { h.kind = "ctx-box"; return h; }
+      if (ctx.box.has(x, y)) { h.kind = "ctx-box"; h.id = "cur"; return h; }
+      for (int k = (int)ctx.parents.size() - 1; k >= 0; k--) {   // the panels it opened from, still on screen
+        const ui::CtxMenu::Level& lv = ctx.parents[k];
+        for (size_t r = 0; r < lv.rows.size(); r++) if (lv.rows[r].w > 0 && lv.rows[r].has(x, y)) { h.kind = "ctx-p"; h.id = std::to_string(k) + ":" + std::to_string(r); return h; }
+        if (lv.box.has(x, y)) { h.kind = "ctx-box"; h.id = "p"; return h; }
+      }
     }
     if (panelHitUnder(x, y, h)) return h;
     RectF sr = sidebarRect();
@@ -4330,6 +4748,7 @@ class App {
     st.mouseX = x; st.mouseY = y;
     ui::Hit h = hitAt(x, y);
     press.on = true; press.hit = h; press.x = x; press.y = y; press.count = downCount;
+    if (!st.pickFrom.empty()) return;                   // connect-picking: the release decides (onMouseUp), nothing starts here
     const std::string& k = h.kind;
     if (hold.pop == 1 && k != "holdpop" && !(k == "hold" && h.arg == "cal")) { hold.pop = 0; invalidate(); }
     // a row of the trigger list: picked on the press, before the box would lose the focus (and with it the list);
@@ -4446,6 +4865,13 @@ class App {
     ui::Hit h = hitAt(x, y);
     // the sidebar lights a thing up when hoverPart is its zone kind and hover its id (sidebar.cpp hov())
     std::string hov = h.kind == "restart" && h.id == "row" ? "row:" + h.arg : h.id;
+    if (ctx.open && !ctx.prompt) {                     // cascading menus: the row under the pointer in any open panel, and the wait for its submenu
+      int hk = -1, hi = -1;
+      if (h.kind == "ctx") { hk = (int)ctx.parents.size(); hi = atoi(h.id.c_str()); }
+      else if (h.kind == "ctx-p") sscanf(h.id.c_str(), "%d:%d", &hk, &hi);
+      for (size_t k = 0; k < ctx.parents.size(); k++) { const int hot = (int)k == hk ? hi : -1; if (ctx.parents[k].hot != hot) { ctx.parents[k].hot = hot; invalidate(); } }
+      if (hk >= 0) ctxArm(hk, hi); else if (h.kind == "ctx-box" && h.id == "cur") ctxClearTimer();   // inside the submenu: nothing pending closes it
+    }
     if (h.kind == "ctx") { int i = atoi(h.id.c_str()); if (i != ctx.hover) { ctx.hover = i; invalidate(); } } else if (ctx.hover != -1) { ctx.hover = -1; invalidate(); }
     panelHover(h);
     if (askPane.mouseMove(h.kind == "askpane" ? x : -1, h.kind == "askpane" ? y : -1)) invalidate();
@@ -4459,6 +4885,7 @@ class App {
     // LOCAL, DECSET 1003: a move with no button held is the application's too
     if (k == "pane" && localMode) { auto it = terms.find(h.id); if (it != terms.end() && mouse::wantsMove(it->second->term.mouseMode())) mouseReport(h.id, *it->second, x, y, mouse::NONE, mouse::MOVE, mouseMods()); }
     LPCWSTR cur = k == "resizer" ? IDC_SIZEWE : (k == "pane" && cloudPanes.isCloud(h.id)) ? IDC_ARROW : (k == "pane" || k == "edit") ? IDC_IBEAM : (k.empty() || k == "main" || k == "ctx-box" || k == "panel" || k == "cdlg-back" || (k == "askpane" && !askPane.handAt(x, y))) ? IDC_ARROW : IDC_HAND;
+    if (!st.pickFrom.empty()) cur = inTile(k) ? (st.pickOk.count(h.id) ? IDC_CROSS : IDC_NO) : IDC_ARROW;   // connect-picking: crosshair over a lit tile
     SetCursor(LoadCursor(nullptr, cur));
     updateTip(h, x, y);
   }
@@ -4487,10 +4914,12 @@ class App {
     if (!press.on) return;
     press.on = false;
     ui::Hit h = hitAt(x, y);
+    if (connectPickClick(h, x, y)) return;              // connect-picking (30-tiles.js): a lit tile asks "what for?", anything else cancels
     const bool same = h.kind == press.hit.kind && h.id == press.hit.id && h.arg == press.hit.arg;
     // 35-groups.js: a click on a menu row runs it; a click anywhere else closes the menu (and is still a click there)
     if (ctx.open) {
       if (h.kind == "ctx") { if (same) ctxPick(atoi(h.id.c_str()), false); return; }
+      if (h.kind == "ctx-p") { int k = -1, i = -1; sscanf(h.id.c_str(), "%d:%d", &k, &i); if (same) ctxPickLevel(k, i); return; }
       if (h.kind == "ctx-box" || (h.kind == "edit" && h.id == "ctx-input")) return;
       const bool own = (ctx.owner == "groups" && h.kind == "tool" && h.id == "groups-btn") || (ctx.owner == "toolsmore" && h.kind == "tool" && h.id == "tools-more") || (ctx.owner == "select" && (h.kind == "set-select" || h.kind == "move-select"));
       closeCtxMenu();
@@ -4571,6 +5000,9 @@ class App {
     if (k == "tile-pin") { const json* t = tile(h.id); if (t) call("pin", json::array({ h.id, !t->value("pinned", false) }), none); return; }
     if (k == "new-tile") { newTile({ { "kind", "shell" } }); return; }
     if (k == "new-acct") { newTile({ { "kind", "claude" }, { "account", h.id } }); return; }
+    // Gemini (agy): the deck refuses it when agy is off or absent. The zone's id is "agy" for the install the deck
+    // found, else another Gemini account's id (sidebar.cpp layoutAccts): that account's agy install starts.
+    if (k == "new-agy") { json spec = { { "kind", "agy" } }; if (h.id != "agy" && h.id != "default" && !h.id.empty()) spec["agyAccount"] = h.id; newTile(spec); return; }
     if (k == "tool") {
       if (h.id == "tools-more") { if (ctx.open && ctx.owner == "toolsmore") closeCtxMenu(); else openToolsMore(h.rect); st.focusInTerminal = false; return; }
       toolAction(h.id);
@@ -4634,6 +5066,7 @@ class App {
       const bool upd = r.is_object() && r.contains("update") && !r["update"].is_null();
       if (armed) restartCancel(); else call("restartWhenQuiet", json::array({ true, upd ? "update" : "manual" }), none);
     }
+    else if (h.id == "sendmany-btn") toggleSendMany();
     else if (h.id == "moveall-btn") toggleMoveAll();
     else if (h.id == "settings-btn") toggleSettings();
     st.focusInTerminal = false;
@@ -4687,6 +5120,7 @@ class App {
   // the contextmenu event. On a pane (20-terminals.js): a selection is copied; otherwise paste, unless the app
   // takes the mouse itself. On a tile, a group bar, the groups button: their menus (35-groups.js).
   void onRightClick(float x, float y) {
+    connectPickEnd();                                   // a right click cancels connect-picking (and is still a right click)
     stepPreviewCommit();
     ui::Hit h = hitAt(x, y);
     const std::string& k = h.kind;
@@ -4695,7 +5129,7 @@ class App {
       auto it = terms.find(h.id); if (it == terms.end()) return;
       TermView& v = *it->second;
       std::wstring s = v.selectionText();
-      if (!s.empty()) { setClipboard(s); v.sel = Selection(); invalidate(); return; }
+      if (!s.empty()) { setClipboard(s); v.sel = Selection(); v.copiedAt = GetTickCount64(); invalidate(); return; }
       // 20-terminals.js: the deck pastes only where nobody else will — an application that tracks the mouse gets
       // the click as a report and pastes by itself. That holds in LOCAL mode. A REMOTE sends no click report (R8),
       // so there nobody else will: it pastes always (over Claude Code a right click did nothing at all).
@@ -4991,7 +5425,7 @@ class App {
   void updateTip(const ui::Hit& h, float x, float y) {
     if (!tip) return;
     std::wstring text = panelTip(h, x, y);
-    if (text.empty() && !panelCovers(x, y) && !(ctx.open && ctx.box.has(x, y)))
+    if (text.empty() && !panelCovers(x, y) && !(ctx.open && ctxOver(x, y)))
       text = sidebarRect().has(x, y) && st.sidebarOpen ? sidebar.tooltipAt(x, y) : h.kind == "askpane" ? askPane.tooltipAt(x, y) : h.kind == "pane-name" ? paneNameTip(h.id) : h.kind == "cloud-link" ? L"" : L"";
     // the same element still: a showing tip stays where it is, a waiting one keeps waiting
     if (text == tipText && h.kind == tipHit.kind && h.id == tipHit.id && h.arg == tipHit.arg) return;
@@ -5215,6 +5649,8 @@ class App {
     float x = 0, y = 0;
     const std::string& c = s.cmd;
     if (c == "wait") delay = std::max(1, atoi(s.rest.c_str()));
+    // (tests) stall <ms>: the main thread sleeps, as a blocked call would: the stall logger must say so (dump stall)
+    else if (c == "stall") { stall::Scope doing("a test's sleep on the main thread", s.rest); Sleep((DWORD)std::max(1, atoi(s.rest.c_str()))); }
     else if (c == "click") scriptClick(num(0), num(1), 1);
     else if (c == "dbl") scriptClick(num(0), num(1), 2);
     else if (c == "tri") scriptClick(num(0), num(1), 3);
@@ -5231,6 +5667,15 @@ class App {
       else if (c == "rzone" || c == "rozone") { onMouseMove(x, y); onRightClick(x, y); }
       else if (c == "hzone" || c == "hozone") onMouseMove(x, y);
       else { lastDownAt = 0; onMouseMove(x, y); onMouseDown(x, y); }
+    }
+    else if (c == "hmenu" || c == "pmenu") {          // hover a row of ANY open panel (hmenu) / click one (pmenu): the current panel first, then the ones it opened from
+      const std::wstring want = widen(s.rest); RectF r; bool found = false;
+      auto find = [&](const std::vector<ui::MenuItem>& its, const std::vector<RectF>& rows) { for (size_t i = 0; i < its.size() && i < rows.size(); i++) if (!its[i].sep && rows[i].w > 0 && its[i].label.compare(0, want.size(), want) == 0) { r = rows[i]; return true; } return false; };
+      found = find(ctx.items, ctx.rows);
+      for (size_t k = ctx.parents.size(); !found && k-- > 0;) found = find(ctx.parents[k].items, ctx.parents[k].rows);
+      if (!found) logLine("NO MENU ROW: " + s.rest);
+      else if (c == "hmenu") onMouseMove(r.x + r.w / 2, r.y + r.h / 2);
+      else scriptClick(r.x + r.w / 2, r.y + r.h / 2, 1);
     }
     else if (c == "menu") {
       int hit = -1; const std::wstring want = widen(s.rest);
@@ -5298,6 +5743,8 @@ class App {
     else if (c == "faketile") {                         // faketile <field> <json>: the selected tile reads as if the deck said so ('' for ")
       const size_t sp = s.rest.find(' '); std::string js = sp == std::string::npos ? "null" : s.rest.substr(sp + 1);
       for (char& ch : js) if (ch == '\'') ch = '"';
+      // $tile(<title>): that tile's id (findTile), e.g. a link's `other`
+      for (size_t at; (at = js.find("$tile(")) != std::string::npos;) { const size_t e = js.find(')', at); if (e == std::string::npos) break; js.replace(at, e + 1 - at, findTile(js.substr(at + 6, e - at - 6))); }
       json v = json::parse(js, nullptr, false);
       if (s.args.empty() || v.is_discarded() || st.selected.empty()) logLine("BAD FAKETILE: " + s.rest);
       else { fakeTile[st.selected][s.args[0]] = v; json m2 = meta; applyMeta(m2); }
@@ -5686,6 +6133,11 @@ class App {
         o << "ghost " << pw << "x" << ph << " px for " << dragSrc << ", pointer " << (outside ? "outside" : "inside") << " the window, saved " << g2.savePng(path) << " n-" << nm << ".png, window made " << (ghostWnd != nullptr) << "\n";
       }
     }
+    else if (what == "stall") {                              // the stall logger: how many it saw, and its lines in the log
+      o << "stalls seen " << stall::stallsSeen() << "\n";
+      std::string text; host::readFile(narrow(stallLogFile()), text);
+      size_t at = 0; while (at < text.size()) { size_t e = text.find('\n', at); if (e == std::string::npos) e = text.size(); std::string l = text.substr(at, e - at); while (!l.empty() && l.back() == '\r') l.pop_back(); if (l.find("[stall]") != std::string::npos) o << "stall log: " << l << "\n"; at = e + 1; }
+    }
     else if (what == "phone") {                              // Settings -> Phone's facts, straight from the deck (the token never reaches a log)
       json ph = localMode ? shell().host.phoneStatus() : json();
       if (ph.is_object()) {
@@ -5734,11 +6186,14 @@ class App {
         }
       }
     }
+    else if (what == "settings") o << "settings payload " << ui::settingsPayload(sset).dump() << "\n";   // what Save would send (less aliases): a test's Save stops at saveAccounts
     else if (what == "sidebar") o << "sidebar width " << sidebarW() << " min " << sbMin() << " remembered " << st.sidebarWidth << "\n";   // the drawn width, --sb-min, the dragged one
     else if (what == "restart") o << "restart " << (meta.contains("restart") ? meta["restart"].dump() : std::string("-")) << "\n";
     // the selected pane's grid as last drawn: where its text starts, a cell, cols x rows (a script aims at rows and edges)
     else if (what == "grid") { auto it = terms.find(st.selected); if (it == terms.end()) o << "grid none\n"; else { const TermView& v = *it->second; o << "grid " << v.lastOx << "," << v.lastOy << " cell " << v.lastCell.w << "x" << v.lastCell.h << " " << v.term.cols() << "x" << v.term.rows() << " bottom " << (v.lastOy + v.term.rows() * v.lastCell.h) << "\n"; } }
-    else if (what == "zones") { for (const auto& h : sidebar.all()) o << "zone " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " " << rc(h.rect) << "\n"; }
+    else if (what == "zones") { for (const auto& h : sidebar.all()) o << "zone " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " " << rc(h.rect) << "\n";
+      o << "selected " << st.selected << "\n";
+      if (!st.pickFrom.empty()) { o << "pick from " << st.pickFrom << " lit"; for (const auto& id : st.pickOk) o << " " << id; o << "\n"; } else o << "pick off\n"; }
     // the sidebar's tooltips (title="" in the renderer), one per zone that has one
     else if (what == "tips") { for (const auto& h : sidebar.all()) { const std::wstring tp = sidebar.tooltipAt(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h / 2); if (!tp.empty()) { std::string t1 = narrow(tp); for (char& ch : t1) if (ch == '\n') ch = '|'; o << "tip " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " '" << t1 << "'\n"; } } }
     // dump mem: what this process holds now (windows/test/soak.ps1): private bytes + working set, the text-run cache,
@@ -5820,7 +6275,7 @@ class App {
     }
     else if (what == "fonts") { o << fontsNote << "\nconsole font '" << narrow(monoFamily) << "' (asked for '" << (setting("fontFamily").is_string() ? setting("fontFamily").get<std::string>() : std::string()) << "'), history " << json(fontHistory()).dump() << "\n"; { const CellMetrics& m = metrics(baseFontSize()); o << "cell " << m.w << " x " << m.h << " at " << baseFontSize() << "px\n"; } }
     else if (what == "layout") { json o = json::object(); for (const auto& kv : layout) o[kv.first] = kv.second; logLine("layout " + o.dump() + " shown " + json(std::vector<std::string>(st.shown.begin(), st.shown.end())).dump()); return; }
-    else if (what == "ozones") { if (ctx.open) { o << "ctx " << rc(ctx.box) << "\n"; for (size_t i = 0; i < ctx.items.size() && i < ctx.rows.size(); i++) o << "  " << (ctx.items[i].sep ? "---" : narrow(ctx.items[i].label)) << (ctx.items[i].checked ? " [x]" : "") << (ctx.items[i].dim ? " (dim)" : "") << (ctx.items[i].sub.empty() ? "" : " (sub)") << ((int)i == ctx.hover ? " (lit)" : "") << " " << rc(ctx.rows[i]) << "\n"; } panelDump(o); }
+    else if (what == "ozones") { if (ctx.open) { o << "ctx " << rc(ctx.box) << "\n"; for (size_t i = 0; i < ctx.items.size() && i < ctx.rows.size(); i++) o << "  " << (ctx.items[i].sep ? "---" : narrow(ctx.items[i].label)) << (ctx.items[i].checked ? " [x]" : "") << (ctx.items[i].dim ? " (dim)" : "") << (ctx.items[i].sub.empty() ? "" : " (sub)") << ((int)i == ctx.hover ? " (lit)" : "") << " " << rc(ctx.rows[i]) << "\n"; for (size_t k = ctx.parents.size(); k-- > 0;) { const auto& lv = ctx.parents[k]; o << "ctxp" << k << " " << rc(lv.box) << "\n"; for (size_t i = 0; i < lv.items.size() && i < lv.rows.size(); i++) o << "  " << (lv.items[i].sep ? "---" : narrow(lv.items[i].label)) << (lv.items[i].sub.empty() ? "" : " (sub)") << ((int)i == lv.hover ? " (open)" : "") << " " << rc(lv.rows[i]) << "\n"; } } panelDump(o); }
     else {
       o << "selected " << st.selected << "  focusInTerminal " << st.focusInTerminal << "  edit " << (st.focusEdit ? narrow(st.focusEdit->text) : std::string("-")) << "  zoom " << zoom << "\n";
       o << "layout " << json(std::map<std::string, L::Cells>(layout.begin(), layout.end())).dump() << "  preview " << json(previewSet).dump() << "  leaving " << json(leaving).dump() << "  emptySlot " << json(emptySlot).dump() << "  walk " << stepSnap.on << "\n";
@@ -5951,6 +6406,7 @@ class App {
       }
       case WM_ERASEBKGND: return 1;
       case WM_PAINT: {
+        stall::Scope doing("paint");
         PAINTSTRUCT ps; BeginPaint(hwnd, &ps);
         // One paint per display refresh at most: the window target presents on the refresh (EndDraw waits for
         // it), and Windows makes one WM_PAINT however many invalidations came before it, so a burst of output
@@ -5968,6 +6424,7 @@ class App {
       case WM_TIMER:
         if (closing) return 0;
         if (w == TIMER_ASKWARM) { KillTimer(hwnd, TIMER_ASKWARM); askHoverArmed = false; if (!askPane.webMade() && !askPane.isOpen()) { askSync(); askPane.prewarm(); if (testRun()) logLine("ask web view warmed ahead (the pointer rested on the asks tile): create() took " + std::to_string(askPane.createCallMs()) + " ms on the window thread"); } return 0; }
+        if (w == TIMER_CTXHOVER) { KillTimer(hwnd, TIMER_CTXHOVER); ctxHoverFire(); return 0; }
         if (w == TIMER_WEBIDLE) { cloudSync(); return 0; }
         if (w == TIMER_BLINK) {
           const ULONGLONG el = GetTickCount64() - blinkEpoch;
@@ -6314,8 +6771,10 @@ class App {
     startTransport();
     if (headless() || parked) SetTimer(hwnd, 200, opt.hang > 0 ? (UINT)opt.hang : opt.doScript.empty() ? 30000 : 120000, nullptr);   // never hang a test
 
+    startStallWatch();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+      stall::message(msg.message, msg.wParam);          // the stall logger: which message the main thread is in
       if ((headless() || parked) && msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wParam == 200 && !closing) { exitCode = 5; shellQuit(this); continue; }
       // A key press is offered to the app BEFORE it is translated. A key the app takes (a window key, a chord, an
       // arrow sent as its escape sequence, Enter in a box) is never translated, so no character is made from it;
@@ -6333,17 +6792,37 @@ class App {
       }
       TranslateMessage(&msg); DispatchMessageW(&msg);
     }
+    stall::stop();
     sh.single.release();
     return (int)msg.wParam;
+  }
+  // The stall logger (windows/host/stall.hpp; 2026-12-07: the window went "Not Responding" for seconds and nothing
+  // said why): a watchdog thread pings the hub; a ping not answered for a second is written to deck.log (a remote
+  // desk: ws.log) with what the main thread was doing and its stack. On in every real run. A test asks for it with
+  // CLAUDE_DECK_STALL_MS (its threshold), so the suites' own long steps do not fill their logs.
+  std::wstring stallLogFile() const {
+    if (localMode) return (opt.stateDir.empty() ? configDir() : opt.stateDir) + L"\\local\\deck.log";
+    if (!cfg.path.empty()) return cfg.path.substr(0, cfg.path.find_last_of(L"\\/") + 1) + L"ws.log";
+    return std::wstring();
+  }
+  void startStallWatch() {
+    if (!opt.bench.empty() || probing()) return;
+    const std::wstring ms = envW(L"CLAUDE_DECK_STALL_MS");
+    if (testRun() && ms.empty()) return;
+    const std::wstring f = stallLogFile();
+    if (f.empty() || !shell().hub) return;
+    SHCreateDirectoryExW(nullptr, f.substr(0, f.find_last_of(L"\\/")).c_str(), nullptr);
+    stall::start(shell().hub, f, ms.empty() ? 1000u : (unsigned)std::max(100, _wtoi(ms.c_str())));
   }
 
   // ------------------------------------------------------------ the hub (the process's own messages)
   static LRESULT CALLBACK hubProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Shell& sh = shell();
-    if (m == WM_LOCALDECK) { sh.host.pump(); return 0; }
-    if (m == WM_TIMER && w == TIMER_LOCALDECK) { sh.host.pump(); for (App* a : sh.apps) if (!a->closing) a->paintIfStarved(); return 0; }
+    if (m == stall::WM_STALLPING) { stall::pong(w); return 0; }
+    if (m == WM_LOCALDECK) { stall::Scope doing("deck pump (pty output, exits)"); sh.host.pump(); return 0; }
+    if (m == WM_TIMER && w == TIMER_LOCALDECK) { { stall::Scope doing("deck pump (the 50 ms timer: its timers and scans)"); sh.host.pump(); } for (App* a : sh.apps) if (!a->closing) a->paintIfStarved(); return 0; }
     if (m == WM_TOASTCLICK) { std::string* s = (std::string*)l; if (s) { shellToastClick(ShellNotifier::fromClickKey(*s)); delete s; } return 0; }
-    if (m == WM_SHELLTASK) { std::vector<std::function<void()>> t; t.swap(sh.tasks); for (auto& f : t) f(); return 0; }
+    if (m == WM_SHELLTASK) { stall::Scope doing("queued shell tasks"); std::vector<std::function<void()>> t; t.swap(sh.tasks); for (auto& f : t) f(); return 0; }
     // main.js `second-instance`: another launch found this deck — the first window comes forward
     if (m == SingleInstance::message() && m) { secondInstance(); return 0; }
     return DefWindowProcW(h, m, w, l);
@@ -6484,6 +6963,7 @@ static int registerMain(const Options& o) {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+  stall::mainThreadIs(GetCurrentThreadId());
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_WIN95_CLASSES }; InitCommonControlsEx(&icc);
   Options o;

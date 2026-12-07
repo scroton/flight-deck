@@ -8,6 +8,7 @@ const settingsPanel = $('#settings');
 
 const state = {
   accounts: [],
+  providers: [], allAccounts: null,   // the registry and every provider's accounts (70-meta.js; lib/providers.js)
   tiles: [],          // meta from main, already ordered (pinned first, then by last stop)
   usage: {},
   settings: { fontSize: 14 },

@@ -57,7 +57,7 @@ struct TileSpec {
   json browser;                           // …as true, false or null
   json toJson() const;
 };
-TileSpec newTileSpec(const json& spec);   // throws std::runtime_error for kind 'cloud' (not in the native local deck)
+TileSpec newTileSpec(const json& spec);   // throws std::runtime_error for kind 'cloud' (not in the native local deck) and an unknown kind
 
 // ---- the Claude spawn (main.js spawnTile, the plain `claude` branch)
 struct ClaudeLaunchInput {
@@ -72,6 +72,8 @@ struct ClaudeLaunchInput {
   std::string effort;                     // the tile's own --effort (tilemodel.hpp); "" = the account's default
   std::string cwd;
   std::string freshUuid;                  // crypto.randomUUID(), used when sessionId is ""
+  json stripEnv;                          // Settings > Providers: the variables kept out of Claude sessions (main.js envFor; none by default)
+  bool isWin = true;                      // ... their names any case on Windows
 };
 struct ClaudeLaunch {
   std::string file;
@@ -98,6 +100,10 @@ json mergeSettings(const json& defaults, const json& saved);
 // `newPhoneToken` is used only when s.phone.newToken === true.
 json applySettings(const json& defaults, const json& current, const json& s, const std::string& newPhoneToken);
 json cleanPages(const json& list);
+// lib/tilebuttons.js: the buttons a session tile's strip shows, { <id>: { on, label } } for every id; `base` is what a
+// field that did not come in keeps (null = the defaults)
+json defaultTileButtons();
+json cleanTileButtons(const json& v, const json& base = json());
 // lib/hibernate.js config(), as the settings store it
 json hibernateConfigJson(const json& v);
 

@@ -36,6 +36,27 @@ std::wstring optLabel(const Settings& m, const std::string& key) {
   return o.empty() ? L"" : o[0].second;
 }
 bool boolOr(const json& o, const char* k, bool d) { const json& v = O(o, k); return v.is_boolean() ? v.get<bool>() : d; }
+// 50-settings.js TILE_BUTTONS: Settings -> Tiles -> Tile buttons, a row per button - the deck's name for it, what it shows
+// (the words, or the icon). Which are on by default and the label's rules are the core's (core/deck/rules.cpp
+// defaultTileButtons / cleanTileButtons, lib/tilebuttons.js); the strip reads the setting in sidebar.cpp actionButtons.
+struct TileButtonRow { const char* id; const wchar_t* name; const wchar_t* shows; const char* icon; };
+const TileButtonRow kTileButtonRows[] = {
+  { "move", L"Move to another account", L"\x21AA vv (the account)", "" },
+  { "refresh", L"Refresh (restart the process, resume)", L"refresh", "" },
+  { "close", L"Close (Remove once it ended)", L"", "close" },
+  { "sleep", L"Sleep", L"", "sleep" },
+  { "special", L"Special prompt (next turn, at a time, recurring, on a trigger)", L"special", "" },
+  { "wake", L"Wake (a sleeping session)", L"wake", "" },
+  { "resume", L"Resume (a session that ended)", L"resume", "" },
+  { "bringHere", L"Bring it here (a session open in another window)", L"bring it here", "" },
+  { "restart", L"Restart (a terminal that ended)", L"restart", "" },
+  { "reload", L"Reload (a cloud session's page)", L"reload", "" },
+  { "browser", L"Open in the browser (a cloud session)", L"browser", "" },
+  { "retry", L"Retry (a cloud session that did not start)", L"retry", "" },
+};
+const int kTileLabelMax = 24;   // index.html .tb-label maxlength (lib/tilebuttons.js LABEL_MAX)
+std::string tbOn(const TileButtonRow& b) { return std::string("tb-on:") + b.id; }
+std::string tbLabel(const TileButtonRow& b) { return std::string("tb-label:") + b.id; }
 std::wstring numStr(const json& v, const wchar_t* d) { if (v.is_number_integer()) return std::to_wstring(v.get<long long>()); if (v.is_number()) { wchar_t b[32]; swprintf(b, 32, L"%g", v.get<double>()); return b; } if (v.is_string()) return W(v.get<std::string>()); return d; }
 }  // namespace
 
@@ -71,7 +92,17 @@ static void fillPhone(Settings& m, const json& ph) {
 void settingsFill(Settings& m, const json& s) {
   m.accts.clear(); m.checks.clear(); m.selects.clear(); m.edits.clear(); m.colors.clear(); m.status.clear(); m.scroll = 0;
   const json& aliases = O(s, "aliases");
-  if (O(s, "accountRows").is_array()) for (auto& r : O(s, "accountRows")) {
+  // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
+  // 2026-12-07). A deck of an earlier build sends only its Claude rows (accountRows, below).
+  m.providersSent = O(s, "providers").is_array();
+  if (O(s, "allAccountRows").is_array()) for (auto& r : O(s, "allAccountRows")) {
+    std::unique_ptr<SettingsAcct> a(new SettingsAcct());
+    a->provider = S(r, "provider").empty() ? std::string("claude") : S(r, "provider");
+    a->id = S(r, "id"); a->email = S(r, "who"); a->key = a->email.empty() ? a->id : a->email; a->fixed = truthy(r, "fixed");
+    a->kw.set(W(S(r, "command"))); a->dir.set(W(S(r, "dir"))); a->label.set(W(S(r, "label")));
+    m.accts.push_back(std::move(a));
+  }
+  else if (O(s, "accountRows").is_array()) for (auto& r : O(s, "accountRows")) {
     std::unique_ptr<SettingsAcct> a(new SettingsAcct());
     std::string kw; if (O(r, "keywords").is_array()) for (auto& k : O(r, "keywords")) if (k.is_string()) { if (!kw.empty()) kw += ", "; kw += k.get<std::string>(); }
     a->id = S(r, "id"); a->email = S(r, "email"); a->key = a->email.empty() ? a->id : a->email;
@@ -91,6 +122,10 @@ void settingsFill(Settings& m, const json& s) {
   auto Sel = [&](const char* k, const std::string& v, const char* d) { m.selects[k] = v.empty() ? d : v; };
   Sel("set-effort", S(s, "effortStyle"), "tag"); Sel("set-side", S(s, "sidebarSide"), "left"); Sel("set-pinside", S(s, "pinSide"), "edge"); Sel("set-driver", m.newDriver ? driverMode(S(s, "driver")) : S(s, "driver"), "auto");
   E("set-msg-normal", numStr(O(O(s, "msgLines"), "normal"), L"3")); E("set-msg-wide", numStr(O(O(s, "msgLines"), "wide"), L"10"));
+  // paintTileButtons(s.tileButtons): the deck's (cleaned) setting; a deck that sends none, or some, gets the core's
+  // defaults for the rest (all on but sleep and special, every custom label blank: no placeholder either)
+  { const json tb = ::deck::core::cleanTileButtons(O(s, "tileButtons"));
+    for (const auto& b : kTileButtonRows) { const json& cur = O(tb, b.id); m.checks[tbOn(b)] = boolOr(cur, "on", true); EditBox& e = m.edits[tbLabel(b)]; e.set(W(S(cur, "label"))); e.maxLen = kTileLabelMax; } }
   E("set-grid-rows", numStr(O(O(s, "grid"), "rows"), L"2")); E("set-grid-cols", numStr(O(O(s, "grid"), "cols"), L"2"));
   m.checks["set-one-window"] = boolOr(s, "oneWindow", true); m.checks["set-step-esc"] = boolOr(s, "stepEscape", true);
   const json& ak = O(s, "asks");
@@ -118,6 +153,27 @@ void settingsFill(Settings& m, const json& s) {
   m.checks["set-auditor-autosend"] = boolOr(s, "auditorAutoSend", !deck::edition::kPublic);   // auditors (core/deck/auditors.hpp auditorAutoSendOn): off = Send on the child's tile
   if (deck::edition::kPublic) m.checks["set-usage-live"] = boolOr(s, "usageLive", false);   // the public build's opt-in (core/deck/edition.hpp)
   if (deck::edition::kPublic) m.checks["set-cloud-live"] = boolOr(s, "cloudLive", false);   // ... and the cloud list's (the same sign-in)
+  // 50-settings.js paintAgySettings: Gemini (agy) tiles, only while the deck found agy (getSettings agyFound)
+  m.agyFound = truthy(s, "agyFound");
+  if (m.agyFound) {
+    const json& a = O(s, "agy");
+    m.checks["set-agy-on"] = boolOr(a, "enabled", true); m.checks["set-agy-rc"] = boolOr(a, "remoteControl", true);
+    E("set-agy-cwd", W(S(a, "cwd")));
+    std::string strip; if (O(a, "stripEnv").is_array()) for (auto& n : O(a, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
+    E("set-agy-strip", W(strip));
+    // an earlier build's deck sends no allAccountRows: its Gemini accounts become rows here, so the table is whole
+    if (!O(s, "allAccountRows").is_array()) {
+      auto row = [&](const std::string& id, const std::string& label, const std::string& exe, const std::string& home, bool fixed) {
+        std::unique_ptr<SettingsAcct> x(new SettingsAcct()); x->provider = "gemini"; x->id = id; x->key = id; x->fixed = fixed;
+        x->kw.set(W(exe)); x->dir.set(W(home)); x->label.set(W(label)); m.accts.push_back(std::move(x)); };
+      row("default", S(a, "label").empty() ? std::string("gm") : S(a, "label"), "", "", true);
+      if (O(a, "accounts").is_array()) for (auto& x : O(a, "accounts")) row(S(x, "id"), S(x, "label").empty() ? S(x, "id") : S(x, "label"), S(x, "exe"), S(x, "home"), false);
+    }
+  }
+  // Settings > Providers: the variables kept out of Claude sessions (settings.claude.stripEnv; none by default)
+  { std::string strip; const json& cs = O(O(s, "claude"), "stripEnv"); if (cs.is_array()) for (auto& n : cs) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
+    E("set-claude-strip", W(strip)); }
+  m.checks["set-sessions-connect"] = boolOr(s, "sessionsMayConnect", true);   // core/deck/links.hpp: off = only the deck's Connect with… opens a connection
   m.checks["set-resume-after-restart"] = boolOr(s, "resumeAfterRestart", true);   // pause.hpp: off = only "Pause until restart" resumes by itself   // auditors (core/deck/auditors.hpp): off = Send on the child's tile
   const json& ph = O(s, "phoneStatus");
   m.checks["set-phone-on"] = truthy(ph, "enabled"); E("set-phone-port", numStr(O(ph, "port"), L"8788")); Sel("set-phone-bind", S(ph, "bind"), "tailscale");
@@ -147,7 +203,7 @@ json settingsPayload(const Settings& m) {
       if (i != std::string::npos && i > 0) pages.push_back({ { "label", tr(l.substr(0, i)) }, { "file", tr(l.substr(i + 1)) } }); else pages.push_back({ { "label", "" }, { "file", l } }); } }
   json out = {
     { "aliasesExplicit", true }, { "fontSize", V("set-font") }, { "zoomFontSize", V("set-zoomfont") }, { "fontFamily", m.fontSource == "select" ? L("set-fontsel") : V("set-fontfamily") },
-    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") },
+    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") },
     { "effortStyle", L("set-effort") }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "driver", L("set-driver") }, { "bars", bars },
     { "barLabels", { { "time", C("set-lbl-time") }, { "day", C("set-lbl-day") } } }, { "barLabelMode", L("set-lbl-mode") },
     { "grid", { { "rows", V("set-grid-rows") }, { "cols", V("set-grid-cols") } } }, { "oneWindow", C("set-one-window") }, { "stepEscape", C("set-step-esc") },
@@ -160,6 +216,21 @@ json settingsPayload(const Settings& m) {
     { "pages", pages },
   };
   if (deck::edition::kPublic) { out["usageLive"] = C("set-usage-live"); out["cloudLive"] = C("set-cloud-live"); }
+  // tileButtonsFromForm(): { <id>: { on, label } } for every row (the deck cleans the labels: control characters out, trimmed, 24)
+  { json tb = json::object(); for (const auto& b : kTileButtonRows) tb[b.id] = { { "on", C(tbOn(b).c_str()) }, { "label", V(tbLabel(b)) } }; out["tileButtons"] = tb; }
+  // agySettingsToSave: Gemini's block of Settings > Providers, only while it is shown (the deck's settingsOf cleans the
+  // values: the variables split on spaces and commas). Its label and its other accounts are rows of the Accounts
+  // table: core/deck/providers.hpp splitRows gives the built-in row's label and the rest as accounts (a new row's id
+  // is its label's letters and digits). The Claude rows go out by saveAccounts (app.cpp saveSettingsNow).
+  if (m.agyFound) {
+    json rows = json::array();
+    for (auto& a : m.accts) rows.push_back({ { "provider", a->provider }, { "id", a->id.empty() ? json() : json(a->id) }, { "command", narrow(a->kw.text) }, { "dir", narrow(a->dir.text) }, { "label", narrow(a->label.text) } });
+    const json gem = deck::core::providers::splitRows(rows)["gemini"];
+    out["agy"] = { { "enabled", C("set-agy-on") }, { "remoteControl", C("set-agy-rc") }, { "cwd", V("set-agy-cwd") }, { "stripEnv", V("set-agy-strip") } };
+    if (gem.is_object()) { out["agy"]["accounts"] = gem["accounts"]; if (gem["label"].is_string() && !gem["label"].get<std::string>().empty()) out["agy"]["label"] = gem["label"]; }
+  }
+  // claudeSettingsToSave: Claude's strip list, when the deck showed Settings > Providers
+  if (m.providersSent) out["claude"] = { { "stripEnv", V("set-claude-strip") } };
   return out;
 }
 
@@ -297,11 +368,11 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     if (off && draw) p.popOpacity();
     y += inH;
   };
-  auto textField = [&](const wchar_t* label, const char* key) {
+  auto textField = [&](const wchar_t* label, const char* key, const wchar_t* ph = L"") {
     gap();
     const float lw = p.tw(label, ff);
     fieldLabel(label, inH, bw);
-    input(key, m.edits[key], RectF(bx + lw + 8, y, bw - lw - 8, inH));
+    input(key, m.edits[key], RectF(bx + lw + 8, y, bw - lw - 8, inH), ph);
     y += inH;
   };
   // .labels-field: the label, then ticks spread across the row
@@ -345,29 +416,65 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   auto body = [&] {
     first = true;
     h3(L"Accounts");
-    hint(L"One row per Claude account: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar. Saving writes the alias file that userswitch reads too. Sign in from the row's button once; the email appears after.");
-    { // #alias-rows: one grid for every row, so the columns line up
+    hint(L"One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: the first row is the agy the deck found; add a row for another Google account's own agy install (its agy if it has its own, and its home folder). Every account gets its own new-session square. Sign in from the row's button; a Claude account's email appears after.");
+    { // #alias-rows: one grid for every row, so the columns line up. provider | command | folder | label | who | remove
       gap();
       float whoW = 60;
-      for (auto& a : m.accts) whoW = std::max(whoW, a->email.empty() ? (a->id.empty() ? p.tw(L"save, then log in", p.F(11)) : p.tw(L"log in", p.F(11)) + 16) : p.tw(W(a->email), p.F(11)));
+      for (auto& a : m.accts) {
+        const bool gem = a->provider == "gemini";
+        whoW = std::max(whoW, a->email.empty() ? (a->id.empty() ? p.tw(gem ? L"save, then sign in" : L"save, then log in", p.F(11)) : p.tw(gem ? L"sign in" : L"log in", p.F(11)) + 16) : p.tw(W(a->email), p.F(11)));
+      }
       whoW = std::ceil(whoW);
-      const float fr = std::max(0.f, bw - 44 - whoW - 20 - 24), c1 = std::max(90.f, fr * 1.1f / 2.6f), c2 = std::max(120.f, fr - c1);
+      const float pw = 62;
+      const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
+      auto cellText = [&](const std::wstring& t, float cx, float w, Align al) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), kDim, al, true); };
       for (size_t i = 0; i < m.accts.size(); i++) {
         SettingsAcct& a = *m.accts[i]; const std::string n = std::to_string(i);
+        const bool gem = a.provider == "gemini";
         float cx = bx;
-        input("acct:" + n + ":kw", a.kw, RectF(cx, y, c1, inH), L"keyword(s)"); cx += c1 + 6;
-        input("acct:" + n + ":dir", a.dir, RectF(cx, y, c2, inH), L"~\\.claude-name"); cx += c2 + 6;
+        // a saved row keeps its provider; a new row picks one (only when the deck has more than one to offer)
+        if (a.id.empty() && m.agyFound) smallBtn(("acct-prov:" + n).c_str(), gem ? L"Gemini \x25BE" : L"Claude \x25BE", cx, y + (inH - 19) / 2, false, false);
+        else cellText(gem ? L"Gemini" : L"Claude", cx, pw, Align::Left);
+        keepBox("acct-prov", n + ":" + a.provider + (a.fixed ? ":fixed" : ""), RectF(cx, y, pw, inH));
+        cx += pw + 6;
+        if (a.fixed) { cellText(L"the one the deck found", cx, c1, Align::Left); cx += c1 + 6; cellText(L"your home folder", cx, c2, Align::Left); cx += c2 + 6; }
+        else {
+          input("acct:" + n + ":kw", a.kw, RectF(cx, y, c1, inH), gem ? L"its agy (blank = the one found)" : L"keyword(s)"); cx += c1 + 6;
+          input("acct:" + n + ":dir", a.dir, RectF(cx, y, c2, inH), gem ? L"its home folder" : L"~\\.claude-name"); cx += c2 + 6;
+        }
         input("acct:" + n + ":label", a.label, RectF(cx, y, 44, inH), L"label"); cx += 44 + 6;
-        if (!a.email.empty()) { if (vis(RectF(cx, y, whoW, inH))) p.tb(W(a.email), cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), whoW, p.F(11), kDim, Align::Right, true); }
-        else if (!a.id.empty()) smallBtn(("acct-login:" + n).c_str(), L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
-        else if (vis(RectF(cx, y, whoW, inH))) p.tb(L"save, then log in", cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), whoW, p.F(11), kDim, Align::Right, true);
+        // sign in: a new session on that account - the program's own sign-in runs in the tile
+        if (!a.email.empty()) cellText(W(a.email), cx, whoW, Align::Right);
+        else if (!a.id.empty()) smallBtn(("acct-login:" + n).c_str(), gem ? L"sign in" : L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
+        else cellText(gem ? L"save, then sign in" : L"save, then log in", cx, whoW, Align::Right);
         cx += whoW + 6;
-        smallBtn(("acct-rm:" + n).c_str(), L"\x00D7", cx, y, true, false);
+        if (!a.fixed) smallBtn(("acct-rm:" + n).c_str(), L"\x00D7", cx, y, true, false);
         y += inH + (i + 1 < m.accts.size() ? 5 : 0);
       }
     }
     // a direct child of the scrolling column: with more settings than room it gives up its 19px for its text's 17
     gap(); y += 2; smallBtn("acct-add", L"+ add account", bx, y, false, false, 17); y += 17;
+    // Settings > Providers (50-settings.js paintAgySettings): what each provider's sessions get. Claude: the variables
+    // kept out of its sessions. Gemini (agy): the same, whether it is offered, its remote control, its session folder -
+    // only while the deck found agy. A deck of an earlier build sends no `providers`: then only Gemini's block, if any.
+    if (m.providersSent || m.agyFound) {
+      h3(L"Providers");
+      if (m.providersSent) {
+        subhead(L"Claude");
+        textField(L"Kept out of Claude sessions (removed from their environment)", "set-claude-strip", L"none");
+        hint(L"Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.");
+      }
+      if (m.agyFound) {
+        subhead(L"Gemini (agy)");
+        checkField(L"Offer Gemini sessions (their squares beside the accounts, and the palette)", "set-agy-on");
+        checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; from the next start or refresh)", "set-agy-rc");
+        textField(L"Gemini session folder", "set-agy-cwd", L"blank = ~/gemini if it exists, else your home folder");
+        textField(L"Kept out of Gemini sessions (removed from their environment)", "set-agy-strip");
+        hint(L"Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.");
+        hint(L"Gemini accounts are rows of the Accounts table: the first is the agy the deck found; each other row is another Google account's own agy install (its home folder, and its own agy if it has one). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install.");
+        hint(L"A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps. Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs.");
+      }
+    }
     h3(L"Tiles");
     selectField(L"Effort level shown as", "set-effort");
     selectField(L"Sidebar on the", "set-side");
@@ -375,6 +482,60 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     selectField(L"Size is driven by", "set-driver");
     numField(L"Preview lines", { { "set-msg-normal", L"normal", nullptr }, { "set-msg-wide", L"wide", nullptr } });
     checkField(L"A line under each tile's name: where its conversation stands", "set-state-line");
+    { // <details id="set-tb" class="set-fold"><summary>Tile buttons</summary> (css .set-fold: margin 6px 0 4px; the summary
+      // 12.5px, padding 2px 0, the browser's disclosure triangle before it; closed until clicked, and kept as it was
+      // between opens, as the page's element is)
+      gap();
+      const bool open = m.folds["set-tb"];
+      const std::wstring sum = std::wstring(open ? L"\x25BE" : L"\x25B8") + L" Tile buttons";
+      const float sh = lhF + 4;
+      if (vis(RectF(bx, y, bw, sh))) p.tb(sum, bx, y + 2 + p.baseIn(lhF, 12.5f), bw, ff, kFg, Align::Left, false);
+      if (draw) zoneIn("set-fold", "set-tb", RectF(bx, y, bw, sh));
+      keepBox("label", "set-tb", RectF(bx, y + 2, p.tw(sum, ff), lhF));
+      y += sh;
+      if (open) {
+        y += 4;   // .set-fold[open] > summary { margin-bottom: 4px }
+        hint(L"The buttons a session tile shows when it is selected. Tick the ones you want. A button shows only when the tile is in a state it can act on: wake on a sleeping session, resume on one that ended. Your own words replace the button's (blank = its own); on the move button the account's name still follows them.");
+        // #tb-rows (css .tb-settings): a grid of 18px | 1fr | auto | 96px, gaps 3px x 8px, rows centred, 12px; a head row
+        // ('' | button | shows | your words) in 10.5px faint; the name is the checkbox's too (name.onclick = on.click())
+        gap();
+        const Font rf = p.F(12), headF = p.F(10.5f);
+        const float rl = p.LN(12), hl = p.LN(10.5f);
+        float autoW = p.tw(L"shows", headF);
+        for (const auto& b : kTileButtonRows) autoW = std::max(autoW, b.icon[0] ? 18.f : p.tw(b.shows, rf));   // .tb-default { min-width: 18px }
+        autoW = std::ceil(autoW);
+        const float c3w = 96, c3 = bx + bw - c3w, c2 = c3 - 8 - autoW, c1 = bx + 18 + 8, c1w = std::max(20.f, c2 - 8 - c1);
+        if (vis(RectF(bx, y, bw, hl))) {
+          const float base = y + p.baseIn(hl, 10.5f);
+          p.tb(L"button", c1, base, c1w, headF, kFaint, Align::Left, false);
+          p.tb(L"shows", c2, base, autoW + 2, headF, kFaint, Align::Left, false);
+          p.tb(L"your words", c3, base, c3w, headF, kFaint, Align::Left, false);
+        }
+        y += hl + 3;
+        const size_t n = sizeof kTileButtonRows / sizeof kTileButtonRows[0];
+        for (size_t i = 0; i < n; i++) {
+          const TileButtonRow& b = kTileButtonRows[i];
+          const std::string on = tbOn(b), lab = tbLabel(b);
+          const float nh = p.wrap(b.name, c1, y, c1w, rf, kFg, rl, 0, false, false);
+          const float rh = std::max(inH, nh), ny = y + (rh - nh) / 2;
+          checkbox(on, bx + 2, y + (rh - 13) / 2);
+          if (vis(RectF(c1, ny, c1w, nh))) p.wrap(b.name, c1, ny, c1w, rf, kFg, rl, 0, false, true);
+          if (draw) zoneIn("set-check", on, RectF(c1, ny, c1w, nh));
+          keepBox("label", on, RectF(c1, ny, std::min(p.tw(b.name, rf), c1w), nh));
+          if (b.icon[0]) {   // .tb-default svg: 12px, the dim colour, centred in its column; title="an icon"
+            const RectF ir(p.rnd(c2 + (autoW - 12) / 2), p.rnd(y + (rh - 12) / 2), 12, 12);
+            if (vis(ir)) p.drawIcon(b.icon, ir.x, ir.y, 12, kDim, Rgba::hex(0x141414));
+            if (draw) zoneIn("tb-default", b.id, ir, L"an icon");
+          } else {
+            const float w = p.tw(b.shows, rf);
+            if (vis(RectF(c2, y, autoW, rh))) p.tb(b.shows, c2 + (autoW - w) / 2, y + (rh - rl) / 2 + p.baseIn(rl, 12), w + 2, rf, kDim, Align::Left, false);
+          }
+          input(lab, m.edits[lab], RectF(c3, y + (rh - inH) / 2, c3w, inH), L"");
+          y += rh + (i + 1 < n ? 3 : 0);
+        }
+      }
+      y += 4;   // .set-fold { margin-bottom: 4px }
+    }
     hint(L"The question a session asks you (its DECIDE, and the tile turns orange), else what it is waiting on, else Claude Code's recap, else the last paragraph of its last answer. The name is written from the first message and never changes; this line follows the conversation.");
     h3(L"Layout");
     hint(L"The terminal area is a grid of up to 4\x00D7" L"4. Place a session with the number keys (hold the cells you want, in reading order \x2014 1\x00A0" L"2\x00A0" L"3 top row, 4\x00A0" L"5\x00A0" L"6 next \x2014 and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.");
@@ -459,6 +620,8 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     else hint(L"An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n. You delegate that writing to it: each file waits on the child's tile until you press Send (or, with this box ticked, is typed in for you once the child is idle), then moves to sent. A to-<n>.now.md file interrupts the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.");
     checkField(L"Send RESUME after a restart to paused sessions", "set-resume-after-restart");
     hint(L"At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.");
+    checkField(L"Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect");
+    hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");
     if (deck::edition::kPublic) {
       h3(L"Usage");
       checkField(L"Live usage bars", "set-usage-live");

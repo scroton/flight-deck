@@ -296,6 +296,151 @@ void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const Re
   m.box = box;
 }
 
+// ================================================================================================ send to several sessions
+// 61-sendmany.js: the move-all panel's frame (same place, same colours), then: the quick picks (All / None / one per
+// account), the tick list (.pick-row: white bound = ticked, dimmed = cannot take the action), the action and its
+// sub-choice as two <select>s, the prompt box when the action is "A prompt of my own", the status or the question
+// with Yes / No, and the Send button.
+void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const RectF& area) {
+  Sidebar scratch; SidebarPainter p(g, scratch, meta, st, area);
+  m.zones.clear();
+  const float x = area.x + 4, w = area.w - 8, cx = x + 1 + 8, cw = w - 2 - 16;
+  const float lh = p.LN(12), selH = lh + 4 + 2;
+  const std::wstring title0 = L"Send to several sessions";
+  float tsize = 12; for (int guard = 0; guard < 20 && tsize > 8 && p.tw(title0, p.F(tsize)) > cw - 4; guard++) tsize -= 0.5f;
+  const float pickMax = area.h * 0.4f;
+  const bool prompt = m.action == "prompt";
+  auto layout = [&](float top, bool draw) -> float {
+    float y = top + 1 + 6;
+    if (draw) p.tb(title0, cx + 2, y + 2 + p.baseIn(p.LN(tsize), tsize), cw - 4, p.F(tsize), kFg, Align::Left, false);
+    y += 2 + p.LN(tsize) + 4 + 6;
+    { // .sm-quick: All, None, one per account (wraps)
+      const Font bf = p.F(11.5f); float qx = cx, qy = y;
+      auto btn = [&](const std::wstring& lab, const std::string& id) {
+        const float bw = p.tw(lab, bf) + 16 + 2;
+        if (qx > cx && qx + bw > cx + cw) { qx = cx; qy += 20 + 4; }
+        const RectF r(qx, qy, bw, 20);
+        if (draw) { obtn(p, r, lab, bf, st.hoverPart == "sm-quick" && st.hover == id, false); oz(m.zones, "sm-quick", id, r); }
+        qx += bw + 4;
+      };
+      btn(L"All", "all"); btn(L"None", "none");
+      for (auto& a : m.accts) btn(a.second, "acct:" + a.first);
+      y = qy + 20 + 6;
+    }
+    { // .move-pick: one row per session, ticked or dimmed
+      float py = 0; std::vector<std::pair<float, float>> spans;
+      const Font tf = p.F(12), mf = p.F(10);
+      for (auto& r : m.rows) {
+        float h = 3 + p.wrap(r.name, 0, 0, cw - 13, tf, kFg, lh, 0, true, false);
+        if (m.refused.count(r.id)) h += p.LN(10);
+        h += 3 + 2;
+        spans.push_back({ py, h }); py += h + 3;
+      }
+      const float content = m.rows.empty() ? p.LN(11.5f) : py - 3;
+      const float ph = std::min(content, pickMax);
+      m.pickScroll = std::max(0.f, std::min(std::max(0.f, content - ph), m.pickScroll));
+      if (draw) {
+        const RectF view(cx, y, cw, ph);
+        g.pushClip(view);
+        if (m.rows.empty()) p.tb(L"No sessions are open here.", cx, y + p.baseIn(p.LN(11.5f), 11.5f), cw, p.F(11.5f), Rgba::hex(0x8c8c8c), Align::Left, true);
+        for (size_t i = 0; i < m.rows.size(); i++) {
+          const SendManyRow& row = m.rows[i];
+          const RectF r(cx, y + spans[i].first - m.pickScroll, cw, spans[i].second);
+          if (r.b() < view.y || r.y > view.b()) continue;
+          const bool off = !row.why.empty();
+          if (off) p.pushOpacity(r, 0.4f);
+          p.fill(r, !off && st.hoverPart == "sm-pick" && st.hover == row.id ? Rgba::hex(0x1f1f1f) : Rgba::hex(0x161616));
+          if (row.on) { p.border(r, Rgba::hex(0xffffff)); p.fill(RectF(r.x, r.y, 2, r.h), Rgba::hex(0xffffff)); }
+          float ty = r.y + 1 + 3;
+          ty += p.wrap(row.name, r.x + 2 + 5, ty, cw - 13, tf, kFg, lh, 0, true, true);
+          auto rf = m.refused.find(row.id);
+          if (rf != m.refused.end()) p.tb(L"refused: " + rf->second, r.x + 7, ty + p.baseIn(p.LN(10), 10), cw - 13, mf, kAmber, Align::Left, false);
+          if (off) p.popOpacity();
+          const float y0 = std::max(r.y, view.y), y1 = std::min(r.b(), view.b());
+          if (y1 > y0) oz(m.zones, "sm-pick", row.id, RectF(r.x, y0, r.w, y1 - y0));
+        }
+        g.popClip();
+      }
+      y += ph + 6;
+    }
+    auto select = [&](const char* id, const std::wstring& text) {
+      const RectF r(cx, y, cw, selH);
+      if (draw) {
+        p.fill(r, Rgba::hex(0x0f0f0f)); p.border(r, Rgba::hex(0x333333));
+        p.tb(text, r.x + 5, r.y + 3 + p.baseIn(lh, 12), r.w - 10 - 14, p.F(12), kFg, Align::Left, true);
+        { SidebarPainter::Xf xf(p, p.rnd(r.r() - 16), p.rnd(r.y + (selH - 10) / 2), 10.f / 24); p.strokeD("M6 9l6 6 6-6", 2.4f, kFg); }
+        oz(m.zones, "sm-select", id, r);
+      }
+      y += selH + 4;
+    };
+    select("action", m.actionLabel);
+    if (m.hasSub) select("sub", m.subLabel);
+    if (prompt) { // the textarea
+      const float th = 3 * 16.f + 6 + 2 + 6;
+      const RectF r(cx, y, cw, th); const bool foc = st.focusEdit == &m.text;
+      if (draw) {
+        p.fill(r, Rgba::hex(0x0f0f0f)); p.border(r, Rgba::hex(foc ? 0x6fa3d8 : 0x333333));
+        m.text.multiline = true; m.text.lineHeight = 16;
+        m.text.placeholder = L"The prompt, sent to each ticked session for its next turn";
+        m.text.draw(g, RectF(r.x + 1 + 4, r.y + 1 + 3, r.w - 2 - 8, r.h - 2 - 6), p.F(12), kFg, Rgba::hex(0x757575), foc, st.blinkOn);
+        oz(m.zones, "edit", "sm-text", r);
+      }
+      y += th + 4;
+      { // label#sm-typed-line: a checkbox, "Don't wait for the turn to end" (kind `typed`); default off
+        const std::wstring lab = L"Don't wait for the turn to end (typed in now, not interrupting)";
+        const Font hf = p.F(11.5f); const float lw = cw - 13 - 4;
+        const float lhh = p.wrap(lab, 0, 0, lw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, false);
+        const float rh = std::max(13.f, lhh);
+        if (draw) {
+          const RectF b = p.snap(RectF(cx, y + (rh - 13) / 2, 13, 13));
+          if (m.typed) { g.fillRound(b, 2, Rgba::hex(0x0075ff)); SidebarPainter::Xf xf(p, b.x, b.y, 13.f / 24); p.strokeD("M5 12.5l4.5 4.5L19 7.5", 3, Rgba::hex(0xffffff)); }
+          else { g.fillRound(b, 2, Rgba::hex(0xffffff)); g.strokeRound(b, 2, Rgba::hex(0x767676), 1); }
+          p.wrap(lab, cx + 13 + 4, y, lw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, true);
+          oz(m.zones, "sm-typed", "", RectF(cx, y, cw, rh));
+        }
+        y += rh + 4;
+      }
+    }
+    y += 2;
+    { // .move-actions: the status (or the question with Yes / No) and Send
+      const Font hf = p.F(11.5f), bf = p.F(11.5f);
+      const float goW = p.tw(m.sendLabel, bf) + 16 + 2;
+      const float sw = cw - 8 - 4 - goW;
+      float sh = 20;
+      if (m.asking) {
+        const float qh = p.wrap(m.question, 0, 0, sw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, false);
+        const float yw = p.tw(L"Yes", bf) + 16 + 2, nw = p.tw(L"No", bf) + 16 + 2;
+        sh = std::max(20.f, qh + 2 + 20);
+        if (draw) {
+          p.wrap(m.question, cx, y, sw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, true);
+          const RectF yes(cx + 4, y + qh + 2, yw, 20), no(cx + 4 + yw + 4, y + qh + 2, nw, 20);
+          obtn(p, yes, L"Yes", bf, st.hoverPart == "sm-yes", true); obtn(p, no, L"No", bf, st.hoverPart == "sm-no", false);
+          oz(m.zones, "sm-yes", "", yes); oz(m.zones, "sm-no", "", no);
+        }
+      } else if (!m.status.empty()) {
+        const float qh = p.wrap(m.status, 0, 0, sw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, false);
+        sh = std::max(20.f, qh);
+        if (draw) p.wrap(m.status, cx, y + (sh - qh) / 2, sw, hf, Rgba::hex(0x8c8c8c), p.LN(11.5f), 0, false, true);
+      }
+      if (draw) {
+        const RectF go(cx + cw - goW, y + (sh - 20) / 2, goW, 20);
+        if (!m.canSend) p.pushOpacity(go, 0.45f);
+        obtn(p, go, m.sendLabel, bf, m.canSend && st.hoverPart == "sm-send", false);
+        if (!m.canSend) p.popOpacity();
+        if (m.canSend) oz(m.zones, "sm-send", "", go);
+      }
+      y += sh;
+    }
+    return y + 8 + 1 - top;
+  };
+  const float h = layout(0, false);
+  const RectF box = p.snap(RectF(x, area.b() - 42 - h, w, h));
+  shadow(g, box, 8, 24, 0.667f);
+  p.fill(box, Rgba::hex(0x1c1c1c)); p.border(box, Rgba::hex(0x333333));
+  layout(box.y, true);
+  m.box = box;
+}
+
 // ================================================================================================ the Special prompt form
 // 30-tiles.js renderHoldForm in the selected tile's .t-actions (css .hold-form, .sp-*): the kind tabs, what the
 // kind does, the prompt, the kind's own fields, add / cancel.
@@ -326,7 +471,7 @@ float SidebarPainter::holdForm(const json& t, float cx, float y, float cw, bool 
     }
   };
   { // .sp-kinds
-    static const struct { const char* k; const wchar_t* label; } kinds[4] = { { "next", L"Next turn" }, { "timed", L"At a time" }, { "recurring", L"Recurring" }, { "triggered", L"Triggered" } };
+    static const struct { const char* k; const wchar_t* label; } kinds[5] = { { "next", L"Next turn" }, { "typed", L"As if typed" }, { "timed", L"At a time" }, { "recurring", L"Recurring" }, { "triggered", L"Triggered" } };
     float bx = cx, by = yy;
     for (auto& k : kinds) {
       const float bw = tw(k.label, bf) + 6 + 2;
@@ -339,6 +484,7 @@ float SidebarPainter::holdForm(const json& t, float cx, float y, float cw, bool 
   }
   {
     const std::wstring note = f.kind == "next" ? L"Sent as soon as this session finishes its current turn and is idle at its prompt."
+      : f.kind == "typed" ? L"Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered."
       : f.kind == "timed" ? L"Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward."
       : f.kind == "recurring" ? L"While the deck is running and the time of day is in the window, sent every N minutes."
       : L"Sent when the named trigger goes true \x2014 a Claude session can raise it with the deck-triggers skill.";

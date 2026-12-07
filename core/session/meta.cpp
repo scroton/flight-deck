@@ -99,7 +99,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   if (t.asleep) status = "asleep";
   else if (t.waking) status = "starting";
   else if (t.running) {
-    if (t.kind == "shell") status = "shell";
+    if (t.kind == "shell" || t.kind == "agy") status = "shell";   // agy: the deck reads nothing from its screen yet
     else status = live ? (l->status.is_string() ? l->statusText() : toString(l->status)) : "starting";
   }
   else if (t.kind == "cloud" && has(t.cloudId)) status = (in.cloud && in.cloud->is_object()) ? toString(get(*in.cloud, "status")) : "idle";   // busy / waiting / idle / archived
@@ -120,6 +120,21 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   }
   t.lastStatus = status;
   if (l && truthy(l->bridgeSessionId)) t.bridge = l->bridgeSessionId;
+  // A Gemini tile's turn, from agy's statusLine: its own field `agyState`, with the end of a turn stamped and toasted
+  // like a Claude session's. Its status stays 'shell', so nothing that acts on an idle Claude session (sleep, held
+  // prompts, auditors) acts on it.
+  const TileTick::Agy* ag = t.kind == "agy" ? in.agy : nullptr;
+  const std::optional<std::string> agState = ag ? ag->state : std::nullopt;
+  if (t.kind == "agy") {
+    auto inTurn = [](const std::optional<std::string>& s) { return s && (*s == "busy" || *s == "waiting"); };
+    if (inTurn(agState) && !inTurn(t.agyLast)) t.busySince = now;
+    if (inTurn(t.agyLast) && agState && *agState == "idle") {
+      t.lastStoppedAt = now;
+      if (fx) { fx->notify = true; fx->notifyStatus = "idle"; fx->turnMs = now - (t.busySince != 0 ? t.busySince : now); }
+    }
+    if (agState && *agState == "waiting" && !(t.agyLast && *t.agyLast == "waiting")) { if (fx) { fx->notify = true; fx->notifyStatus = "waiting"; fx->turnMs = 0; } }
+    t.agyLast = agState;
+  }
 
   const std::string driver = truthy(get(settings, "driver")) ? toString(get(settings, "driver")) : "auto";
   const std::optional<std::string> osc = cleanOsc(t.oscTitle);
@@ -127,8 +142,10 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   if (has(t.userTitle)) title = *t.userTitle;
   else if (f && has(f->title)) title = *f->title;
   else if (has(t.knownTitle)) title = *t.knownTitle;
+  else if (ag && has(ag->title)) title = *ag->title;
   else if (osc) title = *osc;
   else if (l && truthy(l->name)) title = l->name;
+  else if (t.kind == "agy") title = "Gemini";
 
   json lastAt;
   if (live && l->statusUpdatedAt != 0) lastAt = num(l->statusUpdatedAt);
@@ -136,7 +153,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else lastAt = num(t.startedAt);
 
   // hibernateView(t).status, after lastStatus was stamped above
-  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
+  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || t.kind == "agy" ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
   const int background = (t.running && t.kind == "claude" && tail) ? (int)tail->background(t.startedAt, now).size() : 0;
 
   json m = json::object();
@@ -147,22 +164,28 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   m["pinned"] = t.pinned;
   m["group"] = has(t.group) ? json(*t.group) : json();
   m["title"] = title;
-  m["lastText"] = (f && has(f->lastText)) ? json(*f->lastText) : json();
+  if (t.kind == "agy") {                     // conversationId, agyState, agyModel, agyUsage: a Gemini tile's only
+    m["conversationId"] = ag && !ag->conversationId.empty() ? json(ag->conversationId) : json();
+    m["agyState"] = orNull(agState);
+    m["agyModel"] = ag && ag->live ? orNull(ag->model) : json();
+    m["agyUsage"] = ag && ag->live && !ag->usage.is_null() ? ag->usage : json();
+  }
+  m["lastText"] = (f && has(f->lastText)) ? json(*f->lastText) : (ag && has(ag->lastText)) ? json(*ag->lastText) : json();
   // where the conversation stands (core/session/stateline: DECIDE, WAITING, the recap, the last paragraph), only with
   // settings.stateLine on (2026-11-30: "gate the behavior behind a setting")
   m["state"] = get(settings, "stateLine") == true && f ? stateLine(f->lastText, f->recap) : json();
   m["model"] = (f && has(f->lastModel)) ? json(*f->lastModel) : json();
-  m["effort"] = (f && has(f->lastEffort)) ? json(*f->lastEffort) : json();
+  m["effort"] = (f && has(f->lastEffort)) ? json(*f->lastEffort) : (ag && ag->live && has(ag->effort)) ? json(*ag->effort) : json();
   m["ultracode"] = !!(f && t.running && f->ultracodeSince(std::max(t.startedAt, live ? l->startedAt : 0.0)));
   m["browser"] = t.browser ? json(*t.browser) : json();
-  m["modelPin"] = t.kind == "claude" && has(t.model) ? json(*t.model) : json();
+  m["modelPin"] = (t.kind == "claude" || t.kind == "agy") && has(t.model) ? json(*t.model) : json();   // a Gemini tile: agy's own id
   m["effortPin"] = t.kind == "claude" && has(t.effort) ? json(*t.effort) : json();
   m["modelPending"] = t.modelPending;
   m["desk"] = has(t.desk) ? json(*t.desk) : json();
   m["attention"] = t.attentionAt != 0 && now - t.attentionAt < 10 * 60000.0 && !(t.lastInputAt > t.attentionAt);
   m["context"] = (f && f->lastContextTokens)
     ? num(std::min(100.0, js::round(100 * *f->lastContextTokens / (in.contextWindow != 0 ? in.contextWindow : 200000.0))))
-    : json();
+    : (ag && ag->live && ag->contextPct) ? num(js::round(*ag->contextPct)) : json();
   m["lastAt"] = lastAt;
   m["bridge"] = (l && truthy(l->bridgeSessionId)) ? l->bridgeSessionId : (truthy(t.bridge) ? t.bridge : json());
   m["mirror"] = (t.phoneSize && (driver == "phone" || (driver != "desk" && in.remoteWatching)))
@@ -194,7 +217,7 @@ json settingsMeta(const json& s, const json& pagesShown) {
   copy("fontSize");
   o["zoomFontSize"] = truthy(get(s, "zoomFontSize")) ? get(s, "zoomFontSize") : json(0);
   o["fontFamily"] = truthy(get(s, "fontFamily")) ? get(s, "fontFamily") : json("");
-  copy("cwd"); copy("effortStyle"); copy("sidebarSide"); copy("pinSide"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify");
+  copy("cwd"); copy("effortStyle"); copy("sidebarSide"); copy("pinSide"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify"); copy("tileButtons");
   o["animations"] = !(get(s, "animations") == false);
   o["stateLine"] = get(s, "stateLine") == true;
   o["driver"] = truthy(get(s, "driver")) ? get(s, "driver") : json("auto");

@@ -64,6 +64,8 @@ struct TileState {
   // a cloud tile (kind 'cloud', lib/cloud.js): its session's id once made (`session_…`), and the task its
   // `claude --cloud "<task>"` run was started from
   std::optional<std::string> cloudId, cloudTask;
+  // a Gemini (agy) tile's turn as the last pass saw it (main.js t.agyLast): busy | waiting | idle | starting | none
+  std::optional<std::string> agyLast;
 };
 
 // What one pass needs from outside the tile.
@@ -82,6 +84,16 @@ struct TileTick {
   std::optional<std::string> startupWaitTitle;      // startup.waitingOn(now).title, when it is sitting on a dialog
   // a cloud tile's session as lib/cloud.js last read it (cloud.session(t.cloudId)); null until the first read
   const json* cloud = nullptr;
+  // a Gemini (agy) tile (main.js collectMeta's agy parts): what the deck read for it this pass; null for every other kind
+  struct Agy {
+    std::string conversationId;             // "" = none yet
+    std::optional<std::string> title, lastText;   // its transcript (agyView)
+    bool live = false;                      // agyLive(t): a status this process wrote
+    std::optional<std::string> state, model, effort;   // agyState (waiting = its permission prompt), the live status's model / effort
+    std::optional<double> contextPct;
+    json usage;                             // Agy.statusUsage(live status): { session, week, group, at } or null
+  };
+  const Agy* agy = nullptr;
 };
 
 // What the pass asks the caller to do (the JS does these inline).

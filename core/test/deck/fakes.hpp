@@ -58,7 +58,7 @@ inline std::string norm(std::string p) {
 }
 
 struct MemFiles : Files {
-  struct Entry { std::string data; double mtime = 0; };
+  struct Entry { std::string data; double mtime = 0; double birth = 0; };   // birth: fs.statSync's birthtimeMs (0 = none: the mtime is taken)
   std::map<std::string, Entry> files;
   std::set<std::string> dirs;
   Clock* clock = nullptr;
@@ -79,7 +79,7 @@ struct MemFiles : Files {
   FileStat stat(const std::string& pathIn) override {
     FileStat st; const std::string path = norm(pathIn);
     auto it = files.find(path);
-    if (it != files.end()) { st.exists = true; st.size = it->second.data.size(); st.mtimeMs = it->second.mtime; return st; }
+    if (it != files.end()) { st.exists = true; st.size = it->second.data.size(); st.mtimeMs = it->second.mtime; st.birthMs = it->second.birth; return st; }
     if (dirs.count(path)) { st.exists = true; st.isDir = true; return st; }
     const std::string prefix = path == "/" ? path : path + sep();
     auto lb = files.lower_bound(prefix);
@@ -257,6 +257,27 @@ struct Http : deck::core::Http {
     auto it = byToken.find(token);
     if (it == byToken.end()) { HttpResponse r; r.error = "fetch failed"; asked[i].done(r); } else asked[i].done(it->second);
   }
+};
+// core::Runner: each run is a record and a callback the test answers (the Gemini quota poll, `agy usage --json`)
+struct Runner : deck::core::Runner {
+  struct Call { RunSpec spec; std::function<void(const RunResult&)> done; bool answered = false; };
+  std::vector<Call> calls;
+  void run(const RunSpec& spec, std::function<void(const RunResult&)> done) override { calls.push_back({ spec, std::move(done), false }); }
+  void answer(size_t i, bool ok, const std::string& out, const std::string& error = "") {
+    RunResult r; r.ok = ok; r.code = ok ? 0 : 1; r.out = out; r.error = error;
+    calls[i].answered = true; auto d = calls[i].done; d(r);
+  }
+};
+// core::Worker: each job waits until the test runs it (job, then done, on the test's thread), so a scenario can look
+// at the deck while a long transcript read is "out"
+struct Worker : deck::core::Worker {
+  struct Call { std::function<void(const std::atomic<bool>&)> job; std::function<void()> done; bool ran = false; };
+  std::vector<Call> calls;
+  std::atomic<bool> stop{ false };
+  void run(std::function<void(const std::atomic<bool>&)> job, std::function<void()> done) override { calls.push_back({ std::move(job), std::move(done), false }); }
+  size_t waiting() const { size_t n = 0; for (const Call& c : calls) if (!c.ran) n++; return n; }
+  void finish(size_t i) { calls[i].ran = true; auto j = calls[i].job; auto d = calls[i].done; j(stop); d(); }
+  void finishAll() { for (size_t i = 0; i < calls.size(); i++) if (!calls[i].ran) finish(i); }
 };
 struct Creds : Credentials {
   std::map<std::string, json> oauth; std::map<std::string, std::string> stamps;

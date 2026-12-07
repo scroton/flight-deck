@@ -170,6 +170,8 @@ static void testStartup(const std::string& fx) {
   i = 0;
   for (const json& c : f["trust"]["append"]) check("trust text kept #" + std::to_string(i++), trustAppend(str(c["text"]), str(c["d"])) == str(c["out"]));
   { std::string acc; for (const json& c : f["trust"]["raw"]["chunks"]) acc = trustAppend(acc, str(c)); check("the recorded trust prompt, in pieces", acc == str(f["trust"]["raw"]["text"])); }
+  i = 0;
+  for (const json& c : f["trust"]["steps"]) { const std::string got = trustStreamStep(str(c["text"]), c["entered"].get<bool>()); check("trust look #" + std::to_string(i++), got == str(c["out"]), got + " != " + str(c["out"])); }
 }
 
 // ---------------------------------------------------------------- special prompts (lib/queue.js)
@@ -190,7 +192,9 @@ static void testHeld(const std::string& fx) {
     d.tile = [&](const std::string& id) { HeldTile h; auto it = tiles.find(id); if (it == tiles.end()) return h;
       h.exists = true; h.kind = str(it->second["kind"]); h.sessionId = it->second.value("sessionId", json()); h.exited = it->second.value("exited", false); h.hasPty = it->second.value("pty", false); h.status = str(it->second["status"]); return h; };
     d.recentOutput = [&](const std::string& id) { auto it = tiles.find(id); return it == tiles.end() ? std::string() : it->second.value("recent", std::string()); };
-    d.write = [&](const std::string& id, const std::string& data) { writes.push_back(json::array({ id, data })); };
+    d.write = [&](const std::string& id, const std::string& data) { writes.push_back(json::array({ id, data }));
+      // busyOnEnter (gen-fixtures.js): the tile turns busy at the Enter, so the send is confirmed
+      auto it = tiles.find(id); if (data == "\r" && it != tiles.end() && it->second.value("busyOnEnter", false)) it->second["status"] = "busy"; };
     d.noteInput = [](const std::string&) {};
     d.triggerRisenAt = [&](const std::string& name) { auto it = risen.find(name); return it == risen.end() ? 0.0 : it->second; };
     d.onChange = [&] { changes++; };
@@ -275,6 +279,10 @@ static void testUsage(const std::string& fx) {
 
 // ---------------------------------------------------------------- main.js patterns, lib/triggers.js, lib/platform.js
 static void testRules(const std::string& fx) {
+  // lib/tilebuttons.js (gen-tilebuttons.js): the tile buttons' defaults and cleaning
+  { const json tb = loadFixture(fx, "tilebuttons"); int k = 0;
+    check("tile buttons: the defaults", defaultTileButtons() == tb["defaults"], defaultTileButtons().dump());
+    for (const json& c : tb["cases"]) { const json got = cleanTileButtons(c["in"], c["base"]); check("tile buttons #" + std::to_string(k++) + " " + c["in"].dump(), got == c["out"], got.dump()); } }
   const json f = loadFixture(fx, "rules");
   int i = 0;
   for (const json& c : f["terminalReply"]) check("TERMINAL_REPLY #" + std::to_string(i++), terminalReply(str(c["in"])) == c["out"].get<bool>(), c["in"].dump());
@@ -375,10 +383,13 @@ int main(int argc, char** argv) {
   testViewer(fx);
   testDeskOpen(fx);
   testTileModelRules(fx);
+  testLinksRules(fx);
   testPauseRules(fx);
   testDiverge(fx);
   testTuiMode(fx);
   testCloud(fx);
+  testAgy(fx);
+  testProviders(fx);
   testScenarios(fx, repo);
   testServer(fx, repo);
   testParity(fx);

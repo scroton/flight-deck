@@ -1,6 +1,6 @@
 # Security
 
-scroDeck runs terminals and Claude Code sessions on your machine and can serve them to a phone or another PC. A
+Flight Deck (this repository, scroDeck) runs terminals and Claude Code sessions on your machine and can serve them to a phone or another PC. A
 problem that lets someone else reach those terminals, read a token, or run something on your machine matters.
 
 **To report a problem:** open a private security advisory on this repository (the "Security" tab, "Report a

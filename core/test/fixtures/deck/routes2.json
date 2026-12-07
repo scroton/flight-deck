@@ -1,67 +1,67 @@
 {
- "root": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR",
+ "root": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8",
  "token": "0123456789abcdef",
  "pageKey": "63a782521c4ef607",
  "shown": {
-  "dir": "0054172065a58f06",
+  "dir": "21e56b01f2fe41d4",
   "name": "report.html"
  },
- "page": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\report.html",
+ "page": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\report.html",
  "askId": "ask_deck-test_0123abcd_r1_1118-0930_beef",
  "goneId": "ask_deck-test_0123abcd_r2_1118-0931_cafe",
  "notHtmlId": "ask_deck-test_0123abcd_r3_1118-0932_f00d",
- "stateDir": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\ask-state",
+ "stateDir": "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\ask-state",
  "files": {
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\report.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\report.html": {
    "text": "<!doctype html><html><head><link rel=\"stylesheet\" href=\"sub/style.css\"></head><body><h1>Report é</h1><a href=\"other.html\">next</a></body></html>\n"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\other.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\other.html": {
    "text": "<p>no closing body tag, so the script is appended"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\UPPER.HTML": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\UPPER.HTML": {
    "text": "<html><BODY>upper</BODY >\n</html>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\a b.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\a b.html": {
    "text": "<body>a space in the name</body>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\sub\\style.css": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\sub\\style.css": {
    "text": "h1 { color: #c33; }\n"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\sub\\deep\\app.mjs": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\sub\\deep\\app.mjs": {
    "text": "export const x = 1;\n"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\img.png": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\img.png": {
    "hex": "89504e470d0a1a0a00010203fffe"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\data.json": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\data.json": {
    "text": "{\"never\":\"served\"}"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\.hidden.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\.hidden.html": {
    "text": "<body>dotfile</body>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pages\\.git\\config.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pages\\.git\\config.html": {
    "text": "<body>dot folder</body>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\pagesibling\\secret.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\pagesibling\\secret.html": {
    "text": "<body>a sibling folder whose name starts the same</body>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\elsewhere\\not-shown.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\elsewhere\\not-shown.html": {
    "text": "<body>its folder was never shown</body>"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\ask-pages\\ask_deck-test_0123abcd_r1_1118-0930_beef.html": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\ask-pages\\ask_deck-test_0123abcd_r1_1118-0930_beef.html": {
    "text": "<!doctype html><title>Ask</title><body><script>parent.postMessage({ kind: \"ask-page\" }, \"*\")</script>Q1?</body>\n"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\ask-pages\\ask_deck-test_0123abcd_r3_1118-0932_f00d.txt": {
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\ask-pages\\ask_deck-test_0123abcd_r3_1118-0932_f00d.txt": {
    "text": "a round whose page is not an ask_*.html file"
   },
-  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-pPaKDR\\ask-state\\aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.json": {
-   "text": "{\"session_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"session_name\":\"route test\",\"account\":\"claudet\",\"answers\":{},\"rounds\":[{\"id\":\"ask_deck-test_0123abcd_r1_1118-0930_beef\",\"round\":1,\"status\":\"open\",\"created\":\"2026-11-18T09:30:00-05:00\",\"title\":\"One\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-pPaKDR\\\\ask-pages\\\\ask_deck-test_0123abcd_r1_1118-0930_beef.html\",\"items\":[{\"qid\":\"Q1\",\"key\":\"k1\",\"title\":\"first\"}]},{\"id\":\"ask_deck-test_0123abcd_r2_1118-0931_cafe\",\"round\":2,\"status\":\"open\",\"created\":\"2026-11-18T09:31:00-05:00\",\"title\":\"Two\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-pPaKDR\\\\ask-pages\\\\ask_deck-test_0123abcd_r2_1118-0931_cafe.html\",\"items\":[{\"qid\":\"Q1\",\"key\":\"k2\",\"title\":\"second\"}]},{\"id\":\"ask_deck-test_0123abcd_r3_1118-0932_f00d\",\"round\":3,\"status\":\"open\",\"created\":\"2026-11-18T09:32:00-05:00\",\"title\":\"Three\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-pPaKDR\\\\ask-pages\\\\ask_deck-test_0123abcd_r3_1118-0932_f00d.txt\",\"items\":[]}]}"
+  "C:\\Users\\demo\\AppData\\Local\\Temp\\deck-fx-r2-vQoiC8\\ask-state\\aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.json": {
+   "text": "{\"session_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"session_name\":\"route test\",\"account\":\"claudet\",\"answers\":{},\"rounds\":[{\"id\":\"ask_deck-test_0123abcd_r1_1118-0930_beef\",\"round\":1,\"status\":\"open\",\"created\":\"2026-11-18T09:30:00-05:00\",\"title\":\"One\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-vQoiC8\\\\ask-pages\\\\ask_deck-test_0123abcd_r1_1118-0930_beef.html\",\"items\":[{\"qid\":\"Q1\",\"key\":\"k1\",\"title\":\"first\"}]},{\"id\":\"ask_deck-test_0123abcd_r2_1118-0931_cafe\",\"round\":2,\"status\":\"open\",\"created\":\"2026-11-18T09:31:00-05:00\",\"title\":\"Two\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-vQoiC8\\\\ask-pages\\\\ask_deck-test_0123abcd_r2_1118-0931_cafe.html\",\"items\":[{\"qid\":\"Q1\",\"key\":\"k2\",\"title\":\"second\"}]},{\"id\":\"ask_deck-test_0123abcd_r3_1118-0932_f00d\",\"round\":3,\"status\":\"open\",\"created\":\"2026-11-18T09:32:00-05:00\",\"title\":\"Three\",\"page\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\deck-fx-r2-vQoiC8\\\\ask-pages\\\\ask_deck-test_0123abcd_r3_1118-0932_f00d.txt\",\"items\":[]}]}"
   }
  },
  "requests": [
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -78,7 +78,7 @@
   },
   {
    "method": "HEAD",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -95,7 +95,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/other.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/other.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -112,7 +112,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/UPPER.HTML",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/UPPER.HTML",
    "headers": {},
    "res": {
     "status": 200,
@@ -129,7 +129,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/a%20b.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/a%20b.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -146,7 +146,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub/style.css",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub/style.css",
    "headers": {},
    "res": {
     "status": 200,
@@ -163,7 +163,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub/deep/app.mjs",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub/deep/app.mjs",
    "headers": {},
    "res": {
     "status": 200,
@@ -180,7 +180,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/img.png",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/img.png",
    "headers": {},
    "res": {
     "status": 200,
@@ -197,7 +197,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/data.json",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/data.json",
    "headers": {},
    "res": {
     "status": 404,
@@ -214,7 +214,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/.hidden.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/.hidden.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -231,7 +231,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/.git/config.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/.git/config.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -248,7 +248,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/nope.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/nope.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -265,7 +265,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub/../report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub/../report.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -282,7 +282,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub/%2e%2e/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub/%2e%2e/report.html",
    "headers": {},
    "res": {
     "status": 200,
@@ -299,7 +299,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/..%2fpagesibling%2fsecret.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/..%2fpagesibling%2fsecret.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -316,7 +316,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/../pagesibling/secret.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/../pagesibling/secret.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -333,7 +333,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub%5cstyle.css",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub%5cstyle.css",
    "headers": {},
    "res": {
     "status": 404,
@@ -350,7 +350,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/%zz.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/%zz.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -367,7 +367,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub/",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub/",
    "headers": {},
    "res": {
     "status": 404,
@@ -384,7 +384,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/",
    "headers": {},
    "res": {
     "status": 404,
@@ -401,7 +401,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4",
    "headers": {},
    "res": {
     "status": 404,
@@ -418,7 +418,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html?x=1#frag",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html?x=1#frag",
    "headers": {},
    "res": {
     "status": 200,
@@ -435,7 +435,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html",
    "headers": {
     "cookie": "deck_phone=0123456789abcdef"
    },
@@ -454,7 +454,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/a/b/c/d/e/f/g/h.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/a/b/c/d/e/f/g/h.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -471,7 +471,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/a/b/c/d/e/f/g/h/i.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/a/b/c/d/e/f/g/h/i.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -488,7 +488,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/sub//style.css",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/sub//style.css",
    "headers": {},
    "res": {
     "status": 404,
@@ -505,7 +505,7 @@
   },
   {
    "method": "POST",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 405,
@@ -522,7 +522,7 @@
   },
   {
    "method": "DELETE",
-   "target": "/view/63a782521c4ef607/0054172065a58f06/report.html",
+   "target": "/view/63a782521c4ef607/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 405,
@@ -539,7 +539,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/0000000000000000/0054172065a58f06/report.html",
+   "target": "/view/0000000000000000/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -556,7 +556,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63A782521C4EF607/0054172065a58f06/report.html",
+   "target": "/view/63A782521C4EF607/21e56b01f2fe41d4/report.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -590,7 +590,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/3e80d8951592b93/report.html",
+   "target": "/view/63a782521c4ef607/ee416c89268a2d6/report.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -607,7 +607,7 @@
   },
   {
    "method": "GET",
-   "target": "/view/63a782521c4ef607/3e200d9dd45fe4d5/not-shown.html",
+   "target": "/view/63a782521c4ef607/7093f2677004b082/not-shown.html",
    "headers": {},
    "res": {
     "status": 404,
@@ -724,8 +724,8 @@
     "referrer": null,
     "nosniff": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {

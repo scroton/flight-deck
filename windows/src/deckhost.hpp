@@ -16,6 +16,7 @@
 #include "../host/listener.hpp"
 #include "../host/statefile.hpp"
 #include "../host/winhttp.hpp"
+#include "../host/winwork.hpp"
 #include "../host/winseams.hpp"
 #include "../../core/deck/deck.hpp"
 #include "../../core/deck/hosting.hpp"
@@ -86,6 +87,10 @@ class DeckHost {
       http_.reset(new host::WinHttpGet([in](std::function<void()> task) { in->task(std::move(task)); }));
       sm.http = http_.get(); sm.credentials = &credentials_;
     }
+    // a long transcript (the first read of a session with a history: every tile at a start) is read and parsed on a
+    // worker thread, not on this one (the stall logger, 2026-12-07); its answer comes back through the inbox, as a task
+    worker_ = host::WinWorker::forDeck([in](std::function<void()> task) { in->task(std::move(task)); });
+    sm.worker = worker_.get();
     // deliverInline: these sinks only post, so each frame is posted as the core raises it
     host_.reset(new core::Host(built, sm, inbox_, true));
   }
@@ -125,6 +130,7 @@ class DeckHost {
     if (!running()) return;
     host_->shutdown();
     http_.reset();
+    worker_.reset();                                     // a transcript read still going is told to stop; its thread is joined
   }
   core::Deck& core() { return host_->deck(); }
   const std::vector<std::string>& askDownloads() const { return askDownloads_; }
@@ -155,6 +161,7 @@ class DeckHost {
   std::unique_ptr<host::WinNet> net_;
   std::unique_ptr<TestNet> testNet_;
   std::unique_ptr<host::WinHttpGet> http_;
+  std::unique_ptr<host::WinWorker> worker_;
   host::WinCredentials credentials_;
   std::unique_ptr<core::Host> host_;                   // last: destroyed first (the deck, then its server)
 };

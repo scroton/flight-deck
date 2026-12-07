@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self' file:">
-  <title>Claude Deck</title>
+  <title>Flight Deck</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="../assets/fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
@@ -51,6 +51,9 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="bars-line" d="M4 7h16M4 12h11M4 17h7"/><path class="bars-slash" d="M5 20L19 4"/></svg>
           </button>
           <span class="tools-right">
+          <button id="sendmany-btn" class="icon-btn" title="Send a prompt to several sessions">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>
+          </button>
           <button id="moveall-btn" class="icon-btn" title="Open all sessions of one account as another">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13M13 4l4 4-4 4"/><path d="M20 16H7M11 12l-4 4 4 4"/></svg>
           </button>
@@ -85,11 +88,23 @@
           <div class="move-actions"><span id="move-all-confirm" class="hint"></span><button id="move-all-btn">Go</button></div>
         </div>
       </div>
+      <div id="sendmany-menu" class="menu" hidden>
+        <div class="menu-title fit-title">Send to several sessions</div>
+        <div id="sm-quick" class="sm-quick"></div>
+        <div id="sm-pick" class="move-pick"></div>
+        <div class="move-all">
+          <div class="move-line"><select id="sm-action"></select></div>
+          <div id="sm-sub-line" class="move-line"><select id="sm-sub"></select></div>
+          <textarea id="sm-text" rows="3" placeholder="The prompt, sent to each ticked session for its next turn" hidden></textarea>
+          <label id="sm-typed-line" class="hint" hidden><input type="checkbox" id="sm-typed"> Don't wait for the turn to end (typed in now, not interrupting)</label>
+        </div>
+        <div class="move-actions"><span id="sm-confirm" class="hint"></span><button id="sm-send">Send to 0 sessions</button></div>
+      </div>
       <div id="settings" class="panel" hidden>
         <div class="panel-head"><span>Settings</span><span class="panel-head-actions"><span id="settings-status" class="hint"></span><button id="settings-close" class="head-btn">Cancel</button><button id="settings-save" class="head-btn primary">Save</button></span></div>
         <div class="panel-body">
           <h3>Accounts</h3>
-          <p class="hint">One row per Claude account: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar. Saving writes the alias file that userswitch reads too. Sign in from the row's button once; the email appears after.</p>
+          <p class="hint">One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: the first row is the agy the deck found; add a row for another Google account's own agy install (its agy if it has its own, and its home folder). Every account gets its own new-session square. Sign in from the row's button; a Claude account's email appears after.</p>
           <div id="alias-rows"></div>
           <button id="acct-add" class="small-btn">+ add account</button>
           <h3>Tiles</h3>
@@ -111,6 +126,10 @@
             <input id="set-msg-wide" type="number" min="1" max="40" title="sidebar wider than 400px"> <span class="hint">wide</span></span>
           </div>
           <label class="field check"><span>A line under each tile's name: where its conversation stands</span><input id="set-state-line" type="checkbox"></label>
+          <details id="set-tb" class="set-fold"><summary>Tile buttons</summary>
+            <p class="hint">The buttons a session tile shows when it is selected. Tick the ones you want. A button shows only when the tile is in a state it can act on: wake on a sleeping session, resume on one that ended. Your own words replace the button's (blank = its own); on the move button the account's name still follows them.</p>
+            <div id="tb-rows" class="tb-settings"></div>
+          </details>
           <p class="hint">The question a session asks you (its DECIDE, and the tile turns orange), else what it is waiting on, else Claude Code's recap, else the last paragraph of its last answer. The name is written from the first message and never changes; this line follows the conversation.</p>
           <h3>Layout</h3>
           <p class="hint">The terminal area is a grid of up to 4&times;4. Place a session with the number keys (hold the cells you want, in reading order &mdash; <code>1&nbsp;2&nbsp;3</code> top row, <code>4&nbsp;5&nbsp;6</code> next &mdash; and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.</p>
@@ -179,6 +198,8 @@
           <p class="hint">Claude Code never remembers trust for a session rooted at your home folder, so it asks on every launch. With this on, the deck picks "Yes, I trust this folder" for you.</p>
           <label class="field check"><span>Type each file an auditor writes into its child without asking (off: each waits on the child's tile for Send)</span><input id="set-auditor-autosend" type="checkbox"></label>
           <label class="field check"><span>Send RESUME after a restart to paused sessions</span><input id="set-resume-after-restart" type="checkbox"></label>
+          <label class="field check"><span>Sessions may connect themselves to another session (deck-link connect)</span><input id="set-sessions-connect" type="checkbox"></label>
+          <p class="hint">A tile's menu has Connect with&hellip;: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with&hellip; does.</p>
           <p class="hint">At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only "Pause until restart" tiles do; the others keep their mark until their next prompt.</p>
           <p class="hint">An auditor session (tile menu: Prompts, Make auditor) writes to-&lt;n&gt;.md in its inbox for its child n; the deck types that file into the child as your own message once the child is idle, and moves it to sent. A to-&lt;n&gt;.now.md file is typed at once, interrupting the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.</p>
           <h3>Phone</h3>
@@ -223,6 +244,7 @@
   <script src="js/10-format.js"></script>
   <script src="js/20-terminals.js"></script>
   <script src="../lib/layout.js"></script>
+  <script src="../lib/trustprompt.js"></script>
   <script src="js/25-layout.js"></script>
   <script src="js/30-tiles.js"></script>
   <script src="js/35-groups.js"></script>
@@ -234,6 +256,7 @@
   <script src="js/49-asks.js"></script>
   <script src="js/50-settings.js"></script>
   <script src="js/60-move.js"></script>
+  <script src="js/61-sendmany.js"></script>
   <script src="js/70-meta.js"></script>
   <script src="js/80-sidebar.js"></script>
   <script src="js/82-restart.js"></script>

@@ -333,7 +333,7 @@ int main(int argc, char** argv) {
   { auto errHas = [&](int rid, const char* words) { const Rec::F* f = win.reply(rid); return f && f->kind == DB_FRAME_ERR && f->name.find(words) != std::string::npos; };
     auto said = [&](int rid) { const Rec::F* f = win.reply(rid); return f ? f->json + f->name : std::string("no reply"); };
     db_conn_call(conn, 36, "holdAdd", json::array({ id, { { "kind", "recurring" }, { "text", "check the build" }, { "everyMin", 30 }, { "startMin", 540 }, { "endMin", 1020 } } }).dump().c_str());
-    check("special prompt: holdAdd from the form reaches the core (a shell tile is refused in its words)", errHas(36, "only a Claude session takes a special prompt"), said(36));
+    check("special prompt: holdAdd from the form reaches the core (a shell tile is refused in its words)", errHas(36, "only a Claude or Gemini session takes a special prompt"), said(36));
     db_conn_call(conn, 37, "holdAdd", json::array({ "no-such-tile", { { "kind", "timed" }, { "text", "x" }, { "at", 4102444800000LL } } }).dump().c_str());
     check("special prompt: holdAdd for a tile that is gone is refused", errHas(37, "no such session"), said(37));
     db_conn_call(conn, 38, "holdRemove", "[\"nope\"]");
@@ -352,6 +352,28 @@ int main(int argc, char** argv) {
     check("auditors: auditorDrop (the mail row's x) reaches the core", errHas(44, "nothing waiting to drop"), said(44));
     db_conn_call(conn, 45, "unmakeAuditor", json::array({ id }).dump().c_str());
     check("auditors: unmakeAuditor reaches the core (not an auditor)", errHas(45, "not an auditor"), said(45)); }
+
+  // ---- the Settings panel (Settings.swift, 2026-12-02): what it reads, what it saves, and the alias file a test deck
+  // never writes (the shell did not allow it: AppDelegate.shippingOwnerSwitches is off for every test). The deck's files
+  // are the fake ones above, so nothing here touches a real settings.json.
+  { auto errHas = [&](int rid, const char* words) { const Rec::F* f = win.reply(rid); return f && f->kind == DB_FRAME_ERR && f->name.find(words) != std::string::npos; };
+    auto said = [&](int rid) { const Rec::F* f = win.reply(rid); return f ? f->json + f->name : std::string("no reply"); };
+    auto at = [](const json& o, const char* k) { return o.is_object() && o.contains(k) ? o.at(k) : json(); };   // a missing key reads as null
+    db_conn_call(conn, 46, "getSettings", "[]");
+    const json g = win.result(46);
+    check("settings: getSettings answers every section the panel fills (accountRows, asks, hibernate, notify, bars, phoneStatus)",
+          g.is_object() && at(g, "accountRows").is_array() && at(g, "asks").is_object() && at(g, "hibernate").is_object() && at(g, "notify").is_object() && at(g, "bars").is_object() && at(g, "phoneStatus").is_object(), said(46));
+    // the panel sends its numbers as the boxes' text, as 50-settings.js does; a blank threshold goes as null
+    db_conn_call(conn, 47, "saveSettings", json::array({ { { "aliasesExplicit", true }, { "aliases", json::object() }, { "msgLines", { { "normal", "5" }, { "wide", "12" } } },
+                                                           { "stepEscape", false }, { "asks", { { "deckThreshold", nullptr }, { "picker", "pane" } } } } }).dump().c_str());
+    const json sv = win.result(47);
+    check("settings: saveSettings answers what it saved (the text numbers stored as numbers) and the phone's state",
+          sv.is_object() && at(at(sv, "msgLines"), "normal") == json(5) && at(at(sv, "msgLines"), "wide") == json(12) && at(sv, "stepEscape") == json(false) && at(sv, "phoneStatus").is_object(), said(47));
+    db_conn_call(conn, 48, "getSettings", "[]");
+    check("settings: the next getSettings has them (what the panel shows when it opens again)",
+          at(at(win.result(48), "msgLines"), "normal") == json(5) && at(at(win.result(48), "asks"), "picker") == json("pane"), said(48));
+    db_conn_call(conn, 49, "saveAccounts", "[[{\"keywords\":\"t\",\"dir\":\"~/.claude-t\"}]]");
+    check("settings: saveAccounts is refused in the core's words when the shell did not allow account edits (the panel shows them)", errHas(49, "saveAccounts"), said(49)); }
 
   // ---- re-entrancy: a call made from inside a frame callback is answered after the callback returned
   { struct Re { DBConn* conn = nullptr; int depth = 0, maxDepth = 0, oks = 0; } re;

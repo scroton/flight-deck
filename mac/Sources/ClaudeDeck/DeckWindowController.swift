@@ -120,6 +120,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       let g = payload as? JSONObject ?? [:]
       layout.clear(); layout.regrid(rows: g.int("rows") ?? 2, cols: g.int("cols") ?? 2); zoomed = nil
       relayout()
+    case "view:redraw-tiles":                                  // the deck's own redraw once the restore is over (core D::redrawTiles):
+      for id in payload as? [String] ?? [] where panes[id] != nil { redraw(id) }   // the same as clicking each pane's name
     case "tiles:activate":                                     // a clicked toast
       if let id = payload as? String { activate(id) }
     case "layout:leaving":
@@ -276,7 +278,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     case "fullscreen": window.toggleFullScreen(nil)
     case "prev": step(-1)
     case "next": step(1)
-    case "settings": showPanel(.settings)
+    case "settings": toggleSettings()
     case "redraw": if let s = selected { redraw(s) }
     case "zoom": if !askPane.asksZoom() { toggleZoom() }       // the asks first (25-layout.js): it closes the every-session view
     case "asks": askPane.asksKey(activeTileId: selected)
@@ -460,7 +462,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func sidebarTool(_ name: String, from view: NSView) {
     switch name {
     case "palette": showPanel(.palette)
-    case "settings": showPanel(.settings)
+    case "settings": toggleSettings()
     case "elsewhere": showPanel(.elsewhere)
     case "past": showPanel(.past)
     default: break
@@ -492,6 +494,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     panel = p
     p.opened(in: window)
   }
+  /// the gear and Cmd+, open Settings, and close it again when it is the open panel (50-settings.js: the gear toggles)
+  func toggleSettings() { if panel is SettingsPanel { closePanel() } else { showPanel(.settings) } }
   func closePanel() { panel?.view.removeFromSuperview(); panel = nil; window.makeFirstResponder(askPane.isOpen ? askPane.keyView : area) }
 
   // ------------------------------------------------------------------ the window

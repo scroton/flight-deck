@@ -7,6 +7,9 @@ let lastMirrorSig = '';
 let mirroredIds = new Set();      // the sessions this screen was last told to mirror (another screen drives their size)
 function applyUiSettings(s) {
   if (s.asks) state.settings.asks = s.asks;          // Settings -> Asks (49-asks.js: the tile, the marks, Done)
+  // Settings -> Tiles -> Tile buttons (30-tiles.js renderActions). Both callers hand the whole settings (the meta's, a
+  // save's answer): none = a deck that predates the setting, and the strip as it was then
+  state.settings.tileButtons = s.tileButtons || null;
   const sig = JSON.stringify([s.effortStyle, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape]);
   if (sig === uiSig) return;
   uiSig = sig;
@@ -34,20 +37,17 @@ document.body.classList.add('effort-tag');
 deck.onMeta(meta => applyMeta(meta));
 deck.onActivate(id => { if (state.tiles.some(t => t.id === id)) activate(id); });   // a clicked notification toast
 // main asks what the trust prompt looks like on a tile's SCREEN right now (see probeTrust in main.js)
+// It answers once xterm has parsed everything written to the terminal so far (term.write is asynchronous, and the probe
+// comes right behind the output it asks about), from the CURRENT screen only (lib/trustprompt.js screenTrust).
 deck.onScreenProbe(({ id, req }) => {
   const r = terms.get(id);
   if (!r) { deck.screenProbeReply({ req, id, unknown: true }); return; }
-  const b = r.term.buffer.active;
-  let prompt = false, onYes = false, onNo = false;
-  for (let i = 0; i < b.length; i++) {
-    const l = b.getLine(i); if (!l) continue;
-    const s = l.translateToString(true);
-    if (!s) continue;
-    if (/Quick\s*safety\s*check|Yes,\s*I\s*trust\s*this\s*folder|Enter to confirm/.test(s)) prompt = true;
-    if (/[❯>]\s*Yes,\s*I\s*trust/.test(s)) onYes = true;
-    if (/[❯>]\s*No,\s*exit/.test(s)) onNo = true;
-  }
-  deck.screenProbeReply({ req, id, prompt, onYes, onNo });
+  r.term.write('', () => {
+    const t = r.term, b = t.buffer.active, lines = [];
+    for (let i = b.baseY; i < b.baseY + t.rows; i++) { const l = b.getLine(i); lines.push(l ? l.translateToString(true) : ''); }
+    const s = TrustPrompt.screenTrust(lines);
+    deck.screenProbeReply({ req, id, prompt: s.prompt, onYes: s.onYes, onNo: s.onNo });
+  });
 });
 
 // The pty has drifted from a pane THIS screen drives (meta says so: sizeBy is this kind of screen and there is
@@ -120,6 +120,16 @@ function applyMeta(meta) {
   state.browserOption = !!meta.browserOption;   // the main process takes { browser } on new / refresh / move
   state.modelOption = !!meta.modelOption;       // ... and { model, effort } on tile:set-model (35-groups.js modelMenuItems)
   state.cloudOption = !!meta.cloudOption;       // the main process makes and holds cloud sessions (48-cloud.js)
+  // Gemini (agy) tiles (main.js, lib/agy.js): only when agy is installed here; absent keys = no button, nothing else
+  state.agyOption = !!meta.agyOption;
+  state.agyLabel = meta.agyLabel || 'gm';
+  state.agyUsage = meta.agyUsage || null;
+  // Gemini accounts (other agy installs; lib/agy.js): [{ id, label }], the default install first; one entry = no moves
+  state.agyAccounts = Array.isArray(meta.agyAccounts) ? meta.agyAccounts : [];
+  // every provider and every account of each (lib/providers.js; 2026-12-07): the new-session squares draw from
+  // these. A deck of an earlier build sends neither: accountSquares() (40-new-tile.js) then makes them from the keys above.
+  state.providers = Array.isArray(meta.providers) ? meta.providers : [];
+  state.allAccounts = Array.isArray(meta.allAccounts) ? meta.allAccounts : null;
   // only a PUBLIC native build sends meta.edition ({ name }: core/deck/edition.hpp); this deck and the owner's native one send none
   state.edition = meta.edition && typeof meta.edition === 'object' ? meta.edition : null;
   // ... whose { moveAll: false } hides the move-every-session button (and its palette item, 88-palette.js)

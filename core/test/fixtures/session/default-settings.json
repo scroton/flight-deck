@@ -70,6 +70,7 @@
    "keepPinned": true,
    "maxPerTick": 3
   },
+  "awayMinutes": 30,
   "grid": {
    "rows": 2,
    "cols": 2
@@ -86,6 +87,20 @@
    "showMarks": true,
    "closeOnDone": true
   },
-  "deskOpen": true
+  "deskOpen": true,
+  "agy": {
+   "enabled": true,
+   "label": "gm",
+   "remoteControl": true,
+   "cwd": "",
+   "stripEnv": [
+    "SLACK_MCP_TOKEN",
+    "FLOOR_DB_URL",
+    "SSOT_DB_URL",
+    "GV_SHARED_SECRET",
+    "PLAN_PROD_WEBAPP_TOKEN",
+    "PLAN_PROD_WEBAPP_URL"
+   ]
+  }
  }
 }

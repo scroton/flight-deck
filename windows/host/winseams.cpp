@@ -6,6 +6,7 @@
 #define NOMINMAX
 #endif
 #include "winseams.hpp"
+#include "stall.hpp"          // what the main thread is doing, for the stall logger
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -72,6 +73,7 @@ std::string WinEnv::resolvePath(const std::string& p) {
 // ---------------------------------------------------------------- ProcessList
 bool WinProcessList::alive(double pid) { return pid > 0 && pidAlive((uint32_t)pid); }
 bool WinProcessList::parents(std::map<uint32_t, uint32_t>& out) {
+  stall::Scope doing("process list (parents)");
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snap == INVALID_HANDLE_VALUE) return false;
   PROCESSENTRY32W pe; pe.dwSize = sizeof pe;
@@ -82,6 +84,7 @@ bool WinProcessList::parents(std::map<uint32_t, uint32_t>& out) {
 // One deck at a time (core/deck/onedeck.hpp): every process, its parent, its file's name and full path ("" where
 // Windows will not tell: another user's process, an elevated one). Taken once at the deck's start.
 bool WinProcessList::snapshot(std::vector<core::ProcInfo>& out) {
+  stall::Scope doing("process list (snapshot)");
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snap == INVALID_HANDLE_VALUE) return false;
   PROCESSENTRY32W pe; pe.dwSize = sizeof pe;
@@ -99,6 +102,7 @@ bool WinProcessList::snapshot(std::vector<core::ProcInfo>& out) {
 // ProcessConsoleHostProcess; the low two bits are flags). lib/platform.js asks a hidden PowerShell; here it is
 // the same call made directly.
 bool WinProcessList::consoleHosts(const std::vector<uint32_t>& pids, std::map<uint32_t, int64_t>& out) {
+  stall::Scope doing("process list (console hosts)");
   HMODULE nt = GetModuleHandleW(L"ntdll.dll");
   if (!nt) return false;
   typedef LONG(WINAPI* Query)(HANDLE, int, void*, ULONG, ULONG*);
@@ -113,13 +117,13 @@ bool WinProcessList::consoleHosts(const std::vector<uint32_t>& pids, std::map<ui
   }
   return !out.empty();
 }
-void WinProcessList::killTree(uint32_t pid) {                 // taskkill /PID <pid> /T /F, without starting a process
+void WinProcessList::killTree(uint32_t pid) { stall::Scope doing("kill a process tree");                 // taskkill /PID <pid> /T /F, without starting a process
   if (!pid) return;
   std::vector<uint32_t> all = descendantsOf(pid);
   all.push_back(pid);
   for (uint32_t p : all) { HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, p); if (h) { TerminateProcess(h, 1); CloseHandle(h); } }
 }
-bool WinProcessList::commit(double& used, double& limit) {    // Win32_OperatingSystem TotalVirtualMemorySize / FreeVirtualMemory
+bool WinProcessList::commit(double& used, double& limit) { stall::Scope doing("memory commit read");    // Win32_OperatingSystem TotalVirtualMemorySize / FreeVirtualMemory
   MEMORYSTATUSEX m; m.dwLength = sizeof m;
   if (!GlobalMemoryStatusEx(&m) || !m.ullTotalPageFile) return false;
   limit = (double)m.ullTotalPageFile; used = (double)(m.ullTotalPageFile - m.ullAvailPageFile);
@@ -147,6 +151,7 @@ class WinPty : public core::Pty {
 }  // namespace
 
 std::unique_ptr<core::Pty> WinPtyHost::spawn(const core::PtySpawn& spec, uint64_t token, std::string* error) {
+  stall::Scope doing("start a process in a pty", spec.file);
   PtySpec ps;
   ps.file = widen(spec.file);
   for (const std::string& a : spec.args) ps.args.push_back(widen(a));

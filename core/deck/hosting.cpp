@@ -35,7 +35,7 @@ Host::Host(const DeckBuild& build, const HostSeams& seams, std::shared_ptr<Inbox
   setPathSep(seams.env->os() == "win32" ? '\\' : '/');
   Seams sm;
   sm.clock = seams.clock; sm.files = seams.files; sm.ptys = seams.ptys; sm.procs = seams.procs; sm.random = seams.random; sm.env = seams.env;
-  sm.notifier = seams.notifier; sm.lifecycle = seams.lifecycle; sm.log = seams.log;
+  sm.notifier = seams.notifier; sm.lifecycle = seams.lifecycle; sm.log = seams.log; sm.runner = seams.runner; sm.worker = seams.worker;
   if (seams.listener && seams.net) {
     server_.reset(new Server(build.server, *seams.files, *seams.clock, *seams.listener, *seams.net));
     sm.phone = server_.get();

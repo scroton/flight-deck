@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only undim,phone,windows,restart,single,notify,state,update,asks,claude,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,ghost,strip,modelmenu,diverged,sbmin,auditors,pausemark,onedeck,quitwin,setlayout,scrolldrift] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -16,6 +16,7 @@ $exe = if ($Exe) { $Exe } else { Join-Path $root ('windows\build\' + $DeckEditio
 $outDir = Join-Path $root 'windows\test\out'
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $env:CLAUDE_DECK_LINK = $null
+$env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-shell-no-agy\agy.exe'   # this PC's own agy is never found (the agy test names a fake one; the deck as before agy)
 $script:pass = 0; $script:fail = 0; $script:pids = @(); $script:temps = @(); $script:procs = @{}
 # Every deck this suite starts is KEPT (its Process object, so its handle) until the end: Windows does not hand a
 # process id to another process while a handle to it is open. Dropped, a dead deck's id went to some other process on
@@ -267,6 +268,63 @@ if (Want 'claude') {
   $log0 = Run 'claude-off' "click 60 800; wait 1200; move 700 450; shot shell-claude-off-buttons" (New-Temp 'st') $hm '--no-claude'
   $a = [IO.File]::ReadAllBytes((Shot 'claude-on-buttons')); $b = [IO.File]::ReadAllBytes((Shot 'claude-off-buttons'))
   Check 'the picture differs from --no-claude (the buttons are no longer dimmed)' (-not [Linq.Enumerable]::SequenceEqual($a, $b))
+}
+
+# ---------------------------------------------------------------- 10b. Gemini (agy) tiles, and every provider's accounts handled the same way
+# CLAUDE_DECK_AGY names the agy the deck finds: an empty file here (found: nothing ever runs it, a test's newTile for a
+# Gemini tile is blocked and no Gemini tile means no usage poll), a missing one there (absent: the deck as before agy).
+# Providers (2026-12-07; core/deck/providers.hpp): one new-session square per account of every provider, ONE account
+# table in Settings with a provider on each row, and Settings > Providers under it (the strip lists say "Kept out of").
+if (Want 'agy') {
+  '== agy / providers: a square per account of every provider; ONE account table; Settings > Providers only shows Gemini while agy is found'
+  $hm = New-Temp 'home'; $agyDir = New-Temp 'agy'; $fakeAgy = Join-Path $agyDir 'agy.exe'; [IO.File]::WriteAllText($fakeAgy, '')
+  $settingsTop = 'zone tool settings-btn; wait 600'
+  $savedAgy = $env:CLAUDE_DECK_AGY
+  try {
+    $env:CLAUDE_DECK_AGY = $fakeAgy
+    $log = Run 'agy-on' ("click 60 800; wait 1200; move 700 450; shot shell-agy-square; dump zones; zone new-agy agy; wait 300; $settingsTop; shot shell-agy-settings; dump ozones; hozone set-btn acct-rm:0; hozone set-btn acct-rm:1; hozone edit set:acct:0:kw; hozone edit set:acct:1:kw; hozone edit set:acct:1:dir; hozone edit set:acct:1:label; hozone set-btn acct-login:1; hozone edit set:set-claude-strip; hozone edit set:set-agy-strip; ozone set-check set-agy-on; wait 100; dump settings; " +
+      "ozone set-btn acct-add; wait 150; dump ozones; hozone set-btn acct-prov:2; ozone set-btn acct-prov:2; wait 150; shot shell-agy-newrow; dump ozones; ozone edit set:acct:2:dir; text D:\agy2; ozone edit set:acct:2:label; text g2; ozone edit set:acct:1:label; text x; wait 100; dump settings; " +
+      "ozone set-btn acct-login:1; wait 300; " +
+      "call saveSettings [{'agy':{'label':'gx','accounts':[{'id':'work','label':'gw','home':'D:/agy-work'}]}}]; wait 900; move 700 450; shot shell-agy-two; dump zones; zone new-agy work; wait 300; $settingsTop; wait 200; shot shell-agy-table2; dump ozones; hozone set-btn acct-rm:2; hozone edit set:acct:2:dir; dump settings") (New-Temp 'st') $hm '--allow-claude'
+    $logN = Run 'agy-noclaude' "click 60 800; wait 1200; move 700 450; dump zones; zone new-agy agy; wait 300" (New-Temp 'st') $hm '--no-claude'
+    $env:CLAUDE_DECK_AGY = Join-Path $agyDir 'missing.exe'
+    $log0 = Run 'agy-off' "click 60 800; wait 1200; move 700 450; shot shell-agy-off; dump zones; zone new-agy agy; wait 300; $settingsTop; shot shell-agy-off-settings; dump ozones; hozone set-check set-agy-on; hozone edit set:set-claude-strip; ozone set-btn acct-add; wait 150; dump ozones; hozone set-btn acct-prov:1; dump settings" (New-Temp 'st') $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_AGY = $savedAgy }
+  # the log between two pictures
+  $seg = { param($t, $a, $b) $i = $t.IndexOf("n-shell-agy-$a.png"); $j = if ($b) { $t.IndexOf("n-shell-agy-$b.png") } else { $t.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $t.Substring($i, $j - $i) } }
+  $s1 = & $seg $log 'settings' 'newrow'; $s2 = & $seg $log 'newrow' 'two'; $s3 = & $seg $log 'two' 'table2'; $s4 = & $seg $log 'table2' $null
+  Check 'found: the gm square is drawn after the account squares' ($log -match '(?m)^zone new-agy agy')
+  Check 'found: it asks the deck for a Gemini tile (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"kind":"agy"\}\]')
+  Check 'the account table has a provider on every row: the Claude account, then Gemini''s own row (not removable: no x, no command or folder box)' (
+    $s1 -match '(?m)^  box acct-prov 0:claude ' -and $s1 -match '(?m)^  box acct-prov 1:gemini:fixed ' -and $s1 -notmatch 'NO ZONE: hozone set-btn acct-rm:0' -and $s1 -match 'NO ZONE: hozone set-btn acct-rm:1' -and
+    $s1 -notmatch 'NO ZONE: hozone edit set:acct:0:kw' -and $s1 -match 'NO ZONE: hozone edit set:acct:1:kw' -and $s1 -match 'NO ZONE: hozone edit set:acct:1:dir' -and $s1 -notmatch 'NO ZONE: hozone edit set:acct:1:label')
+  Check '...Gemini''s row has "sign in"; a click on it asks for a Gemini session on that account (the built-in one: a plain Gemini tile)' ($s1 -notmatch 'NO ZONE: hozone set-btn acct-login:1' -and ([regex]::Matches($log, 'BLOCKED newTile \[\{"kind":"agy"\}\]')).Count -ge 2)
+  Check 'Settings > Providers: Claude''s strip list and Gemini''s block, right under the accounts; its values go out as settings.agy and settings.claude (enabled unticked here)' (
+    $s1 -notmatch 'NO ZONE: hozone edit set:set-claude-strip' -and $s1 -notmatch 'NO ZONE: hozone edit set:set-agy-strip' -and $s1 -match "(?m)^  edit set-claude-strip ''" -and $s1 -match '(?m)^  check set-agy-on 1' -and $s1 -match '(?m)^  box check set-agy-on \[' -and
+    $s1 -match 'settings payload .*"agy":\{"accounts":\[\],"cwd":"","enabled":false,"label":"gm","remoteControl":true,"stripEnv":"SLACK_MCP_TOKEN ' -and $s1 -match 'settings payload .*"claude":\{"stripEnv":""\}')
+  Check '+ add account: a new row picks its provider (a button, Claude first); a click makes it a Gemini row' ($s1 -notmatch 'NO ZONE: hozone set-btn acct-prov:2' -and $s1 -match '(?m)^  box acct-prov 2:claude ' -and $s2 -match '(?m)^  box acct-prov 2:gemini ')
+  Check 'the new Gemini row and the built-in row''s label go out inside settings.agy (its id from its label), never as a Claude account' (
+    $s2 -match 'settings payload .*"agy":\{"accounts":\[\{"exe":"","home":"D:\\\\agy2","id":"g2","label":"g2"\}\],"cwd":"","enabled":false,"label":"gmx"')
+  Check 'a second Gemini account saved: it has its own square, after the first (the built-in row''s label is the first square''s)' ($s3 -match '(?m)^zone new-agy agy ' -and $s3 -match '(?m)^zone new-agy work ')
+  Check '...and its square asks for a Gemini tile on THAT account' ($log -match 'BLOCKED newTile \[\{"agyAccount":"work","kind":"agy"\}\]')
+  Check '...and its own row in the table, removable, with its folder box' ($s4 -match '(?m)^  box acct-prov 2:gemini ' -and $s4 -notmatch 'NO ZONE: hozone set-btn acct-rm:2' -and $s4 -notmatch 'NO ZONE: hozone edit set:acct:2:dir' -and $s4 -match 'settings payload .*"accounts":\[\{"exe":"","home":"D:/agy-work","id":"work","label":"gw"\}\].*"label":"gx"')
+  Check 'found, Claude off (--no-claude): no gm square (agyOption needs the Claude launch)' ($logN -match 'NO ZONE: zone new-agy agy' -and $logN -notmatch '(?m)^zone new-agy')
+  Check 'absent: no gm square' ($log0 -match 'NO ZONE: zone new-agy agy' -and $log0 -notmatch '(?m)^zone new-agy')
+  Check 'absent: no Gemini block, no Gemini row, a new row is a Claude row with nothing to pick; Claude''s strip list is there; Save would send no agy' (
+    $log0 -match 'NO ZONE: hozone set-check set-agy-on' -and $log0 -notmatch '(?m)^  box acct-prov \d+:gemini' -and $log0 -match 'NO ZONE: hozone set-btn acct-prov:1' -and $log0 -match '(?m)^  box acct-prov 1:claude ' -and $log0 -notmatch 'NO ZONE: hozone edit set:set-claude-strip' -and
+    $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"agy":' -and $log0 -match 'settings payload .*"claude":\{"stripEnv":""\}')
+  Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|cloud))')
+  Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10c. the Ctrl+C guard (20-terminals.js COPY_GUARD_MS)
+if (Want 'copyguard') {
+  '== copyguard: Ctrl+C copies a selection; the next press (nothing selected, within 3 s) is not sent; the one after is the interrupt'
+  $fill = '\e[2J\e[H' + (('x' * 100) + '\r\n') * 60
+  $log = Run 'copyguard' "click 60 800; wait 1500; feed $fill; wait 300; dbl 700 200; wait 200; dump selection; key ctrl+c; wait 100; key ctrl+c; wait 100; key ctrl+c; wait 300" (New-Temp 'st') (New-Temp 'home')
+  Check 'the first press copies the selection and sends nothing' ($log -match 'copy \(ctrl\+c, nothing sent\) \d+ chars')
+  Check 'the second press, nothing selected just after a copy, is not sent (once)' (([regex]::Matches($log, 'ctrl\+c not sent: just copied')).Count -eq 1)
+  Check 'scene == whole frame' (NoMismatch $log)
 }
 
 # ---------------------------------------------------------------- 11. a tile leaving `starting`, a sleeping tile
@@ -578,13 +636,42 @@ if (Want 'holdform') {
   Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
+# ---------------------------------------------------------------- 19b. Prepare for compaction (PR #85, 2026-12-02)
+if (Want 'prepcompact') {
+  '== prepcompact: the tile menu''s "Prepare for compaction" submenu, and what a pick sends (35-groups.js prepCompactItems)'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; wait 100; rzone tile sel; wait 150; shot shell-prep-menu; dump ozones; menu Prepare for compaction; wait 200; shot shell-prep-sub; dump ozones; menu Park; wait 700; rzone tile sel; wait 150; menu Prepare for compaction; wait 200; menu Continue; wait 700; " +
+    "faketile kind 'shell'; wait 100; rzone tile sel; wait 150; shot shell-prep-shell; dump ozones; key escape; wait 100"
+  $log = Run 'prepcompact' $do $st $hm
+  $seg = { param($a, $b) $i = $log.IndexOf("n-shell-prep-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-prep-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  $m = & $seg 'menu' 'sub'
+  Check 'a Claude tile''s menu: Special prompt, then Prepare for compaction (a submenu), then Prompts' ($m -match '(?s)\n  Special prompt\S*[^\n]*\n  Prepare for compaction \(sub\)[^\n]*\n  Prompts \(sub\)')
+  $sub = & $seg 'sub' 'shell'
+  Check 'its submenu: Continue, Park, Desk, Quick' ($sub -match '(?s)\n  Continue[^\n]*\n  Park[^\n]*\n  Desk[^\n]*\n  Quick')
+  Check 'Park: the skill with that variant goes first, as a Next-turn special prompt' ($log -match 'call holdAdd \["\S+",\{"kind":"next","text":"/prep-compact park"\}\]')
+  Check 'Continue: the skill with that variant goes first too (the carry-on makes it three prompts for Continue, Desk and Quick, two for Park: the shared list prepCompactTexts; the deck refuses a fake tile after the first, so the rest cannot be seen here)' ($log -match 'call holdAdd \["\S+",\{"kind":"next","text":"/prep-compact continue"\}\]')
+  $calls = @([regex]::Matches($log, 'call holdAdd \["\S+",\{"kind":"next","text":"([^"]*)"\}\]') | ForEach-Object { $_.Groups[1].Value })
+  Check 'the /compact line goes only after the deck took the first (here the deck refuses it - the tile is a terminal underneath - so it is not sent)' (@($calls | Where-Object { $_ -like '/compact Lead*' -or $_ -like 'Carry on:*' }).Count -eq 0 -or ($calls.Count -ge 2 -and $calls[1] -like '/compact Lead the summary with the CHECKPOINT block*'))
+  Check 'a terminal tile''s menu has no such row' ((& $seg 'shell' $null) -match '(?m)^ctx ' -and (& $seg 'shell' $null) -notmatch 'Prepare for compaction')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
 # ---------------------------------------------------------------- 20. the tile strip and the keyboard menu (2026-11-23)
 # sleep / close are icons with their tooltips, a move is "-> <account>", no "special" on the strip (the tile menu has it,
 # and a Prompts submenu); Shift+F10 and the Menu key open the selected tile's menu, the arrows walk it.
+# The tile-buttons setting (Settings -> Tiles -> Tile buttons, lib/tilebuttons.js) as a deck sends it: every button, on
+# unless it is sleep or special (the core's defaults), with $over's [on, label] in place of a button's own.
+function TbJson([hashtable]$over = @{}) {
+  $ids = 'move', 'refresh', 'close', 'sleep', 'special', 'wake', 'resume', 'bringHere', 'restart', 'reload', 'browser', 'retry'
+  $parts = foreach ($id in $ids) { $on = -not ($id -in 'sleep', 'special'); $lab = ''; if ($over.ContainsKey($id)) { $on = $over[$id][0]; $lab = $over[$id][1] }; "'$id':{'on':$("$on".ToLower()),'label':'$lab'}" }
+  '{' + ($parts -join ',') + '}'
+}
 if (Want 'strip') {
   '== strip: icons, "-> <account>", no special; the tile menu from the keyboard, Up / Down / Right / Left / Esc'
   $st = New-Temp 'st'; $hm = New-Temp 'home'
-  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'strip-s1'; faketile status 'idle'; wait 300; dump zones; dump tips; shot shell-strip; " +
+  # sleep is off in the deck's own defaults since the tile buttons became a setting (2026-12-03): on here, to see its icon
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'strip-s1'; faketile status 'idle'; fakeset settings.tileButtons $(TbJson @{ sleep = @($true, '') }); wait 300; dump zones; dump tips; shot shell-strip; " +
     "key shift+f10; wait 150; shot shell-kmenu-a; dump ozones; key down; wait 80; shot shell-kmenu-b; dump ozones; menu Prompts; wait 150; shot shell-kmenu-c; dump ozones; " +
     "key down; wait 80; shot shell-kmenu-d; dump ozones; key left; wait 150; shot shell-kmenu-e; dump ozones; key right; wait 150; shot shell-kmenu-f; dump ozones; " +
     "key esc; wait 80; shot shell-kmenu-g; dump ozones; key apps; wait 150; shot shell-kmenu-h; dump ozones; key esc; wait 80; key f10; wait 80; dump ozones"
@@ -606,6 +693,139 @@ if (Want 'strip') {
   Check 'Right on Prompts: the submenu, its first row lit' ($f -match '(?m)^  Pause \(sub\) \(lit\)')
   Check 'Esc closes it' ($g -notmatch '(?m)^ctx ')
   Check 'the Menu key opens it too' ($h -match '(?m)^ctx ' -and $h -match '(?m)^  Rename')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- 20b. the tile buttons are a setting (2026-12-03)
+# Settings -> Tiles -> Tile buttons: a folding section, a row per button (a checkbox, the deck's name for it, what it shows,
+# a box for words of the user's own: blank by default, at most 24). The strip shows the ticked ones in those words; the
+# deck's defaults (the core's) have sleep and special off. Special opens the hold form, as the tile menu's does.
+if (Want 'tilebuttons') {
+  '== tilebuttons: the strip follows Settings -> Tiles -> Tile buttons; the folding section, its rows, a 24-character box'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $mine = TbJson @{ sleep = @($true, 'nap'); special = @($true, ''); refresh = @($true, 'restart it now please') }
+  $none = TbJson @{ move = @($false, ''); refresh = @($false, ''); close = @($false, '') }
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'tb-s1'; faketile status 'idle'; wait 300; dump zones; shot shell-tb-default; " +
+    "fakeset settings.tileButtons $mine; wait 300; dump zones; dump tips; shot shell-tb-mine; zone tile-action sel special; wait 200; dump ozones; " +
+    "fakeset settings.tileButtons $none; wait 300; dump zones; shot shell-tb-none; " +
+    "zone tool settings-btn; wait 600; dump settings; hozone set-check tb-on:sleep; ozone set-fold set-tb; wait 200; shot shell-tb-settings; dump ozones; " +
+    "ozone set-check tb-on:sleep; wait 100; ozone set-check tb-on:close; wait 100; ozone edit set:tb-label:refresh; text 1234567890123456789012345678; wait 100; dump settings; " +
+    "ozone set-fold set-tb; wait 200; hozone set-check tb-on:sleep"
+  $log = Run 'tilebuttons' $do $st $hm
+  $cut = { param($a, $b) $i = if ($a) { $log.IndexOf("n-shell-tb-$a.png") } else { 0 }; $j = if ($b) { $log.IndexOf("n-shell-tb-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $d = & $cut '' 'default'; $m = & $cut 'default' 'mine'; $n = & $cut 'mine' 'none'; $setA = & $cut 'none' 'settings'; $setB = & $cut 'settings' ''
+  $w = { param($t, $pat) $x = [regex]::Match($t, "(?m)^zone $pat \[-?\d+,-?\d+ (\d+)x\d+\]"); if ($x.Success) { [int]$x.Groups[1].Value } else { -1 } }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the deck''s defaults: a move, refresh and the close icon; no sleep, no special' ($d -match '(?m)^zone tile-action \S+ \(open:' -and $d -match '(?m)^zone tile-action \S+ \(refresh\)' -and $d -match '(?m)^zone tile-close ' -and $d -notmatch '\(sleep\)' -and $d -notmatch '\(special\)')
+  Check 'sleep and special ticked: both on the strip; sleep in its words ("nap", wider than the 25px icon), its tooltip still Sleep' ((& $w $m 'tile-action \S+ \(sleep\)') -gt 25 -and $m -match "(?m)^tip tile-action \S+ \(sleep\) 'Sleep'" -and $m -match '(?m)^zone tile-action \S+ \(special\)')
+  Check 'refresh in the user''s words: wider than its own word' ((& $w $m 'tile-action \S+ \(refresh\)') -gt (& $w $d 'tile-action \S+ \(refresh\)'))
+  Check 'special opens the hold form (the tile menu''s Special prompt)' ($log -match '(?m)^hold form next ')
+  Check 'move, refresh and close unticked: none on the strip' ($n -notmatch '\(open:' -and $n -notmatch '\(refresh\)' -and $n -notmatch '(?m)^zone tile-close ')
+  Check 'Settings: Save sends tileButtons, the deck''s own values (its defaults: sleep and special off, the rest on, every label blank)' ($setA -match 'settings payload .*"tileButtons":\{' -and $setA -match '"sleep":\{"label":"","on":false\}' -and $setA -match '"special":\{"label":"","on":false\}' -and $setA -match '"move":\{"label":"","on":true\}')
+  Check 'Settings: the section is folded until its summary is clicked' ($setA -match 'NO ZONE: hozone set-check tb-on:sleep' -and $log -notmatch 'NO ZONE: ozone set-fold set-tb')
+  Check 'Settings: opened, a row per button: twelve checkboxes and twelve boxes' (([regex]::Matches($setB, '(?m)^  check tb-on:\S+ [01]')).Count -eq 12 -and ([regex]::Matches($setB, "(?m)^  edit tb-label:\S+ '")).Count -eq 12)
+  Check 'Settings: a tick and words go out as tileButtons; the box takes 24 characters, no more' ($setB -match '"sleep":\{"label":"","on":true\}' -and $setB -match '"close":\{"label":"","on":false\}' -and $setB -match '"refresh":\{"label":"123456789012345678901234","on":true\}')
+  Check 'Settings: the boxes start blank (no words of the user''s own yet)' ($setB -match "(?m)^  edit tb-label:sleep ''")
+  Check 'Settings: folded again, the rows are gone' (([regex]::Matches($log, 'NO ZONE: hozone set-check tb-on:sleep')).Count -eq 2)
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- 20d. connected sessions: Connect with…, Disconnect, the mark (2026-12-03)
+# Two tiles read as Claude tiles (faketile) whose meta carries `links` (core/deck/links.hpp linksView; the key's presence = this
+# deck has Connect): the tile menu's "Connect with…" lists the other one, its "what for?" box answers on Enter even when empty,
+# and the choice goes to the deck as connectTiles (the deck refuses it here: they are shell tiles underneath; core/test/deck
+# testLinks runs the whole connection on fake seams). A link: the ⇄ mark (⇄ 2 for two), its tooltip naming the other side,
+# "Disconnect <name>" (one) or "Connected (n)" (more) -> disconnectLink. No `links`: no Connect. Settings -> the
+# sessionsMayConnect checkbox (on by default) and the deck saves it.
+if (Want 'links') {
+  '== links: Connect with... / Disconnect in the tile menu, the mark and its tooltip, the Settings checkbox'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $one = "[{'id':'abc123','other':'`$tile(alpha)','otherTitle':'alpha','channel':'deck','by':'user','purpose':'compare notes'}]"
+  $two = "[{'id':'abc123','other':'`$tile(alpha)','otherTitle':'alpha','channel':'deck','by':'user','purpose':''},{'id':'def456','other':'gone-tile','otherTitle':'charlie','channel':'native','by':'me','purpose':''}]"
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'ln-s1'; faketile status 'idle'; faketile title 'alpha'; faketile links []; wait 200; " +
+    "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'ln-s2'; faketile status 'idle'; faketile title 'bravo'; faketile links []; wait 300; dump zones; shot shell-link-none; " +
+    "rzone tile sel; wait 150; shot shell-link-menu; dump ozones; menu From a list; wait 150; shot shell-link-sub; dump ozones; menu alpha; wait 150; key enter; wait 600; " +
+    "rzone tile sel; wait 150; menu From a list; wait 150; menu alpha; wait 150; text compare notes; key enter; wait 600; " +
+    "faketile links $one; wait 300; shot shell-link-one; dump zones; dump tips; rzone tile sel; wait 150; shot shell-link-menu1; dump ozones; menu Disconnect alpha; wait 600; " +
+    "faketile links $two; wait 300; shot shell-link-two; dump zones; dump tips; rzone tile sel; wait 150; shot shell-link-menu2; dump ozones; menu Connected; wait 150; shot shell-link-menu2b; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    "faketile links null; wait 300; rzone tile sel; wait 150; shot shell-link-nolinks; dump ozones; key esc; wait 80; " +
+    "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; shot shell-link-set1; dump ozones; ozone set-check set-sessions-connect; wait 100; shot shell-link-set2; dump ozones; dump settings; ozone set-btn cancel; wait 200; " +
+    "call saveSettings [{'sessionsMayConnect':false}]; wait 1000"
+  $log = Run 'links' $do $st $hm
+  $cut = { param($a, $b) $i = if ($a) { $log.IndexOf("n-shell-link-$a.png") } else { 0 }; $j = if ($b) { $log.IndexOf("n-shell-link-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $none = & $cut '' 'none'; $menu = & $cut 'menu' 'sub'; $sub = & $cut 'sub' 'one'; $one1 = & $cut 'one' 'menu1'; $m1 = & $cut 'menu1' 'two'; $two1 = & $cut 'two' 'menu2'
+  $m2 = & $cut 'menu2' 'menu2b'; $m2b = & $cut 'menu2b' 'nolinks'; $nol = & $cut 'nolinks' 'set1'; $set1 = & $cut 'set1' 'set2'; $set2 = & $cut 'set2' ''
+  $arrow = [string][char]0x21c4
+  $lw = { param($t) $x = [regex]::Match($t, '(?m)^zone tile \S+ \(link\) \[-?[\d.]+,-?[\d.]+ ([\d.]+)x'); if ($x.Success) { [double]$x.Groups[1].Value } else { -1 } }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'no link: no mark' ($none -notmatch '(?m)^zone tile \S+ \(link\) ')
+  Check 'the tile menu: "Connect with... (click a tile)" starts picking, "From a list..." is the submenu' ($menu -match '(?m)^  Connect with\S* \(click a tile\) ' -and $menu -notmatch '(?m)^  Connect with\S* \(click a tile\) \(sub\)' -and $menu -match '(?m)^  From a list\S* \(sub\) ')
+  Check '...listing the other Claude tile, not itself' ($sub -match '(?m)^  alpha ' -and $sub -notmatch '(?m)^  bravo ')
+  Check 'Enter on an empty "what for?" box: connectTiles with no purpose' ($log -match '(?m)^call connectTiles \["[^"]+","[^"]+",""\]')
+  Check 'words in it: connectTiles with them' ($log -match '(?m)^call connectTiles \["[^"]+","[^"]+","compare notes"\]')
+  Check 'a link: the mark on line 1, its tooltip naming the other side' ((& $lw $one1) -gt 0 -and $one1 -match "(?m)^tip tile \S+ \(link\) 'connected with alpha'")
+  Check 'one link: "Disconnect alpha" in the menu; alpha is no longer offered to connect' ($m1 -match '(?m)^  Disconnect alpha ' -and $m1 -notmatch '(?m)^  Connect with')
+  Check 'Disconnect: disconnectLink with the link''s id' ($log -match '(?m)^call disconnectLink \["abc123"\]')
+  Check ('two links: "' + $arrow + ' 2" (wider), the tooltip names both (the gone tile by its last title)') ($two1 -match "(?m)^tip tile \S+ \(link\) 'connected with alpha, charlie'" -and (& $lw $two1) -gt (& $lw $one1))
+  Check '...and "Connected (2)" a submenu of both Disconnects' ($m2 -match '(?m)^  Connected \(2\) \(sub\) ' -and $m2b -match '(?m)^  Disconnect alpha ' -and $m2b -match '(?m)^  Disconnect charlie ')
+  Check 'no `links` from the deck: no Connect in the menu' ($nol -match '(?m)^ctx ' -and $nol -notmatch '(?m)^  (Connect|Disconnect|Connected)')
+  Check 'Settings: "Sessions may connect themselves to another session", on by default' ($set1 -match '(?m)^  check set-sessions-connect 1')
+  Check 'a click on it: off, and Save would send sessionsMayConnect false' ($set2 -match '(?m)^  check set-sessions-connect 0' -and $set2 -match 'settings payload .*"sessionsMayConnect":false' -and $log -notmatch 'NO ZONE')
+  $sj = Get-Content (Join-Path $st 'local\settings.json') -Raw -ErrorAction SilentlyContinue
+  Check 'the deck keeps it (saveSettings -> settings.json)' ($log -match "call saveSettings \[\{`"sessionsMayConnect`":false\}\]" -and $sj -match '"sessionsMayConnect":\s*false')
+  Check 'no menu row missed (no NO MENU ROW)' ($log -notmatch 'NO MENU ROW')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- 20e. connect by clicking a tile (2026-12-07: "can I click the tile instead of the list?")
+# "Connect with... (click a tile)" starts PICKING: the tiles it can connect with are lit (`dump zones` ends with
+# "pick from <id> lit <ids>"; the same rule as the list: other live Claude tiles not yet linked), the rest dimmed; the hint is
+# the pane note. A click on a lit tile asks "what for?" and sends connectTiles, and does not select it. Esc, a click on empty
+# space, on a tile that cannot be connected or on the one it started from cancels. The list stays under "From a list...".
+if (Want 'pick') {
+  '== pick: connect by clicking a tile (lit / dimmed tiles, "what for?", connectTiles, Esc and stray clicks cancel, the list still works)'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $lk = "[{'id':'abc123','other':'`$tile(bravo)','otherTitle':'bravo','channel':'deck','by':'user','purpose':''}]"
+  $mk = { param($n) "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'pk-s$n'; faketile status 'idle'; faketile title '$n'; faketile links []; wait 250; " }
+  $do = (& $mk 'alpha').Replace('wait 1400', 'wait 1400') + (& $mk 'bravo').Replace('click 60 800; wait 1400; ', 'click 60 800; wait 600; ') + (& $mk 'charlie').Replace('click 60 800; wait 1400; ', 'click 60 800; wait 600; ') +
+    "zone tile title:alpha; wait 200; faketile links $lk; wait 250; " +
+    # from charlie (no links): alpha and bravo are lit
+    "zone tile title:charlie; wait 200; rzone tile sel; wait 150; menu Connect with; wait 250; dump zones; dump state; shot shell-pick-a; " +
+    # a lit tile: asks, Enter sends; the selection stays on charlie
+    "zone tile title:alpha; wait 300; dump zones; dump ozones; text by click; key enter; wait 500; dump zones; " +
+    # Esc cancels
+    "rzone tile sel; wait 150; menu Connect with; wait 250; key esc; wait 200; dump zones; dump state; " +
+    # a click on empty space cancels (nothing selected or sent)
+    "rzone tile sel; wait 150; menu Connect with; wait 250; click 700 500; wait 200; dump zones; " +
+    # the tile it started from cancels; so does opening another menu
+    "rzone tile sel; wait 150; menu Connect with; wait 250; zone tile title:charlie; wait 200; dump zones; " +
+    "rzone tile sel; wait 150; menu Connect with; wait 250; rzone tile sel; wait 200; dump zones; dump ozones; key esc; wait 100; " +
+    # from alpha (linked with bravo): only charlie is lit; bravo is dimmed and a click on it cancels
+    "zone tile title:alpha; wait 200; rzone tile sel; wait 150; menu Connect with; wait 250; dump zones; shot shell-pick-b; zone tile title:bravo; wait 250; dump zones; dump ozones; " +
+    # the list is still there
+    "rzone tile sel; wait 150; menu From a list; wait 250; dump ozones; menu charlie; wait 250; text from list; key enter; wait 500; dump zones"
+  $log = Run 'pick' $do $st $hm
+  # every `dump zones` ends "selected <id>" and "pick off" | "pick from <id> lit <ids>": ten of them, in the order of the script above
+  $zs = @([regex]::Matches($log, '(?m)^selected (\S+)\r?\npick (off|from (\S+) lit ([^\r\n]*))') | ForEach-Object { [pscustomobject]@{ Sel = $_.Groups[1].Value; Off = ($_.Groups[2].Value -eq 'off'); From = $_.Groups[3].Value; Lit = @($_.Groups[4].Value.Trim() -split ' ' | Where-Object { $_ }) } })
+  $nConn = ([regex]::Matches($log, '(?m)^call connectTiles ')).Count
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'ten readings of the mode' ($zs.Count -eq 10)
+  if ($zs.Count -eq 10) {
+    Check 'the menu has "Connect with... (click a tile)" and "From a list..." (a submenu)' ($log -match '(?m)^  Connect with\S* \(click a tile\) \[' -and $log -match '(?m)^  From a list\S* \(sub\) ')
+    Check 'picking from charlie: alpha and bravo are lit, charlie itself and nothing else is not' (-not $zs[0].Off -and $zs[0].From -eq $zs[0].Sel -and $zs[0].Lit.Count -eq 2 -and $zs[0].Lit -notcontains $zs[0].From)
+    Check 'the hint is the pane note, naming the tile and Esc' ($log -match "note 'Click a tile to connect it with charlie . Esc cancels'")
+    Check 'a click on a lit tile ends the mode, selects nothing (charlie stays selected) and asks "what for?"' ($zs[1].Off -and $zs[1].Sel -eq $zs[0].Sel -and $log -match '(?m)^ctx \[')
+    Check 'Enter: connectTiles(charlie, alpha, "by click")' ($log -match ('(?m)^call connectTiles \["' + $zs[0].From + '","(' + (($zs[0].Lit | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')","by click"\]'))
+    Check 'Esc cancels' ($zs[3].Off)
+    Check 'a click on empty space cancels' ($zs[4].Off -and $zs[4].Sel -eq $zs[0].Sel)
+    Check 'a click on the tile it started from cancels' ($zs[5].Off)
+    Check 'opening another menu (a right click) cancels' ($zs[6].Off)
+    Check 'from alpha (linked with bravo): only charlie is lit' (-not $zs[7].Off -and $zs[7].Lit.Count -eq 1 -and $zs[7].Lit[0] -eq $zs[0].From -and $zs[7].From -ne $zs[0].From)
+    Check 'a click on the linked, dimmed bravo cancels and does not select it' ($zs[8].Off -and $zs[8].Sel -eq $zs[7].From)
+    Check 'the list: "From a list..." lists charlie, picking it asks and sends connectTiles(alpha, charlie, "from list")' ($log -match ('(?m)^call connectTiles \["' + $zs[7].From + '","' + $zs[0].From + '","from list"\]') -and $zs[9].Off)
+    Check 'only the two real connections were sent (no cancel connected anything)' ($nConn -eq 2)
+  }
+  Check 'no menu row missed (no NO MENU ROW), no zone missed' ($log -notmatch 'NO MENU ROW' -and $log -notmatch 'NO ZONE')
   Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
@@ -674,10 +894,15 @@ if (Want 'modelmenu') {
     "rzone tile sel; wait 150; shot shell-modelmenu-a; dump ozones; menu Model; wait 150; shot shell-modelmenu-b; dump ozones; key esc; wait 80; key esc; wait 80; " +
     "rzone tile sel; wait 150; menu Effort; wait 150; shot shell-modelmenu-c; dump ozones; key esc; wait 80; key esc; wait 80; " +
     "faketile modelPin 'claude-sonnet-5-5'; faketile effortPin 'medium'; faketile modelPending true; wait 300; shot shell-modelmenu-pending; " +
-    "rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-d; dump ozones; key esc; wait 80; key esc; wait 80"
+    "rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-d; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    # a Gemini tile (2026-12-06): one Model submenu of agy's own ids (they carry the effort: no Effort submenu), and "Other..."
+    "faketile kind 'agy'; faketile model null; faketile effort null; faketile modelPin null; faketile effortPin null; faketile modelPending false; wait 300; " +
+    "rzone tile sel; wait 150; shot shell-modelmenu-g1; dump ozones; menu Model; wait 150; shot shell-modelmenu-g2; dump ozones; menu Gemini 4 Neon (High); wait 300; " +
+    "rzone tile sel; wait 150; menu Model; wait 150; menu Other; wait 200; shot shell-modelmenu-g3; text gemini-4-carbon-low; key enter; wait 400; " +
+    "faketile modelPin 'gemini-9-new-low'; faketile modelPending true; wait 300; rzone tile sel; wait 150; shot shell-modelmenu-g4; dump ozones; menu Model; wait 150; shot shell-modelmenu-g5; dump ozones; key esc; wait 80; key esc; wait 80"
   $log = Run 'modelmenu' $do $st $hm
   $seg = { param($a, $b) $i = $log.IndexOf("n-shell-modelmenu-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-modelmenu-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
-  $s0 = & $seg 'shell' 'a'; $a = & $seg 'a' 'b'; $b = & $seg 'b' 'c'; $c = & $seg 'c' 'pending'; $d = & $seg 'd' ''
+  $s0 = & $seg 'shell' 'a'; $a = & $seg 'a' 'b'; $b = & $seg 'b' 'c'; $c = & $seg 'c' 'pending'; $d = & $seg 'd' 'g1'
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'a shell tile''s menu has no Model or Effort' ($s0 -match '(?m)^ctx ' -and $s0 -notmatch '(?m)^  (Model|Effort)')
   Check 'a Claude tile''s menu has Model and Effort as submenus' ($a -match '(?m)^  Model \(sub\)' -and $a -match '(?m)^  Effort \(sub\)')
@@ -685,6 +910,99 @@ if (Want 'modelmenu') {
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
+  $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' ''
+  Check 'a Gemini tile''s menu has Model as a submenu and no Effort' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -notmatch '(?m)^  Effort')
+  Check 'its Model: agy''s default ticked, agy''s own ids by name (20), Other...' ($g2 -match "(?m)^  agy's default \[x\]" -and $g2 -match '(?m)^  Gemini 4 Neon \(High\) \[' -and $g2 -match '(?m)^  Gemini 4 Carbon \(Low\) \[' -and $g2 -match '(?m)^  Orchestrator \(Carbon\) \[' -and $g2 -match '(?m)^  Claude Sonnet 5\.5 \(High\) \[' -and $g2 -match '(?m)^  Other\S* \[' -and ([regex]::Matches($g2, '(?m)^  (Gemini 4|Orchestrator|Claude) [^\n]*\[')).Count -eq 20)
+  Check 'a pick sends the id alone: setTileModel { model: gemini-4-neon-high }' ($log -match 'call setTileModel \["\S+",\{"model":"gemini-4-neon-high"\}\]')
+  Check 'Other...: the id typed is sent the same way' ($log -match 'call setTileModel \["\S+",\{"model":"gemini-4-carbon-low"\}\]' -and (Test-Path (Shot 'modelmenu-g3')))
+  Check 'a pin the list does not have: the row reads Model: <id>, and Other: <id> (this tile) is ticked; the submenu says a change is waiting' ($g4 -match '(?m)^  Model: gemini-9-new-low \(sub\)' -and $g5 -match '(?m)^  Other: gemini-9-new-low \(this tile\)\S* \[x\]' -and $g5 -notmatch "(?m)^  agy's default \[x\]" -and $g5 -match 'restarts this tile when it goes idle')
+  Check 'no row was missing in the Gemini part' ($log -notmatch 'NO MENU ROW')
+}
+
+# ---------------------------------------------------------------- 20f. the stall logger (windows/host/stall.hpp; 2026-12-07:
+# the window went "Not Responding" for seconds and nothing said why). A watchdog thread pings the hub; a ping not
+# answered for the threshold is logged to deck.log with the message the main thread is in, what it said it was doing
+# (its marks) and its stack. `stall <ms>` makes the main thread sleep, as a blocked call would. A test asks for the
+# logger with CLAUDE_DECK_STALL_MS (its threshold): the suites' own long steps do not turn it on.
+if (Want 'stall') {
+  '== stall: a main thread that stops answering is logged with what it was doing and its stack; a quick one is not'
+  $hm = New-Temp 'home'
+  $savedStall = $env:CLAUDE_DECK_STALL_MS
+  try {
+    $env:CLAUDE_DECK_STALL_MS = '400'
+    $st = New-Temp 'st'
+    $log = Run 'stall-a' 'click 60 800; wait 1500; stall 100; wait 700; dump stall; stall 1500; wait 900; dump stall; wait 21000; stall 3600; wait 900; dump stall' $st $hm -After 60000
+    $deckLog = Join-Path $st 'local\deck.log'
+    $file = if (Test-Path $deckLog) { Get-Content $deckLog -Raw } else { '' }
+    $env:CLAUDE_DECK_STALL_MS = $null
+    $logOff = Run 'stall-off' 'click 60 800; wait 1200; stall 1500; wait 900; dump stall' (New-Temp 'st') $hm
+  } finally { $env:CLAUDE_DECK_STALL_MS = $savedStall }
+  $dumps = @([regex]::Matches($log, '(?m)^stalls seen (\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
+  $lines = @([regex]::Matches($log, '(?m)^stall log: (.*)$') | ForEach-Object { $_.Groups[1].Value })
+  $first = @($lines | Where-Object { $_ -match 'has not answered for' })
+  Check 'a 100 ms pause under the threshold: nothing is logged' ($dumps.Count -eq 3 -and $dumps[0] -eq 0)
+  Check 'a 1.5 s stall: one stall seen, logged with how long and how many messages were handled since' ($dumps[1] -eq 1 -and $first.Count -ge 1 -and $first[0] -match 'has not answered for 0\.[4-9] s \(\d+ messages? handled since the ping\)')
+  Check '...with the message it is in and what it said it was doing (its mark, with the detail)' ($first[0] -match 'in message 0x[0-9a-f]{4}' -and $first[0] -match "doing: .*a test's sleep on the main thread 1500")
+  Check '...and its stack: a frame of the exe as module+offset, and the sleep itself by its exported name' ($first[0] -match 'stack: .*ClaudeDeckNative\+0x[0-9a-f]+' -and $first[0] -match '(KERNELBASE|kernel32|ntdll)!\w*(Sleep|Delay)\w*\+0x')
+  Check 'when the main thread answers again that is logged, with how long the stall lasted' (@($lines | Where-Object { $_ -match 'answers again: the stall lasted 1\.[3-9] s' }).Count -ge 1)
+  Check 'a long stall is logged again at 3 s, with its stack then' ($dumps[2] -eq 2 -and @($lines | Where-Object { $_ -match "still not answering after 3\.\d s .*a test's sleep on the main thread 3600.*stack: " }).Count -eq 1)
+  Check 'the lines are in deck.log itself, each whole and stamped' ($file -match '(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[stall\] the main thread has not answered for ' -and ([regex]::Matches($file, '\[stall\]')).Count -eq @($lines | Select-Object -Unique).Count)
+  Check 'the deck went on after each stall (the run ended by itself, its picture taken)' ($log -match '(?m)^exit 0' -and (Test-Path (Shot 'stall-a')))
+  Check 'a test that does not ask for the logger has none (no stall seen, nothing logged)' ($logOff -match '(?m)^stalls seen 0' -and $logOff -notmatch '(?m)^stall log: ')
+  # the exe's own frames are named from the same link with its symbols kept (windows/build.ps1 writes <exe>.sym.exe;
+  # windows/tools/stall-symbols.ps1 reads it with nm)
+  $symExe = $exe -replace '\.exe$', '.sym.exe'
+  if ((Test-Path $symExe) -and $first.Count) {
+    $named = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\tools\stall-symbols.ps1') -Sym $symExe -Line $first[0] 2>&1 | Out-String)
+    Check 'stall-symbols.ps1 names the exe''s frames from the build''s sym.exe: the script step that slept is among them' ($named -match 'ClaudeDeckNative\+0x[0-9a-f]+\s+\S+.*\+0x[0-9a-f]+' -and $named -match 'App::runStep\(')
+  } else { Check 'the build kept its symbols beside the exe (windows/build.ps1: <exe>.sym.exe)' $false }
+}
+
+# ---------------------------------------------------------------- 20b2. cascading menus (2026-12-07)
+# A row with a submenu, rested on for a moment (windows/src/app.cpp CTX_HOVER_MS 280), opens its submenu as a panel BESIDE the row
+# and the menu it came from stays (dump ozones: the current panel as "ctx", each panel it opened from as "ctxp<k>", the open row
+# marked "(open)"); a click opens at once; it nests; a final pick closes every level; Esc, a click outside close all; no room on the
+# right: the panel opens to the left. hmenu = hover a row of any open panel, pmenu = click one.
+if (Want 'cascade') {
+  '== cascade: hover a submenu row -> a panel beside it, the parent stays; nesting; pick / Esc / outside close all; no room: to the left'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'cas-s1'; faketile status 'idle'; wait 300; " +
+    "rzone tile sel; wait 150; shot shell-cascade-0; hmenu Prompts; wait 60; dump ozones; shot shell-cascade-a; " +
+    "wait 450; shot shell-cascade-b; dump ozones; " +
+    "hmenu Pause; wait 450; shot shell-cascade-c; dump ozones; " +
+    "hmenu Make auditor; wait 450; shot shell-cascade-d; dump ozones; " +
+    "hmenu Rename; wait 450; shot shell-cascade-e; dump ozones; " +
+    "pmenu Prompts; wait 60; shot shell-cascade-f; dump ozones; " +
+    "pmenu Pause; wait 60; shot shell-cascade-g; dump ozones; " +
+    "pmenu Deck restart; wait 200; shot shell-cascade-h; dump ozones; " +
+    "rzone tile sel; wait 150; hmenu Prompts; wait 450; key esc; wait 80; shot shell-cascade-i; dump ozones; " +
+    "rzone tile sel; wait 150; hmenu Prompts; wait 450; click 800 400; wait 100; shot shell-cascade-j; dump ozones; " +
+    "size 440 800; wait 300; rzone tile sel; wait 150; hmenu Prompts; wait 450; shot shell-cascade-k; dump ozones; key esc; wait 80; " +
+    "size 1400 900; wait 300; rzone tile sel; wait 150; hmenu Model; wait 450; hmenu Fill; wait 450; shot shell-cascade-l; dump ozones; key esc; wait 80"
+  $log = Run 'cascade' $do $st $hm
+  $seg = { param($a, $b) $i = $log.IndexOf("n-shell-cascade-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-cascade-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $a = & $seg "0" "a"; $b = & $seg "b" "c"; $c = & $seg 'c' 'd'; $d = & $seg 'd' 'e'; $e = & $seg 'e' 'f'; $f = & $seg 'f' 'g'; $g = & $seg 'g' 'h'; $h = & $seg 'h' 'i'; $i2 = & $seg 'i' 'j'; $j = & $seg 'j' 'k'; $k = & $seg 'k' 'l'; $l = & $seg 'l' ''
+  $box = { param($t, $name) $x = [regex]::Match($t, "(?m)^$name \[(-?\d+),(-?\d+) (\d+)x(\d+)\]"); if ($x.Success) { @([int]$x.Groups[1].Value, [int]$x.Groups[2].Value, [int]$x.Groups[3].Value, [int]$x.Groups[4].Value) } else { $null } }
+  $n = { param($t) ([regex]::Matches($t, '(?m)^ctxp?\d* \[')).Count }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'hovering Prompts: nothing opens at once (a brief wait)' ((& $n $a) -eq 1 -and $a -notmatch '(?m)^  Pause ')
+  $pb = & $box $b 'ctxp0'; $cb = & $box $b 'ctx'
+  Check 'after the wait: the submenu is a second panel, the parent still lists Rename, Prompts is marked open' ((& $n $b) -eq 2 -and $b -match '(?m)^ctxp0 ' -and $b -match '(?m)^  Rename ' -and $b -match '(?m)^  Prompts \(sub\) \(open\)' -and $b -match '(?m)^  Pause \(sub\)' -and $b -match '(?m)^  Make auditor')
+  Check 'the submenu sits beside its row (right of the parent), inside the window' ($pb -and $cb -and $cb[0] -ge $pb[0] + $pb[2] - 8 -and $cb[0] -le $pb[0] + $pb[2] -and $cb[0] + $cb[2] -le 1400 -and $cb[1] + $cb[3] -le 900)
+  Check 'Pause inside it: a third panel, the first two still listed (nesting)' ((& $n $c) -eq 3 -and $c -match '(?m)^  Deck restart ' -and $c -match '(?m)^  Wi-Fi drop ' -and $c -match '(?m)^  Make auditor' -and $c -match '(?m)^  Rename ' -and $c -match '(?m)^  Pause \(sub\) \(open\)' -and $c -match '(?m)^  Prompts \(sub\) \(open\)')
+  Check 'moving to a plain row of the second panel closes only the third' ((& $n $d) -eq 2 -and $d -match '(?m)^  Rename ' -and $d -notmatch '(?m)^  Deck restart ')
+  Check 'moving to a plain row of the first panel closes the submenu, the menu stays' ((& $n $e) -eq 1 -and $e -match '(?m)^  Rename ' -and $e -notmatch '(?m)^  Pause ')
+  Check 'a click on a submenu row opens it at once, the parent stays' ((& $n $f) -eq 2 -and $f -match '(?m)^  Pause \(sub\)' -and $f -match '(?m)^  Rename ')
+  Check 'a click on Pause opens its panel at once: three levels' ((& $n $g) -eq 3 -and $g -match '(?m)^  Deck restart ')
+  Check 'picking a final option (Deck restart) closes every level and runs it' ((& $n $h) -eq 0 -and $log -match 'call (pause|setPause|pauseTile)\w*')
+  Check 'Esc closes every level' ((& $n $i2) -eq 0)
+  Check 'a click outside every level closes them all' ((& $n $j) -eq 0)
+  $pk = & $box $k 'ctxp0'; $ck = & $box $k 'ctx'
+  Check 'no room on the right: the submenu opens to the LEFT of the parent, inside the window' ($pk -and $ck -and $ck[0] + $ck[2] -le $pk[0] + 8 -and $ck[0] -ge 0)
+  Check 'a submenu row in the middle of the menu, then a plain row (Fill the window): the submenu closes after the wait, the menu stays' ((& $n $l) -eq 1 -and $l -match '(?m)^  Fill the window ')
+  Check 'every shot exists' ((Test-Path (Shot 'cascade-b')) -and (Test-Path (Shot 'cascade-c')) -and (Test-Path (Shot 'cascade-k')))
+  Check 'no menu row was missing' ($log -notmatch 'NO MENU ROW')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
 # ---------------------------------------------------------------- 20c. a move refused as DIVERGED: the strip in the tile (2026-11-27)
@@ -744,11 +1062,11 @@ if (Want 'auditors') {
     $busy1 = Join-Path $typed "$s1.busy"
     $do = "wait 3500; shot shell-aud-0; dump auditors; " +
       # the keyboard path: Shift+F10, Down to Prompts, Right, Down to Make auditor..., Enter, the name box's default, Enter
-      "sel audit one; wait 200; key shift+f10; wait 150; shot shell-aud-1; dump ozones; key down; key down; key down; wait 80; shot shell-aud-2; dump ozones; " +
+      "sel audit one; wait 200; key shift+f10; wait 150; shot shell-aud-1; dump ozones; key down; key down; key down; key down; wait 80; shot shell-aud-2; dump ozones; " +
       "key right; wait 150; shot shell-aud-3; dump ozones; key down; key down; key down; wait 80; shot shell-aud-4; dump ozones; key enter; wait 200; shot shell-aud-5; dump ozones; " +
       "key enter; wait 1000; shot shell-aud-6; dump auditors; wait 4000; " +
       # the child: Prompts -> Set as child of... (a submenu) -> auditor 1
-      "sel child one; wait 200; key shift+f10; wait 150; key down; key down; key down; key right; wait 150; shot shell-aud-7; dump ozones; key down; key down; key down; key down; wait 80; shot shell-aud-8; dump ozones; " +
+      "sel child one; wait 200; key shift+f10; wait 150; key down; key down; key down; key down; key right; wait 150; shot shell-aud-7; dump ozones; key down; key down; key down; key down; wait 80; shot shell-aud-8; dump ozones; " +
       "key right; wait 150; shot shell-aud-9; dump ozones; key enter; wait 1000; shot shell-aud-10; dump auditors; " +
       # (the test drops to-1.md into the inbox once the child is saved) typed into the child: its row says sent
       "wait 9000; shot shell-aud-11; dump auditors; dump zones; dump tips; " +
@@ -808,7 +1126,7 @@ if (Want 'auditors') {
     Check 'the stand-in ran for each of the three tiles (its marker files), so no real claude.exe did' ((@($sA, $s1, $s2) | Where-Object { Test-Path (Join-Path $typed "$_.started") }).Count -eq 3)
     Check 'the three restored tiles are Claude tiles to the exe' (([regex]::Matches((& $seg '0' '1'), "(?m)^aud tile \S+ '(audit one|child one|child two)' kind claude")).Count -eq 3)
     $s = & $seg '1' '2'; Check 'Shift+F10: the tile menu, its first row lit' ($s -match '(?m)^ctx ' -and $s -match '(?m)^  Rename \(lit\)')
-    $s = & $seg '2' '3'; Check 'Down x3: Prompts lit (a submenu)' ($s -match '(?m)^  Prompts \(sub\) \(lit\)')
+    $s = & $seg '2' '3'; Check 'Down x4: Prompts lit (a submenu; the fifth row since Prepare for compaction, 2026-12-02)' ($s -match '(?m)^  Prompts \(sub\) \(lit\)')
     $s = & $seg '3' '4'; Check 'Right: the Prompts submenu - Pause lit, Pause until restart, Resume, Make auditor...' ($s -match '(?m)^  Pause \(sub\) \(lit\)' -and $s -match '(?m)^  Pause until restart' -and $s -match '(?m)^  Resume \(sub\)' -and $s -match '(?m)^  Make auditor')
     $s = & $seg '4' '5'; Check 'Down x3: Make auditor... lit' ($s -match '(?m)^  Make auditor\S* \(lit\)')
     $s = & $seg '5' '6'; Check 'Enter: the name box, "auditor 1" in it' ($s -match 'auditor 1')
@@ -867,6 +1185,60 @@ if (Want 'auditors') {
     Check 'nothing refused by the deck along the way' ($log -notmatch 'NO MENU ROW|NO TILE|only a Claude session')
     Check 'scene == whole frame in every shot' (NoMismatch $log)
   }
+}
+
+# ---------------------------------------------------------------- a long transcript is read beside the main thread
+# The stall logger's first real lines (2026-12-07, a start of 22 tiles): 5.1 s with the main thread in pollTail, reading
+# every tile's whole transcript and parsing each line. Here four tiles come back asleep, each with a transcript of
+# about 45 MB that ends in a pasted PAUSE and its PAUSED answer (a fact only the transcript holds: the tile must come
+# up paused "by its prompt"). With the worker (windows/host/winwork: the default) the main thread never stops answering
+# for a second, the tiles still learn what their transcripts say, and the deck log says how long each read took. The
+# same start with CLAUDE_DECK_TAIL_INLINE=1 (all of it in place, as it was) is run beside it: the same facts, no worker
+# named; its stalls are printed, not judged (that read happens before the logger watches). No Claude is started: an
+# asleep tile has no process.
+if (Want 'tail') {
+  '== tail: four restored tiles with 40 MB transcripts: read on a worker thread, the main thread keeps answering'
+  $hm = New-Temp 'home'
+  $proj = Join-Path $hm '.claude\projects\C--x'; New-Item -ItemType Directory -Force $proj | Out-Null
+  $as = { param($text) (@{ type = 'assistant'; timestamp = [DateTimeOffset]::UtcNow.AddMinutes(-30).ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); message = @{ role = 'assistant'; model = 'claude-fable-5-1'; content = @(@{ type = 'text'; text = $text }) } } | ConvertTo-Json -Compress -Depth 6) }
+  # one record of about 7 KB made of many small values, as a real turn's is (one long string would parse in no time)
+  $big = (@{ type = 'assistant'; timestamp = '2026-12-07T12:00:00.000Z'; message = @{ role = 'assistant'; model = 'claude-fable-5-1'; content = @(1..150 | ForEach-Object { @{ type = 'text'; text = 'lorem ipsum dolor sit amet' } }) } } | ConvertTo-Json -Compress -Depth 6) + "`n"
+  $sb = New-Object Text.StringBuilder; for ($i = 0; $i -lt 6000; $i++) { [void]$sb.Append($big) }; $body = $sb.ToString()
+  $tails = 1..4 | ForEach-Object { @{ id = "c$_" + '000000-0000-4000-8000-0000000000c' + $_; sid = "7$_" + '000000-0000-4000-8000-00000000007' + $_; title = "read off the transcript $_" } }
+  $u = { param($text) (@{ type = 'user'; timestamp = [DateTimeOffset]::UtcNow.AddMinutes(-20).ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); cwd = 'C:\x'; origin = @{ kind = 'human' }; message = @{ role = 'user'; content = $text } } | ConvertTo-Json -Compress -Depth 5) }
+  $pasted = "`n`n<pasted_content id=`"f150`">`nPAUSE: the Claude Deck is about to restart. Stop what you are doing now; start nothing new.`n</pasted_content>"
+  $as19 = { param($text) (@{ type = 'assistant'; timestamp = [DateTimeOffset]::UtcNow.AddMinutes(-19).ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); message = @{ role = 'assistant'; model = 'claude-fable-5-1'; content = @(@{ type = 'text'; text = $text }) } } | ConvertTo-Json -Compress -Depth 6) }
+  foreach ($t in $tails) { [IO.File]::WriteAllText((Join-Path $proj "$($t.sid).jsonl"), $body + (& $u $pasted) + "`n" + (& $as19 "Stopped.`nPAUSED t - C:\x.md") + "`n" + '{"type":"custom-title","customTitle":"' + $t.title + '"}' + "`n") }
+  $mb = [int]((Get-Item (Join-Path $proj "$($tails[0].sid).jsonl")).Length / 1MB)
+  $seed = {
+    $st = New-Temp 'st'; $loc = Join-Path $st 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+    $now = [double][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $tl = $tails | ForEach-Object { [ordered]@{ id = $_.id; kind = 'claude'; account = 'claude'; sessionId = $_.sid; cwd = 'C:\x'; pinned = $false; createdAt = $now; asleep = $true; sleptAt = $now - 60000 } }
+    [IO.File]::WriteAllText((Join-Path $loc 'tiles.json'), (@{ tiles = @($tl) } | ConvertTo-Json -Depth 5))
+    [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), '{"refreshAfterRestore":false,"hibernate":{"enabled":true}}')
+    $st }
+  $savedStall = $env:CLAUDE_DECK_STALL_MS; $savedInline = $env:CLAUDE_DECK_TAIL_INLINE
+  try {
+    $env:CLAUDE_DECK_STALL_MS = '1000'; $env:CLAUDE_DECK_TAIL_INLINE = $null
+    $stA = & $seed
+    $log = Run 'tail-worker' 'wait 15000; dump stall; dump auditors' $stA $hm
+    $deckLog = Get-Content (Join-Path $stA 'local\deck.log') -Raw -ErrorAction SilentlyContinue
+    $env:CLAUDE_DECK_TAIL_INLINE = '1'
+    $stB = & $seed
+    $logIn = Run 'tail-inline' 'wait 15000; dump stall; dump auditors' $stB $hm
+    $deckLogIn = Get-Content (Join-Path $stB 'local\deck.log') -Raw -ErrorAction SilentlyContinue
+  } finally { $env:CLAUDE_DECK_STALL_MS = $savedStall; $env:CLAUDE_DECK_TAIL_INLINE = $savedInline }
+  $seenA = if ($log -match '(?m)^stalls seen (\d+)') { [int]$Matches[1] } else { -1 }
+  $seenB = if ($logIn -match '(?m)^stalls seen (\d+)') { [int]$Matches[1] } else { -1 }
+  $lasted = @([regex]::Matches($logIn, 'the stall lasted (\d+\.\d) s') | ForEach-Object { $_.Groups[1].Value })
+  "  (each transcript $mb MB; in place: $seenB stall(s) seen, lasting $($lasted -join ', ') s; on the worker: $seenA)"
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'on the worker: the main thread never stopped answering for a second (no stall seen, none logged)' ($seenA -eq 0 -and $log -notmatch '(?m)^stall log: ')
+  $pausedBy = { param($l) ([regex]::Matches($l, "(?m)^aud tile \S+ 'read off the transcript [1-4]' kind claude [^\n]* pause \{`"by`":`"prompt`",`"state`":`"paused`"")).Count }
+  Check 'on the worker: every tile learned what its transcript says (its title, and that a pasted PAUSE paused it)' ((& $pausedBy $log) -eq 4)
+  Check '...and the deck log says how long each long read took, beside the main thread' (([regex]::Matches("$deckLog", '\[tail\] c\d{7}: \d+ MB of its transcript read beside the main thread, \d+(\.\d)? s after it was asked for')).Count -eq 4)
+  Check 'in place (CLAUDE_DECK_TAIL_INLINE=1): the tiles learn the same, and no worker is named in the log' (((& $pausedBy $logIn) -eq 4) -and "$deckLogIn" -notmatch '\[tail\]')
+  Check 'scene == whole frame in every shot' ((NoMismatch $log) -and (NoMismatch $logIn))
 }
 
 # ---------------------------------------------------------------- the pause mark: a PAUSE the deck did not type
@@ -937,7 +1309,7 @@ if (Want 'onedeck') {
   $env:CLAUDE_DECK_SHARED_DIR = $sh
   $log = Run 'onedeck-blocked' 'wait 200' $st $hm
   Check 'blocked: the run ended cleanly' ($log -match '(?m)^exit 0')
-  Check 'blocked: it said so, in the strip''s words' ($log -match 'onedeck: blocked - The other Claude Deck is running with 4 sessions - quit it first \(the Electron Claude Deck runs \(pid \d+\) with 4 live sessions \(its marker\)\)')
+  Check 'blocked: it said so, in the strip''s words' ($log -match 'onedeck: blocked - The other deck is running with 4 sessions - quit it first \(the Electron deck runs \(pid \d+\) with 4 live sessions \(its marker\)\)')
   Check 'blocked: the marker is the other deck''s, untouched' ((Get-Content (Join-Path $sh 'active.json') -Raw) -eq $before)
   Check 'blocked: no shared layout' (-not (Test-Path (Join-Path $sh 'shared-layout.json')))
   Check 'blocked: its own tiles.json untouched; no running.json, settings.json, deck-state.json, onedeck.json' (((Get-Content (Join-Path $loc 'tiles.json') -Raw) -eq $tiles) -and
@@ -1082,7 +1454,7 @@ if (Want 'scrolldrift') {
 
 # ---------------------------------------------------------------- narrowbar: the sidebar's row of icon buttons at any width
 if (Want 'narrowbar') {
-  '== narrowbar: a narrow sidebar never squeezes the icons: the clock goes, then icons move into a "..." menu (moveall, drive, restart, groups, msgs, bars, search); collapse, settings and "..." stay'
+  '== narrowbar: a narrow sidebar never squeezes the icons: the clock goes, then icons move into a "..." menu (sendmany, moveall, drive, restart, groups, msgs, bars, search); collapse, settings and "..." stay'
   $st = New-Temp 'st'; $hm = New-Temp 'home'
   # the tool zones of the last `dump zones` in a log: id -> @(x, w); `zone tool <id> [x,y wxh]`
   $rowOf = {
@@ -1096,7 +1468,7 @@ if (Want 'narrowbar') {
   }
   $overlapOf = { param($row) $bad = 0; $v = @($row.GetEnumerator() | Sort-Object { $_.Value[0] }); for ($i = 1; $i -lt $v.Count; $i++) { if ($v[$i].Value[0] -lt $v[$i - 1].Value[0] + $v[$i - 1].Value[1] - 0.01) { $bad++ } }; $bad }
   $smallOf = { param($row) @($row.GetEnumerator() | Where-Object { $_.Key -ne 'collapse' -and $_.Value[1] -lt 26 }).Count }
-  $icons = @('search-btn', 'groups-btn', 'msgs-btn', 'bars-btn', 'moveall-btn', 'drive-btn', 'restart-btn')
+  $icons = @('search-btn', 'groups-btn', 'msgs-btn', 'bars-btn', 'sendmany-btn', 'moveall-btn', 'drive-btn', 'restart-btn')
   if ($publicEdition) { $icons = @($icons | Where-Object { $_ -ne 'moveall-btn' }) }
 
   # wide: everything fits at the usual 340px
@@ -1128,16 +1500,16 @@ if (Want 'narrowbar') {
     $near = ($row.GetEnumerator() | ForEach-Object { $_.Value[0] } | Measure-Object -Minimum).Minimum
     $x0 = if ($side -eq 'right') { 300 - $sw } else { 0 }
     Check "narrowbar medium ($side): the whole row is inside the sidebar" ($near -ge $x0 - 0.01 -and $far -le $x0 + $sw + 0.01)
-    $order = @('moveall-btn', 'drive-btn', 'restart-btn', 'groups-btn', 'msgs-btn', 'bars-btn', 'search-btn') | Where-Object { $_ -in $icons }
+    $order = @('sendmany-btn', 'moveall-btn', 'drive-btn', 'restart-btn', 'groups-btn', 'msgs-btn', 'bars-btn', 'search-btn') | Where-Object { $_ -in $icons }
     $firstShown = @($order | Where-Object { $row.Contains($_) }); $seenShown = $false; $okOrder = $true
     foreach ($o in $order) { if ($row.Contains($o)) { $seenShown = $true } elseif ($seenShown) { $okOrder = $false } }
-    Check "narrowbar medium ($side): icons went in the order moveall, drive, restart, groups, msgs, bars, search" $okOrder
+    Check "narrowbar medium ($side): icons went in the order sendmany, moveall, drive, restart, groups, msgs, bars, search" $okOrder
     # the menu: one entry per hidden icon, in row order, its tooltip as the label
     $menu = [regex]::Match($log, '(?s)\nctx \[.*?(?=\npanel|\n\w+ \[|\z)').Value
     $labels = @([regex]::Matches($menu, '(?m)^  (.+?) \[-?[\d.]+,-?[\d.]+ [\d.]+x[\d.]+\]') | ForEach-Object { $_.Groups[1].Value })
     if ($side -eq 'right') { [array]::Reverse($hidden) }   # (the mirrored row reads right to left: so does the menu)
     Check "narrowbar medium ($side): the menu has one entry per hidden icon" ($labels.Count -eq $hidden.Count) "($($labels.Count) entries, $($hidden.Count) hidden)"
-    $tips = @{ 'moveall-btn' = '^Move sessions$'; 'drive-btn' = '^Who drives the size$'; 'restart-btn' = '^Restart when quiet$' }
+    $tips = @{ 'sendmany-btn' = '^Send to sessions$'; 'moveall-btn' = '^Move sessions$'; 'drive-btn' = '^Who drives the size$'; 'restart-btn' = '^Restart when quiet$' }
     $okLabels = $labels.Count -eq $hidden.Count; for ($i = 0; $okLabels -and $i -lt $hidden.Count; $i++) { if ($tips.ContainsKey($hidden[$i]) -and $labels[$i] -notmatch $tips[$hidden[$i]]) { $okLabels = $false } }
     Check "narrowbar medium ($side): each entry has its short name (Move sessions, Who drives the size, Restart when quiet), in row order" $okLabels "($($labels -join ' | '))"
     if ($side -eq 'left') {
@@ -1173,9 +1545,74 @@ if (Want 'narrowbar') {
   Check 'narrowbar narrowest: only collapse, settings and "..." are left' (($row.Keys -join ',') -match '^(collapse,tools-more,settings-btn|settings-btn,tools-more,collapse)$') "($($row.Keys -join ','))"
   Check 'narrowbar narrowest: no overlap' ((& $overlapOf $row) -eq 0)
   $menu = [regex]::Match($log, '(?s)\nctx \[.*').Value
-  Check 'narrowbar narrowest: every icon is in the menu (search, groups + its right-click "New group", msgs, bars, ...)' ((@('Search', 'Groups', 'New group', 'Messages', 'Usage bars', 'Move sessions', 'Who drives the size', 'Restart when quiet') | Where-Object { -not ($publicEdition -and $_ -eq 'Move sessions') } | Where-Object { $menu -notmatch ('(?m)^  ' + [regex]::Escape($_)) }).Count -eq 0)
+  Check 'narrowbar narrowest: every icon is in the menu (search, groups + its right-click "New group", msgs, bars, ...)' ((@('Search', 'Groups', 'New group', 'Messages', 'Usage bars', 'Send to sessions', 'Move sessions', 'Who drives the size', 'Restart when quiet') | Where-Object { -not ($publicEdition -and $_ -eq 'Move sessions') } | Where-Object { $menu -notmatch ('(?m)^  ' + [regex]::Escape($_)) }).Count -eq 0)
   Check 'narrowbar narrowest: "New group" does what a right click on the groups icon does (asks for a name, then setGroups)' ($log -match 'call setGroups \[\["nbgroup"\]\]')
   Check 'narrowbar narrowest: scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- send to several sessions (61-sendmany.js; feat/send-many)
+# The panel beside move-all: a tick list, quick picks, one action, "Send to N sessions" with a confirm, and the same
+# per-tile deck calls the tile's own menu rows make (holdAdd, pauseTile, resumeTile). Four fake Claude / Gemini tiles
+# (faketile on tiles that are terminals underneath: the deck refuses their calls, which is how "Sent to X of N" is seen).
+if (Want 'sendmany') {
+  '== sendmany: the panel, its list and quick picks, the action choice dimming tiles, the confirm, the per-tile calls'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $mk = { param($t, $extra) "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'sm-$t'; faketile status 'idle'; faketile title '$t'; $extra wait 200; " }
+  $do = (& $mk 'alpha' '') + (& $mk 'bravo' "faketile status 'asleep'; ") + (& $mk 'charlie' "faketile pause {'state':'paused','kind':'pc'}; ") + "click 60 800; wait 1400; faketile kind 'agy'; faketile title 'delta'; wait 300; " +
+    "zone tool sendmany-btn; wait 300; shot shell-sm-open; dump ozones; " +
+    "ozone sm-quick none; wait 100; shot shell-sm-none; dump ozones; ozone sm-quick all; wait 100; shot shell-sm-all; dump ozones; " +
+    "ozone sm-select action; wait 200; shot shell-sm-menu; dump ozones; menu Pause; wait 200; shot shell-sm-pause; dump ozones; " +
+    "ozone sm-select action; wait 200; menu Resume; wait 200; shot shell-sm-resume; dump ozones; " +
+    "ozone sm-select action; wait 200; menu A prompt; wait 200; ozone edit sm-text; text hello there; ozone sm-pick title:delta; wait 100; shot shell-sm-prompt; dump ozones; " +
+    "ozone sm-send; wait 150; shot shell-sm-ask; dump ozones; ozone sm-no; wait 100; shot shell-sm-no; dump ozones; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-sm-sent; dump ozones; " +
+    "key esc; wait 200; shot shell-sm-closed; dump ozones; " +
+    "zone tool sendmany-btn; wait 300; ozone sm-select action; wait 200; menu Prepare; wait 200; ozone sm-select sub; wait 200; menu Park; wait 200; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-sm-park; dump ozones; " +
+    "key esc; wait 200; zone tool sendmany-btn; wait 300; ozone sm-select sub; wait 200; menu Continue; wait 200; ozone sm-pick title:alpha; wait 100; ozone sm-send; wait 100; shot shell-sm-cont-ask; dump ozones; ozone sm-yes; wait 1200; shot shell-sm-cont; dump ozones; " +
+    "key esc; wait 200; zone tool sendmany-btn; wait 300; ozone sm-select action; wait 200; menu Pause until restart; wait 200; ozone sm-select sub; wait 200; menu PC restart; wait 200; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-sm-pr; dump ozones; " +
+    "key esc; wait 200; zone tool sendmany-btn; wait 300; ozone sm-select action; wait 200; menu Resume; wait 200; ozone sm-select sub; wait 200; menu After a PC; wait 200; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-sm-res; dump ozones; " +
+    "key esc; wait 200; zone tool sendmany-btn; wait 300; zone tool sendmany-btn; wait 200; shot shell-sm-toggled; dump ozones"
+  $log = Run 'sendmany' $do $st $hm '' -Size '1400x900'
+  $cut = { param($a, $b) $i = $log.IndexOf("n-shell-sm-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-sm-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $head = { param($t) [regex]::Match($t, "(?m)^sendmany .*$").Value }
+  $ticked = { param($t) $m = [regex]::Match((& $head $t), ' ticked (\d+) '); if ($m.Success) { [int]$m.Groups[1].Value } else { -1 } }
+  $offs = { param($t) @([regex]::Matches($t, "(?m)^  row \S+ off '[^']*?(\w+)' why '([^']*)'") | ForEach-Object { $_.Groups[1].Value + ':' + $_.Groups[2].Value }) }
+  $idOf = { param($t, $name) [regex]::Match($t, "(?m)^  row (\S+) \w+ '[^']*$name'").Groups[1].Value }
+  $calls = { param($fn) @([regex]::Matches($log, "(?m)^call $fn \[""(\S+?)"",(\{.*\})\]") | ForEach-Object { [pscustomobject]@{ Id = $_.Groups[1].Value; Json = $_.Groups[2].Value } }) }
+  $open = $log.Substring(0, [Math]::Max(0, $log.IndexOf('n-shell-sm-none.png')))
+  $o = & $cut 'open' 'none'; $n = & $cut 'none' 'all'; $a = & $cut 'all' 'menu'; $mn = & $cut 'menu' 'pause'; $p = & $cut 'pause' 'resume'; $r = & $cut 'resume' 'prompt'; $pr = & $cut 'prompt' 'ask'
+  $ask = & $cut 'ask' 'no'; $no = & $cut 'no' 'sent'; $sent = & $cut 'sent' 'closed'; $cl = & $cut 'closed' 'park'; $park = & $cut 'park' 'cont-ask'; $ca = & $cut 'cont-ask' 'cont'; $co = & $cut 'cont' 'pr'
+  $pru = & $cut 'pr' 'res'; $res = & $cut 'res' 'toggled'; $tg = & $cut 'toggled' ''
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the sidebar button opens the panel: Prepare for compaction, every running Claude session ticked, "Send to 3 sessions"' ((& $head $o) -match 'action compact sub continue ticked 3 canSend 1 send ''Send to 3 sessions''')
+  Check 'the list: the three Claude sessions and the Gemini one, with the account label and title' ((@([regex]::Matches($o, '(?m)^  row ')).Count -eq 4) -and $o -match "alpha'" -and $o -match "delta'")
+  Check 'compaction: the Gemini session is dimmed with its reason (listed, not hidden)' ((& $offs $o) -contains 'delta:not a Claude session')
+  Check 'None: nothing ticked, Send disabled ("Send to 0 sessions", no send zone)' ((& $ticked $n) -eq 0 -and (& $head $n) -match 'canSend 0' -and (& $head $n) -match 'Send to 0 sessions' -and $n -notmatch '(?m)^  sm-send ')
+  Check 'All: every tile that can act is ticked again' ((& $ticked $a) -eq 3)
+  Check 'the quick picks: All, None and one per account are zones' ($o -match '(?m)^  sm-quick all ' -and $o -match '(?m)^  sm-quick none ' -and $o -match '(?m)^  sm-quick acct:')
+  Check 'the action select lists the five choices' (($mn -match '(?s)Prepare for compaction.*Pause.*Pause until restart.*Resume.*A prompt of my own'))
+  Check 'Pause dims the asleep, the paused and the Gemini tile (with reasons) and unticks them' (((& $offs $p) -join ',') -match 'bravo:asleep or off' -and ((& $offs $p) -join ',') -match 'charlie:already paused' -and ((& $offs $p) -join ',') -match 'delta:' -and (& $ticked $p) -eq 1)
+  Check 'Resume: the paused one can take it; only the Gemini tile is dimmed' ((& $ticked $r) -eq 3 -and @(& $offs $r).Count -eq 1)
+  Check 'a prompt of my own: every tile can take it, the Gemini one is ticked by hand: "Send to 4 sessions"' ((& $ticked $pr) -eq 4 -and @(& $offs $pr).Count -eq 0)
+  Check 'Send asks once in the panel: "Send your prompt to 4 sessions?" with Yes / No, and no call is made yet' ((& $head $ask) -match "asking 1 'Send your prompt to 4 sessions\? '" -and $ask -match '(?m)^  sm-yes ' -and $ask -match '(?m)^  sm-no ' -and $ask -notmatch 'call holdAdd')
+  Check 'No: the question goes, the panel stays' ((& $head $no) -match 'asking 0')
+  $hold = @(& $calls 'holdAdd')
+  $hello = @($hold | Where-Object { $_.Json -match '"text":"hello there"' })
+  Check 'Yes: one holdAdd (next, the text) per ticked session, four of them, each its own tile' ($hello.Count -eq 4 -and (@($hello | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -eq 4))
+  $h = & $head $sent
+  Check 'after the sends the panel closes, or says "Sent to X of 4" and shows each refusal' (($h -eq '') -or ($h -match "status 'Sent to \d+ of 4\.'" -and $sent -match "refused '"))
+  Check 'Esc closes the panel' ((& $head $cl) -eq '')
+  $park3 = @($hold | Where-Object { $_.Json -match '/prep-compact park"' })
+  Check 'Park: a holdAdd of the skill with that variant per ticked session (the deck refuses the rest for a fake tile)' ($park3.Count -eq 3 -and (@($park3 | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -eq 3))
+  $alpha = & $idOf $ca 'alpha'
+  $cont = @($hold | Where-Object { $_.Json -match '/prep-compact continue"' })
+  Check 'Continue with alpha unticked: two sessions are asked ("Send Prepare for compaction: Continue to 2 sessions?")' ((& $head $ca) -match "'Send Prepare for compaction: Continue to 2 sessions\? '")
+  Check '... and nothing at all is sent to the unticked session' ($cont.Count -eq 2 -and $alpha -and (@($cont | Where-Object { $_.Id -eq $alpha }).Count -eq 0))
+  $pt = @(& $calls 'pauseTile')
+  Check 'Pause until restart / PC restart: pauseTile {untilRestart, kind pc} for the one session that can take it' ($pt.Count -eq 1 -and $pt[0].Json -eq '{"kind":"pc","untilRestart":true}' -or ($pt.Count -eq 1 -and $pt[0].Json -match 'untilRestart' -and $pt[0].Json -match '"kind":"pc"'))
+  $rt = @(& $calls 'resumeTile')
+  Check 'Resume / After a PC restart: resumeTile {kind pc} per ticked session (three)' ($rt.Count -eq 3 -and (@($rt | Where-Object { $_.Json -match '"kind":"pc"' }).Count -eq 3))
+  Check 'the button toggles the panel shut' ((& $head $tg) -eq '')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
 # ---------------------------------------------------------------- nothing left behind

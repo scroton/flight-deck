@@ -97,7 +97,8 @@ json tileModelStep(const std::vector<std::string>& pending, const json& views, d
     auto it = by.find(id);
     if (it == by.end()) { drop.push_back(id); continue; }
     const json& v = it->second;
-    if (js::get(v, "kind") != json("claude") || js::truthy(js::get(v, "asleep"))) { drop.push_back(id); continue; }
+    // a Gemini tile waits like a Claude one: its `ready` is agy idle at its prompt
+    if ((js::get(v, "kind") != json("claude") && js::get(v, "kind") != json("agy")) || js::truthy(js::get(v, "asleep"))) { drop.push_back(id); continue; }
     if (!js::truthy(js::get(v, "running"))) { refresh.push_back(id); continue; }
     const json& lk = js::get(v, "lastKeyAt");
     const bool typed = lk.is_number() && lk.get<double>() != 0 && now - lk.get<double>() < kTileModelTypingMs;

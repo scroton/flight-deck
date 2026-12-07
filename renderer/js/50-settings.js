@@ -2,28 +2,71 @@
 /* global Terminal, FitAddon, WebglAddon, deck */
 // Classic scripts share one global scope; load order = the numeric prefix (see index.html).
 // ---------------------------------------------------------------- settings panel
-// One editable account row: keywords | config folder | label | email or "log in" | remove
-function acctRow(r, aliases) {
+// Settings > Accounts: ONE table for every provider's accounts (lib/providers.js accountRows; 2026-12-07).
+// One editable row: provider | command | folder | label | who or "log in" | remove
+//   command: a Claude account's keyword(s); a Gemini account's own agy (blank = the one the deck found)
+//   folder:  a Claude account's config folder; a Gemini account's home folder (blank = yours)
+// r = { provider, id, command, dir, label, who, fixed }; providers = the registry as the deck sent it (settings:get).
+function acctRow(r, providers) {
   const row = document.createElement('div'); row.className = 'acct-row';
-  const kw = document.createElement('input'); kw.type = 'text'; kw.className = 'a-kw'; kw.placeholder = 'keyword(s)'; kw.spellcheck = false;
-  kw.value = (r.keywords || []).join(', ');
-  const dir = document.createElement('input'); dir.type = 'text'; dir.className = 'a-dir'; dir.placeholder = state.platform.isMac ? '~/.claude-name' : '~\\.claude-name'; dir.spellcheck = false;
-  dir.value = r.dir || '';
+  const known = (providers || []).filter(p => p.id === 'claude' || p.id === r.provider || (p.id === 'gemini' && providers.agyFound));
+  const pv = id => (providers || []).find(p => p.id === id) || { id, name: id === 'gemini' ? 'Gemini' : 'Claude', commandHint: id === 'gemini' ? 'its agy (blank = the one found)' : 'keyword(s)', folderHint: id === 'gemini' ? 'its home folder (blank = yours)' : '~/.claude-name' };
+  // a saved row keeps its provider; a new row picks one (only when the deck has more than one to offer)
+  let prov;
+  if (r.id || known.length < 2) { prov = document.createElement('span'); prov.textContent = pv(r.provider).name; }
+  else { prov = document.createElement('select'); for (const p of known) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; prov.appendChild(o); } prov.value = r.provider; }
+  prov.classList.add('a-prov'); row.dataset.provider = r.provider; row.dataset.id = r.id || '';
+  const kw = document.createElement('input'); kw.type = 'text'; kw.className = 'a-kw'; kw.spellcheck = false; kw.value = r.command || '';
+  const dir = document.createElement('input'); dir.type = 'text'; dir.className = 'a-dir'; dir.spellcheck = false; dir.value = r.dir || '';
   const label = document.createElement('input'); label.type = 'text'; label.className = 'a-label'; label.maxLength = 8; label.placeholder = 'label';
-  label.value = r.email ? (aliases[r.email] || '') : (aliases[r.id] || '');
-  label.dataset.key = r.email || r.id || '';
+  label.value = r.label || '';
+  label.dataset.key = r.who || r.id || '';
   const who = document.createElement('div'); who.className = 'a-who';
-  if (r.email) who.textContent = r.email;
-  else if (r.id) {
-    const b = document.createElement('button'); b.className = 'small-btn'; b.textContent = 'log in';
-    b.title = 'Opens a Claude session under this account so you can sign in';
-    b.addEventListener('click', async () => { closeSettings(); const id = await deck.newTile({ kind: 'claude', account: r.id }); createTerm(id); placeNew(id); });
-    who.appendChild(b);
-  } else who.textContent = 'save, then log in';
-  const rm = document.createElement('button'); rm.className = 'small-btn danger'; rm.textContent = '×'; rm.title = 'Remove this account from the list (its folder is left alone)';
+  const hints = () => {
+    const p = pv(row.dataset.provider), claude = row.dataset.provider === 'claude';
+    kw.placeholder = p.commandHint || ''; kw.title = claude ? 'The word(s) you type in a terminal to run this account' : 'This account\'s own copy of the program; blank = the one the deck found';
+    dir.placeholder = claude ? (state.platform.isMac ? '~/.claude-name' : '~\\.claude-name') : (p.folderHint || '');
+    dir.title = claude ? 'This account\'s config folder' : 'The folder this account\'s program treats as your home: its sign-in and conversations stay there';
+    who.textContent = '';
+    if (r.who) who.textContent = r.who;
+    else if (r.id) {
+      // sign in: a new session on that account - the program's own sign-in runs in the tile
+      const b = document.createElement('button'); b.className = 'small-btn'; b.textContent = claude ? 'log in' : 'sign in';
+      b.title = claude ? 'Opens a Claude session under this account so you can sign in' : `Opens a ${p.name} session on this account: it asks you to sign in when it is not`;
+      b.addEventListener('click', async () => { closeSettings(); if (claude) { const id = await deck.newTile({ kind: 'claude', account: r.id }); createTerm(id); placeNew(id); } else newAgyTile(r.id); });
+      who.appendChild(b);
+    } else who.textContent = claude ? 'save, then log in' : 'save, then sign in';
+  };
+  if (prov.tagName === 'SELECT') prov.addEventListener('change', () => { row.dataset.provider = prov.value; hints(); });
+  hints();
+  if (r.fixed) { kw.disabled = true; dir.disabled = true; kw.placeholder = 'the one the deck found'; dir.placeholder = 'your home folder'; }
+  const rm = document.createElement('button'); rm.className = 'small-btn danger'; rm.textContent = '×';
+  rm.title = r.fixed ? `${pv(r.provider).name}'s own account: switch it off under Providers` : 'Remove this account from the list (its folder is left alone)';
+  rm.disabled = !!r.fixed;
   rm.addEventListener('click', () => row.remove());
-  row.append(kw, dir, label, who, rm);
+  row.append(prov, kw, dir, label, who, rm);
   return row;
+}
+// the table's rows: what the deck sent (allAccountRows), else the Claude rows of an earlier build's deck
+function accountTableRows(s) {
+  if (Array.isArray(s.allAccountRows)) return s.allAccountRows;
+  return (s.accountRows || []).map(r => ({ provider: 'claude', id: r.id || null, command: (r.keywords || []).join(', '), dir: r.dir || '', label: (r.email ? s.aliases[r.email] : s.aliases[r.id]) || '', who: r.email || null, fixed: false }));
+}
+// The table back to what each provider stores (lib/providers.js splitRows says the same): the Claude rows for
+// saveAccounts and settings.aliases; the Gemini rows as settings.agy's label (its built-in row) and accounts (the
+// rest: a new one's id is its label's letters and digits). gemini null = no Gemini row in the table.
+function splitAccountRows(rows) {
+  const claude = [], accounts = [];
+  let label = null, seen = false;
+  for (const r of rows) {
+    if (r.provider !== 'gemini') { claude.push(r); continue; }
+    seen = true;
+    if (r.id === 'default') { label = r.label.trim(); continue; }
+    const lab = r.label.trim(), id = String(r.id || lab).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+    if (!id || (!r.dir.trim() && !r.keywords.trim())) continue;
+    accounts.push({ id, label: lab || id.slice(0, 8), exe: r.keywords.trim(), home: r.dir.trim() });
+  }
+  return { claude, gemini: seen ? { label, accounts } : null };
 }
 
 const SETTINGS_MIN_WIDTH = 600;
@@ -55,13 +98,56 @@ function paintAskDeps() {
   document.querySelectorAll('#settings .ask-dep').forEach(el => { el.classList.toggle('off', !on); el.querySelectorAll('input, select').forEach(i => { i.disabled = !on; }); });
 }
 $('#set-ask-pages').addEventListener('change', paintAskDeps);
+// Settings -> Tiles -> Tile buttons (2026-12-03). lib/tilebuttons.js holds the ids and which are on by default;
+// here: the deck's name for each, and what the button shows unless the user gives it words of their own.
+const TILE_BUTTONS = [
+  { id: 'move', name: 'Move to another account', shows: '↪ vv (the account)' },
+  { id: 'refresh', name: 'Refresh (restart the process, resume)', shows: 'refresh' },
+  { id: 'close', name: 'Close (Remove once it ended)', shows: 'icon:close' },
+  { id: 'sleep', name: 'Sleep', shows: 'icon:sleep' },
+  { id: 'special', name: 'Special prompt (next turn, at a time, recurring, on a trigger)', shows: 'special' },
+  { id: 'wake', name: 'Wake (a sleeping session)', shows: 'wake' },
+  { id: 'resume', name: 'Resume (a session that ended)', shows: 'resume' },
+  { id: 'bringHere', name: 'Bring it here (a session open in another window)', shows: 'bring it here' },
+  { id: 'restart', name: 'Restart (a terminal that ended)', shows: 'restart' },
+  { id: 'reload', name: "Reload (a cloud session's page)", shows: 'reload' },
+  { id: 'browser', name: 'Open in the browser (a cloud session)', shows: 'browser' },
+  { id: 'retry', name: 'Retry (a cloud session that did not start)', shows: 'retry' },
+];
+const TB_OFF_BY_DEFAULT = ['sleep', 'special'];
+function paintTileButtons(tb) {
+  const box = $('#tb-rows'); if (!box) return;
+  box.innerHTML = '';
+  for (const h of ['', 'button', 'shows', 'your words']) { const e = document.createElement('span'); e.className = 'tb-head'; e.textContent = h; box.appendChild(e); }
+  for (const b of TILE_BUTTONS) {
+    const cur = (tb && tb[b.id]) || { on: !TB_OFF_BY_DEFAULT.includes(b.id), label: '' };
+    const on = document.createElement('input'); on.type = 'checkbox'; on.className = 'tb-on'; on.dataset.tb = b.id; on.checked = !!cur.on;
+    const name = document.createElement('span'); name.className = 'tb-name'; name.textContent = b.name; name.addEventListener('click', () => on.click());
+    const dflt = document.createElement('span'); dflt.className = 'tb-default';
+    if (b.shows.startsWith('icon:')) { dflt.innerHTML = TILE_ICONS[b.shows.slice(5)]; dflt.title = 'an icon'; } else dflt.textContent = b.shows;
+    const own = document.createElement('input'); own.type = 'text'; own.className = 'tb-label'; own.dataset.tb = b.id; own.maxLength = 24; own.spellcheck = false;
+    own.value = cur.label || '';   // blank = the button's own (no placeholder: a blank box reads as blank)
+    box.append(on, name, dflt, own);
+  }
+}
+function tileButtonsFromForm() {
+  const out = {};
+  for (const b of TILE_BUTTONS) {
+    const on = document.querySelector(`#tb-rows .tb-on[data-tb="${b.id}"]`), own = document.querySelector(`#tb-rows .tb-label[data-tb="${b.id}"]`);
+    if (on && own) out[b.id] = { on: on.checked, label: own.value };
+  }
+  return out;
+}
+
 async function openSettings() {
   placeSettingsPanel();
   widenForSettings();
   const s = await deck.getSettings();
   const rows = $('#alias-rows'); rows.innerHTML = '';
-  for (const r of s.accountRows) rows.appendChild(acctRow(r, s.aliases));
-  $('#acct-add').onclick = () => rows.appendChild(acctRow({ keywords: [], dir: '', email: null, id: null }, s.aliases));
+  const provs = Array.isArray(s.providers) ? s.providers.slice() : [];
+  provs.agyFound = !!s.agyFound;     // a deck without agy offers no Gemini row
+  for (const r of accountTableRows(s)) rows.appendChild(acctRow(r, provs));
+  $('#acct-add').onclick = () => rows.appendChild(acctRow({ provider: 'claude', id: null, command: '', dir: '', label: '', who: null, fixed: false }, provs));
   $('#set-font').value = s.fontSize;
   $('#set-zoomfont').value = s.zoomFontSize || 0;
   setupFontControls(s.fontFamily);
@@ -74,6 +160,7 @@ async function openSettings() {
   $('#set-msg-normal').value = (s.msgLines || {}).normal ?? 3;
   $('#set-msg-wide').value = (s.msgLines || {}).wide ?? 10;
   $('#set-state-line').checked = s.stateLine === true;
+  paintTileButtons(s.tileButtons);
   const gr = s.grid || { rows: 2, cols: 2 };
   $('#set-grid-rows').value = gr.rows || 2;
   $('#set-grid-cols').value = gr.cols || 2;
@@ -117,7 +204,9 @@ async function openSettings() {
   $('#set-resume').value = s.resumeChoice || 'ask';
   $('#set-anim').checked = s.animations !== false;
   $('#set-auditor-autosend').checked = s.auditorAutoSend !== false;
+  $('#set-sessions-connect').checked = s.sessionsMayConnect !== false;   // lib/links.js: off = only the deck's Connect with… opens a connection
   $('#set-resume-after-restart').checked = s.resumeAfterRestart !== false;   // lib/pause.js: off = only "Pause until restart" resumes by itself   // auditors (lib/auditors.js): off = Send on the child's tile
+  paintAgySettings(s);   // Gemini (agy): its section exists only while agy is installed (main.js agyRecheck)
   const ph = s.phoneStatus || {};
   $('#set-phone-on').checked = !!ph.enabled;
   $('#set-phone-port').value = ph.port || 8788;
@@ -128,6 +217,46 @@ async function openSettings() {
   settingsPanel.hidden = false;
   requestAnimationFrame(sizePhoneUrl);   // the link box measures itself only once it is visible
 }
+
+// Settings > Providers: what each provider's sessions get (2026-12-07: every provider handled the same way). The
+// accounts of every provider are in the Accounts table; here are a provider's own options. Claude: the variables kept
+// out of its sessions. Gemini (agy; main.js, lib/agy.js): the same, and whether it is offered, its remote control, its
+// session folder - only while the main process found agy, so a deck without agy has no trace of it. Saved as
+// settings.claude and settings.agy.
+function paintAgySettings(s) {
+  let sec = document.getElementById('provider-settings');
+  if (!Array.isArray(s.providers) && !s.agyFound) { if (sec) sec.remove(); return; }   // a deck of an earlier build without agy: nothing to show
+  if (!sec) {
+    sec = document.createElement('div'); sec.id = 'provider-settings';
+    const at = $('#settings .panel-body');
+    at.insertBefore(sec, at.querySelector('h3 ~ h3') || null);   // right under Accounts
+  }
+  const claude = Array.isArray(s.providers) ? `<h4>Claude</h4>
+      <label class="field"><span>Kept out of Claude sessions (removed from their environment)</span><input id="set-claude-strip" type="text" spellcheck="false" placeholder="none"></label>
+      <p class="hint">Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.</p>` : '';
+  const gemini = s.agyFound ? `<div id="agy-settings"><h4>Gemini (agy)</h4>
+      <label class="field check"><span>Offer Gemini sessions (their squares beside the accounts, and the palette)</span><input id="set-agy-on" type="checkbox"></label>
+      <label class="field check"><span>Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control)</span><input id="set-agy-rc" type="checkbox"></label>
+      <label class="field"><span>Gemini session folder</span><input id="set-agy-cwd" type="text" spellcheck="false" placeholder="blank = ~/gemini if it exists, else your home folder"></label>
+      <label class="field"><span>Kept out of Gemini sessions (removed from their environment)</span><input id="set-agy-strip" type="text" spellcheck="false"></label>
+      <p class="hint">Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.</p>
+      <p class="hint">Gemini accounts are rows of the Accounts table: the first is the agy the deck found; each other row is another Google account's own agy install (its home folder, and its own agy if it has one). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet run against a second install.</p>
+      <p class="hint">A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps and takes no Claude account moves.</p></div>` : '';
+  const html = `<h3>Providers</h3>${claude}${gemini}`;
+  if (sec.dataset.html !== html) { sec.innerHTML = html; sec.dataset.html = html; }
+  if ($('#set-claude-strip')) $('#set-claude-strip').value = ((s.claude && Array.isArray(s.claude.stripEnv)) ? s.claude.stripEnv : []).join(' ');
+  if (!s.agyFound) return;
+  const a = s.agy || {};
+  $('#set-agy-on').checked = a.enabled !== false;
+  $('#set-agy-rc').checked = a.remoteControl !== false;
+  $('#set-agy-cwd').value = a.cwd || '';
+  $('#set-agy-strip').value = (Array.isArray(a.stripEnv) ? a.stripEnv : []).join(' ');
+}
+// settings.agy as saved: the section's own fields, and from the Accounts table the built-in row's label and the other
+// Gemini accounts (splitAccountRows; null = the table had no Gemini row, the two are left as they are)
+const agySettingsToSave = gem => document.getElementById('agy-settings')
+  ? { agy: { enabled: $('#set-agy-on').checked, remoteControl: $('#set-agy-rc').checked, cwd: $('#set-agy-cwd').value, stripEnv: $('#set-agy-strip').value, ...(gem ? { ...(gem.label ? { label: gem.label } : {}), accounts: gem.accounts } : {}) } } : {};
+const claudeSettingsToSave = () => $('#set-claude-strip') ? { claude: { stripEnv: $('#set-claude-strip').value } } : {};
 
 // "Pages on the phone": one `Label = path` a line (a line with no '=' is a bare path, labelled by its file name)
 function pagesFromText(text) {
@@ -201,10 +330,13 @@ $('#settings-close').addEventListener('click', () => closeSettings());
 $('#settings-save').addEventListener('click', async () => {
   const status = $('#settings-status');
   // 1. accounts → alias file (keywords + folders), then re-read what main resolved
-  const rowsIn = [...document.querySelectorAll('#alias-rows .acct-row')].map(row => ({
+  const tableRows = [...document.querySelectorAll('#alias-rows .acct-row')].map(row => ({
+    provider: row.dataset.provider || 'claude', id: row.dataset.id || null,
     keywords: row.querySelector('.a-kw').value, dir: row.querySelector('.a-dir').value, label: row.querySelector('.a-label').value,
     key: row.querySelector('.a-label').dataset.key,
   }));
+  // every provider's rows are in the one table; each goes back where its provider keeps it (splitAccountRows)
+  const split = splitAccountRows(tableRows), rowsIn = split.claude;
   let saved;
   try {
     const resolved = await deck.saveAccounts(rowsIn.map(r => ({ keywords: r.keywords, dir: r.dir })));
@@ -222,7 +354,7 @@ $('#settings-save').addEventListener('click', async () => {
       bars[k] = { show: q('b-show').checked, name: q('b-name').value, from: q('b-from').value, to: q('b-to').value };
     }
     saved = await deck.saveSettings({
-      aliases, aliasesExplicit: true, fontSize: $('#set-font').value, zoomFontSize: $('#set-zoomfont').value, fontFamily: effectiveFont(), cwd: $('#set-cwd').value, autoTrust: $('#set-autotrust').checked, resumeChoice: $('#set-resume').value, animations: $('#set-anim').checked, stateLine: $('#set-state-line').checked, auditorAutoSend: $('#set-auditor-autosend').checked, resumeAfterRestart: $('#set-resume-after-restart').checked,
+      aliases, aliasesExplicit: true, fontSize: $('#set-font').value, zoomFontSize: $('#set-zoomfont').value, fontFamily: effectiveFont(), cwd: $('#set-cwd').value, autoTrust: $('#set-autotrust').checked, resumeChoice: $('#set-resume').value, animations: $('#set-anim').checked, stateLine: $('#set-state-line').checked, auditorAutoSend: $('#set-auditor-autosend').checked, resumeAfterRestart: $('#set-resume-after-restart').checked, sessionsMayConnect: $('#set-sessions-connect').checked,
       effortStyle: $('#set-effort').value, sidebarSide: $('#set-side').value, pinSide: $('#set-pinside').value, driver: $('#set-driver').value, bars,
       barLabels: { time: $('#set-lbl-time').checked, day: $('#set-lbl-day').checked },
       barLabelMode: $('#set-lbl-mode').value,
@@ -235,8 +367,11 @@ $('#settings-save').addEventListener('click', async () => {
       hibernate: { enabled: $('#set-hib-enabled').checked, idleMinutes: $('#set-hib-idle').value, keepPinned: $('#set-hib-pinned').checked },
       notify: { waiting: $('#set-notify-waiting').checked, done: $('#set-notify-done').checked, asks: $('#set-notify-asks').checked, minTurnSec: $('#set-notify-min').value, sound: $('#set-notify-sound').checked },
       msgLines: { normal: $('#set-msg-normal').value, wide: $('#set-msg-wide').value },
+      ...($('#tb-rows') && $('#tb-rows').children.length ? { tileButtons: tileButtonsFromForm() } : {}),
       phone: { enabled: $('#set-phone-on').checked, port: $('#set-phone-port').value, bind: $('#set-phone-bind').value },
       pages: pagesFromText($('#set-phone-pages').value),
+      ...agySettingsToSave(split.gemini),
+      ...claudeSettingsToSave(),
     });
     applyUiSettings(saved);
     if (saved.phoneStatus) paintPhone(saved.phoneStatus);

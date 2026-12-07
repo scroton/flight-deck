@@ -43,6 +43,7 @@ class WinFiles : public core::Files {
   bool read(const std::string& path, std::string& out) override;
   bool readFrom(const std::string& path, uint64_t offset, std::string& out, uint64_t* sizeNow) override;
   bool readRange(const std::string& path, uint64_t offset, uint64_t length, std::string& out) override;
+  bool readPieces(const std::string& path, uint64_t offset, uint64_t piece, const std::function<bool(const char*, size_t)>& sink) override;
   core::FileStat stat(const std::string& path) override;
   std::vector<std::string> list(const std::string& dir) override;
   bool makeDirs(const std::string& path) override;

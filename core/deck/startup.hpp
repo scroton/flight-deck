@@ -42,5 +42,8 @@ std::string trustAppend(const std::string& text, const std::string& chunk);
 bool trustPromptSeen(const std::string& text);       // /Quick\s*safety\s*check|Yes,\s*I\s*trust\s*this\s*folder/
 bool trustOptionSeen(const std::string& text);       // /Yes,\s*I\s*trust\s*this\s*folder/
 std::string trustMarkerLine(const std::string& text);   // "yes" | "no" | "" — the LAST marked option
+// One look of the stream cycle (lib/trustprompt.js streamStep): "enter" | "down" | "answered" | "quiet" | "wait".
+// A look without text is never "answered" (2026-12-07: a repaint later than the cycle's 800 ms ended the watch).
+std::string trustStreamStep(const std::string& text, bool entered);
 
 }}  // namespace deck::core

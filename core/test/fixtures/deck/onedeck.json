@@ -2432,8 +2432,8 @@
   "cwd"
  ],
  "blocked": [
-  "The other Claude Deck is running with its sessions - quit it first",
-  "The other Claude Deck is running with 1 session - quit it first",
-  "The other Claude Deck is running with 4 sessions - quit it first"
+  "The other deck is running with its sessions - quit it first",
+  "The other deck is running with 1 session - quit it first",
+  "The other deck is running with 4 sessions - quit it first"
  ]
 }

@@ -99,6 +99,7 @@ enum Held {
   static func when(_ i: JSONObject, now: Date) -> String {
     switch i.str("kind") {
     case "next": return "next turn"
+    case "typed": return "as if typed"
     case "recurring":
       let s = i.int("startMin") ?? 0, e = i.int("endMin") ?? 0
       return "every \(i.int("everyMin") ?? 0)m" + (s != e ? " \(clock(s))\u{2013}\(clock(e))" : "")

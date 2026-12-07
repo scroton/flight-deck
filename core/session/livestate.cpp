@@ -12,7 +12,7 @@ static double numOr0(const json& v) { return v.is_number() ? v.get<double>() : 0
 
 json LiveRecord::toJson() const {
   return { { "account", account }, { "status", status }, { "statusUpdatedAt", statusUpdatedAt }, { "alive", alive }, { "pid", pid },
-    { "name", name }, { "bridgeSessionId", bridgeSessionId }, { "waitingFor", waitingFor },
+    { "name", name }, { "messaging", messaging }, { "bridgeSessionId", bridgeSessionId }, { "waitingFor", waitingFor },
     { "kind", kind }, { "cwd", cwd }, { "startedAt", startedAt }, { "procStart", procStart } };
 }
 
@@ -28,6 +28,9 @@ bool LiveMap::add(const std::string& accountId, const std::string& fileText, con
   LiveRecord cand;
   cand.account = accountId;
   cand.status = truthy(js::get(j, "status")) ? js::get(j, "status") : json("idle");
+  // 'shell' (Claude Code 2.1.337): the turn is over, the session is at its prompt with a background shell or monitor of
+  // its own still running. It IS idle (lib/sessions.js says why); hibernation counts background work by itself.
+  if (cand.status == json("shell")) cand.status = "idle";
   cand.statusUpdatedAt = numOr0(orElse(js::get(j, "statusUpdatedAt"), js::get(j, "updatedAt")));
   // process.kill(pid, 0) takes anything that loosely equals a 32-bit integer ("1234" too) and throws a
   // TypeError for the rest, which reads as "not running"
@@ -36,6 +39,7 @@ bool LiveMap::add(const std::string& accountId, const std::string& fileText, con
     cand.alive = int32 && pidAlive && pidAlive(n); }
   cand.pid = pid;
   cand.name = orNull(js::get(j, "name"));
+  cand.messaging = js::truthy(js::get(j, "messagingSocketPath"));
   cand.bridgeSessionId = orNull(js::get(j, "bridgeSessionId"));
   cand.waitingFor = orNull(js::get(j, "waitingFor"));
   cand.kind = orNull(js::get(j, "kind"));

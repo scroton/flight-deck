@@ -1104,10 +1104,304 @@
     "marker": "no"
    },
    {
+    "text": "\n ❯ No, continue without these permissions\n   Yes, I trust this folder",
+    "seen": true,
+    "option": true,
+    "marker": "no"
+   },
+   {
+    "text": "\n   No, continue without these permissions\n ❯ Yes, I trust this folder and its repository",
+    "seen": true,
+    "option": true,
+    "marker": "yes"
+   },
+   {
     "text": "\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────Accessingworkspace:C:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuicksafetycheck:Isthisaprojectyoucreatedoroneyoutrust?(Likeyourowncode,awell-knownopensourceproject,orworkfromyourteam).Ifnot,takeamomenttoreviewwhat'sinthisfolderfirst.\r\n\r\n Claude Code'll be able to read, edit, and execute files here.\r\n\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[>0q\u001b]7501;?\u0007\r\n",
     "seen": true,
     "option": true,
     "marker": "no"
+   }
+  ],
+  "steps": [
+   {
+    "text": "",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "",
+    "entered": true,
+    "out": "wait"
+   },
+   {
+    "text": "Quick safety check",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Quick safety check",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "Quick\n safety  check: is this a project you trust?",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Quick\n safety  check: is this a project you trust?",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "\n ❯ Yes, I trust this folder\n   No, exit",
+    "entered": false,
+    "out": "enter"
+   },
+   {
+    "text": "\n ❯ Yes, I trust this folder\n   No, exit",
+    "entered": true,
+    "out": "enter"
+   },
+   {
+    "text": "\n   Yes, I trust this folder\n > No, exit",
+    "entered": false,
+    "out": "down"
+   },
+   {
+    "text": "\n   Yes, I trust this folder\n > No, exit",
+    "entered": true,
+    "out": "down"
+   },
+   {
+    "text": "\n> No, exit\n❯ Yes, I trust this folder",
+    "entered": false,
+    "out": "enter"
+   },
+   {
+    "text": "\n> No, exit\n❯ Yes, I trust this folder",
+    "entered": true,
+    "out": "enter"
+   },
+   {
+    "text": "\n❯Yes, I trust",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "\n❯Yes, I trust",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "x\n\t❯\tNo,\n exit",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "x\n\t❯\tNo,\n exit",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "❯ Yes, I trust this folder",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "❯ Yes, I trust this folder",
+    "entered": true,
+    "out": "wait"
+   },
+   {
+    "text": "Yes, I trust this folder",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Yes, I trust this folder",
+    "entered": true,
+    "out": "wait"
+   },
+   {
+    "text": "Yes, I trust this  folderish",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Yes, I trust this  folderish",
+    "entered": true,
+    "out": "wait"
+   },
+   {
+    "text": "\n ❯No, exit\n   Yes, I trust this folder",
+    "entered": false,
+    "out": "down"
+   },
+   {
+    "text": "\n ❯No, exit\n   Yes, I trust this folder",
+    "entered": true,
+    "out": "down"
+   },
+   {
+    "text": "\n   No, exit\n>Yes, I trust this folder",
+    "entered": false,
+    "out": "enter"
+   },
+   {
+    "text": "\n   No, exit\n>Yes, I trust this folder",
+    "entered": true,
+    "out": "enter"
+   },
+   {
+    "text": "\n❯No,exit",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "\n❯No,exit",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "\n ❯ No, continue without these permissions\n   Yes, I trust this folder",
+    "entered": false,
+    "out": "down"
+   },
+   {
+    "text": "\n ❯ No, continue without these permissions\n   Yes, I trust this folder",
+    "entered": true,
+    "out": "down"
+   },
+   {
+    "text": "\n   No, continue without these permissions\n ❯ Yes, I trust this folder and its repository",
+    "entered": false,
+    "out": "enter"
+   },
+   {
+    "text": "\n   No, continue without these permissions\n ❯ Yes, I trust this folder and its repository",
+    "entered": true,
+    "out": "enter"
+   },
+   {
+    "text": "\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────Accessingworkspace:C:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuicksafetycheck:Isthisaprojectyoucreatedoroneyoutrust?(Likeyourowncode,awell-knownopensourceproject,orworkfromyourteam).Ifnot,takeamomenttoreviewwhat'sinthisfolderfirst.\r\n\r\n Claude Code'll be able to read, edit, and execute files here.\r\n\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[>0q\u001b]7501;?\u0007\r\n",
+    "entered": false,
+    "out": "down"
+   },
+   {
+    "text": "\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────Accessingworkspace:C:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuicksafetycheck:Isthisaprojectyoucreatedoroneyoutrust?(Likeyourowncode,awell-knownopensourceproject,orworkfromyourteam).Ifnot,takeamomenttoreviewwhat'sinthisfolderfirst.\r\n\r\n Claude Code'll be able to read, edit, and execute files here.\r\n\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[>0q\u001b]7501;?\u0007\r\n",
+    "entered": true,
+    "out": "down"
+   },
+   {
+    "text": " \r\n\t ",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": " \r\n\t ",
+    "entered": true,
+    "out": "wait"
+   },
+   {
+    "text": "Claude Code\r\n",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Claude Code\r\n",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code ",
+    "entered": false,
+    "out": "quiet"
+   },
+   {
+    "text": "Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code Claude Code ",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "entered": false,
+    "out": "quiet"
+   },
+   {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": " x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x ",
+    "entered": false,
+    "out": "quiet"
+   },
+   {
+    "text": " x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x  x ",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "entered": false,
+    "out": "quiet"
+   },
+   {
+    "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "entered": false,
+    "out": "quiet"
+   },
+   {
+    "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "Quick safety check: is this a project you trust?\nhook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook ",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Quick safety check: is this a project you trust?\nhook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook hook ",
+    "entered": true,
+    "out": "answered"
+   },
+   {
+    "text": "Quick  safety\ncheckyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "entered": false,
+    "out": "wait"
+   },
+   {
+    "text": "Quick  safety\ncheckyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "entered": true,
+    "out": "answered"
    }
   ],
   "append": [

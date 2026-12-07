@@ -741,6 +741,460 @@
    ]
   },
   {
+   "name": "resuming, then the person's own prompt",
+   "ids": [
+    "a",
+    "b"
+   ],
+   "rows": [
+    {
+     "op": {
+      "op": "pause",
+      "id": "a",
+      "now": 1796133600000,
+      "file": "/s/pause/s-a.md",
+      "sid": "s-a",
+      "textBefore": "x"
+     },
+     "res": null,
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-a.md",
+        "sid": "s-a"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "b": {
+       "view": null,
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": false
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "pause",
+      "id": "b",
+      "now": 1796133600000,
+      "file": "/s/pause/s-b.md",
+      "sid": "s-b",
+      "textBefore": "x"
+     },
+     "res": null,
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-a.md",
+        "sid": "s-a"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-b.md",
+        "sid": "s-b"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "resume",
+      "id": "a",
+      "now": 1796133601000
+     },
+     "res": true,
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": true
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": true,
+        "file": "/s/pause/s-a.md",
+        "sid": "s-a"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-b.md",
+        "sid": "s-b"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "resume",
+      "id": "b",
+      "now": 1796133601000
+     },
+     "res": true,
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": true
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": true,
+        "file": "/s/pause/s-a.md",
+        "sid": "s-a"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": true
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": true,
+        "file": "/s/pause/s-b.md",
+        "sid": "s-b"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133610000,
+      "views": [
+       {
+        "id": "a",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133609000,
+        "lastText": "PAUSED a - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": null,
+        "sid": "s-a"
+       },
+       {
+        "id": "b",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133609000,
+        "lastText": "PAUSED b - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": null,
+        "sid": "s-b"
+       }
+      ]
+     },
+     "res": {
+      "resume": [
+       "a",
+       "b"
+      ],
+      "changed": true,
+      "seen": [],
+      "cleared": []
+     },
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "resuming",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "resuming",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133612000,
+      "views": [
+       {
+        "id": "a",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133611000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "resume",
+         "at": 1796133611000
+        },
+        "sid": "s-a"
+       },
+       {
+        "id": "b",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133611000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "resume",
+         "at": 1796133611000
+        },
+        "sid": "s-b"
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": false,
+      "seen": [],
+      "cleared": []
+     },
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "resuming",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "resuming",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133613000,
+      "views": [
+       {
+        "id": "a",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133611000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "other",
+         "at": 1796133609000
+        },
+        "sid": "s-a"
+       },
+       {
+        "id": "b",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133611000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133612500
+        },
+        "sid": "s-b"
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": true,
+      "seen": [
+       "b"
+      ],
+      "cleared": []
+     },
+     "tiles": {
+      "a": {
+       "view": {
+        "state": "resuming",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": true
+      },
+      "b": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false,
+        "by": "prompt"
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133612500,
+        "untilRestart": false,
+        "want": false,
+        "by": "prompt",
+        "sid": "s-b"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": false
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133641000,
+      "views": [
+       {
+        "id": "a",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133640000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "other",
+         "at": 1796133640000
+        },
+        "sid": "s-a"
+       },
+       {
+        "id": "b",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133640000,
+        "lastText": "All done.",
+        "lastAssistantAt": 1796133598000,
+        "prompt": {
+         "kind": "other",
+         "at": 1796133640000
+        },
+        "sid": "s-b"
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": true,
+      "seen": [],
+      "cleared": [
+       "a",
+       "b"
+      ]
+     },
+     "tiles": {
+      "a": {
+       "view": null,
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": false
+      },
+      "b": {
+       "view": null,
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": false
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "not paused",
    "ids": [
     "x",

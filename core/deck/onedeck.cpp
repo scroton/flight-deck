@@ -82,7 +82,7 @@ Busy otherBusy(const std::string& me, const json& m, const std::function<std::st
                const std::vector<uint32_t>& otherPids, const std::function<bool(std::vector<std::string>&)>& otherTileIds,
                const std::set<std::string>& liveIds) {
   Busy b; b.other = otherOf(me);
-  const std::string name = b.other == "native" ? "the native Claude Deck" : "the Electron Claude Deck";
+  const std::string name = b.other == "native" ? "the native deck" : "the Electron deck";
   if (m.is_object() && js::str(js::get(m, "deck")) == b.other && markerRunning(m, exeOf, now)) {
     b.n = std::max(0, intOf(js::get(m, "liveSessions")));
     b.busy = b.n > 0; b.source = "marker";
@@ -101,7 +101,7 @@ Busy otherBusy(const std::string& me, const json& m, const std::function<std::st
   b.source = "none"; b.why = name + " does not run";
   return b;
 }
-std::string blockedText(int n) { return "The other Claude Deck is running with " + (n > 0 ? std::to_string(n) : std::string("its")) + " session" + plural(n) + " - quit it first"; }
+std::string blockedText(int n) { return "The other deck is running with " + (n > 0 ? std::to_string(n) : std::string("its")) + " session" + plural(n) + " - quit it first"; }
 
 static std::string lowerName(const std::string& s) { return lowerAscii(s); }
 std::vector<uint32_t> findDeckPids(const std::vector<Proc>& procs, const std::string& deck, const std::string& exe, uint32_t self) {

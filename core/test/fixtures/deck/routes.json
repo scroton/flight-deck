@@ -14,8 +14,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -30,7 +30,7 @@
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
     "length": 13695,
-    "sha256": "9a78153f3eddb7c6e2f30a9e9807234ed7957b885cc2f713ce7ff3b9c1d4762d",
+    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
     "text": null
    }
   },
@@ -48,7 +48,7 @@
     "cookie": null,
     "csp": null,
     "length": 13695,
-    "sha256": "9a78153f3eddb7c6e2f30a9e9807234ed7957b885cc2f713ce7ff3b9c1d4762d",
+    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
     "text": null
    }
   },
@@ -66,7 +66,7 @@
     "cookie": null,
     "csp": null,
     "length": 13695,
-    "sha256": "9a78153f3eddb7c6e2f30a9e9807234ed7957b885cc2f713ce7ff3b9c1d4762d",
+    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
     "text": null
    }
   },
@@ -101,8 +101,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 224403,
-    "sha256": "5720d2d9db7a559fdd29af912561e465d508ca52e23cc1c1ff1855df2308350d",
+    "length": 226703,
+    "sha256": "838c3eaa73df53bf1f41633340e57f4d73b373d5a348f556c96f57ae871f64b1",
     "text": null
    }
   },
@@ -172,7 +172,7 @@
     "cookie": null,
     "csp": null,
     "length": 665,
-    "sha256": "97f2147e29a2d49930a1ef6ab21f6bbe653551a82d909e60923b1b6b197b0bde",
+    "sha256": "54abb352eef4633ebcb5e168bcd9806db5cb93343434399569377c87a4862f1f",
     "text": null
    }
   },
@@ -238,7 +238,7 @@
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
     "length": 751,
-    "sha256": "1d9a6872b0daec761fe2b81adcda8bbebab1e5209e231c30eec619f13c474e38",
+    "sha256": "5cf4394a2c16e43caf7b3a1a8983af63ec99a8a684b7da5784d33c5de607e357",
     "text": null
    }
   },
@@ -254,7 +254,7 @@
     "cookie": null,
     "csp": null,
     "length": 665,
-    "sha256": "97f2147e29a2d49930a1ef6ab21f6bbe653551a82d909e60923b1b6b197b0bde",
+    "sha256": "54abb352eef4633ebcb5e168bcd9806db5cb93343434399569377c87a4862f1f",
     "text": null
    }
   },
@@ -342,8 +342,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -357,8 +357,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -375,8 +375,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -393,8 +393,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -411,8 +411,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -429,8 +429,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -447,8 +447,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 27497,
-    "sha256": "0f4ebc342771e000bd229d9b1c6e91f9897bb3ff48200c0b16b76c2596bc371d",
+    "length": 30110,
+    "sha256": "b13836c7d651e2cbb854cf3ee514b3af67d6756fcd867a65dc61f6fe7b152c5f",
     "text": null
    }
   },
@@ -464,8 +464,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -481,8 +481,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 62026,
-    "sha256": "f38be6433876a7227dd044357f71a97b5a60167e98db342d95810a2c6e703f99",
+    "length": 65836,
+    "sha256": "4c8a0b8e678edba3532e99394da11920e29c4322d17f4ac7b593f1ddd321e5e7",
     "text": null
    }
   },
@@ -499,8 +499,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 23430,
-    "sha256": "7ce18f9dceae788620ba3063d4fb4dc7965ed9f5159531f50735d9c2d1c91693",
+    "length": 23607,
+    "sha256": "99b8b2bd22f7533d4e46f0b2728c011181558a6a3bc03eec63183cfaf59c1356",
     "text": null
    }
   },
@@ -715,8 +715,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 62026,
-    "sha256": "f38be6433876a7227dd044357f71a97b5a60167e98db342d95810a2c6e703f99",
+    "length": 65836,
+    "sha256": "4c8a0b8e678edba3532e99394da11920e29c4322d17f4ac7b593f1ddd321e5e7",
     "text": null
    }
   },
@@ -877,8 +877,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 224403,
-    "sha256": "5720d2d9db7a559fdd29af912561e465d508ca52e23cc1c1ff1855df2308350d",
+    "length": 226703,
+    "sha256": "838c3eaa73df53bf1f41633340e57f4d73b373d5a348f556c96f57ae871f64b1",
     "text": null
    }
   },
@@ -895,8 +895,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 224403,
-    "sha256": "5720d2d9db7a559fdd29af912561e465d508ca52e23cc1c1ff1855df2308350d",
+    "length": 226703,
+    "sha256": "838c3eaa73df53bf1f41633340e57f4d73b373d5a348f556c96f57ae871f64b1",
     "text": null
    }
   },
@@ -914,7 +914,7 @@
     "cookie": null,
     "csp": null,
     "length": 13695,
-    "sha256": "9a78153f3eddb7c6e2f30a9e9807234ed7957b885cc2f713ce7ff3b9c1d4762d",
+    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
     "text": null
    }
   },
@@ -948,8 +948,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -1121,8 +1121,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -1155,8 +1155,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -1173,8 +1173,8 @@
     "cookie": null,
     "csp": null,
     "length": 381,
-    "sha256": "3dafc56ce9c4c0418bd199be676a7fa5e36440edefc795331f70966cef16c50d",
-    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Claude Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
    }
   },
   {
@@ -1191,7 +1191,7 @@
     "cookie": null,
     "csp": null,
     "length": 13695,
-    "sha256": "9a78153f3eddb7c6e2f30a9e9807234ed7957b885cc2f713ce7ff3b9c1d4762d",
+    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
     "text": null
    }
   },
@@ -1206,8 +1206,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 224403,
-    "sha256": "5720d2d9db7a559fdd29af912561e465d508ca52e23cc1c1ff1855df2308350d",
+    "length": 226703,
+    "sha256": "838c3eaa73df53bf1f41633340e57f4d73b373d5a348f556c96f57ae871f64b1",
     "text": null
    }
   }

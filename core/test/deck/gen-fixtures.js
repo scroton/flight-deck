@@ -202,19 +202,26 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
 
   // the trust prompt's own patterns, as main.js spells them (spawnTile's trustWatch)
   const seenRe = new RegExp(lift(/!w\.phase && \/(Quick\\s\*safety\\s\*check\|Yes,\\s\*I\\s\*trust\\s\*this\\s\*folder)\/\.test\(w\.text\)/, 'the trust prompt pattern'));
-  const optionRe = new RegExp(lift(/if \(!\/(Yes,\\s\*I\\s\*trust\\s\*this\\s\*folder)\/\.test\(w\.text\)\) \{ w\.done = true; return; \}/, 'the trust option pattern'));
-  const markerSrc = lift(/w\.text\.matchAll\(\/(\\n\[ \\t\]\*\[\\u276f>\]\[ \\t\]\*\(No,\\s\*exit\|Yes,\\s\*I\\s\*trust\))\/g\)/, 'the trust marker pattern');
+  const TP = require(path.join(ROOT, 'lib', 'trustprompt.js'));   // the marker reading main.js uses (lib/trustprompt.js streamMarker, 2026-12-02)
+  const optionRe = TP.OPTION_RE;                                  // the option's words (the cycle's streamStep, 2026-12-07)
   const stripSrc = lift(/w\.text = \(w\.text \+ d\.replace\(\/(\\x1b\\\[\[0-9;\?\]\*\[A-Za-z\])\/g, ''\)\)\.slice\(-8000\)/, 'the trust text rule');
-  const markerLine = text => { const found = [...text.matchAll(new RegExp(markerSrc, 'g'))]; return found.length ? (/^Yes/.test(found[found.length - 1][1]) ? 'yes' : 'no') : ''; };
+  const markerLine = text => TP.streamMarker(text) || '';
   const trustTexts = ['', 'Quick safety check', 'Quick\n safety  check: is this a project you trust?', '\n \u276f Yes, I trust this folder\n   No, exit', '\n   Yes, I trust this folder\n > No, exit',
     '\n> No, exit\n\u276f Yes, I trust this folder', '\n\u276fYes, I trust', 'x\n\t\u276f\tNo,\n exit', '\u276f Yes, I trust this folder', 'Yes, I\u00a0trust this folder', 'Yes, I trust this  folderish',
     // the marker touching the option: Claude Code 2.1.260 draws the gap with ESC[4G, which the stripping removes
-    '\n \u276fNo, exit\n   Yes, I trust this folder', '\n   No, exit\n>Yes, I trust this folder', '\n\u276fNo,exit'];
+    '\n \u276fNo, exit\n   Yes, I trust this folder', '\n   No, exit\n>Yes, I trust this folder', '\n\u276fNo,exit',
+    // Claude Code 2.1.334: No first with the focus; in a folder whose settings carry hooks or permissions it reads "No, continue without these permissions"
+    '\n \u276f No, continue without these permissions\n   Yes, I trust this folder', '\n   No, continue without these permissions\n \u276f Yes, I trust this folder and its repository'];
   const trustRaw = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'startup-trust-prompt.raw'), 'utf8');
   const append = (text, d) => (text + d.replace(new RegExp(stripSrc, 'g'), '')).slice(-8000);
   let acc = ''; for (const c of pieces(trustRaw, 211)) acc = append(acc, c);
   trustTexts.push(acc);
-  const trust = { cases: trustTexts.map(t => ({ text: t, seen: seenRe.test(t), option: optionRe.test(t), marker: markerLine(t) })),
+  // one look of the stream cycle (lib/trustprompt.js streamStep): every text, before and after the deck's Enter
+  const stepTexts = [...trustTexts, ' \r\n\t ', 'Claude Code\r\n', 'Claude Code '.repeat(40), 'x'.repeat(199), 'x'.repeat(200), ' x '.repeat(200), '\u00e9'.repeat(200), '\ud83d\ude00'.repeat(99), '\ud83d\ude00'.repeat(100),
+    'Quick safety check: is this a project you trust?\n' + 'hook '.repeat(100), 'Quick  safety\ncheck' + 'y'.repeat(300)];
+  const steps = [];
+  for (const t of stepTexts) for (const entered of [false, true]) steps.push({ text: t, entered, out: TP.streamStep(t, { entered }) });
+  const trust = { cases: trustTexts.map(t => ({ text: t, seen: seenRe.test(t), option: optionRe.test(t), marker: markerLine(t) })), steps,
     append: [['', 'a\x1b[1mb\x1b[0mc'], ['x'.repeat(7999), 'yz\x1b[2J!'], ['', '\x1b[?25lq\x1b[12;3Hr\x1b]0;t\x07'], ['\ud83d\ude00'.repeat(3999), 'ab']].map(([text, d]) => ({ text, d, out: append(text, d) })),
     raw: { chunks: pieces(trustRaw, 211), text: acc } };
   write('startup', { streams, screen, split, classify, trust });
@@ -236,7 +243,8 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
     const file = path.join(os.tmpdir(), `deck-fx-held-${process.pid}-${name}.json`);
     try { fs.rmSync(file, { force: true }); } catch { /* none */ }
     const tiles = {}; const writes = []; const risen = {}; let changes = 0;
-    const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '', write: (t, d) => writes.push([t.id, d]),
+    const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '',
+      write: (t, d) => { writes.push([t.id, d]); if (d === '\r' && t.busyOnEnter) t.status = 'busy'; },   // busyOnEnter: the send is confirmed
       noteInput: t => { t.noted = (t.noted || 0) + 1; }, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
     let q = new Q.HeldPrompts(deps);
     const out = [];
@@ -292,6 +300,22 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'tick', now: 6000, tileId: 't1' }, { op: 'tick', now: 6500 },
       { op: 'reload' }, { op: 'tick', now: 6000 + 25 * H },
     ]),
+    scenario('typed', [   // 2026-12-07: "as if typed" goes in while busy, never into a question, no Esc; next still waits for idle
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'waiting' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'typed', text: 'see this at your next step' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'after the turn' } },
+      { op: 'tick', now: 1500, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'starting' } }, { op: 'tick', now: 2000 },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'asleep' } }, { op: 'tick', now: 2100 },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'odd' } }, { op: 'tick', now: 2200 },
+      { op: 'tile', id: 't1', tile: { ...idle, pty: false } }, { op: 'tick', now: 2300 },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', recent: 'working, no prompt drawn' } }, { op: 'tick', now: 2500, tileId: 't1' },
+      { op: 'tick', now: 3000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: idle }, { op: 'tick', now: 4000, tileId: 't1' },
+      { op: 'add', now: 5000, tileId: 't1', spec: { kind: 'typed', text: 'at a plain prompt' } },
+      { op: 'tile', id: 't1', tile: { kind: 'shell', pty: true, status: 'shell' } },
+      { op: 'reload' }, { op: 'tick', now: 5100, tileId: 't1' },
+    ]),
     scenario('gives-up', [
       { op: 'tile', id: 't1', tile: { ...idle, status: 'busy' } },
       { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'timed', text: 'never lands', at: 2000 } },
@@ -308,6 +332,18 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'risen', name: 'ci_green', at: 700000 }, { op: 'tick', now: 700100 }, { op: 'tick', now: 700200 },
       { op: 'risen', name: 'ci_green', at: 0 }, { op: 'tick', now: 700300 }, { op: 'risen', name: 'ci_green', at: 800000 }, { op: 'tick', now: 800100, tileId: 't2' },
       { op: 'add', now: 800200, tileId: 't1', spec: { kind: 'next', text: 'second for the same tile' } }, { op: 'tick', now: 2000 + 20 * 60000 + 800000 },
+    ]),
+    scenario('sent-rows-clear', [   // 2026-12-03: a clean send clears after 10 minutes; failed and "typed?" stay until removed
+      { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'goes in cleanly' } },
+      { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'next', text: 'typed, never confirmed' } },
+      { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'timed', text: 'never lands', at: 1500 } },
+      { op: 'tick', now: 2000, tileId: 't1' },
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy' } },
+      { op: 'tick', now: 2000 + 9 * 60000, tileId: 't1' }, { op: 'tick', now: 2000 + 10 * 60000 + 1, tileId: 't1' },
+      { op: 'tick', now: 1500 + 6 * H + 1, tileId: 't2' },
+      { op: 'tick', now: 2000 + 30 * H, tileId: 't2' }, { op: 'reload' }, { op: 'tick', now: 2000 + 60 * H, tileId: 't2' },
+      { op: 'remove', qid: 'id-2' }, { op: 'remove', qid: 'id-3' },
     ]),
     scenario('old-file', [
       { op: 'file', text: JSON.stringify({ items: [{ id: 'old-1', tileId: 't1', text: 'from before kinds', at: 500, state: 'sending', tries: 1, createdAt: 100 }, { id: '', tileId: 't1', text: 'no id' }, { id: 'x', tileId: 't1', text: 7 }, null] }) },

@@ -1,0 +1,82 @@
+// core/deck/links.hpp - lib/links.js, ported: CONNECTED SESSIONS (2026-12-03: "point sessions at other sessions
+// from within the deck"). Design and his words: docs/work/active/2026-12-03-feat-connect.md.
+//
+//   a link   { id, a, b, channel, by, purpose, at }  id = 6 hex, random, also the tag ⟦⇄ id⟧; a / b = tile ids;
+//            channel "native" (both Claude, the same account, both with Claude Code's own messaging) | "deck";
+//            by = "user" (the user, from the deck) | the tile id of the session that opened it
+//   a party  what a session is told about a tile: { id, kind, title, account, cwd, sessionId, name, messaging, key }
+//
+// The request (bin/deck-link, the same inbox as the Electron deck's): <state folder>/links/<tile id>.<ms>-<6 hex>
+// .request.json, written whole; the deck TAKES it (.taken.json), checks it, acts, and answers <same>.result.json
+// { ok: true, note, at } | { ok: false, error, at }. One line per request in links/log.jsonl, never a message's text.
+//
+// PURE over the Files / Clock / Random seams. Checked against the REAL lib/links.js (core/test/deck/gen-links.js).
+// One difference: a tile title is matched case-blind for ASCII letters only (JS lowers every script).
+#pragma once
+#include "seams.hpp"
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace deck { namespace core {
+
+extern const char* const kLinksDir;        // DIR: "links"
+extern const char* const kLinksFile;       // FILE: "links.json"
+extern const char* const kLinksKeyEnv;     // KEY_ENV: "CLAUDE_DECK_TILE_KEY"
+constexpr size_t kLinksTextMax = 20000;    // UTF-16 units
+constexpr size_t kLinksPurposeMax = 400;
+constexpr double kLinksExpireMs = 10 * 60e3;
+constexpr double kLinksPruneMs = 24 * 3600e3;
+constexpr double kLinksPollMs = 1500;
+
+std::string linkTag(const std::string& id);                      // ⟦⇄ id⟧
+bool linkIdOk(const std::string& id);                            // ID_RE
+bool linkRequestName(const std::string& name, std::string* base); // REQ_RE: <base>.request.json
+std::string linkKindWord(const std::string& kind);               // "Gemini" for agy, else "Claude"
+std::string linkChannelOf(const json& a, const json& b);         // "native" | "deck"
+std::string linkCleanText(const json& v, size_t max = kLinksTextMax);
+std::string linkCleanPurpose(const json& v);
+
+class Links {
+ public:
+  explicit Links(const json& list = json::array());              // bad rows dropped, fields cleaned
+  const json* get(const std::string& id) const;
+  const json* between(const std::string& a, const std::string& b) const;
+  std::vector<json> forTile(const std::string& t) const;
+  static std::string other(const json& l, const std::string& t); // "" = not in it
+  // -> { link, fresh }; throws std::invalid_argument on a bad pair. rand: Random::hex
+  json open(const std::string& a, const std::string& b, const std::string& channel, const std::string& by, const json& purpose, double now, Random& rand);
+  json close(const std::string& id);                             // the link, or null
+  std::vector<json> dropTile(const std::string& t);
+  std::vector<json> keepTiles(const std::function<bool(const std::string&)>& has);
+  const json& toJSON() const { return list_; }
+ private:
+  json list_ = json::array();
+};
+
+std::string linkDescribe(const json& party);
+std::string linkHeader(const json& link, const json& from);
+// opener: null = the user from the deck; else the party that opened it
+std::string linkConnectText(const json& link, const json& me, const json& other, const json& opener);
+std::string linkMessageText(const json& link, const json& from, const json& body);
+std::string linkClosedText(const json& link, const json& other, const std::string& why);
+// other(id) -> the party, or null
+std::string linkListText(const std::vector<json>& mine, const std::string& me, const std::function<json(const std::string&)>& other);
+// -> { ok: true, op, ... } | { ok: false, error }; tiles: the deck's Claude tiles as parties (with key)
+json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now);
+
+class LinksInbox {
+ public:
+  // handle(raw) -> { ok, note } | { ok: false, error }; it may throw std::exception
+  LinksInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& raw)> handle);
+  void start();                 // mkdir + the first drain
+  std::vector<json> drain();    // the answers written this pass
+  const std::string& dir() const { return dir_; }
+ private:
+  Files& files_; Clock& clock_;
+  std::string dir_;
+  std::function<json(const json&)> handle_;
+  bool busy_ = false;
+};
+
+}}  // namespace deck::core

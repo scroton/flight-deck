@@ -14,9 +14,10 @@ final class SpecialPromptPanel: NSObject, DeckPanel, NSTextViewDelegate, NSTextF
   private let ctx: DeckPanelContext
   let tileId: String                                          // its session (the window closes the form when it goes)
   private var kind = "next"
-  private static let kinds: [(String, String)] = [("next", "Next turn"), ("timed", "At a time"), ("recurring", "Recurring"), ("triggered", "Triggered")]
+  private static let kinds: [(String, String)] = [("next", "Next turn"), ("typed", "As if typed"), ("timed", "At a time"), ("recurring", "Recurring"), ("triggered", "Triggered")]
   private static let notes: [String: String] = [
     "next": "Sent as soon as this session finishes its current turn and is idle at its prompt.",
+    "typed": "Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.",
     "timed": "Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.",
     "recurring": "While the deck is running and the time of day is in the window, sent every N minutes.",
     "triggered": "Sent when the named trigger goes true \u{2014} a Claude session can raise it with the deck-triggers skill.",

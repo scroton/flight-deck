@@ -237,9 +237,11 @@ std::string trustAppend(const std::string& text, const std::string& d) {
 bool trustOptionSeen(const std::string& s) { return findWords(s, 0, { "Yes,", "I", "trust", "this", "folder" }) != npos; }
 bool trustPromptSeen(const std::string& s) { return findWords(s, 0, { "Quick", "safety", "check" }) != npos || trustOptionSeen(s); }
 std::string trustMarkerLine(const std::string& s) {
-  // /\n[ \t]*[❯>][ \t]*(No,\s*exit|Yes,\s*I\s*trust)/g — the last match. The gap after the marker is
-  // optional: Claude Code 2.1.260 draws it with a cursor move (ESC[4G), not spaces, so once the CSI
-  // sequences are stripped the marker and the option touch ("❯No, exit"). Alex, on the Mac, 2026-09.
+  // /\n[ \t]*[❯>][ \t]*(No,|Yes,\s*I\s*trust)/g — the last match (lib/trustprompt.js streamMarker). The gap after
+  // the marker is optional: Claude Code 2.1.260 draws it with a cursor move (ESC[4G), not spaces, so once the CSI
+  // sequences are stripped the marker and the option touch ("❯No, exit"). Alex, on the Mac, 2026-09. Any "No,"
+  // option is No: 2.1.334 says "No, continue without these permissions" in a folder whose settings carry hooks or
+  // permissions (and lists No first, with the focus on it).
   std::string found;
   for (size_t p = s.find('\n'); p != npos; p = s.find('\n', p + 1)) {
     size_t i = p + 1;
@@ -249,10 +251,18 @@ std::string trustMarkerLine(const std::string& s) {
     else continue;
     size_t j = i;
     while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) j++;
-    if (matchWords(s, j, { "No,", "exit" }) != npos) found = "no";
+    if (matchWords(s, j, { "No," }) != npos) found = "no";
     else if (matchWords(s, j, { "Yes,", "I", "trust" }) != npos) found = "yes";
   }
   return found;
+}
+std::string trustStreamStep(const std::string& s, bool entered) {
+  if (trustOptionSeen(s)) { const std::string at = trustMarkerLine(s); return at == "yes" ? "enter" : at == "no" ? "down" : "wait"; }
+  std::string body;                                          // s.replace(/[ \t\r\n]+/g, '')
+  for (char c : s) if (c != ' ' && c != '\t' && c != '\r' && c != '\n') body += c;
+  if (entered) return body.empty() ? "wait" : "answered";
+  if (trustPromptSeen(s)) return "wait";                     // the dialog's top is there, its options not yet
+  return deck::session::utf16Length(body) >= 200 ? "quiet" : "wait";   // lib/trustprompt.js QUIET_MIN
 }
 
 }}  // namespace deck::core

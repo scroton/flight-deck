@@ -153,6 +153,8 @@ struct Seams {
   Notifier* notifier = nullptr; Http* http = nullptr; Credentials* credentials = nullptr;
   PhoneHost* phone = nullptr; Lifecycle* lifecycle = nullptr;
   Log* log = nullptr;                               // optional: the deck's event log (seams.hpp Log)
+  Runner* runner = nullptr;                         // optional: Gemini's quota poll (`agy usage --json`, core/deck/agy.hpp)
+  Worker* worker = nullptr;                         // optional: a long transcript is read off the deck's thread (seams.hpp Worker)
 };
 
 class Deck {
