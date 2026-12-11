@@ -24,6 +24,9 @@ m13_hasnt() { # <run> <fixed text the log must NOT contain> <what>
   if [ -f "$l" ] && ! grep -q -F -- "$2" "$l"; then m13_report 0 "$1: $3"; else m13_report 1 "$1: $3 (log has '$2')"; fi
 }
 
+# (1)-(7) are the owner's build only: the public build has no move-all (2026-12-11: the first public runs failed every one)
+if [ "${CI_EDITION:-private}" != public ]; then
+
 # (1) with two accounts the panel has the selects and Go; the busiest account is "from" and the other is "as"
 run m13-zones "log:zone move-select from" \
   --after 1200 \
@@ -87,7 +90,17 @@ m13_has m13-gemini "m13 select to options=g:default=Gem one" "as lists only the 
 m13_has m13-gemini "bars from=none" "a Gemini account has no bars"
 m13_has m13-gemini "BLOCKED moveAll [\"g:g2\",\"g:default\",false,null]" "a Gemini move goes between Gemini accounts"
 
-# (8) the public edition hides the panel
-run m13-public "log:m13 panel=closed" \
-  --after 1200 \
-  --do "fakeset edition.moveAll false; $M13_ACCTS; wait 400; zone tool moveall-btn; wait 300; dump m13"
+fi
+
+# (8) the public edition has no move-all at all: no button in the tool row, no panel (MoveAll.swift asks Edition.isPublic).
+# The owner's build is told so by the meta (edition.moveAll false): its button is there and opens nothing.
+if [ "$CI_EDITION" = public ]; then
+  run m13-public "log:m13 panel=closed" \
+    --after 1200 \
+    --do "$M13_ACCTS; wait 400; dump zones; dump m13"
+  m13_hasnt m13-public "moveall-btn" "the public build has no move-all button"
+else
+  run m13-public "log:m13 panel=closed" \
+    --after 1200 \
+    --do "fakeset edition.moveAll false; $M13_ACCTS; wait 400; zone tool moveall-btn; wait 300; dump m13"
+fi

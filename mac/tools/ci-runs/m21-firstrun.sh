@@ -77,8 +77,14 @@ m21_log m21-launch-local-mode present "m21 link: remembered"
 export DECK_TEST_LINK="$M21_LINK" DECK_TEST_MODE=local
 run m21-palette-local "log:zone palette-row" --after 1200 \
   --do "key cmd+shift+P; wait 300; dump zones; zone palette-row 'title:Connect to a deck'; wait 400; dump m21; m21pastecancel; wait 300; dump m21; key cmd+shift+P; wait 300; zone palette-row 'title:Connect to a deck'; wait 400; m21paste $M21_LINK; wait 400; dump m21"
-m21_log m21-palette-local present "Connect to the remembered deck"
-m21_log m21-palette-local present "Connect to a deck"
+# (the two rows are `zone palette-row` lines of `dump zones`, not `m21 ` lines: looked for in the whole log; 2026-12-11)
+for want in "label='Connect to the remembered deck'" "label='Connect to a deck"; do
+  if grep -q -F -- "$want" "$OUT/m21-palette-local.png.log.txt" 2>/dev/null; then PASS=$((PASS + 1)); line="ok   m21-palette-local: the palette lists $want"
+  else FAILN=$((FAILN + 1)); line="FAIL m21-palette-local: the palette lacks $want"; fi
+  echo "$line"
+  SUMMARY="$SUMMARY$line
+"
+done
 m21_log m21-palette-local present "m21 sheet: open"
 m21_log m21-palette-local present "m21 sheet: none"
 m21_log m21-palette-local present "m21 switch: remote"

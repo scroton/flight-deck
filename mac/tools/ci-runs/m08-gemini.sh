@@ -3,7 +3,7 @@
 # Sourced by ../ci-run.sh; uses its `run <name> <check> <driver args...>`. A test deck has Claude off and no agy, so the meta is made up
 # with the driver's addtile / fakeset (mac/Tests/TESTDRIVER.md); `'` stands for `"` inside the JSON. The step m08new and `dump m08`
 # are Providers.swift's own. A call the window sends is checked in `dump calls`, so no real session is needed.
-M08_ACCTS="fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]"
+M08_ACCTS="fakeset accounts [{'id':'a1','label':'A1'}]; fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]"
 M08_TILE="addtile {'id':'f-agy','kind':'agy','title':'Gemini one','status':'shell','agyAccount':'default','conversationId':'C0FFEE00-1111-2222-3333-444455556666','agyState':'idle'}"
 
 # the squares: Gemini blue with white letters (core/deck/providers.cpp), Claude's terracotta; the Gemini one is zone new-agy

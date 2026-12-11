@@ -27,6 +27,12 @@ export BASH_SILENCE_DEPRECATION_WARNING=1      # the shell tile runs /bin/bash: 
 PASS=0
 FAILN=0
 SUMMARY=""
+# which edition this tree is (Sources/ClaudeDeck/Edition.swift: the public export swaps that file): a few runs differ,
+# e.g. the public build has no "Move every session" (ci-runs/m13-moveall.sh)
+CI_EDITION=private
+grep -q 'isPublic = true' "$HERE/../Sources/ClaudeDeck/Edition.swift" 2>/dev/null && CI_EDITION=public
+export CI_EDITION
+echo "edition: $CI_EDITION"
 : > "$OUT/summary.txt"      # written line by line too: a run that is cut short still leaves what it got to
 
 # run <name> <check> <driver args…>      check: "" | log:<fixed text a line of the log must start with / contain> | screen:<exact output line>

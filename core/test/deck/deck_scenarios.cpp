@@ -2531,9 +2531,12 @@ static void testAgyMove() {
   bool kept = false; if (!r.ptys.spawned.empty()) for (const auto& kv : r.ptys.spawned.back().env) if (kv.first == (fake::posix() ? "HOME" : "USERPROFILE") && kv.second == GW) kept = true;
   check("agy move: a refresh keeps it on that install", kept && r.tile(id)["agyAccount"] == "work");
   // Move every session, between two Gemini accounts (2026-12-09): the accounts go as "g:<id>"
-  check("agy moveAll: a Gemini and a Claude account - refused", str(r.call(w, "moveAll", { "g:work", "claudet" })["error"]) == "pick two accounts of the same provider" && str(r.call(w, "moveAll", { "claudet", "g:gm" })["error"]) == "pick two accounts of the same provider");
-  check("agy moveAll: the same account, an unknown one - refused", str(r.call(w, "moveAll", { "g:work", "g:work" })["error"]) == "same account" && str(r.call(w, "moveAll", { "g:work", "g:nope" })["error"]) == "unknown account");
+  // (the public build has no move-all at all, core/deck/edition.hpp: it refuses before it looks at the accounts; 2026-12-11, the
+  // first public Mac runs: the two refusal checks below ran there and failed)
+  if (deck::edition::kPublic) check("agy moveAll (public build): refused as a whole", str(r.call(w, "moveAll", { "g:work", "g:gm" })["error"]).find("not in this build") != std::string::npos);
   if (!deck::edition::kPublic) {
+    check("agy moveAll: a Gemini and a Claude account - refused", str(r.call(w, "moveAll", { "g:work", "claudet" })["error"]) == "pick two accounts of the same provider" && str(r.call(w, "moveAll", { "claudet", "g:gm" })["error"]) == "pick two accounts of the same provider");
+    check("agy moveAll: the same account, an unknown one - refused", str(r.call(w, "moveAll", { "g:work", "g:work" })["error"]) == "same account" && str(r.call(w, "moveAll", { "g:work", "g:nope" })["error"]) == "unknown account");
     const json none = r.call(w, "moveAll", { "g:gm", "g:work" }, 3000)["result"];
     check("agy moveAll: no tile on the account named - nothing moved", none.value("moved", -1) == 0 && none.value("errors", json::array({ 1 })).empty() && r.tile(id)["agyAccount"] == "work", none.dump());
     const json all = r.call(w, "moveAll", { "g:work", "g:gm", true }, 8000)["result"];

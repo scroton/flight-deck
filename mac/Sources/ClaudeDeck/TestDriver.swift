@@ -50,13 +50,22 @@ enum TestHooks {
   static var fakeTile: [String: JSONObject] = [:]       // tile id -> fields
   static var fakeMeta: JSONObject = [:]                 // `key` or `section.key` -> value
   static func overlaid(_ m: JSONObject) -> JSONObject {
-    if !active || (fakeTile.isEmpty && fakeMeta.isEmpty) { return m }
+    if !active || (fakeTile.isEmpty && fakeMeta.isEmpty && fakeTiles.isEmpty && fakeSettings.isEmpty && fakeUsage.isEmpty) { return m }
     var out = m
-    out["tiles"] = m.arr("tiles").map { t -> Any in
+    // the made-up tiles first (`addtile`: by id, in place of a real one), laid over the meta BEFORE the window applies it.
+    // They used to be put back after each real meta, so a real meta dropped the tile and the next step brought it back: its
+    // pane went and came, and attached twice (2026-12-11, the public runs: m18-trust-* counted one resize too many).
+    var tiles = m.arr("tiles")
+    for f in fakeTiles {
+      if let i = tiles.firstIndex(where: { ($0 as? JSONObject)?.str("id") == f.str("id") }) { tiles[i] = f } else { tiles.append(f) }
+    }
+    out["tiles"] = tiles.map { t -> Any in
       guard var o = t as? JSONObject, let f = fakeTile[o.str("id")] else { return t }
       for (k, v) in f { o[k] = v }
       return o
     }
+    if !fakeSettings.isEmpty { var st = out.obj("settings"); for (k, v) in fakeSettings { st[k] = v }; out["settings"] = st }
+    if !fakeUsage.isEmpty { var us = out.obj("usage"); for (k, v) in fakeUsage { us[k] = v }; out["usage"] = us }
     for (k, v) in fakeMeta {
       if let dot = k.firstIndex(of: ".") { let a = String(k[..<dot]); var o = out.obj(a); o[String(k[k.index(after: dot)...])] = v; out[a] = o } else { out[k] = v }
     }
@@ -70,8 +79,7 @@ enum TestHooks {
   static func note(_ s: String) { if calls.count < 5000 { calls.append(s) } }
   static func noteInput(_ id: String, _ bytes: [UInt8]) { inputCount += 1; note("input \(id) \(escaped(bytes))") }
   static func metaApplied() {
-    if !fakeTiles.isEmpty || !fakeSettings.isEmpty || !fakeUsage.isEmpty { reapplyFakes?() }
-    if metaSeen { return }
+    if metaSeen { return }                        // (the made-up tiles, settings and usage ride on every meta: overlaid above)
     metaSeen = true
     onMeta?()
   }
@@ -498,15 +506,7 @@ final class TestDriver {
       guard let me = self, !me.faking else { return }
       me.faking = true; defer { me.faking = false }
       let w = me.win
-      var m = w.testMeta.raw
-      var tiles = m.arr("tiles")
-      for f in TestHooks.fakeTiles {
-        if let i = tiles.firstIndex(where: { ($0 as? JSONObject)?.str("id") == f.str("id") }) { tiles[i] = f } else { tiles.append(f) }
-      }
-      m["tiles"] = tiles
-      var st = m.obj("settings"); for (k, v) in TestHooks.fakeSettings { st[k] = v }; m["settings"] = st
-      var us = m.obj("usage"); for (k, v) in TestHooks.fakeUsage { us[k] = v }; m["usage"] = us
-      w.connection(w.conn, meta: m)
+      w.connection(w.conn, meta: w.testMeta.raw)        // the window's own meta handler lays the made-up values over it (TestHooks.overlaid)
     }
     TestHooks.reapplyFakes?()
     log("\(s.cmd) ok: tiles=\(TestHooks.fakeTiles.count) settings=\(TestHooks.fakeSettings.keys.sorted().joined(separator: ",")) usage=\(TestHooks.fakeUsage.keys.sorted().joined(separator: ","))")
