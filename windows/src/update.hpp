@@ -214,12 +214,29 @@ inline bool applyPackage(const std::wstring& pkg, const std::wstring& dest, cons
   }
   return true;
 }
-// the running exe moved aside (<exe>.old) and `fresh` put in its place; it runs from the next start
+// the running exe moved aside (<exe>.old) and `fresh` put in its place; it runs from the next start.
+// The aside name is <exe>.old, or <exe>.old2 .. .old9 when that one can be neither deleted nor replaced, because a
+// process is still running the image an earlier update moved there. That process is usually THIS one: a deck left
+// running staged release N+1 (its own image became .old), and when release N+2 came the exe to move aside was the
+// staged one and the .old in the way was its own running image. Until 2026-12-07 there was only .old, and every update
+// after the first of a run stopped at "could not move the running exe aside": the home PC's remote ran release 9 for
+// eleven days (11-26 to 12-07) with release 10 staged and 11 and later refused (found by the home session in its
+// ws.log). Another deck started from the same exe gives the same state. A start removes whichever of them it can
+// (app.cpp removeStaleOld).
+// stagedInThisRun: the signed hash of the exe this process has put in place and does not run yet ("" = none). The
+// check compares the exe ON DISK with the signed list, so without it a deck that had staged an update said "up to
+// date" from then on while it went on running the earlier one.
+inline std::string& stagedInThisRun() { static std::string s; return s; }
 inline bool swapExe(const std::wstring& exePath, const std::string& fresh, std::string& why) {
-  const std::wstring next = exePath + L".new", old = exePath + L".old";
+  const std::wstring next = exePath + L".new";
   if (!writeFile(next, fresh)) { why = "could not write beside the exe (" + utf8(next) + ")"; return false; }
-  DeleteFileW(old.c_str());
-  if (!MoveFileExW(exePath.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) { DeleteFileW(next.c_str()); why = "could not move the running exe aside"; return false; }
+  std::wstring old; bool aside = false;
+  for (int i = 1; i <= 9 && !aside; i++) {
+    old = exePath + L".old" + (i == 1 ? std::wstring() : std::to_wstring(i));
+    DeleteFileW(old.c_str());
+    aside = MoveFileExW(exePath.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+  }
+  if (!aside) { DeleteFileW(next.c_str()); why = "could not move the running exe aside"; return false; }
   if (!MoveFileExW(next.c_str(), exePath.c_str(), MOVEFILE_REPLACE_EXISTING)) { MoveFileExW(old.c_str(), exePath.c_str(), MOVEFILE_REPLACE_EXISTING); DeleteFileW(next.c_str()); why = "could not put the new exe in place"; return false; }
   return true;
 }
@@ -268,6 +285,10 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
   const std::wstring tar = tarExe();
   const bool whole = installed && zipWant.size() == 64 && !tar.empty() && (from.empty() ? !zipUrl.empty() : exists(from + L"\\" + wide(zipName)));
   const std::string havePackage = installed && manifest.contains("packageSha256") && manifest["packageSha256"].is_string() ? lower(manifest["packageSha256"].get<std::string>()) : std::string();
+  if (exeCurrent && (!whole || havePackage == zipWant) && stagedInThisRun() == want) {
+    res.state = 2; if (log) log("update: the newest exe (" + want.substr(0, 12) + ") is in place, staged earlier in this run; this process still runs the one before it - restart to use it");
+    return res;
+  }
   if (exeCurrent && (!whole || havePackage == zipWant)) { res.state = 1; if (log) log("update: up to date (" + want.substr(0, 12) + (whole ? ", the package beside it too" : "") + ")"); return res; }
   if (whole) {
     std::string zip;
@@ -315,7 +336,7 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
     // was updated, so nothing is said - it is "up to date", and the manifest now says which package this is
     if (exeCurrent && res.files == 0 && res.removed == 0) { res.state = 1; if (log) log("update: up to date (" + want.substr(0, 12) + "; the package beside it checked file by file, every one the same: recorded as " + zipWant.substr(0, 12) + ")"); }
     else if (exeCurrent) { res.state = 3; if (log) log("update: done - the exe was current (" + want.substr(0, 12) + "); the package beside it is " + zipWant.substr(0, 12) + " now; no restart needed"); }
-    else { res.state = 2; if (log) log("update: staged - the new exe (" + want.substr(0, 12) + ") and its package are in place; the exe runs from the next start"); }
+    else { res.state = 2; stagedInThisRun() = want; if (log) log("update: staged - the new exe (" + want.substr(0, 12) + ") and its package are in place; the exe runs from the next start"); }
     return done("");
   }
   // ---- step 3 alone: an exe by itself (no manifest beside it), a release without a zip, or no tar.exe
@@ -326,7 +347,7 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
   if (deck::core::hexOf(deck::core::sha256(fresh)) != want) return fail("the downloaded exe is not the one the signed list names: not installed");
   if (log) log("update: downloaded, " + std::to_string(fresh.size()) + " bytes, its hash is the signed one");
   std::string why3; if (!swapExe(exePath, fresh, why3)) return fail(why3);
-  res.state = 2; if (log) log("update: staged - the new exe (" + want.substr(0, 12) + ") is in place; it runs from the next start");
+  res.state = 2; stagedInThisRun() = want; if (log) log("update: staged - the new exe (" + want.substr(0, 12) + ") is in place; it runs from the next start");
   return res;
 }
 

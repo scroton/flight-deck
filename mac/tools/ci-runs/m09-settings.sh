@@ -1,0 +1,111 @@
+# mac/tools/ci-runs/m09-settings.sh - package M09, Settings gaps (SettingsProviders.swift, SettingsRules.swift): Providers, the one
+# account table, the Gemini block, the narrow-sidebar order, Tile buttons, the Shift tap, the rules table. Sourced by ../ci-run.sh:
+# uses its `run`, $OUT, $PASS, $FAILN, $SUMMARY. UNRUN: written on Windows.
+# Settings is opened with the driver's `zone tool settings-btn`; it answers from the deck's own getSettings, so the controls
+# are the real ones. A scratch deck has no agy: CLAUDE_DECK_AGY names a file that stands for the install (as m08-gemini.sh
+# does), which makes `agyFound` true and gives the Gemini rows and block. The window's calls are not blocked in a test deck (it has
+# Claude off and a scratch state folder), so Save really runs and `dump calls` shows `call saveSettings [...]`. That deck refuses
+# `saveAccounts` (allowAccountEdit off), so Save sends it only when a Claude row was changed; none of these runs touches one.
+# Driver words of this package: m09set <id> <value> (on|off for a box, an item's value or title for a list, the text for a field),
+# m09save (the panel's Save button), dump m09; zones set-check, set-select, edit, set-fold, set-btn with the Windows ids.
+M09_AGY="$HERE/ci-runs/m09-settings.sh"
+M09_OPEN="zone tool settings-btn; wait 1000"
+
+m09_has() { # <run> <label> <fixed text one line of its log must contain>
+  f="$OUT/$1.png.log.txt"
+  if [ -f "$f" ] && grep -q -F -- "$3" "$f"; then PASS=$((PASS + 1)); line="ok   $1 / $2"
+  else FAILN=$((FAILN + 1)); line="FAIL $1 / $2: log lacks '$3'"; fi
+  echo "$line"
+  SUMMARY="$SUMMARY$line
+"
+}
+m09_hasnt() { # <run> <label> <fixed text no line of its log may contain>
+  f="$OUT/$1.png.log.txt"
+  if [ -f "$f" ] && ! grep -q -F -- "$3" "$f"; then PASS=$((PASS + 1)); line="ok   $1 / $2"
+  else FAILN=$((FAILN + 1)); line="FAIL $1 / $2: log has '$3'"; fi
+  echo "$line"
+  SUMMARY="$SUMMARY$line
+"
+}
+
+# every id of the audit's section 5b the Mac lacked: the Gemini block (the deck found agy), the Shift tap, the connect box,
+# the two folds' buttons (a fold is shut until clicked: its rows appear after the click)
+CLAUDE_DECK_AGY="$M09_AGY" run m09-ids "log:m09 check set-agy-on" \
+  --after 1200 \
+  --do "$M09_OPEN; dump m09; dump zones; zone set-fold set-tb; zone set-fold set-toolhide; wait 200; dump m09; dump zones; shot m09-ids"
+for id in set-agy-on set-agy-rc set-agy-full set-shift-zoom set-sessions-connect; do
+  m09_has m09-ids "control $id exists" "m09 check $id="
+  m09_has m09-ids "zone for $id" "zone set-check $id "
+done
+m09_has m09-ids "set-agy-cwd is an edit" "m09 edit set-agy-cwd="
+m09_has m09-ids "zone set-fold set-tb" "zone set-fold set-tb "
+m09_has m09-ids "zone set-fold set-toolhide" "zone set-fold set-toolhide "
+m09_has m09-ids "a Tile buttons row once the fold is open" "m09 check tb-on:move="
+m09_has m09-ids "tool-hide buttons once the fold is open" "zone set-btn toolhide-down:sendmany-btn "
+# the deck sends the rules table, so the strip lists are rules there (as on Windows): neither strip box is shown
+m09_hasnt m09-ids "no strip box beside the rules table" "m09 edit set-agy-strip="
+m09_hasnt m09-ids "no Claude strip box beside the rules table" "m09 edit set-claude-strip="
+m09_has m09-ids "the rules are sent" "m09 flags installed=1 providersSent=1 rulesSent=1 agyFound=1"
+
+# without agy: no Gemini block and no Gemini row, the rest is there
+run m09-no-agy "log:m09 flags installed=1 providersSent=1 rulesSent=1 agyFound=0" \
+  --after 1200 \
+  --do "$M09_OPEN; dump m09; shot m09-no-agy"
+m09_hasnt m09-no-agy "no set-agy-on without agy" "m09 check set-agy-on="
+m09_has m09-no-agy "the Shift tap is there anyway" "m09 check set-shift-zoom="
+
+# Save sends agy.fullScreen, tileButtons, shiftTapZoom and accountOrder (the call is logged by the window)
+CLAUDE_DECK_AGY="$M09_AGY" run m09-save 'log:call saveSettings' \
+  --after 1200 \
+  --do "$M09_OPEN; m09set set-agy-full off; m09set set-shift-zoom on; zone set-fold set-tb; wait 200; m09set tb-on:sleep on; m09set tb-label:move Go; dump m09; m09save; wait 1500; dump calls"
+m09_has m09-save "fullScreen false" '"fullScreen":false'
+m09_has m09-save "the agy block is a whole list" '"listed":true'
+m09_has m09-save "tileButtons sent" '"tileButtons":'
+m09_has m09-save "the sleep button is on" "m09 check tb-on:sleep=1"
+m09_has m09-save "the move button's own words" '"label":"Go"'
+m09_has m09-save "shiftTapZoom true" '"shiftTapZoom":true'
+m09_has m09-save "the order of the rows" '"accountOrder":'
+# the Claude rows are unchanged, so Save does not ask the deck to write the alias file (a --state-dir deck refuses saveAccounts:
+# Settings.swift save()); the settings still go, with the labels block and the flag Electron sends
+m09_hasnt m09-save "no saveAccounts for an unchanged table" "call saveAccounts"
+m09_has m09-save "aliases sent" '"aliases":'
+m09_has m09-save "aliasesExplicit sent" '"aliasesExplicit":true'
+
+# two new Gemini rows. A scratch deck is not empty of accounts: the deck lists the install it finds in the home as the Gemini row `gm`
+# (core/deck/deck.cpp explicitAccounts, agy.hpp listAll), after the Claude row `claude` (the order of allAccountRows), so the table
+# starts [claude, gm] and the two added rows are 2 and 3 (the rows' places are the stack's, SettingsProviders rowsInOrder). The run
+# labels the NEW rows, moves the second up, and checks the order, the ids made from the labels, and that gm is saved beside them.
+CLAUDE_DECK_AGY="$M09_AGY" run m09-gemini-row "log:m09 account 2 provider=gemini id=(new)" \
+  --after 1200 \
+  --do "$M09_OPEN; zone set-btn acct-add-gem; zone set-btn acct-add-gem; wait 200; m09set acct:2:label One; m09set acct:3:label Zed Two; zone set-btn acct-up:3; wait 200; dump calls; dump m09; m09save; wait 1500; dump calls"
+m09_has m09-gemini-row "the deck's own rows come first" "m09 account 1 provider=gemini id=gm"
+m09_has m09-gemini-row "moving a row logs the order" "account order: claude:claude gemini:gm gemini:(new) gemini:(new)"
+m09_has m09-gemini-row "the moved row is the first new one" "m09 account 2 provider=gemini id=(new) kw='' dir='' label='Zed Two'"
+m09_has m09-gemini-row "the other new row follows it" "m09 account 3 provider=gemini id=(new) kw='' dir='' label='One'"
+m09_has m09-gemini-row "gm is saved" '"id":"gm"'
+m09_has m09-gemini-row "the new account is saved with an id from its label" '"id":"zed-two"'
+m09_has m09-gemini-row "the other new account too" '"id":"one"'
+# the order, in one line of the log: zed-two before one (the keys of an object come in any order, the array's do not)
+if grep -Eq -- '"key":"gm".*"key":"zed-two".*"key":"one"' "$OUT/m09-gemini-row.png.log.txt" 2>/dev/null; then
+  PASS=$((PASS + 1)); line="ok   m09-gemini-row / the order is saved: gm, zed-two, one"
+else FAILN=$((FAILN + 1)); line="FAIL m09-gemini-row / the order is saved: log lacks keys gm, zed-two, one in that order"; fi
+echo "$line"
+SUMMARY="$SUMMARY$line
+"
+m09_hasnt m09-gemini-row "no saveAccounts: only Gemini rows changed" "call saveAccounts"
+
+# the narrow-sidebar order: one step down; kept on this Mac, not sent to the deck
+run m09-toolhide "log:m09 toolhide move,send,drive,restart,groups,messages,bars,search" \
+  --after 1200 \
+  --do "$M09_OPEN; zone set-fold set-toolhide; wait 200; zone set-btn toolhide-down:sendmany-btn; wait 200; dump m09; dump calls"
+m09_has m09-toolhide "the move is in the call notes" "tool hide order: move, send, drive"
+
+# the rules table: add a row, type it, Save sends it (the deck cleans it)
+run m09-rules 'log:"accountRules":' \
+  --after 1200 \
+  --do "$M09_OPEN; zone set-btn rule-add; wait 200; m09set rule:0:name M09_TEST_VAR; m09set rule:0:who provider gemini; m09set rule:0:note from the runner; dump zones; dump m09; m09save; wait 1500; dump calls"
+m09_has m09-rules "the row is in the table" "m09 rule 0 kind=variable way=hide name='M09_TEST_VAR' who='provider gemini'"
+m09_has m09-rules "its zones" "zone set-select rule-way:0 "
+m09_has m09-rules "Save sends the row" '"name":"M09_TEST_VAR"'
+m09_has m09-rules "and the labels" '"accountLabels":'
+m09_hasnt m09-rules "no saveAccounts: the Claude rows are untouched" "call saveAccounts"

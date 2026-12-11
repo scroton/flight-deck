@@ -12,7 +12,10 @@
 #   B. it IS the signed exe (the release's own): the files alone, no restart; a second check says "up to date".
 # And before either: a package that is not the one the signed list names is refused and nothing is touched.
 # Every run is `--shot` on a TEMP --state-dir with a TEMP --home: no window, no Claude session, no port.
-param([Parameter(Mandatory = $true)][string]$From, [string]$Exe = '')
+# -HeldOld (case A only, and only for an exe built since 2026-12-07): one more update with an earlier <exe>.old that
+# cannot be deleted or replaced, as when a deck left running has already staged one update and its own image is that
+# .old; and a second check in the same run, which must say the restart is pending, not "up to date".
+param([Parameter(Mandatory = $true)][string]$From, [string]$Exe = '', [switch]$HeldOld)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $root 'windows\edition.ps1')
@@ -67,10 +70,11 @@ function New-Install([switch]$Fresh) {
   Set-Content -LiteralPath (Join-Path $inst 'install-manifest.json') -Value ($manifest | ConvertTo-Json -Depth 5) -Encoding UTF8   # with a byte-order mark, as install.ps1 writes it
   @{ dir = $inst; changed = $changed; deleted = $deleted }
 }
-function Run-Check($inst, [string]$from, [string]$name) {
+function Run-Check($inst, [string]$from, [string]$name, [switch]$Twice) {
   $st = New-Temp 'st'; $hm = New-Temp 'home'; $png = Join-Path $st "$name.png"
   $env:CLAUDE_DECK_UPDATE_FROM = $from
-  $a = "--local --state-dir `"$st`" --home `"$hm`" --after 1200 --size 1400x900 --shell cmd.exe --shot `"$png`" --do `"click 60 800; wait 800; tap ctrl+shift+P; wait 300; text Check for updates; wait 200; tap enter; wait 25000`""
+  $again = if ($Twice) { '; tap ctrl+shift+P; wait 300; text Check for updates; wait 200; tap enter; wait 12000' } else { '' }
+  $a = "--local --state-dir `"$st`" --home `"$hm`" --after 1200 --size 1400x900 --shell cmd.exe --shot `"$png`" --do `"click 60 800; wait 800; tap ctrl+shift+P; wait 300; text Check for updates; wait 200; tap enter; wait 25000$again`""
   $p = Start-Process -FilePath (Join-Path $inst.dir $exeName) -ArgumentList $a -Wait -PassThru
   $env:CLAUDE_DECK_UPDATE_FROM = $null
   $script:procs += $p
@@ -130,6 +134,19 @@ if ($caseB) {
 } else {
   Check 'A: the exe that ran was moved aside (.old = the exe under test), and it said the new one runs from the next start' ((Test-Path (Join-Path $i.dir "$exeName.old")) -and ((Sha (Join-Path $i.dir "$exeName.old")) -eq (Sha $exe)) -and ($r.log -match '\[update\] staged - the new exe \([0-9a-f]{12}\) and its package are in place'))
   '        (A second check would run the RELEASE''s exe, with the release''s own updater: case B covers it, on the release''s own exe.)'
+}
+if ($HeldOld -and -not $caseB) {
+  '== an earlier .old that is still run (a deck that already staged one update; a second deck from the same exe): the exe goes aside under another name'
+  $h = New-Install
+  $oldPath = Join-Path $h.dir "$exeName.old"
+  [IO.File]::WriteAllText($oldPath, 'an earlier exe, still running in another deck')
+  $hold = [IO.File]::Open($oldPath, 'Open', 'Read', 'Read')   # no delete sharing: it can be neither deleted nor replaced
+  try { $rh = Run-Check $h $From 'heldold' -Twice } finally { $hold.Close() }
+  Check 'held .old: the update went through (the exe is the signed one; no "could not move the running exe aside")' (((Sha (Join-Path $h.dir $exeName)) -eq $sums[$exeName]) -and ($rh.log -notmatch 'could not move the running exe aside'))
+  Check 'held .old: the exe that ran is beside it as .old2' ((Test-Path -LiteralPath "${oldPath}2") -and ((Sha "${oldPath}2") -eq (Sha $exe)))
+  Check 'held .old: the held file is as it was' ((Get-Content -LiteralPath $oldPath -Raw) -eq 'an earlier exe, still running in another deck')
+  Check 'held .old: no .new file left' (@(Files $h.dir | Where-Object { $_ -like '*.new' }).Count -eq 0)
+  Check 'a second check in the same run says the restart is pending, not "up to date", and stages nothing again' (($rh.log -match '\[update\] the newest exe \([0-9a-f]{12}\) is in place, staged earlier in this run') -and ($rh.log -notmatch '\[update\] up to date') -and (([regex]::Matches($rh.log, '\[update\] staged - ')).Count -eq 1))
 }
 Check 'the temp folder the package was unpacked in is gone' (@(Get-ChildItem $env:TEMP -Directory -Filter 'claude-deck-package-*' -ErrorAction SilentlyContinue).Count -eq 0)
 Start-Sleep -Milliseconds 500

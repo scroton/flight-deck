@@ -224,6 +224,7 @@ json settingsMeta(const json& s, const json& pagesShown) {
   o["grid"] = truthy(get(s, "grid")) ? get(s, "grid") : json{ { "rows", 2 }, { "cols", 2 } };
   o["oneWindow"] = !(get(s, "oneWindow") == false);
   o["stepEscape"] = !(get(s, "stepEscape") == false);
+  if (get(s, "shiftTapZoom") == true) o["shiftTapZoom"] = true;   // (sent only when on, as main.js does: a tap of Shift alone zooms)
   json asks = { { "deckThreshold", nullptr }, { "picker", "alongside" }, { "usePages", true }, { "background", true },
     { "showTile", true }, { "showMarks", true }, { "closeOnDone", true } };   // DEFAULT_SETTINGS.asks
   const json& mine = get(s, "asks");

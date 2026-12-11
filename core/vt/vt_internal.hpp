@@ -32,9 +32,10 @@ Cell toCell(const Attr& a);          // an empty width-1 cell carrying the attri
 
 // ---------------------------------------------------------------- unicode (input/UnicodeV6.ts, services/UnicodeService.ts)
 int wcwidthV6(uint32_t cp);
-// charProperties(): bit 0 = shouldJoin, bits 1-2 = width
-inline uint32_t charProperties(uint32_t cp, uint32_t preceding) {
-  int width = wcwidthV6(cp);
+int wcwidthV11(uint32_t cp);                // the unicode11 addon's tables (input: addon-unicode11 UnicodeV11.ts)
+// charProperties(): bit 0 = shouldJoin, bits 1-2 = width. `v11`: the active version is 11 (xterm's unicode.activeVersion)
+inline uint32_t charProperties(uint32_t cp, uint32_t preceding, bool v11) {
+  int width = v11 ? wcwidthV11(cp) : wcwidthV6(cp);
   bool join = width == 0 && preceding != 0;
   if (join) {
     int oldWidth = (preceding >> 1) & 3;

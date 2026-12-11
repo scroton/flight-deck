@@ -87,6 +87,10 @@ struct PtySpawn {
   EnvList env;                                      // the child's WHOLE environment
   std::string cwd;
   int cols = 120, rows = 30;                        // main.js spawns every tile at 120 x 30
+  // Windows only (other hosts ignore it): what is written to this child goes through input::unicodeAsKeyEvents
+  // (core/input/keys.hpp): each character outside ASCII as a key event of its own. For a program that takes its
+  // characters from key-DOWN events alone and so loses what the console layer hands over as an Alt+numpad chord: agy.
+  bool unicodeKeys = false;
 };
 class Pty {
  public:
@@ -190,14 +194,19 @@ class Runner {
 };
 
 // Work that would hold the deck's thread for seconds (reading and parsing a long transcript: core/deck/deck.cpp
-// pollTail). `job` runs on another thread of the shell's and touches NOTHING of the deck's: only what it was handed
-// (a Files call from there must be safe beside the deck's own: the shell's promise). `stop` turns true when the shell
+// pollTail; listing every past session: deck_more.cpp). `job` runs on another thread of the shell's and touches NOTHING
+// of the deck's: only what it was handed (a Files call and ProcessList::alive from there must be safe beside the deck's
+// own: the shell's promise). `stop` turns true when the shell
 // is going down: the job then gives up. `done` is called later on the deck's thread (from the shell's pump), once,
 // unless the shell went first. Optional: with none the deck does the work in place, as it always did.
 class Worker {
  public:
   virtual ~Worker() {}
   virtual void run(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) = 0;
+  // A SHORT job that must never wait behind the long ones (a transcript of hundreds of MB is a `run`): the deck's
+  // look at the sessions' status files, several times a second. False = this worker has no place for such a job and
+  // took nothing: the caller does the work in place, as it did before there was a worker.
+  virtual bool runQuick(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) { (void)job; (void)done; return false; }
 };
 
 // The server's socket side. Connections are numbered by the listener; bytes arrive through

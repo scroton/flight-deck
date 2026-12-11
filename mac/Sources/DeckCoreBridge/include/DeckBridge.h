@@ -43,7 +43,7 @@ typedef struct DBTerm DBTerm;       /* one terminal screen (core/vt) */
 typedef struct DBLayout DBLayout;   /* one window's grid layout (core/model/layout) */
 typedef struct DBMouse DBMouse;     /* one terminal's mouse-report state (xterm's CoreMouseService) */
 
-int db_abi_version(void);           /* bumped when a struct below changes shape: 1 */
+int db_abi_version(void);           /* bumped when a struct below changes shape: 2 (DBOptions unchanged; db_conn_layout / _leaving now return int) */
 const char* db_core_version(void);  /* core/deck/version.hpp kNativeDeckVersion */
 
 /* ------------------------------------------------------------------ frames out (core -> shell) */
@@ -179,10 +179,20 @@ void db_conn_detach(DBConn* conn, const char* id);       /* NULL = everything */
 void db_conn_input(DBConn* conn, const char* id, const char* bytes, size_t n);     /* a real keystroke (kind 'key') */
 /* The one synthesised thing a remote may send: exactly one SGR wheel report. 0 = refused (not that shape). */
 int db_conn_wheel(DBConn* conn, const char* id, const char* report, size_t n);
+/* The other one (R8 narrowed for a CLICK; windows/src/app.cpp sendClickReport): a REMOTE's left click = one SGR press and
+ * its release, as two `click` frames, at the cell under (x, y) - pixels from the grid's top-left corner, cell_w x cell_h
+ * pixels a cell. Send it on the RELEASE of a press that selected nothing (db_term_selection_end = DB_SEL_END_CLICK).
+ * 1 = sent. 0 = nothing was sent, as on Windows: a local connection; `deck_wants` 0 (the shell passes 1 only when the
+ * deck's meta for the tile says mouseOn && sgrMouse and the tile is awake); or `term` does not track the mouse in a mode
+ * that reports a release (1000 / 1002 / 1003) with SGR (1006) encoding. Shift is never sent; ctrl / alt ride along. */
+int db_conn_click(DBConn* conn, const char* id, const DBTerm* term, double x, double y, double cell_w, double cell_h, int ctrl, int alt, int deck_wants);
 void db_conn_resize(DBConn* conn, const char* id, int cols, int rows);
 void db_conn_shown(DBConn* conn, const char* const* ids, int count, int hidden);
-void db_conn_layout(DBConn* conn, const DBLayout* layout);
-void db_conn_leaving(DBConn* conn, const char* id, int on);
+/* A REMOTE keeps its layout and its walks to itself (decided 2026-11-18; windows/src/app.cpp App::send drops both, whoever
+ * asks): these two send nothing on a remote connection - 0 = not sent. 1 = sent (a local window). A Swift caller need
+ * not check isLocal first. */
+int db_conn_layout(DBConn* conn, const DBLayout* layout);
+int db_conn_leaving(DBConn* conn, const char* id, int on);
 /* R8: is `bytes` nothing but mouse / focus reports a terminal emulator makes by itself (never sent by a remote) */
 int db_frame_synthesised(const char* bytes, size_t n);
 
@@ -239,6 +249,61 @@ int db_term_cell_cluster(const DBTerm* term, int abs_line, int col, uint32_t* ou
  * line joined to the one above, '\n' between the rest. (x0,y0) <= (x1,y1), y in abs lines. */
 const char* db_term_text(DBTerm* term, int x0, int y0, int x1, int y1, size_t* n);
 void db_term_set_theme_color(DBTerm* term, int index, uint32_t rgb);   /* 0-255 palette, 256 fg, 257 bg, 258 cursor */
+
+/* ---- the text selection of a terminal view (core/vt/selection.hpp; windows/src/termview.hpp + app.cpp use it the same way)
+ * SELECTION LINES are the engine's: the normal buffer from its oldest scrollback line (== db_term_read_line's abs_line),
+ * the alt screen from the viewport's top row (abs_line = line + DBSelection.abs_base). `col` 0..cols, `line` clamped. The
+ * view's scroll position is the shell's; the selection is in buffer lines and does not care.
+ * The selection FOLLOWS its text by itself: db_term_feed moves it when a full-screen session redraws shifted rows, clears
+ * it when the text is gone, follows (or cuts) a drag on the alt screen while the application scrolls - then
+ * db_term_selection_take_changed says 1 and the pane repaints. Typical use:
+ *   press: db_term_selection_begin(term, col, line, 1 | 2 | 3 click count as DB_SEL_*, shift && !appTracksMouse)
+ *   move:  db_term_selection_drag(term, col, line, dragScrollSign)       release: db_term_selection_end(term) */
+#define DB_SEL_CHAR 1     /* one click: a new selection that the pointer then drags */
+#define DB_SEL_WORD 2     /* double click: the word (xterm's separators) */
+#define DB_SEL_LINE 3     /* triple click: the whole line, a wrapped line as one */
+#define DB_SEL_END_CLICK 0   /* nothing selected: it was a click */
+#define DB_SEL_END_DONE 1    /* a selection (copy it if copy-on-select) */
+#define DB_SEL_END_HELD 2    /* it reached past the screen: the kept rows are in db_term_selection_text */
+#define DB_SEL_END_CUT 3     /* cut at an application redraw: db_term_selection_text = what it was before; say it was cut */
+typedef struct DBSelection {
+  int active, empty;          /* a selection exists / it covers no cell */
+  int ax, ay, bx, by;         /* anchor and head, selection lines (the anchor may be after the head) */
+  int abs_base;               /* + a selection line = db_term_read_line's abs_line */
+  int spill;                  /* a drag on the alt screen: 0 the anchor is on screen, -1 it left through the top, +1 the bottom */
+  int dragging, kept, held;   /* the button is down / rows kept past the screen / text held after the release */
+} DBSelection;
+typedef struct DBSelRow { int abs_line, x0, x1; } DBSelRow;   /* one line's selected cells [x0, x1) */
+int db_term_selection_begin(DBTerm* term, int col, int line, int mode, int extend);   /* 1 = a drag is in progress, 0 = complete */
+int db_term_selection_drag(DBTerm* term, int col, int line, int scroll);              /* scroll: -1 past the top, +1 past the bottom, 0 */
+int db_term_selection_end(DBTerm* term);                                              /* DB_SEL_END_* */
+void db_term_selection_clear(DBTerm* term);
+/* The tidy copy, UTF-8, LF between rows ("" = nothing): xterm's text on the normal buffer; on the alt screen an
+ * application's padding and wrap marks are not text (tidyCopy); the kept rows of a drag that reached past the screen. */
+const char* db_term_selection_text(DBTerm* term, size_t* n);
+void db_term_selection_info(const DBTerm* term, DBSelection* out);
+/* The selected cells of the lines abs_from..abs_to inclusive, one run per line; the count (at most cap). For painting. */
+int db_term_selection_rows(const DBTerm* term, int abs_from, int abs_to, DBSelRow* out, int cap);
+int db_term_selection_take_changed(DBTerm* term);          /* 1 once after the selection changed by any means */
+
+/* ------------------------------------------------------------------ a lone Shift tap (core/input/shifttap.hpp)
+ * Settings > Layout: a lone tap of Shift as a key of its own (another zoom key). The shell feeds it what NSEvent reports:
+ * flagsChanged with Shift going down -> db_shifttap_down; Shift going up -> db_shifttap_up (1 = a tap: act now, after the
+ * quiet moment db_shifttap_settle_ms); any other key, a mouse button, the wheel, the keyboard gone elsewhere ->
+ * db_shifttap_cancel. Times are milliseconds from any one clock. `flags` = DB_SHIFTTAP_* OR-ed: what is true at that moment. */
+#define DB_SHIFTTAP_REPEAT 1    /* a key repeat of a Shift already down (down only) */
+#define DB_SHIFTTAP_MODS 2      /* Ctrl, Alt or Cmd is down */
+#define DB_SHIFTTAP_BOTH 4      /* the other Shift is down too */
+#define DB_SHIFTTAP_MOUSE 8     /* a mouse button is held */
+#define DB_SHIFTTAP_BLOCKED 16  /* the place does not allow it: a text box, a panel, a menu, composing, the setting off */
+typedef struct DBShiftTap DBShiftTap;
+DBShiftTap* db_shifttap_create(void);
+void db_shifttap_destroy(DBShiftTap* tap);
+void db_shifttap_down(DBShiftTap* tap, double now_ms, int flags);
+void db_shifttap_cancel(DBShiftTap* tap);
+int db_shifttap_up(DBShiftTap* tap, double now_ms, int flags, int limit_ms, double* held_ms);   /* limit_ms <= 0 = the default; 1 = a tap */
+int db_shifttap_limit_ms(void);     /* 300: down to up at most this long */
+int db_shifttap_settle_ms(void);    /* 30: act after this quiet moment; a key or button down in it drops the tap */
 
 /* ------------------------------------------------------------------ keys (ONE table for both native shells) */
 /* What windows/src/keys.hpp keyToBytes answers, keyed by a platform-neutral key instead of a VK_ code.

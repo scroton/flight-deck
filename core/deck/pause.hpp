@@ -22,6 +22,8 @@
 #include <vector>
 #include "../third_party/nlohmann/json.hpp"
 #include "edition.hpp"
+#include "gemini_prompts.hpp"
+#include "util.hpp"
 
 namespace deck { namespace core {
 
@@ -94,6 +96,41 @@ inline const char* resumePromptText(const std::string& kind = "deck") {
     "3. " DECK_RESUME_SLACK "\n"
     "4. " DECK_RESUME_RENAME;
 }
+// A Gemini (agy) tile gets the same prompts, with the words that are Claude Code's own changed (2026-12-08: Pause covers
+// Gemini tiles; lib/pause.js GEMINI_WORDS / forGemini, the "gemini" texts of the pause fixture)
+inline std::string pauseForGemini(std::string s) {
+  static const std::vector<std::pair<std::string, std::string>> words = {
+    { "in Claude Code or outside it", "in this session or outside it" },
+    { "another Claude account", "another Gemini account" },
+    { "(claude.ai connectors, MCP servers, cloud scheduled tasks, artifacts you publish to)", "(MCP servers, extensions)" },
+    { "(connectors, MCP servers, cloud scheduled tasks, artifacts)", "(MCP servers, extensions)" },
+    { "background shell tasks, watchers, Monitors, loops, scheduled wakeups", "background tasks, watchers, loops" },
+    { "(Claude, GitHub, Slack, any API)", "(Gemini, GitHub, Slack, any API)" },
+  };
+  for (const auto& kv : words)
+    for (size_t at = s.find(kv.first); at != std::string::npos; at = s.find(kv.first, at + kv.second.size())) s.replace(at, kv.first.size(), kv.second);
+  return s;
+}
+// Where a Gemini tile's pause file goes (2026-12-09; main.js agyPauseDir): NOT inside the deck's own folder - a Gemini
+// setup that denies agy every write under the deck's state (permissions.deny, which --add-dir does not lift) could
+// never write it - but beside it: <the folder that holds the deck's>/flight-deck-pause/<the deck's folder name>.
+// stateDir is <the deck's folder>/local; a folder too shallow for that keeps the deck's own pause folder.
+// A folder given with a slash at its end is the same folder (or the last part would be empty and the result INSIDE the
+// deck's own). A deck whose folder sits at a drive's or a share's root keeps the old place: beside it would be the root
+// itself, which every user of the PC shares.
+inline std::string agyPauseDirFor(const std::string& stateDirGiven) {
+  auto trim = [](std::string s) { while (s.size() > 1 && (s.back() == '\\' || s.back() == '/')) s.pop_back(); return s; };
+  const std::string stateDir = trim(stateDirGiven), root = trim(dirName(stateDir)), up = trim(dirName(root));
+  const std::string old = joinPath(stateDir, "pause"), name = baseName(root);
+  const bool unc = up.size() >= 2 && (up[0] == '\\' || up[0] == '/') && (up[1] == '\\' || up[1] == '/');
+  if (root.empty() || up.empty() || name.empty() || up.size() >= root.size()) return old;
+  if (up.back() == ':' || up.size() <= 1 || (unc && up.find_first_of("\\/", 2) == std::string::npos)) return old;   // a drive root, the file system's root, a share's host
+  return joinPath(joinPath(up, "flight-deck-pause"), name);
+}
+// Gemini's OWN texts (2026-12-09; gemini_prompts.hpp, generated from renderer/js/34-geminiprompts.js) when the
+// deck has them; the swapped wording when it does not (the public edition, an unknown reason). lib/pause.js geminiPause.
+inline std::string pauseGeminiText(const std::string& kind) { const char* own = edition::kPublic ? "" : geminiprompts::pause(pauseCleanKind(kind)); return *own ? std::string(own) : pauseForGemini(pausePromptText(kind)); }
+inline std::string resumeGeminiText(const std::string& kind) { const char* own = edition::kPublic ? "" : geminiprompts::resume(pauseCleanKind(kind)); return *own ? std::string(own) : pauseForGemini(resumePromptText(kind)); }
 inline std::string pauseFill(std::string text, const std::string& pauseFile, const std::string& restartedAt) {
   for (const auto& kv : std::vector<std::pair<std::string, std::string>>{ { "{pauseFile}", pauseFile }, { "{restartedAt}", restartedAt } }) {
     if (kv.first == "{restartedAt}" && restartedAt.empty()) continue;
@@ -137,8 +174,9 @@ inline bool pauseResumedLine(const std::string& t) {
 
 struct Pauses {
   // hasPrompt / promptKind / promptAt: the newest prompt a person sent it (TailFacts lastPromptKind / lastPromptAt); sid: its session id now
+  // hold: not quiet yet, whatever its answer says - a Gemini tile mid-turn or with a background task still open (2026-12-08)
   struct View { std::string id; bool running = false, ready = false; std::string status; double statusAt = 0; bool hasText = false; std::string lastText; double lastAssistantAt = 0;
-    bool hasPrompt = false; std::string promptKind; double promptAt = 0; std::string sid; };
+    bool hasPrompt = false; std::string promptKind; double promptAt = 0; std::string sid; bool hold = false; };
   // file: the pause file the PAUSE prompt named - Resume names the same one, even after a /clear moved the tile to a
   // new session id (tilefollow.hpp); empty: none recorded (a pause saved before this field), the caller names <sid>.md
   // by: "prompt" for a pause read off the transcript (its sid: the session id it was seen in), "resume" for a Resume
@@ -231,7 +269,7 @@ struct Pauses {
       const View* v = nullptr; for (const View& x : views) if (x.id == it->first) { v = &x; break; }
       if (!v) { it = m.erase(it); changed = true; continue; }
       Rec& r = it->second;
-      if (r.state == "pausing" && v->hasText && pausePausedLine(v->lastText)
+      if (r.state == "pausing" && !v->hold && v->hasText && pausePausedLine(v->lastText)
           && (r.by == "prompt" ? v->lastAssistantAt > r.at && (!r.hasBefore || v->lastText != r.textBefore || turnEndedAfter(*v, r.at)) : (differs(*v, r) || turnEndedAfter(*v, r.at)))) { r.state = "paused"; changed = true; }
       if (r.want && (r.state == "pausing" || r.state == "paused")) {
         if (v->running && v->ready && (!settled || settled(it->first))) {

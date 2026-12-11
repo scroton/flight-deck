@@ -19,30 +19,44 @@ using EnvList = std::vector<std::pair<std::string, std::string>>;   // NAME, val
 
 // ---- environment
 // main.js baseEnv(): the parent's environment without any Claude session's markers (CLAUDECODE…, CLAUDE_…,
-// AI_AGENT) and without NO_COLOR, plus CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1, TERM_PROGRAM=claude-deck,
+// AI_AGENT) and without NO_COLOR, plus CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1,
+// CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 (a moved session continues in place, no fork), TERM_PROGRAM=claude-deck,
 // COLORTERM=truecolor.
 EnvList baseEnv(const EnvList& parent);
 
 // ---- accounts
+// EVERY account is a row of the keyword file, and none is there without a line (2026-12-08: no main account). The
+// account in Claude Code's STANDARD folder (~/.claude) is a row like the others, its line written with no
+// CLAUDE_CONFIG_DIR (`alias claude='claude'`). `standard` is a launch fact and nothing else: Claude Code keeps its state
+// file in the home folder when the variable is unset and in <dir>/.claude.json when it is set, so that row starts with it
+// unset. It is not first, not hidden when others exist, and nothing falls back to it.
 struct Account {
-  std::string id;                         // the shortest alias (or "claude" for the default)
+  std::string id;                         // the shortest keyword
   std::vector<std::string> aliases;
-  std::string dir;                        // its CLAUDE_CONFIG_DIR
-  bool isDefault = false;
+  std::string dir;                        // the folder Claude Code keeps it in
+  bool standard = false;                  // that folder is Claude Code's own (~/.claude): started with no CLAUDE_CONFIG_DIR
   // filled by refreshAccounts (file reads; LocalDeck does them)
   json email;                             // null until logged in
   double contextWindow = 200000;
   std::string key, label;
   json abbr;
 };
-// lib/accounts.js loadAccounts over the alias file's text (missing file = ""), then main.js's ruling of
-// 2026-09-02: the default ~/.claude account is offered only when it is the only one. `win`: the platform's
-// path.normalize / path.join is path.win32's (else path.posix's: a Mac's account dirs keep their '/').
+// lib/accounts.js parseAccounts over the alias file's text (missing file = ""): the accounts its lines name, in the
+// order their folders first appear; none when it names none. `win`: the platform's path.normalize / path.join is
+// path.win32's (else path.posix's: a Mac's account dirs keep their '/').
 std::vector<Account> parseAccounts(const std::string& aliasFileText, const std::string& home, bool win = true);
+std::string standardDirOf(const std::string& home, bool win);            // <home>/.claude, normalized
+// lib/accounts.js HEADER / lineOf / keywordOk / seedLine: the keyword file's header (its lines end "\n"), one keyword's
+// line (rel: the folder as the file writes it), which keywords it may carry (`claude` only for the standard folder), and
+// the line a deck's first start writes into a file that names no account at all
+std::string aliasHeader(const std::string& product);
+std::string aliasLine(const std::string& keyword, const std::string& rel, bool standard);
+bool aliasKeywordOk(const std::string& keyword, bool standard);
+std::string aliasSeedLine();
 const Account* accountById(const std::vector<Account>& accounts, const std::string& idOrAlias);
-json publicAccounts(const std::vector<Account>& accounts);   // [{ id, label, abbr, email, key, isDefault }]
-json accountRows(const std::vector<Account>& accounts);      // [{ id, keywords, dir, email, label, isDefault }]
-// main.js envFor(acct): baseEnv, with CLAUDE_CONFIG_DIR set to the account's dir (removed for the default)
+json publicAccounts(const std::vector<Account>& accounts);   // [{ id, label, abbr, email, key, standard }]
+json accountRows(const std::vector<Account>& accounts);      // [{ id, keywords, dir, email, label, standard }]
+// main.js envFor(acct): baseEnv, with CLAUDE_CONFIG_DIR set to the account's dir (left unset for the standard folder)
 EnvList envFor(const EnvList& parent, const Account& acct);
 // path.normalize for a Windows path (separators, '.', '..')
 std::string normalizeWinPath(const std::string& p);

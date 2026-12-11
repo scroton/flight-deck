@@ -16,7 +16,6 @@ void testProviders(const std::string& fixtures) {
   if (!want("providers")) return;
   const json f = loadFixture(fixtures, "providers");
   check("providers: the registry is the JavaScript's, field for field", providers::registry() == f["registry"], providers::registry().dump().substr(0, 300));
-  check("providers: the built-in account's id", json(providers::kDefaultAccount) == f["defaultAccount"]);
   int i = 0;
   for (const json& c : f["byId"]) { const json got = providers::byId(c["id"]); check("providers byId #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 120)); }
   i = 0;
@@ -39,9 +38,18 @@ void testProviders(const std::string& fixtures) {
   i = 0;
   for (const json& c : f["view"]) { const json got = providers::view(c["offered"]); check("providers view #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 200)); }
   i = 0;
-  for (const json& c : f["allAccounts"]) { const json got = providers::allAccounts(c["claude"], c["offered"].get<bool>(), c["accounts"]); check("providers allAccounts #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["allAccounts"]) { const json got = providers::allAccounts(c["claude"], c["offered"].get<bool>(), c["accounts"], c["order"]); check("providers allAccounts #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
-  for (const json& c : f["accountRows"]) { const json got = providers::accountRows(c["claudeRows"], c["aliases"], c["gemini"]); check("providers accountRows #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["accountRows"]) { const json got = providers::accountRows(c["claudeRows"], c["aliases"], c["gemini"], c["order"]); check("providers accountRows #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
-  for (const json& c : f["splitRows"]) { const json got = providers::splitRows(c["rows"]); check("providers splitRows #" + std::to_string(i++), got == c["out"], c["rows"].dump().substr(0, 200) + " -> " + got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["splitRows"]) { const json got = providers::splitRows(c["rows"], c["hasGemini"].get<bool>()); check("providers splitRows #" + std::to_string(i++), got == c["out"], c["rows"].dump().substr(0, 200) + " -> " + got.dump() + "  want " + c["out"].dump()); }
+  // the user's order of the rows (2026-12-08: nothing is first by rule)
+  i = 0;
+  for (const json& c : f["ordered"]) { const json got = providers::ordered(c["rows"], c["order"]); check("providers ordered #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  i = 0;
+  const json ids = f["orderIds"];
+  for (const json& c : f["orderFrom"]) {
+    const json got = providers::orderFrom(c["list"], [&](const std::string& k) { return ids.contains(k) ? ids[k].get<std::string>() : std::string(); });
+    check("providers orderFrom #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump());
+  }
 }

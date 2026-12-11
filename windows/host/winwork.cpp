@@ -25,6 +25,9 @@ struct WinWorker::Impl {
   std::mutex m;
   std::condition_variable cv;
   std::deque<Job> queue;
+  std::deque<Job> quick;                          // runQuick's: one thread takes these and nothing else
+  std::condition_variable cvQuick;
+  std::thread quickThread;
   std::vector<std::thread> threads;
   std::atomic<bool> stop{ false };
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);   // read on the deck's thread only (inside `post`)
@@ -45,6 +48,22 @@ struct WinWorker::Impl {
       post([a, done] { if (*a) done(); });
     }
   }
+  // the quick jobs' thread: normal priority (a few small files; what it reads is what the window shows)
+  void loopQuick() {
+    for (;;) {
+      Job j;
+      {
+        std::unique_lock<std::mutex> g(m);
+        cvQuick.wait(g, [this] { return stop.load() || !quick.empty(); });
+        if (stop.load()) return;
+        j = std::move(quick.front()); quick.pop_front();
+      }
+      try { j.job(stop); } catch (...) { }
+      if (stop.load()) return;
+      std::shared_ptr<bool> a = alive; std::function<void()> done = std::move(j.done);
+      post([a, done] { if (*a) done(); });
+    }
+  }
 };
 
 WinWorker::WinWorker(Post post, int threads) : d(new Impl) {
@@ -52,16 +71,18 @@ WinWorker::WinWorker(Post post, int threads) : d(new Impl) {
   threads = threads <= 0 ? 2 : std::min(threads, 8);
   Impl* impl = d.get();
   for (int i = 0; i < threads; i++) d->threads.emplace_back([impl] { impl->loop(); });
+  d->quickThread = std::thread([impl] { impl->loopQuick(); });
 }
 WinWorker::~WinWorker() {
   {
     std::lock_guard<std::mutex> g(d->m);
     d->stop.store(true);
-    d->queue.clear();
+    d->queue.clear(); d->quick.clear();
   }
   *d->alive = false;                                             // (the deck's thread: the same one `post` runs its tasks on)
-  d->cv.notify_all();
+  d->cv.notify_all(); d->cvQuick.notify_all();
   for (std::thread& t : d->threads) if (t.joinable()) t.join();
+  if (d->quickThread.joinable()) d->quickThread.join();
 }
 std::unique_ptr<WinWorker> WinWorker::forDeck(Post post) {
   char off[8] = {}; const DWORD n = GetEnvironmentVariableA("CLAUDE_DECK_TAIL_INLINE", off, sizeof off);
@@ -76,6 +97,15 @@ void WinWorker::run(std::function<void(const std::atomic<bool>& stop)> job, std:
     d->queue.push_back({ std::move(job), std::move(done) });
   }
   d->cv.notify_one();
+}
+bool WinWorker::runQuick(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) {
+  {
+    std::lock_guard<std::mutex> g(d->m);
+    if (d->stop.load()) return true;                               // going down: taken, never answered (as run)
+    d->quick.push_back({ std::move(job), std::move(done) });
+  }
+  d->cvQuick.notify_one();
+  return true;
 }
 
 }}  // namespace deck::host

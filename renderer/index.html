@@ -31,7 +31,7 @@
           <div class="rs-title"></div>
           <div class="rs-code" hidden></div>
           <div class="rs-list"></div>
-          <div class="rs-actions"><span class="rs-note hint"></span><button data-act="update" title="git pull --ff-only origin main in the deck's folder, then restart when every session is quiet">Update</button><button data-act="arm">Restart when quiet</button><button data-act="later">Later</button><button data-act="now">Now</button><button data-act="cancel">Cancel</button></div>
+          <div class="rs-actions"><span class="rs-note hint"></span><button data-act="update" title="git pull --ff-only origin main in the deck's folder, then restart when every session is quiet">Update</button><button data-act="arm">Restart when quiet</button><button data-act="later">Later</button><button data-act="pause" title="Open &quot;Send to several sessions&quot; on Pause until restart, with these sessions ticked" hidden>Pause these…</button><button data-act="now">Now</button><button data-act="cancel">Cancel</button></div>
         </div>
         <div id="sb-tools">
           <button id="collapse" class="collapse-btn" title="Hide sidebar">
@@ -107,6 +107,14 @@
           <p class="hint">One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: the first row is the agy the deck found; add a row for another Google account's own agy install (its agy if it has its own, and its home folder). Every account gets its own new-session square. Sign in from the row's button; a Claude account's email appears after.</p>
           <div id="alias-rows"></div>
           <button id="acct-add" class="small-btn">+ add account</button>
+          <div id="rules-section" hidden>
+            <h4>What each account sees</h4>
+            <p class="hint">Everything is shared unless a rule hides it. A rule hides a thing FROM the accounts it names, or keeps it TO them (every other account loses it); a hide always wins. Who: <b>provider gemini</b>, <b>label test</b>, <b>account vv</b>, or <b>all</b>; several with commas. Labels are your own words for an account; its provider is always one of them.</p>
+            <div id="rule-accts"></div>
+            <div id="rule-rows"></div>
+            <button id="rule-add" class="small-btn">+ add rule</button>
+            <p class="hint">variable: left out of what a session of that account starts with (a name, or a pattern with *; never a value). folder: not handed to it by the deck. feature: that account's sessions are left out of it. Never hidden, whatever a pattern says: the variables that tell a session its account and its home folder, and the ones the deck sets itself. "why" shows the rules as saved.</p>
+          </div>
           <h3>Tiles</h3>
           <div class="field"><span>Effort level shown as</span>
             <select id="set-effort"><option value="tag">tag</option><option value="color">color (left border; whole border when selected)</option><option value="none">nothing</option></select>
@@ -138,6 +146,8 @@
           <p class="hint">On: moving a session to another window removes it from the one it was in (growing into a neighbouring region never removes). Off: it can be on screen in several windows; the focused window drives its size.</p>
           <label class="field check"><span>Esc during an F11 / F12 walk returns to where you started</span><input id="set-step-esc" type="checkbox"></label>
           <p class="hint">Stepping with F11 / F12 (or Up / Down) is a preview until you click or type; the first Esc undoes the walk and reaches no session.</p>
+          <label class="field check"><span>A tap of Shift alone zooms, as the zoom key does</span><input id="set-shift-zoom" type="checkbox"></label>
+          <p class="hint">Press and let go of Shift by itself, within a third of a second. It does nothing while you type capitals, hold Shift with another key or the mouse, or are in a text box. It can still act on a Shift you press and release for nothing, and when another program takes a Shift shortcut for itself.</p>
           <h3>Asks</h3>
           <p class="hint">Claude sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.</p>
           <div class="subhead">How sessions in the deck ask you</div>
@@ -247,6 +257,7 @@
   <script src="../lib/trustprompt.js"></script>
   <script src="js/25-layout.js"></script>
   <script src="js/30-tiles.js"></script>
+  <script src="js/34-geminiprompts.js"></script>
   <script src="js/35-groups.js"></script>
   <script src="js/40-new-tile.js"></script>
   <script src="js/45-elsewhere.js"></script>
@@ -260,6 +271,7 @@
   <script src="js/70-meta.js"></script>
   <script src="js/80-sidebar.js"></script>
   <script src="js/82-restart.js"></script>
+  <script src="js/84-shifttap.js"></script>
   <script src="js/85-focus.js"></script>
   <script src="js/88-palette.js"></script>
   <script src="js/90-boot.js"></script>

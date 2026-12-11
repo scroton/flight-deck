@@ -63,13 +63,20 @@ struct MemFiles : Files {
   std::set<std::string> dirs;
   Clock* clock = nullptr;
   int atomicWrites = 0;
+  // Which file calls the DECK'S OWN THREAD makes (a scenario that has the fake quick worker): while `watch` is on,
+  // every call made outside a worker's job is noted as "<what> <path>" (fake::Worker turns `beside` on around a job).
+  bool watch = false, beside = false;
+  std::vector<std::string> own;
+  void note(const char* what, const std::string& path) { if (watch && !beside) own.push_back(std::string(what) + " " + norm(path)); }
+  size_t ownIn(const std::string& under) const { size_t n = 0; for (const std::string& c : own) if (c.find(norm(under)) != std::string::npos) n++; return n; }
   void put(const std::string& path, const std::string& data, double mtime = -1) { files[norm(path)] = { data, mtime >= 0 ? mtime : (clock ? clock->t : 0) }; }
   bool has(const std::string& path) const { return files.count(norm(path)) > 0; }
   std::string get(const std::string& path) const { auto it = files.find(norm(path)); return it == files.end() ? std::string() : it->second.data; }
   json getJson(const std::string& path) const { return json::parse(get(path), nullptr, false); }
 
-  bool read(const std::string& path, std::string& out) override { auto it = files.find(norm(path)); if (it == files.end()) { out.clear(); return false; } out = it->second.data; return true; }
+  bool read(const std::string& path, std::string& out) override { note("read", path); auto it = files.find(norm(path)); if (it == files.end()) { out.clear(); return false; } out = it->second.data; return true; }
   bool readFrom(const std::string& path, uint64_t offset, std::string& out, uint64_t* sizeNow) override {
+    note("read", path);
     auto it = files.find(norm(path)); out.clear();
     if (it == files.end()) return false;
     if (sizeNow) *sizeNow = it->second.data.size();
@@ -77,6 +84,7 @@ struct MemFiles : Files {
     return true;
   }
   FileStat stat(const std::string& pathIn) override {
+    note("stat", pathIn);
     FileStat st; const std::string path = norm(pathIn);
     auto it = files.find(path);
     if (it != files.end()) { st.exists = true; st.size = it->second.data.size(); st.mtimeMs = it->second.mtime; st.birthMs = it->second.birth; return st; }
@@ -87,6 +95,7 @@ struct MemFiles : Files {
     return st;
   }
   std::vector<std::string> list(const std::string& dirIn) override {
+    note("list", dirIn);
     std::set<std::string> names; const std::string prefix = norm(dirIn) == "/" ? std::string("/") : norm(dirIn) + sep();
     for (auto it = files.lower_bound(prefix); it != files.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
       const std::string rest = it->first.substr(prefix.size());
@@ -98,7 +107,7 @@ struct MemFiles : Files {
   bool makeDirs(const std::string& path) override { dirs.insert(norm(path)); return true; }
   bool remove(const std::string& path) override { return files.erase(norm(path)) > 0; }
   bool copy(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; put(to, it->second.data); return true; }
-  bool writeAtomic(const std::string& path, const std::string& text) override { atomicWrites++; put(path, text); return true; }
+  bool writeAtomic(const std::string& path, const std::string& text) override { note("write", path); atomicWrites++; put(path, text); return true; }
   bool write(const std::string& path, const std::string& bytes) override { put(path, bytes); return true; }
   bool rename(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; Entry e = it->second; files.erase(it); files[norm(to)] = e; return true; }
 };
@@ -278,6 +287,12 @@ struct Worker : deck::core::Worker {
   size_t waiting() const { size_t n = 0; for (const Call& c : calls) if (!c.ran) n++; return n; }
   void finish(size_t i) { calls[i].ran = true; auto j = calls[i].job; auto d = calls[i].done; j(stop); d(); }
   void finishAll() { for (size_t i = 0; i < calls.size(); i++) if (!calls[i].ran) finish(i); }
+  // runQuick: off unless a scenario asks (every other scenario reads the status files in place, as before)
+  bool quickOn = false; std::vector<Call> quick;
+  bool runQuick(std::function<void(const std::atomic<bool>&)> job, std::function<void()> done) override { if (!quickOn) return false; quick.push_back({ std::move(job), std::move(done), false }); return true; }
+  size_t quickWaiting() const { size_t n = 0; for (const Call& c : quick) if (!c.ran) n++; return n; }
+  bool* beside = nullptr;                  // fake::MemFiles::beside, when a scenario watches the deck's own file calls
+  void finishQuick() { for (size_t i = 0; i < quick.size(); i++) if (!quick[i].ran) { quick[i].ran = true; auto j = quick[i].job; auto d = quick[i].done; if (beside) *beside = true; j(stop); if (beside) *beside = false; d(); } }
 };
 struct Creds : Credentials {
   std::map<std::string, json> oauth; std::map<std::string, std::string> stamps;

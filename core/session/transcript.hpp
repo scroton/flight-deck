@@ -31,7 +31,7 @@ struct BackgroundWork {
 
 // What collectMeta reads off a tile's tail, as plain values (null = std::nullopt, as the JS fields are null).
 struct TailFacts {
-  std::optional<std::string> title;       // customTitle || aiTitle || null
+  std::optional<std::string> title;       // customTitle || aiTitle || null (a branch named by Claude Code: see setBranchBase)
   std::optional<std::string> lastText, lastRole, lastAt, lastAssistantAt, lastModel, lastEffort;
   std::optional<std::string> recap;       // Claude Code's newest recap (system away_summary), cleared by a newer answer
   std::optional<double> lastContextTokens;
@@ -55,6 +55,15 @@ class TranscriptTail {
 
   const TailFacts& facts() const { return f_; }
   std::optional<std::string> aiTitle, customTitle;
+  // A BRANCH CLAUDE CODE NAMED BY ITSELF (seen 2026-12-07). Its account-switch dialog carries a session on as a branch:
+  // a new session id whose copied records say `forkedFrom`, with a custom-title made of the first prompt it finds plus
+  // " (Branch)" (the parent's ai-title is not carried over). A tile that follows its session there would be renamed to
+  // a prompt. forkedFrom = the parent's id (the first record that names one); namedAsBranch() = this session is a fork
+  // and its custom-title still ends " (Branch)" (a /rename in it ends that); setBranchBase(name) = the name the tile
+  // keeps while namedAsBranch(), which facts().title then is ("" = none: the title is as written).
+  std::optional<std::string> forkedFrom;
+  bool namedAsBranch() const;
+  void setBranchBase(const std::string& base);
   // Background work started at or after `since` (ms) that has not ended by `now`.
   std::vector<BackgroundWork> background(double since, double now) const;
 
@@ -70,8 +79,10 @@ class TranscriptTail {
   void noteBackground(const nlohmann::json& rec, double now);
   void endNotified(const std::string& s);
   void setUltracode(bool on, const nlohmann::json& rec);
+  void retitle();
 
   TailFacts f_;
+  std::string branchBase_;
   Utf8Decoder decoder_;
   std::string rest_;
   OrderedMap<Bg> bg_;                                      // task id -> work still running

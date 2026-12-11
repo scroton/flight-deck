@@ -22,6 +22,8 @@
 #include "core/input/keys.hpp"     // quotePath: a dropped file's path as typed
 #include "core/model/layout.hpp"
 #include "core/proto/frames.hpp"
+#include "core/vt/selection.hpp"   // SelectionFollow, DragSpill, copyText32At: the shells' one selection engine
+#include "core/input/shifttap.hpp"
 #include "core/vt/terminal.hpp"
 #include "windows/src/mouse.hpp"        // pure (no windows.h): xterm's mouse service, shared with the Windows shell
 
@@ -50,6 +52,12 @@ inline json parseOr(const char* text, json fallback) {
 inline void setErr(char* err, size_t cap, const std::string& what) { if (err && cap) std::snprintf(err, cap, "%s", what.c_str()); }
 const json& field(const json& o, const char* k) { static const json none; if (!o.is_object()) return none; auto it = o.find(k); return it == o.end() ? none : *it; }
 const std::string& strField(const json& o, const char* k) { static const std::string e; const json& v = field(o, k); return v.is_string() ? v.get_ref<const std::string&>() : e; }
+void appendUtf8(std::string& s, char32_t c) {
+  if (c < 0x80) s.push_back((char)c);
+  else if (c < 0x800) { s.push_back((char)(0xC0 | (c >> 6))); s.push_back((char)(0x80 | (c & 0x3F))); }
+  else if (c < 0x10000) { s.push_back((char)(0xE0 | (c >> 12))); s.push_back((char)(0x80 | ((c >> 6) & 0x3F))); s.push_back((char)(0x80 | (c & 0x3F))); }
+  else { s.push_back((char)(0xF0 | (c >> 18))); s.push_back((char)(0x80 | ((c >> 12) & 0x3F))); s.push_back((char)(0x80 | ((c >> 6) & 0x3F))); s.push_back((char)(0x80 | (c & 0x3F))); }
+}
 }  // namespace
 
 // the header's literals are the core's own values (a change there must fail HERE, not on a Mac)
@@ -69,6 +77,28 @@ struct DBConn {
   std::deque<json> out;                   // local: frames waiting for the outermost call to return
   bool closed = false;
   void (*sendText)(void*, const char*, size_t) = nullptr; void* sendCtx = nullptr;   // remote
+};
+
+// One terminal screen, and the text selection of its view (windows/src/termview.hpp Selection + the members around it:
+// selFollow, drag, heldText, heldSel, cutText). The rules are core/vt/selection.hpp's; this is the state they need.
+struct DBTerm {
+  struct Sel {
+    bool active = false; int ax = 0, ay = 0, bx = 0, by = 0;    // anchor and head: columns, and SELECTION lines (vt::selectionLines)
+    void ordered(int& x0, int& y0, int& x1, int& y1) const { if (ay < by || (ay == by && ax <= bx)) { x0 = ax; y0 = ay; x1 = bx; y1 = by; } else { x0 = bx; y0 = by; x1 = ax; y1 = ay; } }
+    bool empty() const { return !active || (ax == bx && ay == by); }
+    bool same(const Sel& o) const { return ax == o.ax && ay == o.ay && bx == o.bx && by == o.by; }
+  };
+  vt::Terminal t; std::string scratch;
+  Sel sel, heldSel;
+  vt::SelectionFollow follow;     // the covered rows' text when the selection was made
+  vt::DragSpill drag;             // a drag on the alternate screen while the application scrolls by redrawing
+  std::string heldText;           // a selection that reached past the screen, after the release: its text
+  std::string cutText;            // a drag that was CUT: the selection as it stood before the redraw
+  bool selecting = false;         // the button is down on a plain selection
+  bool cutEnded = false;          // the last drag ended cut: selection_text answers cutText
+  bool dirty = false;             // the selection (or its place) changed since the last db_term_selection_take_changed
+  DBTerm(int c, int r, int sb) : t(c, r, sb) {}
+  bool holds() const { return !heldText.empty() && sel.active && sel.same(heldSel); }
 };
 
 namespace {
@@ -202,7 +232,7 @@ void DBDeck::drain() {
 }
 
 // ---------------------------------------------------------------------------------------------- misc
-int db_abi_version(void) { return 1; }
+int db_abi_version(void) { return 2; }
 const char* db_core_version(void) { return core::kNativeDeckVersion; }
 void db_host_set_wake(DBHost* host, void (*wake)(void*), void* ctx) { if (host) host->inbox->setWake(wake, ctx); }
 void db_host_destroy(DBHost* host) { delete host; }
@@ -269,6 +299,7 @@ DBDeck* db_deck_create(const DBOptions* options, DBHost* host, const DBShellCall
 
     core::Seams sm;
     sm.clock = host->clock; sm.files = host->files; sm.ptys = host->ptys; sm.procs = host->procs; sm.random = host->random; sm.env = host->env;
+    sm.log = host->log; sm.runner = host->runner;      // optional: the deck's event log, the Gemini quota poll's hidden process
     if (shell) { sm.notifier = &d->notifier; sm.lifecycle = &d->lifecycle; }
     if (host->listener && host->net) {
       d->server.reset(new core::Server(so, *host->files, *host->clock, *host->listener, *host->net));
@@ -451,23 +482,98 @@ int db_conn_wheel(DBConn* c, const char* id, const char* report, size_t n) {
   if (f.is_null()) return 0;
   sendFrame(c, f); return 1;
 }
+// windows/src/app.cpp sendClickReport + remoteClickWanted (remoteWheelWanted && mouse::wantsUp): a REMOTE's LEFT click is one
+// SGR press and its release at the cell under (x, y) - points inside the grid, in pixels from its top-left corner - sent
+// as two `click` frames. Nothing is sent (0) unless: the connection is remote; `deck_wants` (the shell's: the deck's meta
+// for the tile says mouseOn && sgrMouse and the tile is awake); the terminal tracks the mouse in a mode that reports a
+// release (1000 / 1002 / 1003) and in SGR (1006). Every report is re-checked with proto::click before anything leaves.
+// Shift is never sent (Shift+click extends the selection); only Ctrl and Alt ride along.
+int db_conn_click(DBConn* c, const char* id, const DBTerm* term, double x, double y, double cell_w, double cell_h, int ctrl, int alt, int deck_wants) {
+  if (!c || c->closed || c->deck || !c->sendText || !term || !deck_wants) return 0;
+  const vt::Terminal& v = term->t;
+  const int mode = v.mouseMode();
+  if (!(deck::mouse::wantsWheel(mode) && v.mouseEncoding() == 1006 && deck::mouse::wantsUp(mode))) return 0;
+  std::string both[2];
+  for (int k = 0; k < 2; k++) {
+    deck::mouse::Event e; deck::mouse::reportCoords((float)x, (float)y, (float)cell_w, (float)cell_h, v.cols(), v.rows(), e);
+    e.button = deck::mouse::LEFT; e.action = k == 0 ? deck::mouse::DOWN : deck::mouse::UP; e.ctrl = ctrl != 0; e.alt = alt != 0; e.shift = false;
+    deck::mouse::Encoder enc;
+    if (!enc.trigger(e, mode, 1006, v.cols(), v.rows(), both[k])) return 0;
+    int code = 0, col = 0, row = 0; char fin = 0, extra = 0;
+    if (std::sscanf(both[k].c_str(), "\x1b[<%d;%d;%d%c%c", &code, &col, &row, &fin, &extra) != 4 || fin != (k == 0 ? 'M' : 'm') || (code & ~(8 | 16)) != 0
+        || col < 1 || col > v.cols() || row < 1 || row > v.rows()) return 0;
+    if (proto::click(S(id), both[k]).is_null()) return 0;
+  }
+  for (int k = 0; k < 2; k++) sendFrame(c, proto::click(S(id), both[k]));
+  return 1;
+}
 void db_conn_resize(DBConn* c, const char* id, int cols, int rows) { sendFrame(c, proto::resize(S(id), cols, rows)); }
 void db_conn_shown(DBConn* c, const char* const* ids, int count, int hidden) {
   std::vector<std::string> v;
   for (int i = 0; ids && i < count; i++) v.push_back(S(ids[i]));
   sendFrame(c, proto::shown(v, hidden != 0));
 }
-void db_conn_leaving(DBConn* c, const char* id, int on) { sendFrame(c, proto::leaving(S(id), on != 0)); }
+// A REMOTE keeps its layout and its walks to itself (windows/src/app.cpp App::send drops `layout` and `leaving` for a
+// remote, whoever asks: the deck's takeLayout would take the session out of the pane it has in the office window).
+// So the bridge drops them too: 0 = not sent (a remote, or nothing to send), 1 = sent.
+int db_conn_leaving(DBConn* c, const char* id, int on) {
+  if (!c || c->closed || !c->deck) return 0;
+  sendFrame(c, proto::leaving(S(id), on != 0)); return 1;
+}
 int db_frame_synthesised(const char* bytes, size_t n) { return bytes && proto::synthesised(std::string(bytes, n)) ? 1 : 0; }
 
 // ---------------------------------------------------------------------------------------------- terminals
-struct DBTerm { vt::Terminal t; std::string scratch; DBTerm(int c, int r, int sb) : t(c, r, sb) {} };
 
 DBTerm* db_term_create(int cols, int rows, int scrollback) { try { return new DBTerm(cols, rows, scrollback); } catch (...) { return nullptr; } }
 void db_term_destroy(DBTerm* t) { delete t; }
-void db_term_feed(DBTerm* t, const char* bytes, size_t n) { if (t && bytes && n) { try { t->t.feed(bytes, n); } catch (...) {} } }
-void db_term_resize(DBTerm* t, int cols, int rows) { if (t) { try { t->t.resize(cols, rows); } catch (...) {} } }
-void db_term_reset(DBTerm* t) { if (t) { try { t->t.reset(); } catch (...) {} } }
+namespace {
+inline int absBase(const vt::Terminal& v) { return v.altScreen() ? v.scrollbackSize() : 0; }       // selection line -> db_term_read_line's abs_line
+std::string utf8Of(const std::u32string& u) { std::string s; for (char32_t c : u) appendUtf8(s, c); return s; }
+void selReset(DBTerm* d) { d->sel = DBTerm::Sel(); d->heldSel = DBTerm::Sel(); d->follow.clear(); d->drag.clear(); d->heldText.clear(); d->cutText.clear(); d->selecting = d->cutEnded = false; d->dirty = true; }
+// termview.hpp selectionText: held text, else a spilled drag, else the tidy copy of the covered cells (LF between rows)
+std::string selectionTextOf(const DBTerm& d) {
+  if (d.cutEnded) return d.cutText;
+  if (d.holds()) return d.heldText;
+  if (d.drag.active() && d.drag.where() != 0) return utf8Of(d.drag.spilledText(d.t, d.sel.bx, d.sel.by, U"\n"));
+  if (d.sel.empty()) return std::string();
+  int x0, y0, x1, y1; d.sel.ordered(x0, y0, x1, y1);
+  return utf8Of(vt::copyText32At(d.t, x0, y0, x1, y1, U"\n"));
+}
+// windows/src/app.cpp feedPane, after the bytes are in: a drag on the alt screen is followed (or cut); else a selection follows its text
+void selAfterFeed(DBTerm* d, bool dragging, const std::string& before) {
+  if (dragging) {
+    const vt::DragSpill::Result r = d->drag.afterFeed(d->t);
+    if (r == vt::DragSpill::Moved) {                                     // termview.hpp dragAnchorToSel
+      if (d->drag.where() == 0) { d->sel.ax = d->drag.anchorCol(); d->sel.ay = d->drag.anchorLine(); }
+      else if (d->drag.where() < 0) { d->sel.ax = 0; d->sel.ay = d->drag.anchorLine(); }
+      else { d->sel.ax = d->t.cols(); d->sel.ay = d->drag.anchorLine(); }
+      d->dirty = true;
+    } else if (r == vt::DragSpill::Cut) { d->cutText = before; d->sel = DBTerm::Sel(); d->dirty = true; }   // no highlight over text that was not selected
+  } else if (d->sel.active && !d->selecting && !d->sel.empty() && d->follow.active()) {           // termview.hpp followSelection
+    int shift = 0;
+    const vt::SelectionFollow::Result r = d->follow.follow(d->t, shift);
+    if (r == vt::SelectionFollow::Moved) { const bool held = d->holds(); d->sel.ay += shift; d->sel.by += shift; if (held) d->heldSel = d->sel; d->dirty = true; }
+    else if (r == vt::SelectionFollow::Gone) { d->sel = DBTerm::Sel(); d->heldText.clear(); d->dirty = true; }
+  }
+}
+}  // namespace
+void db_term_feed(DBTerm* t, const char* bytes, size_t n) {
+  if (!t || !bytes || !n) return;
+  try {
+    const bool dragging = t->selecting && t->drag.active();
+    const std::string before = dragging ? selectionTextOf(*t) : std::string();   // the selection as it stood before this output: what a cut copies
+    t->t.feed(bytes, n);
+    selAfterFeed(t, dragging, before);
+  } catch (...) {}
+}
+void db_term_resize(DBTerm* t, int cols, int rows) {
+  if (!t) return;
+  try {
+    t->t.resize(cols, rows);
+    if (t->sel.active && (t->sel.ay >= vt::selectionLines(t->t) || t->sel.by >= vt::selectionLines(t->t))) { t->sel = DBTerm::Sel(); t->heldText.clear(); t->dirty = true; }   // termview.hpp resizeTerm
+  } catch (...) {}
+}
+void db_term_reset(DBTerm* t) { if (t) { try { t->t.reset(); selReset(t); } catch (...) {} } }
 void db_term_state(const DBTerm* t, DBTermState* o) {
   if (!o) return;
   std::memset(o, 0, sizeof *o);
@@ -501,12 +607,6 @@ const vt::Line* lineAt(const vt::Terminal& v, int abs) {
 }
 inline uint32_t packColor(const vt::Color& c) {
   return c.kind == vt::Color::Default ? DB_COLOR_DEFAULT : c.kind == vt::Color::Palette ? (DB_COLOR_PALETTE | (c.value & 0xFF)) : (c.value & 0xFFFFFF);
-}
-void appendUtf8(std::string& s, char32_t c) {
-  if (c < 0x80) s.push_back((char)c);
-  else if (c < 0x800) { s.push_back((char)(0xC0 | (c >> 6))); s.push_back((char)(0x80 | (c & 0x3F))); }
-  else if (c < 0x10000) { s.push_back((char)(0xE0 | (c >> 12))); s.push_back((char)(0x80 | ((c >> 6) & 0x3F))); s.push_back((char)(0x80 | (c & 0x3F))); }
-  else { s.push_back((char)(0xF0 | (c >> 18))); s.push_back((char)(0x80 | ((c >> 12) & 0x3F))); s.push_back((char)(0x80 | ((c >> 6) & 0x3F))); s.push_back((char)(0x80 | (c & 0x3F))); }
 }
 }  // namespace
 int db_term_read_line(const DBTerm* t, int abs_line, DBCell* out, int cap, int* wrapped) {
@@ -560,6 +660,164 @@ const char* db_term_text(DBTerm* t, int x0, int y0, int x1, int y1, size_t* n) {
   return s.c_str();
 }
 void db_term_set_theme_color(DBTerm* t, int index, uint32_t rgb) { if (t) t->t.setThemeColor(index, rgb); }
+
+// ---------------------------------------------------------------------------------------------- the text selection
+// windows/src/termview.hpp (Selection, selectWord, selectLine, snapSelection, followSelection, selectionText) and
+// windows/src/app.cpp (the press / move / release handlers, finishDrag, feedPane), over core/vt/selection.hpp.
+// SELECTION LINES are the engine's: the normal buffer from its oldest scrollback line, the alt screen from the viewport's top.
+namespace {
+using Sel = DBTerm::Sel;
+inline bool wordSep(char32_t c) { return c == 0 || c == U' ' || c == U'(' || c == U')' || c == U'[' || c == U']' || c == U'{' || c == U'}' || c == U'\'' || c == U',' || c == U'"' || c == U'`'; }
+void snapSelection(DBTerm* d) {                                      // termview.hpp snapSelection
+  d->follow.clear();
+  if (!d->sel.active || d->sel.empty()) return;
+  int x0, y0, x1, y1; d->sel.ordered(x0, y0, x1, y1);
+  d->follow.snap(d->t, y0, y1);
+}
+void selectWord(DBTerm* d, int col, int line) {                      // termview.hpp selectWord (xterm's double click)
+  const vt::Terminal& t = d->t;
+  if (line < 0 || line >= vt::selectionLines(t)) return;
+  const vt::Line& ln = vt::selectionLine(t, line);
+  const int n = std::min(t.cols(), (int)ln.cells.size());
+  if (n <= 0) return;
+  const int c = std::max(0, std::min(n - 1, col));
+  auto sepAt = [&](int x) { return wordSep(ln.cells[(size_t)x].width == 0 && x > 0 ? ln.cells[(size_t)x - 1].ch : ln.cells[(size_t)x].ch); };
+  int a = c, b = c;
+  const bool onSep = sepAt(c);
+  while (a > 0 && sepAt(a - 1) == onSep && (!onSep || ln.cells[(size_t)a - 1].ch == ln.cells[(size_t)c].ch)) a--;
+  while (b + 1 < n && sepAt(b + 1) == onSep && (!onSep || ln.cells[(size_t)b + 1].ch == ln.cells[(size_t)c].ch)) b++;
+  d->sel.active = true; d->sel.ax = a; d->sel.ay = line; d->sel.bx = b + 1; d->sel.by = line;
+}
+void selectLine(DBTerm* d, int line) {                               // termview.hpp selectLine (a wrapped line is one line)
+  const vt::Terminal& t = d->t; const int lines = vt::selectionLines(t);
+  if (line < 0 || line >= lines) return;
+  int a = line, b = line;
+  while (a > 0 && vt::selectionLine(t, a).wrapped) a--;
+  while (b + 1 < lines && vt::selectionLine(t, b + 1).wrapped) b++;
+  d->sel.active = true; d->sel.ax = 0; d->sel.ay = a; d->sel.bx = t.cols(); d->sel.by = b;
+}
+int clampCol(const vt::Terminal& t, int c) { return std::max(0, std::min(t.cols(), c)); }                              // termview.hpp cellAt
+int clampLine(const vt::Terminal& t, int l) { return std::max(0, std::min(vt::selectionLines(t) - 1, l)); }
+}  // namespace
+
+// A press at a cell. `mode` DB_SEL_CHAR (one click: a new selection, a drag begins) / WORD / LINE (double / triple click:
+// selected at once). `extend` = Shift held with a selection already there (and the application not tracking the mouse - the
+// shell's test, `tracked`): the head moves to the cell instead. A new press drops whatever an old selection kept. Returns 1
+// when a drag is in progress (call db_term_selection_drag on moves and db_term_selection_end on the release), 0 when the
+// selection is complete now. (col, line) are what the shell's cellAt gives: col 0..cols, line a selection line.
+int db_term_selection_begin(DBTerm* d, int col, int line, int mode, int extend) {
+  if (!d) return 0;
+  try {
+    const bool shiftExtend = extend != 0 && d->sel.active;
+    const int c = clampCol(d->t, col), r = clampLine(d->t, line);
+    d->heldText.clear(); d->drag.clear(); d->cutText.clear(); d->cutEnded = false; d->dirty = true;
+    if (shiftExtend) { d->sel.bx = c; d->sel.by = r; snapSelection(d); }
+    else if (mode == DB_SEL_WORD) { selectWord(d, c, r); snapSelection(d); }
+    else if (mode == DB_SEL_LINE) { selectLine(d, r); snapSelection(d); }
+    else { d->sel = Sel(); d->follow.clear(); d->sel.ax = d->sel.bx = c; d->sel.ay = d->sel.by = r; d->sel.active = true; }
+    d->selecting = mode == DB_SEL_CHAR;
+    if (d->selecting && !shiftExtend) d->drag.start(d->t, c, r);        // the alt screen: a drag that can outlive the pane's rows
+    return d->selecting ? 1 : 0;
+  } catch (...) { return 0; }
+}
+// The pointer moved with the button down: the head goes to the cell. `scroll` is the sign of how far past the pane's top
+// (-1) or bottom (+1) the pointer is (mouse::dragScrollAmount), 0 inside: the head then goes to that line's start / end.
+// Returns 1 when the selection changed (repaint its rows).
+int db_term_selection_drag(DBTerm* d, int col, int line, int scroll) {
+  if (!d || !d->selecting || d->cutEnded) return 0;
+  try {
+    const int c = clampCol(d->t, col), r = clampLine(d->t, line);
+    int bx = c; if (scroll > 0) bx = d->t.cols(); else if (scroll < 0) bx = 0;
+    if (d->drag.cut() || !d->sel.active) return 0;                       // a cut drag: nothing more is selected
+    const bool changed = d->sel.bx != bx || d->sel.by != r;
+    d->sel.bx = bx; d->sel.by = r; if (changed) d->dirty = true;
+    return changed ? 1 : 0;
+  } catch (...) { return 0; }
+}
+// The release (or the system taking the mouse away). windows/src/app.cpp onMouseUp + finishDrag. The result says what the
+// shell does next:  DB_SEL_END_CLICK  nothing is selected - it was a click (the remote sends one: db_conn_click)
+//                   DB_SEL_END_DONE   a selection; it now follows its text. Copy it (db_term_selection_text) if copy-on-select
+//                   DB_SEL_END_HELD   it reached past the screen: the rows are kept; db_term_selection_text has them all
+//                   DB_SEL_END_CUT    the application redrew where the drag could not follow: the selection is gone and
+//                                     db_term_selection_text is what it was before the redraw - copy it and SAY it was cut
+int db_term_selection_end(DBTerm* d) {
+  if (!d) return DB_SEL_END_CLICK;
+  try {
+    if (!d->selecting) return d->sel.empty() ? DB_SEL_END_CLICK : DB_SEL_END_DONE;
+    d->selecting = false; d->dirty = true;
+    if (d->drag.cut()) { d->drag.clear(); d->cutEnded = true; return DB_SEL_END_CUT; }       // (cutText stays until the next press / clear)
+    if (d->drag.active() && d->drag.where() != 0) {
+      d->heldText = selectionTextOf(*d); d->drag.clear(); d->heldSel = d->sel;
+      if (d->sel.empty()) d->heldSel.active = d->sel.active = true;      // the head on the junction: the kept rows are still the selection
+      snapSelection(d);
+      return DB_SEL_END_HELD;
+    }
+    d->drag.clear();
+    if (d->sel.empty()) { d->sel = Sel(); return DB_SEL_END_CLICK; }
+    snapSelection(d);
+    return DB_SEL_END_DONE;
+  } catch (...) { return DB_SEL_END_CLICK; }
+}
+void db_term_selection_clear(DBTerm* d) { if (d) selReset(d); }
+// The tidy copy as UTF-8 (LF between rows; xterm's text for the normal buffer, tidyCopy's on the alt screen, the held
+// rows when the drag reached past the screen). "" when nothing is selected.
+const char* db_term_selection_text(DBTerm* d, size_t* n) {
+  if (n) *n = 0;
+  if (!d) return "";
+  try { d->scratch = selectionTextOf(*d); } catch (...) { d->scratch.clear(); }
+  if (n) *n = d->scratch.size();
+  return d->scratch.c_str();
+}
+void db_term_selection_info(const DBTerm* d, DBSelection* o) {
+  if (!o) return;
+  std::memset(o, 0, sizeof *o);
+  if (!d) return;
+  o->active = d->sel.active ? 1 : 0; o->empty = d->sel.empty() ? 1 : 0;
+  o->ax = d->sel.ax; o->ay = d->sel.ay; o->bx = d->sel.bx; o->by = d->sel.by;
+  o->abs_base = absBase(d->t); o->spill = d->drag.active() ? d->drag.where() : 0; o->dragging = d->selecting ? 1 : 0;
+  o->kept = (int)d->drag.kept(); o->held = d->holds() ? 1 : 0;
+}
+// The selected cells of the lines abs_from..abs_to (db_term_read_line's numbering, inclusive) as one run per line:
+// [x0, x1) in columns. Empty when nothing is selected. Returns the runs written (at most cap).
+int db_term_selection_rows(const DBTerm* d, int abs_from, int abs_to, DBSelRow* out, int cap) {
+  if (!d || !out || cap <= 0 || d->sel.empty()) return 0;
+  const int base = absBase(d->t), lines = vt::selectionLines(d->t), cols = d->t.cols();
+  int x0, y0, x1, y1; d->sel.ordered(x0, y0, x1, y1);
+  int n = 0;
+  for (int y = std::max(y0, abs_from - base); y <= std::min(std::min(y1, lines - 1), abs_to - base) && n < cap; y++) {
+    const int a = y == y0 ? x0 : 0, b = y == y1 ? x1 : cols;
+    if (b <= a) continue;
+    out[n].abs_line = y + base; out[n].x0 = a; out[n].x1 = std::min(b, cols); n++;
+  }
+  return n;
+}
+// 1 once after anything that moved, cleared or changed the selection (a press, a move, a feed that made it follow its
+// text or cut it, a resize, a clear): repaint the pane. 0 = nothing did.
+int db_term_selection_take_changed(DBTerm* d) { if (!d || !d->dirty) return 0; d->dirty = false; return 1; }
+
+// ---------------------------------------------------------------------------------------------- a lone Shift tap
+// core/input/shifttap.hpp ShiftTap (renderer/js/84-shifttap.js). `flags` is a mask of DB_SHIFTTAP_*; times are ms.
+struct DBShiftTap { deck::input::ShiftTap tap; };
+namespace {
+deck::input::ShiftTapFlags tapFlags(int f) {
+  deck::input::ShiftTapFlags o; o.repeat = (f & DB_SHIFTTAP_REPEAT) != 0; o.mods = (f & DB_SHIFTTAP_MODS) != 0; o.both = (f & DB_SHIFTTAP_BOTH) != 0;
+  o.mouse = (f & DB_SHIFTTAP_MOUSE) != 0; o.blocked = (f & DB_SHIFTTAP_BLOCKED) != 0; return o;
+}
+}  // namespace
+DBShiftTap* db_shifttap_create(void) { return new DBShiftTap; }
+void db_shifttap_destroy(DBShiftTap* t) { delete t; }
+void db_shifttap_down(DBShiftTap* t, double now_ms, int flags) { if (t) t->tap.down((int64_t)now_ms, tapFlags(flags)); }
+void db_shifttap_cancel(DBShiftTap* t) { if (t) t->tap.cancel(); }
+int db_shifttap_up(DBShiftTap* t, double now_ms, int flags, int limit_ms, double* held_ms) {
+  if (held_ms) *held_ms = 0;
+  if (!t) return 0;
+  int64_t held = 0;
+  const bool tap = t->tap.up((int64_t)now_ms, tapFlags(flags), limit_ms > 0 ? (int64_t)limit_ms : deck::input::ShiftTap::LIMIT_MS, &held);
+  if (held_ms) *held_ms = (double)held;
+  return tap ? 1 : 0;
+}
+int db_shifttap_settle_ms(void) { return (int)deck::input::ShiftTap::SETTLE_MS; }
+int db_shifttap_limit_ms(void) { return (int)deck::input::ShiftTap::LIMIT_MS; }
 
 // ---------------------------------------------------------------------------------------------- keys
 // windows/src/keys.hpp keyToBytes, with DB_KEY_* in place of VK_*. Kept identical case for case: the bridge test
@@ -746,4 +1004,7 @@ int db_layout_drop_target(const DBLayout* l, double px, double py, int* out, int
 int db_layout_resolve_drop(const DBLayout* l, const char* id, const int* cells, int count, int* out, int cap) {
   return l ? putCells(layout::resolveDrop(l->m, S(id), layout::norm(cellsOf(cells, count), l->g), l->g), out, cap) : 0;
 }
-void db_conn_layout(DBConn* c, const DBLayout* l) { if (c && l) sendFrame(c, proto::layout(l->m)); }
+int db_conn_layout(DBConn* c, const DBLayout* l) {
+  if (!c || !l || c->closed || !c->deck) return 0;                    // a remote keeps its layout to itself (see db_conn_leaving)
+  sendFrame(c, proto::layout(l->m)); return 1;
+}

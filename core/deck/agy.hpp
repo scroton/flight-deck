@@ -64,8 +64,29 @@ std::vector<Claim> claimByStatus(const std::string& dir, const std::vector<Claim
 
 std::string transcriptPath(const std::string& convDir, const std::string& id);
 std::string promptText(const json& content);
-struct View { double size = -1; std::string title, lastText; };
+// The turn, read off the same rows (2026-12-08; lib/agy.js transcriptView): `last` / `lastAt` the newest row ("user" a
+// prompt, "work" a reply that calls tools / a tool's result / a system message, "answer" a reply that calls none, "" none
+// read); textAt when lastText was written; the newest prompt's kind ("pause" | "resume" | "other") and time; and the
+// background tasks still open (a RUNNING row "Tool is running as a background task with task id: <id>" with no
+// `Task id "<id>" finished` after it), carried from read to read.
+struct Task { std::string id; double at = 0; };
+struct View { double size = -1; std::string title, lastText; double textAt = 0; std::string last; double lastAt = 0;
+  bool hasPrompt = false; std::string promptKind; double promptAt = 0; std::vector<Task> tasks; };
 View transcriptView(const std::string& file, const View* prev, Files& files);
+// A Gemini session's OWN name for its tile (lib/agy.js ownTitle; 2026-12-09): one line of plain text the session
+// writes to brain/<id>/scratch/tile-title.txt. One stat a tick; its first 512 bytes are read only when its time or size
+// changed. Missing, a folder, empty or blank: an empty title, and the first prompt's first line shows again.
+struct OwnTitle { double mtimeMs = -1, size = -1; std::string title; };
+std::string titlePath(const std::string& convDir, const std::string& id);
+OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files);
+// A Gemini tile for the restart check and for Pause (lib/agy.js quiet): status "off" | "waiting" | "starting" | "busy" |
+// "idle" - agy's statusLine first (turnOf), without it ("nostatus") the transcript (a prompt, tool call or result this
+// process wrote under two minutes ago) and then the screen (busyVisible); tasks: the names ("47" of <conversation>/task-47)
+// of the background tasks this process started that are still open.
+struct Quiet { std::string status; std::vector<std::string> tasks; };
+std::string taskName(const std::string& id);
+Quiet quiet(const std::string& turn, const View* view, double startedAt, double now, bool screenBusy);
+bool busyVisible(const std::string& recent);          // "esc to cancel" drawn after the last "? for shortcuts"
 
 // what agy's statusLine wrote for a tile (lib/agy.js readStatus / statusOf)
 struct Status {
@@ -95,13 +116,26 @@ json parseUsage(const std::string& text);             // lib/agyusage.js parseUs
 // ---- Gemini accounts: other agy installs (lib/agy.js "Gemini accounts"; 2026-12-03, ask page r15 Q3: "build it how
 // we think it would work (separate installs for the different accounts) and then leave it in untested"). BUILT, NOT RUN
 // AGAINST A REAL SECOND INSTALL. An account is { id, label, exe, home }: its own agy (exe; "" = the one the deck found) and
-// its own home folder (agy's .gemini\antigravity-cli under it; "" = this user's home). "default" = the deck's own agy.
-constexpr const char* DEFAULT_ACCOUNT = "default";
-json accountsOf(const json& list);                    // settings.agy.accounts, cleaned (accountsOf)
-json accountOf(const json& settings, const std::string& id);   // that account, else the default install
-json accountsView(const json& settings);              // [{ id, label }], the default install first
+// its own home folder (agy's .gemini\antigravity-cli under it; "" = this user's home).
+// EVERY Gemini account is a row of settings.agy.accounts (2026-12-08: no main account). The install in agy's
+// standard place - the agy the deck found, in this user's own home - is the row with exe and home both blank: a row like
+// the others (its own id and label, not first by rule, removable). Nothing falls back to it: accountOf answers null for
+// an id that is not in the list.
+json accountsOf(const json& list);                    // settings.agy.accounts, cleaned (one row per id and per install)
+std::string idFrom(const std::string& label);         // an id from a label: lower case, other runs '-', 24 characters
+json standardOf(const json& settings);                // the row with exe and home blank, or null
+json accountOf(const json& settings, const std::string& id);   // that row, or null: not in Settings (never another's)
+json onlyAccount(const json& settings);               // what a request that names none means: the only row, else null
+json accountsView(const json& settings);              // [{ id, label }], in the list's order
+// a deck's first start with rows for every install (settings.agy.listed unset): the built-in install of an earlier deck
+// becomes a row at the top, its id from settings.agy.label. { agy: the settings to keep, added: the row made | null }
+json listAll(const json& settings);
+// settings.agy as a Settings save leaves it: what is kept (cur) with what the view sent (inc) over it. A view of an
+// earlier build sends no `listed`: its list never holds the row in agy's standard place (its built-in account, named by
+// `label`), so that row is kept, and a `label` it sends is that row's.
+json mergeSaved(const json& cur, const json& inc);
 struct Dirs { std::string conversations, status; };
-Dirs accountDirs(const json& acct, Env& env, const std::string& home);   // an install's folders (the default: as before)
+Dirs accountDirs(const json& acct, Env& env, const std::string& home);   // an install's folders (no home of its own: this user's)
 EnvList accountEnv(const EnvList& env, const json& acct, bool isWin);    // its home as USERPROFILE / HOME (+ HOMEDRIVE, HOMEPATH)
 std::vector<std::string> conversationFiles(const std::string& dir, const std::string& id, Files& files);   // <id>.db, -wal, -shm there
 // copy a conversation (+ brain\<id>) into another install's folders, whatever the target has set aside first:

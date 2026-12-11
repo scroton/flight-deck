@@ -33,7 +33,7 @@ const envs = [
   [['HOME', '/Users/u'], ['X', '1']],
   [],
 ];
-const accts = [{ dir: 'C:\\Users\\me\\.claude-vv', isDefault: false }, { dir: 'C:\\Users\\me\\.claude', isDefault: true }, { dir: '', isDefault: false }, { isDefault: true },
+const accts = [{ dir: 'C:\\Users\\me\\.claude-vv', standard: false }, { dir: 'C:\\Users\\me\\.claude', standard: true }, { dir: '', standard: false }, { standard: true },
   { id: 'work', home: 'D:\\agy\\work', exe: '' }, { id: 'default', home: '', exe: '' }, { home: '/Users/u/agy2' }, { home: 'relative' }, null, {}];
 const accountEnv = [];
 for (const id of ids) for (const env of envs) for (const acct of accts) for (const isWin of [true, false]) {
@@ -49,14 +49,18 @@ const view = offered.map(o => ({ offered: o === undefined ? null : o, out: J(P.v
 const claudeLists = [[], [{ id: 'claudev', label: 'vv', email: 'a@example.com' }, { id: 'claudets', label: 'ts', email: null }], [{ id: 'claude', label: '', email: '' }], [{ id: 'c1' }]];
 const gemLists = [[], [{ id: 'default', label: 'gm' }], [{ id: 'default', label: 'gm' }, { id: 'work', label: 'gw' }, { id: 'lab', label: '' }]];
 const allAccounts = [];
-for (const claude of claudeLists) for (const accounts of gemLists) for (const off of [true, false]) allAccounts.push({ claude, offered: off, accounts, out: J(P.allAccounts({ claude, gemini: { offered: off, accounts } })) });
+// the user's order (settings.accountOrder): none, one that puts a Gemini row first, one that names rows that are not there
+const orders = [null, ['gemini:work', 'claude:claudets', 'gemini:nobody', 'claude:claudev'], ['claude:c1', 'x', 7]];
+for (const claude of claudeLists) for (const accounts of gemLists) for (const off of [true, false]) for (const order of orders)
+  allAccounts.push({ claude, offered: off, accounts, order, out: J(P.allAccounts({ claude, gemini: { offered: off, accounts }, order })) });
 
-const claudeRowSets = [[], [{ id: 'claudev', keywords: ['claudev', 'cv'], dir: 'C:\\U\\.claude-vv', email: 'a@example.com', isDefault: false }, { id: 'claudets', keywords: ['claudets'], dir: 'C:\\U\\.claude-ts', email: null, isDefault: false }],
-  [{ id: 'claude', keywords: [], dir: 'C:\\U\\.claude', email: null, isDefault: true }], [{ id: null, keywords: ['x'], dir: '', email: 'none@example.com' }]];
-const aliasSets = [{}, { 'a@example.com': 'vv', claudets: 'ts', claudev: 'WRONG' }, { claude: 'cl' }];
+const claudeRowSets = [[], [{ id: 'claudev', keywords: ['claudev', 'cv'], dir: 'C:\\U\\.claude-vv', email: 'a@example.com', standard: false }, { id: 'claudets', keywords: ['claudets'], dir: 'C:\\U\\.claude-ts', email: null, standard: false }],
+  [{ id: 'claude', keywords: [], dir: 'C:\\U\\.claude', email: null, standard: true }], [{ id: null, keywords: ['x'], dir: '', email: 'none@example.com' }]];
+const aliasSets = [{}, { 'a@example.com': 'vv', claudets: 'ts', claudev: 'WRONG' }, { claude: 'cl' }, { 'a@example.com': 'vv', 'id:claudev': 'own', 'id:claude': 'main', 'id:null': 'no' }];   // ("id:<id>": a row's own label, 2026-12-08)
 const geminiSets = [null, { found: false, label: 'gm', accounts: [{ id: 'work', label: 'gw', exe: '', home: 'D:\\agy\\work' }] }, { found: true, label: 'gm', accounts: [] }, { found: true, label: '', accounts: [{ id: 'work', label: 'gw', exe: '', home: 'D:\\agy\\work' }, { id: 'lab', label: '', exe: 'D:\\agy2\\agy.exe', home: '' }] }];
 const accountRows = [];
-for (const claudeRows of claudeRowSets) for (const aliases of aliasSets) for (const gemini of geminiSets) accountRows.push({ claudeRows, aliases, gemini, out: J(P.accountRows({ claudeRows, aliases, gemini })) });
+for (const claudeRows of claudeRowSets) for (const aliases of aliasSets) for (const gemini of geminiSets) for (const order of [null, ['gemini:lab', 'claude:claudets']])
+  accountRows.push({ claudeRows, aliases, gemini, order, out: J(P.accountRows({ claudeRows, aliases, gemini, order })) });
 
 const rowSets = [null, [], [null, 3, 'x'],
   ...accountRows.map(c => c.out),
@@ -67,10 +71,18 @@ const rowSets = [null, [], [null, 3, 'x'],
     { provider: 'gemini', id: null, command: 'e', dir: 'h', label: '!!!' }, { provider: 'claude', id: 'c', command: ' kw1, kw2 ', dir: ' ~/.claude-x ', label: ' lb ' }],
   [{ provider: 'gemini', id: 'default', label: '' }], [{ provider: 'gemini', id: 'default' }, { provider: 'gemini', id: 7, command: 3, dir: 4, label: 5 }],
 ];
-const splitRows = rowSets.map(rows => ({ rows, out: J(P.splitRows(rows)) }));
+const splitRows = [];
+for (const rows of rowSets) for (const hasGemini of [false, true]) splitRows.push({ rows, hasGemini, out: J(P.splitRows(rows, hasGemini)) });
+// the table's places -> settings.accountOrder (a Claude row by a keyword of its account; one that names no account is left out)
+const idOf = k => ({ claudev: 'claudev', cv: 'claudev', claudets: 'claudets' }[k] || '');
+const orderFrom = [null, [], [null, 3], [{ provider: 'gemini', key: 'gm' }, { provider: 'claude', key: 'cv' }, { provider: 'claude', key: 'claudev' }, { key: 'claudets' }, { provider: 'claude', key: 'nobody' }, { provider: 'gemini', key: '' }, { provider: 'gemini', key: 7 }]]
+  .map(list => ({ list, out: J(P.orderFrom(list, idOf)) }));
+const ordered = [{ rows: null, order: null }, { rows: [{ provider: 'claude', id: 'a' }, { id: 'b' }, { provider: 'gemini', id: 'a' }, { provider: 'gemini', id: null }], order: ['gemini:a', 'claude:b'] },
+  { rows: [{ provider: 'claude', id: 'a' }, { provider: 'claude', id: 'b' }], order: 'x' }, { rows: [{ provider: 'claude', id: 'a' }, { provider: 'claude', id: 'b' }], order: ['claude:b', 'claude:b', 'claude:a'] }]
+  .map(c => ({ ...c, out: J(P.ordered(c.rows, c.order)) }));
 
-const out = { defaultAccount: P.DEFAULT_ACCOUNT, registry, byId: ids.map(id => ({ id, out: J(P.byId(id)) })), byKind: kinds.map(kind => ({ kind, out: J(P.byKind(kind)) })),
-  cleanStrip, stripList, accountEnv, stripEnv, view, allAccounts, accountRows, splitRows };
+const out = { registry, byId: ids.map(id => ({ id, out: J(P.byId(id)) })), byKind: kinds.map(kind => ({ kind, out: J(P.byKind(kind)) })),
+  cleanStrip, stripList, accountEnv, stripEnv, view, allAccounts, accountRows, splitRows, orderFrom, ordered, orderIds: { claudev: 'claudev', cv: 'claudev', claudets: 'claudets' } };
 const file = path.join(root, 'core', 'test', 'fixtures', 'deck', 'providers.json');
 fs.writeFileSync(file, JSON.stringify(out, null, 1) + '\n');
 console.log(`wrote providers -> ${path.relative(root, file)} (${fs.statSync(file).size} bytes): ${cleanStrip.length} strip lists, ${stripList.length} per-provider lists, ${accountEnv.length} environments, ${view.length} views, ${allAccounts.length} square lists, ${accountRows.length} tables, ${splitRows.length} tables back`);

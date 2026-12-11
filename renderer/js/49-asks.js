@@ -36,15 +36,22 @@ const askKh = () => (state.platform && state.platform.keyHelp) || {};
 const ASK_DEFAULTS = { showTile: true, showMarks: true, closeOnDone: true };
 const askCfg = () => Object.assign({}, ASK_DEFAULTS, (state.settings && state.settings.asks) || {});
 
-const askSession = sid => state.asks.find(s => s.sessionId === sid) || null;
-const askTileOf = sid => state.tiles.find(t => t.kind === 'claude' && t.sessionId === sid) || null;
+// The id a tile's ask pages carry (2026-12-09: Gemini tiles too): a Claude tile's session id; a Gemini tile's agy
+// conversation id, which its ask.py gives the page as its session id (C:\Users\demo\gemini\bin\ask.py). '' = none
+// (a shell, a cloud tile, a Gemini tile before its first prompt). Ids are compared in lower case: a page's is as typed.
+const askLc = v => String(v || '').toLowerCase();
+const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : '');
+const askSession = sid => (sid ? state.asks.find(s => askLc(s.sessionId) === askLc(sid)) : null) || null;
+const askTileOf = sid => (sid ? state.tiles.find(t => askIdOf(t) && askIdOf(t) === askLc(sid)) : null) || null;
+const askTileAbbr = t => { if (!t) return ''; if (t.kind === 'agy') return (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || ''; const a = acct(t.account); return a && a.abbr ? a.abbr : ''; };
+const askTileBusy = t => !!t && (t.status === 'busy' || t.status === 'waiting' || t.status === 'asleep' || t.status === 'starting' || t.agyState === 'busy' || t.agyState === 'waiting' || t.agyState === 'starting');
 const askOpenCount = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.answered), 0);
 const askFrameProg = id => { const f = askFrames.get(id); return f && f.prog ? f.prog : null; };
 const askDrafted = s => s.rounds.reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
 const askUnsent = s => s.rounds.some(r => !r.sent);
-const askLastLog = sid => state.askLog.find(e => e.sessionId === sid) || null;
+const askLastLog = sid => (sid ? state.askLog.find(e => askLc(e.sessionId) === askLc(sid)) : null) || null;
 function askName(s) { const t = askTileOf(s.sessionId); return t ? tileTitle(t) : (s.title || s.name); }
-function askAbbr(s) { const t = askTileOf(s.sessionId); const a = t ? acct(t.account) : null; return a && a.abbr ? a.abbr : ''; }
+function askAbbr(s) { return askTileAbbr(askTileOf(s.sessionId)); }
 const askTime = ms => { const d = new Date(ms); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (new Date().toDateString() === d.toDateString() ? '' : ' ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' })); };
 
 // ---- the mark, on a session's tile (30-tiles.js) and its pane name (20-terminals.js)
@@ -127,9 +134,13 @@ function asksSelect(sid) {
 function asksBlur() { if (!asksFocused) return; asksFocused = false; document.body.classList.remove('asks-focus'); paintAsksTile(); }
 // a click is the tile selected and F6 pressed: every session's asks, open at once (a row: scrolled to it). The
 // same click on the tile while that view is open closes it, as F6 does; a row click just scrolls to the row.
+// The click also makes the tile the selection, as the native deck always did (2026-12-09, ask r30: both decks
+// the same): while it is, the zoom key opens the asks again; a press in a session's pane, Enter / Space or any
+// session selected ends it (asksBlur).
 asksTile.addEventListener('click', ev => {
   ev.stopPropagation();
   const row = ev.target.closest('.at-row');
+  asksSelect(row ? row.dataset.sid : null);
   if (!row && askPaneMode === 'all' && askOpen()) { closeAskPane(); return; }
   openAskPane('all', row ? row.dataset.sid : null);
 });
@@ -179,6 +190,11 @@ function closeAskPane(opts = {}) {
   else { const r = state.active && terms.get(state.active); if (r && !asksFocused) r.term.focus(); }
 }
 const askVisible = sid => askPaneMode === 'all' || askPaneMode === sid;
+// Whatever takes the keyboard takes the highlight: a session's terminal that gets the focus (a press in it, the
+// palette or the search closing, a dropped file, Enter from the chrome) is the selection, so the asks tile is not.
+document.addEventListener('focusin', ev => {
+  if (asksFocused && !askOpen() && ev.target && ev.target.closest && ev.target.closest('.term')) asksBlur();
+});
 // a keystroke must never go to a terminal hidden behind the pane: a terminal that takes the focus gives it back
 document.addEventListener('focusin', ev => {
   if (askOpen() && ev.target && ev.target.closest && ev.target.closest('.term') && !ev.target.closest('#ask-pane')) { ev.target.blur(); askPane.focus({ preventScroll: true }); }
@@ -323,8 +339,7 @@ function paintRecent(lid) {
       rowsEl.appendChild(row);
     }
     row.style.order = String(i);
-    const t = askTileOf(e.sessionId), a = t ? acct(t.account) : null;
-    row.querySelector('.ap-abbr').textContent = a && a.abbr ? a.abbr : '';
+    row.querySelector('.ap-abbr').textContent = askTileAbbr(askTileOf(e.sessionId));
     row.querySelector('.ap-name').textContent = askLogName(e);
     const rb = e.replacedBy;
     row.querySelector('.ap-meta').textContent = [e.name, `round ${e.round}`, `${e.lines.length} answer${e.lines.length === 1 ? '' : 's'}`, `${e.how} ${askTime(e.at)}`,
@@ -450,7 +465,7 @@ async function askDone(sid) {
     if (!res.tileId && s && s.ended) msg = `Saved the answers file for ${s.name}. Its session has ended, so it is read when the session is resumed.`;
     else if (!res.tileId) msg = `Saved the answers file for ${s ? s.name : 'it'} (it runs outside the deck); it picks it up if it is watching.`;
     else if (res.esc) msg = 'Done: saved the answers file, pressed Esc on its picker, then told it where the file is.';
-    else if (t && (t.status === 'busy' || t.status === 'waiting' || t.status === 'asleep' || t.status === 'starting')) msg = `Done: saved the answers file; ${tileTitle(t)} gets one line naming it as soon as it is back at its prompt.`;
+    else if (askTileBusy(t)) msg = `Done: saved the answers file; ${tileTitle(t)} gets one line naming it as soon as it is back at its prompt.`;
     else msg = 'Done: saved the answers file, and one line naming it goes in as your next message.';
     // Done closes a session's ask (Settings -> Asks, on by default): F7 shows it again, read-only, until the
     // session asks again. The every-session view stays open while another session still waits.
@@ -504,9 +519,10 @@ function asksZoom() {
 }
 // a session's own: its waiting ask; once that is answered, its last answers read-only, until it asks again
 function askOpenFor(t) {
-  if (!t || t.kind !== 'claude') return false;
-  if (askSession(t.sessionId)) { openAskPane(t.sessionId); return true; }
-  const last = askLastLog(t.sessionId);
+  const id = askIdOf(t); if (!id) return false;
+  const s = askSession(id);
+  if (s) { openAskPane(s.sessionId); return true; }
+  const last = askLastLog(id);
   if (last) { openAskPane(`log:${last.id}`); return true; }
   return false;
 }
@@ -527,10 +543,10 @@ if (typeof deck.onAskOpen === 'function') deck.onAskOpen(m => {
 });   // an older main (before its restart) has no key; the tile still works
 // a session tile's right-click (35-groups.js): its questions, or its last answers
 function askMenuItem(t) {
-  if (!t || t.kind !== 'claude') return null;
-  const key = askKh().asks || 'F7', s = askSession(t.sessionId);
-  if (s) { const n = askOpenCount(s); return { label: `Answer its question${n === 1 ? '' : 's'} (${n})  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(t.sessionId); } }; }
-  const last = askLastLog(t.sessionId);
+  const id = askIdOf(t); if (!id) return null;
+  const key = askKh().asks || 'F7', s = askSession(id);
+  if (s) { const n = askOpenCount(s); return { label: `Answer its question${n === 1 ? '' : 's'} (${n})  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(s.sessionId); } }; }
+  const last = askLastLog(id);
   if (last) return { label: `Its last answers (read-only)  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(`log:${last.id}`); } };
   return null;
 }

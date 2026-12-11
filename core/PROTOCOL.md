@@ -172,7 +172,7 @@ in a deck and which screen the user is on. A native core implements the same thr
 `sawInput`, `presenceTick`).
 
 **1. The environment of every tile's process** (Claude and shell alike), added to what the deck already sets
-(`TERM_PROGRAM=claude-deck`, `COLORTERM=truecolor`, `CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1`, the account's
+(`TERM_PROGRAM=claude-deck`, `COLORTERM=truecolor`, `CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1`, `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, the account's
 `CLAUDE_CONFIG_DIR`, the inherited `CLAUDE*` / `AI_AGENT` / `NO_COLOR` removed):
 
 | variable | value |

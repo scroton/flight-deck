@@ -180,10 +180,11 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
   const note = (id, status, extra = '') => `<task-notification>\n<task-id>${id}</task-id>\n${extra}${status ? `<status>${status}</status>\n` : ''}<summary>done</summary>\n</task-notification>`;
 
   // chunks: Buffers appended to the file one poll at a time. queries: [{ since, now }] asked after each poll.
-  const run = (name, chunks, { now = Date.UTC(2026, 9, 12, 9, 0, 0), queries = [{ since: 0 }], note: n = '', truncateBefore = [] } = {}) => {
+  const run = (name, chunks, { now = Date.UTC(2026, 9, 12, 9, 0, 0), queries = [{ since: 0 }], note: n = '', truncateBefore = [], branchBase = '' } = {}) => {
     const file = path.join(tmp, name.replace(/\W+/g, '_') + '.jsonl');
     fs.writeFileSync(file, '');
     const tail = new TranscriptTail(file);
+    tail.branchBase = branchBase;
     Date.now = () => now;
     const steps = [];
     chunks.forEach((c, i) => {
@@ -192,14 +193,14 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
       if (restart) fs.writeFileSync(file, buf); else fs.appendFileSync(file, buf);
       const polled = tail.poll();
       steps.push({ restart, b64: buf.toString('base64'), polled, after: {
-        title: tail.title, aiTitle: tail.aiTitle, customTitle: tail.customTitle, lastText: tail.lastText, lastRole: tail.lastRole, lastAt: tail.lastAt,
+        title: tail.title, aiTitle: tail.aiTitle, customTitle: tail.customTitle, forkedFrom: tail.forkedFrom, namedAsBranch: tail.namedAsBranch, lastText: tail.lastText, lastRole: tail.lastRole, lastAt: tail.lastAt,
         lastAssistantAt: tail.lastAssistantAt, lastModel: tail.lastModel, lastEffort: tail.lastEffort, lastContextTokens: tail.lastContextTokens,
         ultracode: tail.ultracode, ultracodeAt: tail.ultracodeAt, cwd: tail.cwd, lastPromptKind: tail.lastPromptKind, lastPromptAt: tail.lastPromptAt, recap: tail.recap,
         queries: queries.map(q => ({ since: q.since || 0, now: q.now || now, ultracodeSince: tail.ultracodeSince(q.since || 0), background: tail.background(q.since || 0, q.now || now) })),
       } });
     });
     Date.now = realNow;
-    cases.push({ name, note: n, now, steps });
+    cases.push({ name, note: n, now, steps, ...(branchBase ? { branchBase } : {}) });
   };
   const lines = (...recs) => recs.map(r => (typeof r === 'string' ? r : L(r)) + '\n').join('');
 
@@ -210,6 +211,23 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
     lines({ type: 'custom-title', customTitle: '' }),
     lines({ type: 'ai-title' }),
   ], { note: 'custom-title beats ai-title; an empty one clears it' });
+
+  // Claude Code's account-switch dialog carries a session on as a branch and names it after a prompt (2026-12-07)
+  const forked = { forkedFrom: { sessionId: '68c03c8d-0000-4000-8000-00000000000a', messageUuid: 'm-1' } };
+  const branchChunks = [
+    lines({ type: 'session-owner', accountUuid: 'a-1', via: 'login' }, { ...user('RESUME: this computer restarted'), ...forked }),
+    lines({ type: 'custom-title', customTitle: 'RESUME: this computer restarted, and the Claude Deck started again. Re (Branch)' }, { type: 'agent-name', agentName: 'RESUME: this computer restarted, and the Claude Deck started again. Re (Branch)' }),
+    lines(asst([{ type: 'text', text: 'carrying on' }])),
+    lines({ type: 'custom-title', customTitle: 'Planner, after the move' }),
+    lines({ type: 'custom-title', customTitle: ' (Branch)' }),
+    lines({ type: 'custom-title', customTitle: 'Planner (Branch)' }),
+  ];
+  run('a branch Claude Code named by itself: the tile keeps its name', branchChunks, { branchBase: 'Production planner skill rulings', note: 'the kept name while the custom-title ends " (Branch)"; a /rename ends it' });
+  run('a branch Claude Code named by itself, no name to keep', branchChunks, { note: 'with no name to keep the title is as written' });
+  run('a custom-title ending (Branch) in a session that is not a fork', [
+    lines({ type: 'ai-title', aiTitle: 'Fix the export' }, user('hello')),
+    lines({ type: 'custom-title', customTitle: 'my own name (Branch)' }),
+  ], { branchBase: 'Never shown', note: 'not a fork: the title is as written' });
 
   run('the recap Claude Code writes when you step away', [
     lines(user('go'), asst([{ type: 'text', text: 'Working on it.' }])),

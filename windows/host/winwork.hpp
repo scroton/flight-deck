@@ -19,6 +19,8 @@ class WinWorker : public core::Worker {
   explicit WinWorker(Post post, int threads = 0);              // 0 = two; at most 8
   ~WinWorker() override;
   void run(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) override;
+  // a thread of its own for the short jobs (2026-12-08): they never queue behind a transcript read
+  bool runQuick(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) override;
   struct Impl;
   // The worker a deck gets: two threads. A test may ask for none (CLAUDE_DECK_TAIL_INLINE=1: everything in place, as it
   // was before there was one) or for more threads (CLAUDE_DECK_WORKERS). Null = none.

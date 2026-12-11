@@ -12,6 +12,8 @@
 //   --state-dir <dir>   a scratch deck (tests): Claude sessions and the ask feed are then OFF unless said otherwise
 //   --serve <port>      serve the phone / remote desk on 127.0.0.1:<port> for this run
 //   --allow-claude / --no-claude, --asks / --no-asks, --assets <dir>, --test, --wait-pid <pid>
+//   the test driver (TestDriver.swift; any of --do / --shot implies --test): --do "<steps>", --shot <png>, --after <ms>,
+//   --size WxH, --home <dir>, --shell <path>, --shot-mode offscreen|screencapture|auto
 import AppKit
 import UserNotifications
 import DeckMacSeams
@@ -23,6 +25,12 @@ struct LaunchOptions {
   var allowClaude: Bool?, asks: Bool?
   var test = false
   var waitPid: Int32 = 0
+  var persistShells = false, driverClaim = false; var stallMs = 0     // M18 (LocalExtras.swift)
+  // the test driver's (TestDriver.swift); nothing below is read in a normal run
+  var doSteps: String?, shot = "", home = "", shell = "", shotMode = "auto"
+  var afterMs = 1200
+  var size = CGSize(width: 1400, height: 900)
+  var driven: Bool { doSteps != nil || !shot.isEmpty }
   init(_ args: [String]) {
     var i = 1
     func next() -> String { i += 1; return i < args.count ? args[i] : "" }
@@ -37,11 +45,24 @@ struct LaunchOptions {
       case "--asks": asks = true
       case "--no-asks": asks = false
       case "--test": test = true
+      case "--persist-shells": persistShells = true     // M18
+      case "--driver-claim": driverClaim = true
+      case "--stall-ms": stallMs = Int(next()) ?? 0
       case "--wait-pid": waitPid = Int32(next()) ?? 0
+      case "--do": doSteps = next()
+      case "--shot": shot = next()
+      case "--after": afterMs = max(0, Int(next()) ?? 1200)
+      case "--size":
+        let p = next().lowercased().split(separator: "x").compactMap { Double($0) }
+        if p.count == 2, p[0] >= 200, p[1] >= 200 { size = CGSize(width: p[0], height: p[1]) }
+      case "--home": home = next()
+      case "--shell": shell = next()
+      case "--shot-mode": shotMode = next()
       default: break
       }
       i += 1
     }
+    if driven { test = true }                                 // a driven run is a test run: scratch ports, no Claude, no login shell
   }
   /// THE SHIPPING DEFAULT of allowClaude, as windows/host/localdeck.cpp decides it: ON only for the real app (a
   /// bundle with our identifier) on its own state folder; OFF for a scratch `--state-dir` deck, a bare `swift run`
@@ -63,12 +84,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
 
   // ------------------------------------------------------------------ launch
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if options.driven { TestDriver.prepare(options) }         // before anything reads the environment
+    Registries.bootstrap()                                    // every registry filled, once, before the first window (Registries.swift)
     NSApp.mainMenu = AppDelegate.menu()
     if options.waitPid > 0 { dms_wait_for_pid_exit(options.waitPid, 15000) }      // a restart: the old deck goes first
     installKeyMonitor()
-    if let text = options.remoteLink {
+    let choice = FirstRun.atLaunch(options, self)             // M21: this Mac / the remembered remote deck / the first-run box (FirstRun.swift)
+    if choice.isAsking { return }                             // the box is up; its answer starts the app again
+    if let text = choice.link {
       guard let link = DeckLink(text) else { fail("That is not a deck link. It looks like https://<deck>/?t=<token> (Settings → Phone on the deck)."); return }
       open(DeckConnection(remote: link), bounds: nil)
+      if options.driven { TestDriver.begin(app: self, options: options) }     // M07: a remote window can be driven too (the runner's remote tests)
       return
     }
     // LOCAL: one deck per config folder — a second launch brings the first forward (app.requestSingleInstanceLock)
@@ -80,8 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     o.stateDir = options.stateDir; o.assetRoot = options.assets; o.servePort = options.servePort
     o.allowClaude = options.shippingAllowClaude; o.asks = options.shippingAsks; o.test = options.test
     o.allowAccountEdit = options.shippingOwnerSwitches
+    o.home = options.home                                     // "" = the host's own (--home is the test driver's fake home)
+    LocalExtras.configure(&o, from: options)                  // M18: persist shells, usage / cloud polling, cloud creation, driver claim
     guard let host = DeckHost(options: o, shell: self) else { fail("The deck could not start (see Console for the reason)."); return }
     localHost = host
+    LocalExtras.startRun(host: host, options: options)        // M18: the stall logger
     setUpNotifications()
     // R7: the windows come back. Each window made BEFORE start() takes the n-th saved window's place and layout;
     // R13: not an empty auxiliary one — and the core only knows the saved ones after start(), so the first window
@@ -92,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     // VERIFY (with the core's author): Deck::addWindow after start() — does the 2nd window still take the 2nd saved
     // entry? windows/src/app.cpp opens every saved window before start() by reading the state file's count itself.
     NSApp.activate(ignoringOtherApps: true)
+    if options.driven { TestDriver.begin(app: self, options: options) }
   }
   private func fail(_ text: String) {
     let a = NSAlert(); a.messageText = Edition.productName; a.informativeText = text; a.runModal()
@@ -124,7 +154,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     if let p = screenPoint, let screen = NSScreen.screens.first { b["x"] = Int(p.x) - 200; b["y"] = Int(screen.frame.height - p.y) - 40 }
     openLocalWindow(bounds: b, tileId: tileId)
   }
-  func newSession(account: String, inNewWindow: Bool) { (NSApp.keyWindow?.delegate as? DeckWindowController ?? windows.first)?.sidebarNewSession(account: account) }
+  func newSession(account: String, inNewWindow: Bool) {
+    let front = NSApp.keyWindow?.delegate as? DeckWindowController ?? windows.first
+    guard inNewWindow, let c = front, c.conn.isLocal else { front?.sidebarNewSession(account: account); return }      // a remote desk cannot open a window on the deck's box
+    // 40-new-tile.js newSessionInNewWindow: the session, then a window 10% in from this one's corner holding it
+    c.conn.call("newTile", [["kind": "claude", "account": account]]) { [weak self, weak c] r in
+      guard let c = c else { return }
+      c.report(r)
+      guard case .success(let v) = r, let id = v as? String else { return }
+      let f = c.window.frame          // VERIFY: openWindow takes the grab point (x - 200, y - 40 from the top-left); this puts the new window ~10% in
+      self?.openWindow(holding: id, at: NSPoint(x: f.minX + f.width * 0.1 + 200, y: f.maxY - f.height * 0.1 - 40))
+    }
+  }
 
   /// The Mac rule (main.js `window-all-closed`): closing the last window stops NOTHING. The deck stays in the Dock
   /// with every pty running; clicking the icon builds a fresh window, which re-attaches each session with its replay.
@@ -132,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag {
       if localHost != nil { openLocalWindow(bounds: nil) }
-      else if let text = options.remoteLink, let link = DeckLink(text) { open(DeckConnection(remote: link), bounds: nil) }
+      else if let text = options.remoteLink ?? FirstRun.remembered(options), let link = DeckLink(text) { open(DeckConnection(remote: link), bounds: nil) }
     }
     return true
   }
@@ -216,12 +257,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
   /// menu so they never fire twice), and AppKit does not promise a keyDown to the first responder for an unclaimed
   /// Cmd combination — nor to the terminal while the sidebar or a web view has the keyboard. So they are taken here.
   private func installKeyMonitor() {
-    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
-      guard event.modifierFlags.contains(.command), let w = event.window?.delegate as? DeckWindowController else { return event }
-      return w.areaWindowKey(event) ? nil : event            // nil = consumed
-    }
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in self?.monitorKey(event) ?? event }
     // VERIFY: with this monitor in place TerminalAreaView.keyDown never sees a Cmd combination the window owns; one
     // it does not own (Cmd+C, Cmd+V, Cmd+Q, Cmd+W …) passes through to the menu bar as usual.
+  }
+
+  /// the monitor's body (its own method so the test driver runs the very same code for a key it builds)
+  func monitorKey(_ event: NSEvent) -> NSEvent? {
+    guard event.modifierFlags.contains(.command), let w = event.window?.delegate as? DeckWindowController else { return event }
+    return w.areaWindowKey(event) ? nil : event              // nil = consumed
+  }
+
+  // ------------------------------------------------------------------ the test driver's doors (TestDriver.swift; unused otherwise)
+  var testWindows: [DeckWindowController] { windows }
+  /// End a driven run with `code`: what applicationWillTerminate does, then exit — NSApp.terminate would ask about the
+  /// live sessions and always exits 0.
+  func testFinish(code: Int32) {
+    restarting = true; quitConfirmed = true
+    dms_arm_exit_watchdog(8000)
+    for w in windows { w.conn.close() }
+    localHost?.stop()
+    exit(code)
   }
 
   // ------------------------------------------------------------------ the menu bar (main.js createWindow, the Mac branch)

@@ -45,7 +45,7 @@ const out = { secretEnv: Agy.SECRET_ENV, defaults: Agy.DEFAULTS, claimMs: { befo
 // ---- settings
 out.settingsOf = [undefined, null, {}, 'text', [1, 2],
   { label: '  gemini-long-label ', stripEnv: ['OK_1', 'bad name', '', 'OK_1'], enabled: 0, remoteControl: 0 },
-  { remoteControl: false }, { enabled: false }, { enabled: null, remoteControl: 'no' }, { stripEnv: 'KEEP PATH' }, { stripEnv: ' A,B ,, C ' },
+  { remoteControl: false }, { fullScreen: false }, { fullScreen: 0 }, { enabled: false }, { enabled: null, remoteControl: 'no' }, { stripEnv: 'KEEP PATH' }, { stripEnv: ' A,B ,, C ' },
   { stripEnv: ',A' }, { stripEnv: '' }, { stripEnv: 42 }, { stripEnv: ['A', 1, null, true, 'a_b9', '9x', ' B '] }, { label: '' }, { label: 'x'.repeat(20) },
   { label: 'gé🙂mini' }, { label: 0 }, { label: '   ' }, { cwd: '  C:\\w  ' }, { cwd: 5 }, { cwd: null }, { extra: 1, label: 'g' },
 ].map(s => ({ in: J(s), out: Agy.settingsOf(s) }));
@@ -74,7 +74,7 @@ for (const env of envs) for (const names of [Agy.SECRET_ENV, ['KEEP', 'path'], [
   out.stripEnv.push({ env: entries(env), names, isWin, out: entries(Agy.stripEnv(env, names, isWin)) });
 const ID = '16979623-5684-41e8-9711-9f2d9ea8cc36';
 out.launch = [];
-for (const env of envs) for (const conversationId of [null, ID, ID.toUpperCase(), '--evil', '']) for (const settings of [{}, { remoteControl: false }, { stripEnv: 'KEEP PATH' }]) for (const tileId of ['', 'tile-123']) for (const isWin of [true, false]) {
+for (const env of envs) for (const conversationId of [null, ID, ID.toUpperCase(), '--evil', '']) for (const settings of [{}, { remoteControl: false }, { fullScreen: false }, { remoteControl: false, fullScreen: false }, { stripEnv: 'KEEP PATH' }]) for (const tileId of ['', 'tile-123']) for (const isWin of [true, false]) {
   const l = Agy.launch({ exe: 'C:\\L\\agy\\bin\\agy.exe', conversationId, env, settings, isWin, tileId });
   out.launch.push({ conversationId, env: entries(env), settings, tileId, isWin, out: { file: l.file, args: l.args, env: entries(l.env) } });
 }
@@ -160,6 +160,26 @@ const views = [
   { text: 'null\n[1]\n"s"\n' + line({ type: 'USER_INPUT', content: 'after junk' }), prev: null },
   { text: null, prev: 'last' },
 ];
+// the turn off the transcript (2026-12-08): the newest row and prompt, and the background tasks still open
+const AT = n => new Date(T + n * 1000).toISOString().replace('.000Z', 'Z');
+const TK = n => `${ID}/task-${n}`;
+const run = (i, n, at) => line({ step_index: i, source: 'MODEL', type: 'GENERIC', status: 'RUNNING', created_at: AT(at), content: `Created At: x\nTool is running as a background task with task id: ${TK(n)}\nTask Description: sleep 60` });
+const fin = (i, n, at, word = 'finished with result:') => line({ step_index: i, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: AT(at),
+  content: `<SYSTEM_MESSAGE>\n[Message] timestamp=x sender=${TK(n)} priority=MESSAGE_PRIORITY_HIGH content=Task id "${TK(n)}" ${word}\nDuration: 3s` });
+const say = (i, at, content, tool_calls) => line({ step_index: i, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: AT(at), ...(content == null ? {} : { content }), ...(tool_calls ? { tool_calls } : {}) });
+const ask = (i, at, text) => line({ step_index: i, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: AT(at), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nx\n</ADDITIONAL_METADATA>` });
+const tk1 = ask(0, 0, 'Run the audit') + say(1, 1, null, [{ name: 'run_command', args: {} }]) + run(2, 30, 2);
+const tk2 = tk1 + say(3, 3, 'Started it.') + run(4, 47, 4) + line({ step_index: 5, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: AT(5), content: 'Tool is running as a background task with task id: not-running/task-9' });
+const tk3 = tk2 + fin(6, 30, 6) + say(7, 7, 'Task 30 is done.');
+const tk4 = tk3 + ask(8, 8, '**PAUSE:** the deck is about to restart.') + fin(9, 47, 9, 'was cancelled') + say(10, 10, 'PAUSED audit - C:\\p\\x.md');
+const tk5 = tk4 + ask(11, 11, 'RESUME: the deck restarted.') + run(12, 51, 12) + run(13, 52, 13)
+  + line({ step_index: 14, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: AT(14), content: '[Notice] All your subagents and background tasks have been stopped due to server restart.' }) + run(15, 53, 15);
+// a step larger than the tail window: read from where the last read ended, so the finish in the middle is not missed
+const pad = line({ step_index: 20, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: AT(20), content: 'y'.repeat(150 * 1024) });
+const tk6 = tk5 + fin(16, 53, 16) + pad + say(21, 21, 'All done.');
+views.push({ text: tk1, prev: null }, { text: tk2, prev: 'last' }, { text: tk3, prev: 'last' }, { text: tk4, prev: 'last' }, { text: tk5, prev: 'last' }, { text: tk6, prev: 'last' },
+  { text: tk6, prev: null }, { text: tk1, prev: 'last' },
+  { text: line({ type: 'USER_INPUT', created_at: 'not a date', content: 7 }) + line({ source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [] }) + line({ type: 'SYSTEM_MESSAGE', content: 'Task id "" finished Task id "a b" finishing Task id "q" timed out' }), prev: null });
 out.transcriptPath = { conv: CONV, id: ID, out: TR };
 out.transcriptView = [];
 let lastView = null;
@@ -169,6 +189,37 @@ for (const v of views) {
   const got = Agy.transcriptView(TR, prev, io(store));
   out.transcriptView.push({ file: TR, store, prev: J(prev), out: J(got) });
   lastView = got;
+}
+// a session's own tile title (brain/<id>/scratch/tile-title.txt): read when its time or size changed
+const TT = Agy.titlePath(CONV, ID);
+out.titlePath = { conv: CONV, id: ID, out: TT };
+out.ownTitle = [];
+{
+  let last = null;
+  const cases = [
+    { files: {}, prev: null },                                                              // no file
+    { files: { [TT]: { text: 'Label printer fix\n', mtimeMs: T } }, prev: null },
+    { files: { [TT]: { text: 'Label printer fix\n', mtimeMs: T } }, prev: 'last' },          // unchanged: the same view
+    { files: { [TT]: { text: 'Printer queue, part two', mtimeMs: T + 5000 } }, prev: 'last' },   // rewritten: the new name
+    { files: { [TT]: { text: 'Printer queue, part 2!!', mtimeMs: T + 5000 } }, prev: 'last' },   // same time, same size, other text: not read
+    { files: { [TT]: { text: '  \r\n\t\r\n', mtimeMs: T + 6000 } }, prev: 'last' },          // blank: none
+    { files: { [TT]: { text: '', mtimeMs: T + 7000 } }, prev: 'last' },                      // empty: none
+    { files: {}, prev: 'last' },                                                            // deleted: none
+    { files: { [TT]: { text: '\uFEFF\r\n  First\tname\u0007here \r\nsecond line\n', mtimeMs: T } }, prev: null },   // a BOM, a blank line, control characters
+    { files: { [TT]: { text: 'A lone\rreturn stays one line', mtimeMs: T } }, prev: null },
+    { files: { [TT]: { text: 'x'.repeat(200), mtimeMs: T } }, prev: null },                 // over 80: cut with an ellipsis
+    { files: { [TT]: { text: ' '.repeat(509) + 'ab\u00e9cd', mtimeMs: T } }, prev: null },  // a character cut at the 512th byte
+    { files: { [TT]: { text: '\n'.repeat(600) + 'too far down', mtimeMs: T } }, prev: null },   // nothing in the first 512 bytes
+    { files: { [TT + '\\inner.txt']: { text: 'x', mtimeMs: T } }, prev: null },             // a folder of that name
+    { files: { [TT]: { text: 'Caf\u00e9 \u2615 r\u00e9sum\u00e9 \ud83d\ude80 ' + '\u00e9'.repeat(90), mtimeMs: T } }, prev: null },   // not ASCII, cut by UTF-16 units
+  ];
+  for (const c of cases) {
+    const store = { files: c.files };
+    const prev = c.prev === 'last' ? last : null;
+    const got = Agy.ownTitle(TT, prev, io(store));
+    out.ownTitle.push({ file: TT, store, prev: J(prev), out: J(got) });
+    last = got;
+  }
 }
 out.promptText = ['just text', '', null, 42, '<USER_REQUEST>  a  </USER_REQUEST> b', 'x <USER_REQUEST>\n one \n two \n</USER_REQUEST><USER_REQUEST>2</USER_REQUEST>', '<USER_REQUEST>unclosed', '  spaced  ']
   .map(c => ({ in: c, out: Agy.promptText(c) }));
@@ -281,8 +332,26 @@ const ACCTS = [
 out.accounts = ACCTS.map(a => {
   const s = { label: 'gm', accounts: a };
   return { in: J(a), settings: Agy.settingsOf(s).accounts, view: Agy.accountsView(s),
-    of: ['work', 'exe-only', 'up', 'default', 'gone', '', null].map(id => ({ id, out: Agy.accountOf(s, id) })) };
+    of: ['work', 'exe-only', 'up', 'default', 'gone', 'same', '', null].map(id => ({ id, out: Agy.accountOf(s, id) })),
+    standard: Agy.standardOf(s), only: Agy.onlyAccount(s) };
 });
+// no main account (2026-12-08): the install in this user's own home is a row (exe and home blank) made once from the
+// label of an earlier deck's built-in account; a list that has one, or that was listed before, is left as it is
+out.idFrom = ['gm', ' G M! ', 'Work--Acct', '', '---', 'é🙂', 'x'.repeat(30), 'a'.repeat(23) + '!b', 7, null].map(v => ({ in: J(v), out: Agy.idFrom(v) }));
+out.listAll = [undefined, {}, { label: 'gx' }, { label: 'G M!', accounts: [{ id: 'g-m', label: 'w', home: 'D:\\\\w' }] }, { label: '!!', accounts: [{ id: 'gm', exe: 'E:\\\\a.exe' }, { id: 'gm-2', home: 'h' }] },
+  { label: 'gm', accounts: [{ id: 'mine', label: 'own' }, { id: 'w', home: 'D:\\\\w' }] }, { label: 'gm', listed: true }, { label: 'gm', listed: true, accounts: [{ id: 'w', home: 'D:\\\\w' }] }, { label: 'gm', listed: 1 }]
+  .map(s => { const r = Agy.listAll(s); return { in: J(s), out: J(r), again: J(Agy.listAll(r.agy)) }; });
+// a Settings save over what is kept: a view of this build sends the whole list (listed: true); one of an earlier build
+// sends the others and the built-in account's label, and the row in the standard place is kept
+{
+  const cur = { label: 'gm', listed: true, accounts: [{ id: 'gm', label: 'gm' }, { id: 'w', label: 'gw', home: 'D:\\w' }] };
+  out.mergeSaved = [
+    { cur, inc: { accounts: [{ id: 'w', label: 'gw', home: 'D:\\w' }], listed: true, enabled: false } },
+    { cur, inc: { label: 'gmx', accounts: [{ id: 'g2', label: 'g2', home: 'D:\\agy2' }], cwd: 'D:\\c' } },
+    { cur, inc: { label: '  ', accounts: [] } }, { cur, inc: { remoteControl: false } }, { cur, inc: null }, { cur, inc: { accounts: 'x', label: 'q' } },
+    { cur: { label: 'gm' }, inc: { label: 'zz', accounts: [{ id: 'w', home: 'h' }, { id: 'blank' }] } }, { cur: undefined, inc: { accounts: [{ id: 'a' }], listed: true } },
+  ].map(c => ({ cur: J(c.cur), inc: J(c.inc), out: Agy.mergeSaved(c.cur, c.inc) }));
+}
 out.accountDirs = [
   { acct: { id: 'w', home: 'D:\\w' }, env: {}, home: 'C:\\H' },
   { acct: { id: 'w', home: 'D:\\w' }, env: { CLAUDE_DECK_AGY_CONVERSATIONS: 'T:\\c', CLAUDE_DECK_AGY_STATUS: 'T:\\s' }, home: 'C:\\H' },
@@ -298,6 +367,25 @@ for (const env of [{ UserProfile: 'C:\\Users\\u', HOMEDRIVE: 'C:', homepath: '\\
 out.promptVisible = ['', '>', '> ', '>\r\n', '>\n', '>x', 'x>', ' \t>\t', '────\n>\r\n────\n', `──\n>${E}[5;3H`, `──>${E}[5;3H`, '? for shortcuts      Gemini 4 Neon',
   'Generating...   esc to cancel', 'quote:\n>quoted text\nmore', '\n>\u00a0', '\n>\r', '\n>\rx', `${E}]0;t\x07>`, `a${E}[1m>${E}[0m`, `${E}[2J${E}[H text > here`, '❯ ', 'x\n  >']
   .map(recent => ({ recent, out: Agy.promptVisible(recent) }));
+// a Gemini tile for the restart check and Pause (2026-12-08): the statusLine's turn, the open tasks of this process, and
+// without the bridge the transcript and the screen
+out.taskName = [TK(47), 'task-3', 'x/y/task-12', 'odd', ''].map(id => ({ id, out: Agy.taskName(id) }));
+out.quiet = [];
+{
+  const NOW = T + 600000;
+  const vw = (o = {}) => ({ size: 10, title: 't', lastText: '', textAt: 0, last: 'answer', lastAt: NOW - 5000, prompt: null, tasks: [], ...o });
+  const cases = [];
+  for (const turn of ['off', 'waiting', 'starting', 'busy', 'idle', 'nostatus']) cases.push({ turn, view: vw({ tasks: [{ id: TK(47), at: NOW - 60000 }, { id: TK(3), at: NOW - 400000 }] }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
+  cases.push({ turn: 'idle', view: null, startedAt: NOW - 300000, now: NOW, screenBusy: false });
+  cases.push({ turn: 'nostatus', view: null, startedAt: NOW - 300000, now: NOW, screenBusy: true });
+  cases.push({ turn: 'nostatus', view: vw(), startedAt: NOW - 300000, now: NOW, screenBusy: true });
+  for (const last of ['work', 'user', 'answer', '']) for (const ago of [5000, 119999, 120000, 400000]) cases.push({ turn: 'nostatus', view: vw({ last, lastAt: NOW - ago }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
+  cases.push({ turn: 'nostatus', view: vw({ last: 'work', lastAt: NOW - 5000 }), startedAt: 0, now: NOW, screenBusy: false });
+  cases.push({ turn: 'idle', view: vw({ tasks: [{ id: TK(1), at: NOW - 300999 }, { id: TK(2), at: NOW - 301001 }] }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
+  for (const c of cases) out.quiet.push({ ...c, out: Agy.quiet(c) });
+}
+out.busyVisible = ['', 'Generating...   esc to cancel', '? for shortcuts', 'esc to cancel\n? for shortcuts', '? for shortcuts\nThinking  esc to cancel', `${E}[2J? for shortcuts${E}[5;1Hesc${E}[1mto${E}[0m  cancel`,
+  'esc to cancel' + 'x'.repeat(70000), 'esc to cancel' + 'x'.repeat(60000)].map(recent => ({ recent, out: Agy.busyVisible(recent) }));
 out.turnOf = [];
 for (const running of [true, false]) for (const waiting of [true, false]) for (const state of [undefined, 'idle', 'busy', 'starting', null, 'odd'])
   out.turnOf.push({ running, waiting, live: state === undefined ? null : { state }, out: Agy.turnOf({ running, waiting, live: state === undefined ? null : { state } }) });

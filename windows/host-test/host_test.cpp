@@ -223,7 +223,7 @@ static void testRules(const std::string& fixtures) {
   check("claude seam: a new session gets --session-id <fresh uuid>", l.args == std::vector<std::string>{ "--session-id", in.freshUuid } && l.sessionId == in.freshUuid && l.file == in.claudeExe && l.cwd == "C:\\work");
   json env = envObject(l.env);
   check("claude seam: the account's config dir, no parent session markers, colour on",
-    env == json{ { "Path", "C:\\Windows" }, { "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1" }, { "TERM_PROGRAM", "claude-deck" }, { "COLORTERM", "truecolor" }, { "CLAUDE_CONFIG_DIR", acct.dir } }, env.dump());
+    env == json{ { "Path", "C:\\Windows" }, { "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1" }, { "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1" }, { "TERM_PROGRAM", "claude-deck" }, { "COLORTERM", "truecolor" }, { "CLAUDE_CONFIG_DIR", acct.dir } }, env.dump());
   in.sessionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"; in.transcriptExists = true;
   l = claudeLaunch(in);
   check("claude seam: a session with a transcript is resumed", l.args == std::vector<std::string>{ "--resume", in.sessionId } && l.sessionId == in.sessionId);
@@ -584,7 +584,7 @@ static void testDeck() {
     ClaudeLaunch launch = h.deck->lastClaudeLaunch(claudeId);
     json lenv = envObject(launch.env);
     check("deck: the seam built the command a real start would run", launch.file == opt.claudeExe && launch.args == std::vector<std::string>{ "--session-id", claudeSession, "--no-chrome" } && launch.cwd == work
-      && lenv["CLAUDE_CONFIG_DIR"] == joinPath(home, ".claude-t") && lenv["TERM_PROGRAM"] == "claude-deck" && lenv["CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"] == "1" && !lenv.contains("NO_COLOR") && !lenv.contains("CLAUDECODE"), json(launch.args).dump() + " " + lenv.dump().substr(0, 200));
+      && lenv["CLAUDE_CONFIG_DIR"] == joinPath(home, ".claude-t") && lenv["TERM_PROGRAM"] == "claude-deck" && lenv["CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"] == "1" && lenv["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] == "1" && !lenv.contains("NO_COLOR") && !lenv.contains("CLAUDECODE"), json(launch.args).dump() + " " + lenv.dump().substr(0, 200));
     // a synthetic transcript and a live-status record appear: the meta reads them
     const std::string tr = joinPath(joinPath(joinPath(joinPath(home, ".claude-t"), "projects"), "C--fixture"), claudeSession + ".jsonl");
     writeText(tr, "{\"type\":\"ai-title\",\"aiTitle\":\"Synthetic session\"}\n"

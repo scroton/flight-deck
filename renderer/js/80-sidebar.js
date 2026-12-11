@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------- sidebar collapse + resize
 function setCollapsed(v) {
   sidebar.hidden = v; rail.hidden = !v;
+  if (v && typeof asksBlur === 'function') asksBlur();   // folded away, the asks tile cannot be seen: it is not the selection
   if (!v) requestAnimationFrame(() => measureSidebarMin(state.accounts));   // back from the rail: the accounts may have changed meanwhile
   localStorage.setItem(lsKey('deck.collapsed'), v ? '1' : '0');   // per window (R13): an auxiliary remembers its own
   requestAnimationFrame(fitActive);

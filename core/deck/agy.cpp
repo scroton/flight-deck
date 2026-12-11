@@ -2,6 +2,8 @@
 #include "agy.hpp"
 #include "util.hpp"
 #include "../session/jsutil.hpp"
+#include "../session/transcript.hpp"
+#include "viewer.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -17,7 +19,7 @@ const std::vector<std::string>& secretEnv() {
   return v;
 }
 json defaults() {
-  return { { "enabled", true }, { "label", "gm" }, { "remoteControl", true }, { "cwd", "" }, { "stripEnv", secretEnv() }, { "accounts", json::array() } };
+  return { { "enabled", true }, { "label", "gm" }, { "remoteControl", true }, { "fullScreen", true }, { "cwd", "" }, { "stripEnv", secretEnv() }, { "accounts", json::array() }, { "listed", false } };
 }
 
 // UTF-16 units of a UTF-8 string (String.prototype.length)
@@ -68,8 +70,9 @@ json settingsOf(const json& sIn) {
   for (const std::string& n0 : names) { const std::string n = js::trim(n0); if (envNameOk(n) && std::find(clean.begin(), clean.end(), n) == clean.end()) clean.push_back(n); }
   const std::string label = js::sliceUnits(js::trim(js::truthy(a["label"]) ? js::toString(a["label"]) : std::string()), 8);
   return { { "enabled", a["enabled"] != json(false) }, { "label", label.empty() ? std::string("gm") : label },
-    { "remoteControl", a["remoteControl"] != json(false) }, { "cwd", js::trim(js::truthy(a["cwd"]) ? js::toString(a["cwd"]) : std::string()) }, { "stripEnv", clean },
-    { "accounts", accountsOf(a["accounts"]) } };   // other agy installs (Gemini accounts, at the end); [] = the default one only
+    { "remoteControl", a["remoteControl"] != json(false) }, { "fullScreen", a["fullScreen"] != json(false) }, { "cwd", js::trim(js::truthy(a["cwd"]) ? js::toString(a["cwd"]) : std::string()) }, { "stripEnv", clean },
+    { "accounts", accountsOf(a["accounts"]) },     // the Gemini accounts (at the end)
+    { "listed", a["listed"] == json(true) } };
 }
 
 std::string startFolder(const json& s, const std::string& home, Files& files) {
@@ -172,6 +175,9 @@ Launch launch(const std::string& exe, const std::string& conversationId, const E
   Launch l; l.file = exe;
   if (isConversationId(conversationId)) { l.args.push_back("--conversation"); l.args.push_back(conversationId); }
   if (s["remoteControl"] == json(true)) l.args.push_back("--remote-control");
+  // agy's full-screen rendering, for this session only (lib/agy.js FULL_SCREEN_SETTINGS): the prompt bar stays at the
+  // bottom of the pane, as in a Claude pane (2026-12-08)
+  if (s["fullScreen"] == json(true)) { l.args.push_back("--settings"); l.args.push_back("{\"altScreenMode\":\"always\"}"); }
   for (const std::string& d : addDirs) if (!d.empty()) { l.args.push_back("--add-dir"); l.args.push_back(d); }
   { const std::string m = storedModel(json(model)); if (!m.empty()) { l.args.push_back("--model"); l.args.push_back(m); } }
   l.env = stripEnv(env, s["stripEnv"], isWin);
@@ -276,29 +282,138 @@ static std::vector<json> jsonLines(const std::string& text, bool dropFirst) {
   }
   return out;
 }
+static constexpr uint64_t TRANSCRIPT_STEP_MAX = 8 * 1024 * 1024;
+static constexpr size_t TASKS_MAX = 50;
+static bool rowSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+static double rowAt(const json& r) {
+  const json& c = js::get(r, "created_at");
+  if (!c.is_string()) return 0;
+  const double t = js::dateParse(c.get<std::string>());
+  return std::isfinite(t) ? t : 0;
+}
+// TASK_RUN_RE: /background task with task id:[ \t\r\n]*([^ \t\r\n]+)/
+static bool taskRun(const std::string& c, std::string& id) {
+  static const std::string k = "background task with task id:";
+  for (size_t a = c.find(k); a != std::string::npos; a = c.find(k, a + 1)) {
+    size_t i = a + k.size(); while (i < c.size() && rowSpace(c[i])) i++;
+    size_t j = i; while (j < c.size() && !rowSpace(c[j])) j++;
+    if (j > i) { id = c.substr(i, j - i); return true; }
+  }
+  return false;
+}
+// TASK_END_RE: /Task id "([^"\r\n]+)" (?:finished|failed|completed|cancelled|canceled|stopped|exited|killed|terminated|timed out|was )/g
+static std::vector<std::string> tasksEnded(const std::string& c) {
+  static const std::string k = "Task id \"";
+  std::vector<std::string> out;
+  for (size_t a = c.find(k); a != std::string::npos; a = c.find(k, a + 1)) {
+    const size_t i = a + k.size();
+    size_t j = i; while (j < c.size() && c[j] != '"' && c[j] != '\r' && c[j] != '\n') j++;
+    if (j == i || j >= c.size() || c[j] != '"' || j + 1 >= c.size() || c[j + 1] != ' ') continue;
+    for (const char* w : { "finished", "failed", "completed", "cancelled", "canceled", "stopped", "exited", "killed", "terminated", "timed out", "was " })
+      if (c.compare(j + 2, std::char_traits<char>::length(w), w) == 0) { out.push_back(c.substr(i, j - i)); break; }
+  }
+  return out;
+}
+std::string titlePath(const std::string& convDir, const std::string& id) {
+  return joinPath(joinPath(joinPath(joinPath(dirName(convDir), "brain"), id), "scratch"), "tile-title.txt");
+}
+OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files) {
+  static constexpr uint64_t OWN_TITLE_BYTES = 512;
+  const FileStat st = files.stat(file);
+  if (!st.exists || st.isDir) return OwnTitle();
+  if (prev && prev->mtimeMs == st.mtimeMs && prev->size == (double)st.size) return *prev;
+  std::string raw;
+  if (st.size > 0 && !files.readRange(file, 0, std::min<uint64_t>(OWN_TITLE_BYTES, st.size), raw)) return prev ? *prev : OwnTitle();
+  std::string text = viewerUtf8(raw);                     // buf.toString('utf8'): a character cut at the 512th byte is one U+FFFD
+  if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+  // a line break ends the line; every other control character is a space (a title is one line of plain text)
+  std::string clean; clean.reserve(text.size());
+  for (size_t i = 0; i < text.size(); i++) {
+    const unsigned char c = (unsigned char)text[i];
+    if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+    clean += (c == '\n') ? '\n' : (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+  }
+  OwnTitle o; o.mtimeMs = st.mtimeMs; o.size = (double)st.size; o.title = firstLine(clean, TITLE_MAX);
+  return o;
+}
 View transcriptView(const std::string& file, const View* prev, Files& files) {
   const FileStat st = files.stat(file);
   if (!st.exists || st.isDir) return prev ? *prev : View();
   if (prev && prev->size == (double)st.size) return *prev;
+  const bool grew = prev && prev->size >= 0 && (double)st.size > prev->size;   // else a first read, or a file written anew
   std::string title = prev ? prev->title : std::string(), lastText = prev ? prev->lastText : std::string();
+  double textAt = prev ? prev->textAt : 0;
+  std::string last = grew ? prev->last : std::string(); double lastAt = grew ? prev->lastAt : 0;
+  bool hasPrompt = grew && prev->hasPrompt; std::string pKind = grew ? prev->promptKind : std::string(); double pAt = grew ? prev->promptAt : 0;
+  std::vector<Task> tasks; if (grew) tasks = prev->tasks;
   if (title.empty()) {
     std::string head;
     if (!files.readRange(file, 0, std::min<uint64_t>(TRANSCRIPT_HEAD, st.size), head)) return prev ? *prev : View();
     for (const json& r : jsonLines(head, false)) if (js::get(r, "type") == "USER_INPUT") { title = firstLine(promptText(js::get(r, "content")), TITLE_MAX); break; }
   }
-  const uint64_t start = st.size > TRANSCRIPT_TAIL ? st.size - TRANSCRIPT_TAIL : 0;
+  uint64_t start = st.size > TRANSCRIPT_TAIL ? st.size - TRANSCRIPT_TAIL : 0;
+  if (grew && prev->size < (double)start) {
+    const uint64_t was = (uint64_t)prev->size;
+    if (st.size - was > TRANSCRIPT_STEP_MAX) tasks.clear();   // too much to read: what was open is not known any more
+    else start = was > 4096 ? was - 4096 : 0;
+  }
   std::string tailText;
   if (!files.readRange(file, start, st.size - start, tailText)) return prev ? *prev : View();
   const std::vector<json> tail = jsonLines(tailText, start > 0);
+  for (const json& r : tail) {
+    const double at = rowAt(r);
+    const json& cj = js::get(r, "content");
+    const std::string c = cj.is_string() ? cj.get<std::string>() : std::string();
+    const json& type = js::get(r, "type");
+    if (type == "USER_INPUT") { hasPrompt = true; pKind = session::promptKind(promptText(cj)); pAt = at; last = "user"; lastAt = at; }
+    else if (js::get(r, "source") == "MODEL" && type == "PLANNER_RESPONSE") {
+      const json& tc = js::get(r, "tool_calls");
+      last = tc.is_array() && !tc.empty() ? "work" : "answer"; lastAt = at;
+    } else if (type == "GENERIC") {
+      last = "work"; lastAt = at;
+      std::string id;
+      if (js::get(r, "status") == "RUNNING" && taskRun(c, id)) {
+        bool known = false; for (Task& t : tasks) if (t.id == id) { t.at = at; known = true; }
+        if (!known) tasks.push_back({ id, at });
+      }
+    } else if (type == "SYSTEM_MESSAGE") {
+      last = "work"; lastAt = at;
+      if (c.find("background tasks have been stopped") != std::string::npos) tasks.clear();
+      for (const std::string& id : tasksEnded(c)) tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const Task& t) { return t.id == id; }), tasks.end());
+    }
+  }
   for (size_t k = tail.size(); k-- > 0;) {
     const json& r = tail[k];
     const json& c = js::get(r, "content");
     if (js::get(r, "source") == "MODEL" && js::get(r, "type") == "PLANNER_RESPONSE" && c.is_string() && !js::trim(c.get<std::string>()).empty()) {
-      lastText = js::sliceUnits(js::trim(c.get<std::string>()), LAST_MAX); break;
+      lastText = js::sliceUnits(js::trim(c.get<std::string>()), LAST_MAX); textAt = rowAt(r); break;
     }
   }
-  View v; v.size = (double)st.size; v.title = title; v.lastText = lastText;
+  if (tasks.size() > TASKS_MAX) tasks.erase(tasks.begin(), tasks.end() - TASKS_MAX);
+  View v; v.size = (double)st.size; v.title = title; v.lastText = lastText; v.textAt = textAt; v.last = last; v.lastAt = lastAt;
+  v.hasPrompt = hasPrompt; v.promptKind = pKind; v.promptAt = pAt; v.tasks = tasks;
   return v;
+}
+std::string taskName(const std::string& id) {
+  const size_t s = id.rfind('/');
+  std::string n = s == std::string::npos ? id : id.substr(s + 1);
+  if (n.compare(0, 5, "task-") == 0) n = n.substr(5);
+  return n;
+}
+Quiet quiet(const std::string& turn, const View* view, double startedAt, double now, bool screenBusy) {
+  const double since = startedAt - 1000;
+  Quiet q; q.status = turn;
+  if (view) for (const Task& t : view->tasks) if (t.at >= since) q.tasks.push_back(taskName(t.id));
+  if (turn == "nostatus") {
+    const bool mid = view && (view->last == "work" || view->last == "user") && view->lastAt >= since && now - view->lastAt < 120000;
+    q.status = screenBusy || mid ? "busy" : "idle";
+  }
+  return q;
+}
+bool busyVisible(const std::string& recent) {
+  const std::string t = plainText(lastUnits(recent, 65536));
+  const size_t b = t.rfind("esc to cancel"), p = t.rfind("? for shortcuts");
+  return b != std::string::npos && (p == std::string::npos || b > p);
 }
 
 // ---------------------------------------------------------------- agy's statusLine bridge
@@ -520,7 +635,7 @@ static bool accountIdOk(const std::string& id) {          // /^[a-z0-9][a-z0-9-]
 }
 json accountsOf(const json& list) {
   json out = json::array();
-  std::set<std::string> seen = { DEFAULT_ACCOUNT };
+  std::set<std::string> seen, where;
   if (!list.is_array()) return out;
   for (const json& a : list) {
     if (!a.is_object()) continue;
@@ -528,24 +643,82 @@ json accountsOf(const json& list) {
     if (!accountIdOk(id) || seen.count(id)) continue;
     const std::string home = js::trim(js::truthy(js::get(a, "home")) ? js::toString(js::get(a, "home")) : std::string());
     const std::string exe = js::trim(js::truthy(js::get(a, "exe")) ? js::toString(js::get(a, "exe")) : std::string());
-    if (home.empty() && exe.empty()) continue;           // the same install as the default one: not another account
-    seen.insert(id);
+    const std::string at = lower(exe + "\n" + home);
+    if (where.count(at)) continue;                       // the same install twice: one row
+    seen.insert(id); where.insert(at);
     std::string label = js::sliceUnits(js::trim(js::truthy(js::get(a, "label")) ? js::toString(js::get(a, "label")) : std::string()), 8);
     if (label.empty()) label = id.substr(0, 8);
     out.push_back({ { "id", id }, { "label", label }, { "exe", exe }, { "home", home } });
   }
   return out;
 }
+// String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '')
+std::string idFrom(const std::string& label) {
+  std::string out; bool dash = false;
+  for (unsigned char c : lower(label)) {
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { if (dash && !out.empty()) out += '-'; dash = false; out += (char)c; }
+    else dash = true;
+  }
+  if (out.size() > 24) out.resize(24);
+  while (!out.empty() && out.back() == '-') out.pop_back();
+  return out;
+}
+static bool isStandard(const json& a) { return js::str(js::get(a, "exe")).empty() && js::str(js::get(a, "home")).empty(); }
+json standardOf(const json& settings) {
+  const json st = settingsOf(settings);
+  for (const json& a : st["accounts"]) if (isStandard(a)) return a;
+  return json();
+}
 json accountOf(const json& settings, const std::string& id) {
   const json st = settingsOf(settings);
-  if (!id.empty() && id != DEFAULT_ACCOUNT) for (const json& a : st["accounts"]) if (a["id"] == id) return a;
-  return { { "id", DEFAULT_ACCOUNT }, { "label", st["label"] }, { "exe", "" }, { "home", "" } };
+  if (!id.empty()) for (const json& a : st["accounts"]) if (a["id"] == id) return a;
+  return json();
+}
+json onlyAccount(const json& settings) {
+  const json st = settingsOf(settings);
+  return st["accounts"].size() == 1 ? st["accounts"][0] : json();
 }
 json accountsView(const json& settings) {
   const json st = settingsOf(settings);
-  json out = json::array({ { { "id", DEFAULT_ACCOUNT }, { "label", st["label"] } } });
+  json out = json::array();
   for (const json& a : st["accounts"]) out.push_back({ { "id", a["id"] }, { "label", a["label"] } });
   return out;
+}
+json listAll(const json& settings) {
+  json st = settingsOf(settings);
+  if (st["listed"] == json(true)) return { { "agy", st }, { "added", nullptr } };
+  json added;
+  bool has = false; for (const json& a : st["accounts"]) if (isStandard(a)) has = true;
+  if (!has) {
+    std::string base = idFrom(js::str(st["label"])); if (base.empty()) base = "gm";
+    std::string id = base;
+    auto taken = [&](const std::string& x) { for (const json& a : st["accounts"]) if (a["id"] == x) return true; return false; };
+    for (int n = 2; taken(id); n++) id = base.substr(0, 21) + "-" + std::to_string(n);
+    added = { { "id", id }, { "label", st["label"] }, { "exe", "" }, { "home", "" } };
+    json list = json::array({ added });
+    for (const json& a : st["accounts"]) list.push_back(a);
+    st["accounts"] = list;
+  }
+  st["listed"] = true;
+  return { { "agy", st }, { "added", added } };
+}
+json mergeSaved(const json& cur, const json& inc) {
+  const json was = settingsOf(cur);
+  json a = was;
+  if (inc.is_object()) for (auto it = inc.begin(); it != inc.end(); ++it) a[it.key()] = it.value();
+  if (!a["accounts"].is_array()) a["accounts"] = was["accounts"];   // (a list that is not one changes nothing)
+  if (inc.is_object() && js::get(inc, "listed") != json(true)) {
+    const json& lj = js::get(inc, "label");
+    const std::string lab = lj.is_string() ? js::sliceUnits(js::trim(lj.get<std::string>()), 8) : std::string();
+    auto named = [&](const json& r) { json k = r; if (isStandard(r) && !lab.empty()) k["label"] = lab; return k; };
+    json list = json::array();
+    if (js::get(inc, "accounts").is_array()) {
+      for (const json& r : was["accounts"]) if (isStandard(r)) list.push_back(named(r));
+      for (const json& r : accountsOf(inc["accounts"])) if (!isStandard(r)) list.push_back(r);
+    } else for (const json& r : was["accounts"]) list.push_back(named(r));
+    a["accounts"] = list; a["listed"] = was["listed"];
+  }
+  return settingsOf(a);
 }
 Dirs accountDirs(const json& acct, Env& env, const std::string& home) {
   const std::string h = acct.is_object() ? js::str(js::get(acct, "home")) : std::string();

@@ -68,6 +68,12 @@ class Terminal {
   void feed(const char* data, size_t n);
   void resize(int cols, int rows);                // min 2 x 1, like xterm.js. Reflows the normal buffer (see top).
   void reset();                                   // hard reset (RIS) + parser/decoder state
+  // Which width tables the characters are counted by (xterm's `unicode.activeVersion`). 11, the default: the
+  // unicode11 addon's, where an emoji outside the BMP takes TWO cells, as Windows' pseudoconsole and the applications
+  // in it count. 6: xterm.js's own default (ONE cell), what the Electron deck's xterm and the test oracle use.
+  // An option, not state: a reset keeps it. It changes how characters fed AFTER the call are placed.
+  void setUnicodeVersion(int version);
+  int unicodeVersion() const;
 
   int cols() const;
   int rows() const;

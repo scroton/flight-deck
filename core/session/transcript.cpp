@@ -261,6 +261,18 @@ std::vector<BackgroundWork> TranscriptTail::background(double since, double now)
 
 void TranscriptTail::restart() { rest_.clear(); decoder_.reset(); }
 
+// lib/transcript.js `get title()` / `get namedAsBranch()`
+static const char kBranchEnd[] = " (Branch)";
+bool TranscriptTail::namedAsBranch() const {
+  const size_t n = sizeof(kBranchEnd) - 1;
+  return forkedFrom && customTitle && customTitle->size() > n && customTitle->compare(customTitle->size() - n, n, kBranchEnd) == 0;
+}
+void TranscriptTail::retitle() {
+  if (namedAsBranch() && !branchBase_.empty()) f_.title = branchBase_;
+  else f_.title = customTitle ? customTitle : aiTitle;
+}
+void TranscriptTail::setBranchBase(const std::string& base) { if (base != branchBase_) { branchBase_ = base; retitle(); } }
+
 int TranscriptTail::feed(const char* bytes, size_t n, double now) {
   std::string text = rest_ + decoder_.write(bytes, n);
   int lines = 0;
@@ -298,6 +310,7 @@ void TranscriptTail::ingest(const std::string& line, double now) {
   if (startsWith(line, "\xEF\xBB\xBF")) return;              // JSON.parse refuses a BOM; nlohmann would skip it
   const json rec = json::parse(line, nullptr, false);
   if (rec.is_discarded() || !rec.is_object()) return;
+  if (!forkedFrom) { const json& from = get(get(rec, "forkedFrom"), "sessionId"); if (from.is_string() && !str(from).empty()) { forkedFrom = str(from); retitle(); } }
   const json& type = get(rec, "type");
   if (type == "user" || type == "assistant" || type == "queue-operation" || type == "attachment") noteBackground(rec, now);
   if (!type.is_string()) return;
@@ -363,7 +376,7 @@ void TranscriptTail::ingest(const std::string& line, double now) {
       if (last) { f_.lastText = last; f_.lastRole = "assistant"; f_.recap.reset(); }
     }
   }
-  f_.title = customTitle ? customTitle : aiTitle;
+  retitle();
 }
 
 }}  // namespace deck::session

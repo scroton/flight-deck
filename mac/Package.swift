@@ -30,7 +30,7 @@ let package = Package(
       exclude: [
         "core/test", "core/CMakeLists.txt", "core/README.md", "core/PORTING.md", "core/PROTOCOL.md",
         "core/deck/README.md", "core/third_party/nlohmann/LICENSE.MIT",
-        "core/vt/charsets.inc", "core/vt/unicode_v6.inc",      // #included by the .cpp beside them, not compiled
+        "core/vt/charsets.inc", "core/vt/unicode_v6.inc", "core/vt/unicode_v11.inc",      // #included by the .cpp beside them, not compiled
         "windows",                                              // one header (mouse.hpp), included by the bridge
       ],
       publicHeadersPath: "include",

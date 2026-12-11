@@ -241,7 +241,9 @@ function createTerm(id) {
     const appHasMouse = term.modes && term.modes.mouseTrackingMode && term.modes.mouseTrackingMode !== 'none';
     if (!appHasMouse) deck.readClipboard().then(t => { if (t) term.paste(t); });
   });
-  wrap.addEventListener('mousedown', () => { if (state.active !== id) activate(id); });
+  // (the selected session's own pane: nothing to select, but the asks tile is no longer the selection - the user
+  // 2026-12-09: the zoom key went back to the asks after he had clicked into the session)
+  wrap.addEventListener('mousedown', () => { if (state.active !== id) activate(id); else if (typeof asksBlur === 'function') asksBlur(); });
 
   // Files dragged in from Finder / Explorer. Anything that is not a file drag (a tile being dragged
   // to reorder it carries text/plain) is left alone so it falls through to the tile handlers.
@@ -611,16 +613,18 @@ function paintPaneNames(fontPx) {
     // the sidebar line, one to one: [abbr] title — the abbreviation when the account has one, green while busy;
     // a cloud session wears the cloud mark right after it
     const a = t && (t.kind === 'claude' || t.kind === 'cloud') ? acct(t.account) : null;
-    const abbr = a && a.abbr ? a.abbr : '';
+    const gem = !!t && t.kind === 'agy';   // a Gemini pane wears its account's label too, in Gemini's blue (2026-12-09)
+    const abbr = gem ? (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || '' : a && a.abbr ? a.abbr : '';   // 30-tiles.js
     const cloudy = !!t && t.kind === 'cloud';
     const text = t ? tileTitle(t) : '';
-    const busy = !!t && t.status === 'busy';
-    const ask = t && t.kind === 'claude' && typeof askMarkInfo === 'function' ? askMarkInfo(t.sessionId) : null;   // 49-asks.js
-    const sig = `${abbr}|${cloudy ? 1 : 0}|${busy ? 1 : 0}|${text}|${ask ? ask.kind + ask.text : ''}`;
+    const busy = !!t && (t.status === 'busy' || t.agyState === 'busy');
+    const askS = t && typeof askIdOf === 'function' ? askSession(askIdOf(t)) : null;   // 49-asks.js: a Claude tile's page, or a Gemini tile's (by its conversation id)
+    const ask = askS && typeof askMarkInfo === 'function' ? askMarkInfo(askS.sessionId) : null;
+    const sig = `${abbr}|${gem ? 1 : 0}|${cloudy ? 1 : 0}|${busy ? 1 : 0}|${text}|${ask ? ask.kind + ask.text : ''}`;
     if (label.dataset.sig === sig) continue;
     label.dataset.sig = sig;
     label.textContent = '';
-    if (abbr) { const ab = document.createElement('span'); ab.className = 'abbr' + (busy ? ' busy' : ''); ab.textContent = abbr; label.appendChild(ab); }
+    if (abbr) { const ab = document.createElement('span'); ab.className = 'abbr' + (gem ? ' agy' : ' claude') + (busy ? ' busy' : ''); ab.textContent = abbr; label.appendChild(ab); }
     if (cloudy && typeof CLOUD_SVG === 'string') { const c = document.createElement('span'); c.className = 'cloud-mark' + (busy ? ' busy' : ''); c.innerHTML = CLOUD_SVG; label.appendChild(c); }
     if (abbr || cloudy) label.appendChild(document.createTextNode(' '));
     label.appendChild(document.createTextNode(text));

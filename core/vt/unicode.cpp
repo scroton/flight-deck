@@ -1,8 +1,14 @@
-// core/vt/unicode.cpp — character widths (xterm.js UnicodeV6, its DEFAULT provider) and the UTF-8 decoder.
+// core/vt/unicode.cpp — character widths (xterm.js UnicodeV6, its DEFAULT provider, and the unicode11 addon's
+// UnicodeV11) and the UTF-8 decoder.
 //
-// xterm.js 6 ships Unicode *6* width tables unless the unicode11 / graphemes addon is loaded, and the deck loads
-// neither. So, as in the Electron deck: East Asian wide = 2 cells, combining marks / ZWJ / variation selectors
-// = 0 (they join the previous cell), and emoji outside the BMP (U+1F300...) = ONE cell.
+// xterm.js 6 ships Unicode *6* width tables unless the unicode11 / graphemes addon is loaded, and the Electron deck
+// loads neither. There: East Asian wide = 2 cells, combining marks / ZWJ / variation selectors = 0 (they join the
+// previous cell), and emoji outside the BMP (U+1F300...) = ONE cell.
+// V11 (wcwidthV11, the native deck's default since 2026-12-08, vt::Terminal::setUnicodeVersion): the addon's tables,
+// where those emoji are TWO cells - as Windows' pseudoconsole and Claude Code count them. With V6 a line that began
+// with an emoji was one cell short of where the application thought it was, and whatever it rubbed out or rewrote
+// later by column landed one cell to the right (2026-12-08: the first letter of every word of a scrolled line
+// left standing, on the messages that open with the robot emoji).
 #include "vt_internal.hpp"
 
 #include <cstring>
@@ -10,6 +16,7 @@
 namespace deck { namespace vt { namespace detail {
 
 #include "unicode_v6.inc"
+#include "unicode_v11.inc"
 
 namespace {
 struct WidthTable {
@@ -56,6 +63,41 @@ int wcwidthV6(uint32_t num) {
   if (num < 65536) return g_width[num];
   if (inHighCombining(num)) return 0;
   if ((num >= 0x20000 && num <= 0x2fffd) || (num >= 0x30000 && num <= 0x3fffd)) return 2;
+  return 1;
+}
+
+// ---- UnicodeV11 (addon-unicode11 src/UnicodeV11.ts): the same shape, its own tables
+namespace {
+struct WidthTable11 {
+  uint8_t t[65536];
+  WidthTable11() {
+    memset(t, 1, sizeof t);
+    t[0] = 0;
+    memset(t + 1, 0, 31);
+    memset(t + 0x7f, 0, 0xa0 - 0x7f);
+    for (const auto& r : BMP_COMBINING_11) memset(t + r[0], 0, r[1] + 1 - r[0]);
+    for (const auto& r : BMP_WIDE_11) memset(t + r[0], 2, r[1] + 1 - r[0]);
+  }
+};
+const uint8_t* width11() { static const WidthTable11 w; return w.t; }
+template <size_t N> bool bisearch(uint32_t ucs, const uint32_t (&data)[N][2]) {
+  int min = 0, max = (int)N - 1;
+  if (ucs < data[0][0] || ucs > data[max][1]) return false;
+  while (max >= min) {
+    const int mid = (min + max) >> 1;
+    if (ucs > data[mid][1]) min = mid + 1;
+    else if (ucs < data[mid][0]) max = mid - 1;
+    else return true;
+  }
+  return false;
+}
+}  // namespace
+int wcwidthV11(uint32_t num) {
+  if (num < 32) return 0;
+  if (num < 127) return 1;
+  if (num < 65536) return width11()[num];
+  if (bisearch(num, HIGH_COMBINING_11)) return 0;
+  if (bisearch(num, HIGH_WIDE_11)) return 2;
   return 1;
 }
 

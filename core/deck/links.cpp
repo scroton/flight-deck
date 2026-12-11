@@ -240,13 +240,13 @@ json linkCheckRequest(const json& req, const json& tiles, const Links& links, bo
     const std::string lw = lowerAscii(want);
     std::vector<const json*> cands;
     for (const json& t : tiles) {
-      if (s(t, "id") == meId || s(t, "kind") != "claude") continue;
+      if (s(t, "id") == meId || (s(t, "kind") != "claude" && s(t, "kind") != "agy")) continue;   // a Gemini tile too (2026-12-08)
       const bool byTitle = js::truthy(field(t, "title")) && lowerAscii(js::toString(t["title"])) == lw;
       const std::string sid = js::truthy(field(t, "sessionId")) ? lowerAscii(js::toString(t["sessionId"])) : std::string();
       const bool bySid = !sid.empty() && units(lw) >= 8 && sid.compare(0, lw.size(), lw) == 0;
       if (byTitle || bySid || s(t, "id") == want) cands.push_back(&t);
     }
-    if (cands.empty()) return refusal("no other Claude tile in this deck has the title or session id \"" + want + "\"");
+    if (cands.empty()) return refusal("no other Claude or Gemini tile in this deck has the title or session id \"" + want + "\"");
     if (cands.size() > 1) return refusal("\"" + want + "\" names " + std::to_string(cands.size()) + " tiles: use the session id");
     return { { "ok", true }, { "op", op }, { "from", *me }, { "to", field(*cands[0], "id") }, { "why", why } };
   }

@@ -22,6 +22,10 @@ function paletteCommands() {
   if (cur && cur.kind === 'claude') {
     for (const a of state.accounts.filter(a => a.id !== cur.account)) items.push({ group: 'this session', label: `Open in ${a.label}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'move', account: a.id }; actionSig.delete(cur.id); renderTiles(); } });
   }
+  // a Gemini tile: its other Gemini accounts, as its strip's own button (30-tiles.js; 2026-12-09)
+  if (cur && cur.kind === 'agy' && !cur.exited) {
+    for (const a of (state.agyAccounts || []).filter(x => x.id !== (cur.agyAccount || 'default'))) items.push({ group: 'this session', label: `Open in ${a.label}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'move', account: a.id, label: a.label }; actionSig.delete(cur.id); renderTiles(); } });
+  }
   if (cur && cur.kind === 'cloud') {
     if (cur.cloudId) items.push({ group: 'this session', label: 'Reload the cloud session\'s page', run: () => { cloudRedraw(cur.id); deck.refreshTile(cur.id); } });
     if (cur.cloudUrl) items.push({ group: 'this session', label: 'Open the cloud session in the browser', run: () => openCloudOutside(cur) });
@@ -39,15 +43,16 @@ function paletteCommands() {
   if (typeof askSession === 'function') {          // the ask pane (49-asks.js)
     const kh2 = (state.platform && state.platform.keyHelp) || {};
     if (state.asks.length) items.push({ group: 'asks', label: `Answer every session's questions (${state.asks.length} waiting)`, hint: 'the asks tile', run: () => openAskPane('all') });
-    if (cur && cur.kind === 'claude' && askSession(cur.sessionId)) items.push({ group: 'asks', label: 'Answer this session\'s questions', hint: kh2.asks || 'F7', run: () => openAskPane(cur.sessionId) });
-    for (const s of state.asks) if (!cur || s.sessionId !== cur.sessionId) items.push({ group: 'asks', label: `Answer ${askName(s)}`, hint: `${askOpenCount(s)} waiting`, run: () => openAskPane(s.sessionId) });
+    const curAsk = cur ? askSession(askIdOf(cur)) : null;   // a Claude tile's, or a Gemini tile's (49-asks.js askIdOf)
+    if (curAsk) items.push({ group: 'asks', label: 'Answer this session\'s questions', hint: kh2.asks || 'F7', run: () => openAskPane(curAsk.sessionId) });
+    for (const s of state.asks) if (s !== curAsk) items.push({ group: 'asks', label: `Answer ${askName(s)}`, hint: `${askOpenCount(s)} waiting`, run: () => openAskPane(s.sessionId) });
     if (state.askLog.length) items.push({ group: 'asks', label: 'Recently answered', hint: `the last ${state.askLog.length}, read-only`, run: () => openAskPane('all', RECENT) });
   }
   if (!(state.edition && state.edition.moveAll === false)) items.push({ group: 'deck', label: 'Move every session…', run: () => openMoveMenu() });   // (not in a public native build: 70-meta.js)
   items.push({ group: 'deck', label: 'Send to several sessions\u2026', hint: 'compact, pause, resume or a prompt, to the ones you tick', run: () => openSendMenu() });   // 61-sendmany.js
   // Pause / Resume every session (main.js pauseAll / resumeAll)
   // one row per reason (30-tiles.js PAUSE_KINDS; 2026-12-01); "Resume every session" reaches the ones not paused too
-  const awake = t => t.kind === 'claude' && !t.exited && t.status !== 'asleep' && t.status !== 'off';
+  const awake = t => (t.kind === 'claude' || t.kind === 'agy') && !t.exited && t.status !== 'asleep' && t.status !== 'off';
   if (state.tiles.some(t => awake(t) && !(t.pause && t.pause.state !== 'resuming'))) {
     for (const k of PAUSE_KINDS) items.push({ group: 'deck', label: `Pause every session: ${k.why}`, hint: 'Esc, then the PAUSE prompt, in each', run: () => deck.pauseAll({ kind: k.kind }) });
     for (const k of PAUSE_RESTARTS) items.push({ group: 'deck', label: `Pause every session until restart: ${k.why}`, hint: 'each resumed by itself at the next deck start', run: () => deck.pauseAll({ untilRestart: true, kind: k.kind }) });

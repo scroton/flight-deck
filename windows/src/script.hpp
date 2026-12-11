@@ -114,7 +114,8 @@ inline bool parseKeySpec(const std::string& spec, UINT& vk, Mods& m) {
   static const struct { const char* n; UINT vk; } names[] = {
     { "enter", VK_RETURN }, { "esc", VK_ESCAPE }, { "escape", VK_ESCAPE }, { "tab", VK_TAB }, { "space", VK_SPACE }, { "up", VK_UP }, { "down", VK_DOWN },
     { "left", VK_LEFT }, { "right", VK_RIGHT }, { "home", VK_HOME }, { "end", VK_END }, { "pgup", VK_PRIOR }, { "pgdn", VK_NEXT }, { "back", VK_BACK },
-    { "del", VK_DELETE }, { "backquote", VK_OEM_3 }, { "ins", VK_INSERT }, { "apps", VK_APPS } };
+    { "del", VK_DELETE }, { "backquote", VK_OEM_3 }, { "ins", VK_INSERT }, { "apps", VK_APPS },
+    { "shiftkey", VK_SHIFT } };   // the Shift key itself, as a key of its own (`key shiftkey`, `keyup shiftkey`, `tap shiftkey`: the tap of Shift)
   for (auto& n : names) if (last == n.n) { vk = n.vk; return true; }
   if (last.size() >= 2 && last[0] == 'f') { int n = atoi(last.c_str() + 1); if (n >= 1 && n <= 12) { vk = VK_F1 + n - 1; return true; } }
   if (last.size() == 1) { char c = (char)toupper((unsigned char)last[0]); if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) { vk = (UINT)c; return true; } }

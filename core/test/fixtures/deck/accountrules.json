@@ -1,0 +1,6968 @@
+{
+ "features": [
+  {
+   "id": "links",
+   "name": "Links between tiles",
+   "hidden": "its tiles cannot be connected with another session"
+  },
+  {
+   "id": "send",
+   "name": "Send to several",
+   "hidden": "its tiles are left out of \"Send to several sessions\""
+  },
+  {
+   "id": "elsewhere",
+   "name": "Its sessions outside the deck",
+   "hidden": "its sessions that run outside the deck are not listed under Elsewhere"
+  },
+  {
+   "id": "past",
+   "name": "Past sessions",
+   "hidden": "its past sessions are not listed"
+  },
+  {
+   "id": "usage",
+   "name": "Usage bars",
+   "hidden": "its usage is not read or shown"
+  }
+ ],
+ "kinds": [
+  "variable",
+  "folder",
+  "feature"
+ ],
+ "accounts": [
+  {
+   "provider": "claude",
+   "id": "claudev"
+  },
+  {
+   "provider": "claude",
+   "id": "claudeTS"
+  },
+  {
+   "provider": "gemini",
+   "id": "gm"
+  },
+  {
+   "provider": "gemini",
+   "id": "same"
+  },
+  {
+   "provider": "claude",
+   "id": "same"
+  }
+ ],
+ "cleanWord": [
+  {
+   "in": "company",
+   "out": "company"
+  },
+  {
+   "in": " My Label! ",
+   "out": "my-label"
+  },
+  {
+   "in": "TEST",
+   "out": "test"
+  },
+  {
+   "in": "",
+   "out": ""
+  },
+  {
+   "in": "---",
+   "out": ""
+  },
+  {
+   "in": "é🙂",
+   "out": ""
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "out": "xxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaa!b",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "in": 7,
+   "out": "7"
+  },
+  {
+   "in": null,
+   "out": ""
+  },
+  {
+   "in": true,
+   "out": "true"
+  },
+  {
+   "in": "a  b__c",
+   "out": "a-b-c"
+  }
+ ],
+ "cleanLabels": [
+  {
+   "in": null,
+   "out": []
+  },
+  {
+   "in": null,
+   "out": []
+  },
+  {
+   "in": 7,
+   "out": []
+  },
+  {
+   "in": "",
+   "out": []
+  },
+  {
+   "in": "Company, test  company",
+   "out": [
+    "company",
+    "test"
+   ]
+  },
+  {
+   "in": [
+    "Work",
+    "work",
+    5,
+    null,
+    "a b"
+   ],
+   "out": [
+    "work",
+    "5",
+    "a-b"
+   ]
+  },
+  {
+   "in": "a,b,c,d,e,f,g,h,i,j,k,l,m,n",
+   "out": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l"
+   ]
+  },
+  {
+   "in": {
+    "x": 1
+   },
+   "out": []
+  },
+  {
+   "in": "gemini\tTEST\npersonal",
+   "out": [
+    "gemini",
+    "test",
+    "personal"
+   ]
+  }
+ ],
+ "cleanLabelMap": [
+  {
+   "in": null,
+   "out": {}
+  },
+  {
+   "in": [],
+   "out": {}
+  },
+  {
+   "in": "x",
+   "out": {}
+  },
+  {
+   "in": {
+    "claude:claudev": "Company test",
+    "gemini:gm": [],
+    " claude:x ": [
+     "A"
+    ],
+    "nocolon": [
+     "a"
+    ],
+    "Claude:x": [
+     "a"
+    ],
+    "claude:": [
+     "a"
+    ],
+    "gemini:two\nlines": [
+     "a"
+    ],
+    "x:y": 7
+   },
+   "out": {
+    "claude:claudev": [
+     "company",
+     "test"
+    ],
+    "claude:x": [
+     "a"
+    ]
+   }
+  }
+ ],
+ "cleanSelector": [
+  {
+   "in": "all",
+   "out": "all"
+  },
+  {
+   "in": "Everyone",
+   "out": "all"
+  },
+  {
+   "in": "*",
+   "out": "all"
+  },
+  {
+   "in": "",
+   "out": ""
+  },
+  {
+   "in": "   ",
+   "out": ""
+  },
+  {
+   "in": "provider gemini",
+   "out": "provider:gemini"
+  },
+  {
+   "in": "PROVIDER:Claude",
+   "out": "provider:claude"
+  },
+  {
+   "in": "provider",
+   "out": "label:provider"
+  },
+  {
+   "in": "provider ",
+   "out": "label:provider"
+  },
+  {
+   "in": "provider !!",
+   "out": ""
+  },
+  {
+   "in": "label test",
+   "out": "label:test"
+  },
+  {
+   "in": "label:My Label",
+   "out": "label:my-label"
+  },
+  {
+   "in": "label",
+   "out": "label:label"
+  },
+  {
+   "in": "test",
+   "out": "label:test"
+  },
+  {
+   "in": "Two Words",
+   "out": "label:two-words"
+  },
+  {
+   "in": "account gm",
+   "out": "account:gemini:gm"
+  },
+  {
+   "in": "account claudev",
+   "out": "account:claude:claudev"
+  },
+  {
+   "in": "account ClaudeTS",
+   "out": "account:claude:claudeTS"
+  },
+  {
+   "in": "account claude:claudeTS",
+   "out": "account:claude:claudeTS"
+  },
+  {
+   "in": "account gemini gm",
+   "out": "account:gemini:gm"
+  },
+  {
+   "in": "account same",
+   "out": "account:claude:same"
+  },
+  {
+   "in": "account nobody",
+   "out": "account:claude:nobody"
+  },
+  {
+   "in": "account claude:bad id",
+   "out": ""
+  },
+  {
+   "in": "account a b:c",
+   "out": ""
+  },
+  {
+   "in": "account:Gemini:gm",
+   "out": "account:gemini:gm"
+  },
+  {
+   "in": "account ",
+   "out": "label:account"
+  },
+  {
+   "in": "accounting",
+   "out": "label:accounting"
+  },
+  {
+   "in": "provider\tgemini",
+   "out": "provider:gemini"
+  },
+  {
+   "in": "label  spaced   out",
+   "out": "label:spaced-out"
+  },
+  {
+   "in": 7,
+   "out": "label:7"
+  },
+  {
+   "in": null,
+   "out": ""
+  },
+  {
+   "in": "account claude:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "out": ""
+  }
+ ],
+ "cleanWho": [
+  {
+   "in": null,
+   "out": []
+  },
+  {
+   "in": "",
+   "out": []
+  },
+  {
+   "in": "provider gemini, label test; account gm\nall",
+   "out": [
+    "provider:gemini",
+    "label:test",
+    "account:gemini:gm",
+    "all"
+   ]
+  },
+  {
+   "in": [
+    "provider:gemini",
+    "provider:gemini",
+    "label:Test",
+    3
+   ],
+   "out": [
+    "provider:gemini",
+    "label:test",
+    "label:3"
+   ]
+  },
+  {
+   "in": "a,b,,c",
+   "out": [
+    "label:a",
+    "label:b",
+    "label:c"
+   ]
+  },
+  {
+   "in": {
+    "a": 1
+   },
+   "out": []
+  },
+  {
+   "in": "provider gemini,,; ;label x",
+   "out": [
+    "provider:gemini",
+    "label:x"
+   ]
+  }
+ ],
+ "cleanRule": [
+  {
+   "in": null,
+   "out": null
+  },
+  {
+   "in": 5,
+   "out": null
+  },
+  {
+   "in": {},
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "x",
+    "name": "A",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": " FLOOR_DB_URL ",
+    "way": "hide",
+    "who": "provider gemini",
+    "note": " work secrets\tstay\nout  "
+   },
+   "out": {
+    "kind": "variable",
+    "name": "FLOOR_DB_URL",
+    "way": "hide",
+    "who": [
+     "provider:gemini"
+    ],
+    "note": "work secrets stay out"
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "*_DB_URL",
+    "way": "keep",
+    "who": [
+     "label company"
+    ]
+   },
+   "out": {
+    "kind": "variable",
+    "name": "*_DB_URL",
+    "way": "keep",
+    "who": [
+     "label:company"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "*",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "**",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "9BAD",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "A-B",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "OK",
+    "who": ""
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "who": "all"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "way": "hide",
+    "who": [
+     "all"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "feature",
+    "name": "Links",
+    "way": "hide",
+    "who": "label test"
+   },
+   "out": {
+    "kind": "feature",
+    "name": "links",
+    "way": "hide",
+    "who": [
+     "label:test"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "feature",
+    "name": "nope",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "feature",
+    "name": " USAGE ",
+    "way": "keep",
+    "who": "account claudev",
+    "note": 7
+   },
+   "out": {
+    "kind": "feature",
+    "name": "usage",
+    "way": "keep",
+    "who": [
+     "account:claude:claudev"
+    ],
+    "note": "7"
+   }
+  },
+  {
+   "in": {
+    "kind": "folder",
+    "name": " D:\\private\\ ",
+    "way": "keep",
+    "who": "account claudev"
+   },
+   "out": {
+    "kind": "folder",
+    "name": "D:\\private\\",
+    "way": "keep",
+    "who": [
+     "account:claude:claudev"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "folder",
+    "name": "",
+    "who": "all"
+   },
+   "out": null
+  },
+  {
+   "in": {
+    "kind": "folder",
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "who": "all",
+    "way": "other"
+   },
+   "out": {
+    "kind": "folder",
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "way": "hide",
+    "who": [
+     "all"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "SECRET_*_KEY",
+    "way": "hide",
+    "who": "all",
+    "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "SECRET_*_KEY",
+    "way": "hide",
+    "who": [
+     "all"
+    ],
+    "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "CLAUDE_*",
+    "way": "hide",
+    "who": "all"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "CLAUDE_*",
+    "way": "hide",
+    "who": [
+     "all"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "HOME*",
+    "way": "hide",
+    "who": "provider gemini"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "HOME*",
+    "way": "hide",
+    "who": [
+     "provider:gemini"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "*PROFILE",
+    "way": "keep",
+    "who": "label company"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "*PROFILE",
+    "way": "keep",
+    "who": [
+     "label:company"
+    ],
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "kind": "variable",
+    "name": "TERM_PROGRAM",
+    "way": "hide",
+    "who": "all"
+   },
+   "out": {
+    "kind": "variable",
+    "name": "TERM_PROGRAM",
+    "way": "hide",
+    "who": [
+     "all"
+    ],
+    "note": ""
+   }
+  }
+ ],
+ "rules": [
+  {
+   "kind": "variable",
+   "name": "ONLY_GEMINI_KEY",
+   "way": "hide",
+   "who": [
+    "provider:claude"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "SLACK_MCP_TOKEN",
+   "way": "hide",
+   "who": [
+    "provider:gemini"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "FLOOR_DB_URL",
+   "way": "hide",
+   "who": [
+    "provider:gemini"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "FLOOR_DB_URL",
+   "way": "hide",
+   "who": [
+    "provider:gemini"
+   ],
+   "note": "work secrets stay out"
+  },
+  {
+   "kind": "variable",
+   "name": "*_DB_URL",
+   "way": "keep",
+   "who": [
+    "label:company"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+   "way": "hide",
+   "who": [
+    "all"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "feature",
+   "name": "links",
+   "way": "hide",
+   "who": [
+    "label:test"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "feature",
+   "name": "usage",
+   "way": "keep",
+   "who": [
+    "account:claude:claudev"
+   ],
+   "note": "7"
+  },
+  {
+   "kind": "folder",
+   "name": "D:\\private\\",
+   "way": "keep",
+   "who": [
+    "account:claude:claudev"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "folder",
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "way": "hide",
+   "who": [
+    "all"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "SECRET_*_KEY",
+   "way": "hide",
+   "who": [
+    "all"
+   ],
+   "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+  },
+  {
+   "kind": "variable",
+   "name": "CLAUDE_*",
+   "way": "hide",
+   "who": [
+    "all"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "HOME*",
+   "way": "hide",
+   "who": [
+    "provider:gemini"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "*PROFILE",
+   "way": "keep",
+   "who": [
+    "label:company"
+   ],
+   "note": ""
+  },
+  {
+   "kind": "variable",
+   "name": "TERM_PROGRAM",
+   "way": "hide",
+   "who": [
+    "all"
+   ],
+   "note": ""
+  }
+ ],
+ "cleanRules": [
+  {
+   "in": null,
+   "out": []
+  },
+  {
+   "in": "x",
+   "out": []
+  },
+  {
+   "in": [],
+   "out": []
+  },
+  {
+   "in": [
+    null,
+    5,
+    {},
+    {
+     "kind": "x",
+     "name": "A",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": " FLOOR_DB_URL ",
+     "way": "hide",
+     "who": "provider gemini",
+     "note": " work secrets\tstay\nout  "
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label company"
+     ]
+    },
+    {
+     "kind": "variable",
+     "name": "*",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "**",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "9BAD",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "A-B",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "OK",
+     "who": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "who": "all"
+    },
+    {
+     "kind": "feature",
+     "name": "Links",
+     "way": "hide",
+     "who": "label test"
+    },
+    {
+     "kind": "feature",
+     "name": "nope",
+     "who": "all"
+    },
+    {
+     "kind": "feature",
+     "name": " USAGE ",
+     "way": "keep",
+     "who": "account claudev",
+     "note": 7
+    },
+    {
+     "kind": "folder",
+     "name": " D:\\private\\ ",
+     "way": "keep",
+     "who": "account claudev"
+    },
+    {
+     "kind": "folder",
+     "name": "",
+     "who": "all"
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "who": "all",
+     "way": "other"
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": "all",
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": "all"
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": "provider gemini"
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": "label company"
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": "all"
+    }
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  }
+ ],
+ "ruleWords": [
+  "variable ONLY_GEMINI_KEY: hidden from provider claude",
+  "variable SLACK_MCP_TOKEN: hidden from provider gemini",
+  "variable FLOOR_DB_URL: hidden from provider gemini",
+  "variable FLOOR_DB_URL: hidden from provider gemini",
+  "variable *_DB_URL: kept to label company",
+  "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+  "feature \"Links between tiles\": hidden from label test",
+  "feature \"Usage bars\": kept to account claudev",
+  "folder D:\\private\\: kept to account claudev",
+  "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+  "variable SECRET_*_KEY: hidden from every account",
+  "variable CLAUDE_*: hidden from every account",
+  "variable HOME*: hidden from provider gemini",
+  "variable *PROFILE: kept to label company",
+  "variable TERM_PROGRAM: hidden from every account"
+ ],
+ "whoWords": [
+  {
+   "who": [],
+   "out": ""
+  },
+  {
+   "who": [
+    "all"
+   ],
+   "out": "every account"
+  },
+  {
+   "who": [
+    "provider:gemini",
+    "label:test",
+    "account:claude:claudev",
+    "account:gemini:gm"
+   ],
+   "out": "provider gemini, label test, account claudev, account gm"
+  },
+  {
+   "who": [
+    "odd"
+   ],
+   "out": "odd"
+  }
+ ],
+ "labelMap": {
+  "claude:claudev": [
+   "company"
+  ],
+  "claude:claudeTS": [
+   "test",
+   "personal"
+  ],
+  "gemini:gm": [
+   "test"
+  ]
+ },
+ "accountOf": [
+  {
+   "provider": "claude",
+   "id": "claudev",
+   "labels": [
+    "company"
+   ],
+   "key": "claude:claudev"
+  },
+  {
+   "provider": "claude",
+   "id": "claudeTS",
+   "labels": [
+    "test",
+    "personal"
+   ],
+   "key": "claude:claudeTS"
+  },
+  {
+   "provider": "gemini",
+   "id": "gm",
+   "labels": [
+    "test"
+   ],
+   "key": "gemini:gm"
+  },
+  {
+   "provider": "gemini",
+   "id": "other",
+   "labels": [],
+   "key": "gemini:other"
+  },
+  {
+   "provider": "claude",
+   "id": "main",
+   "labels": [],
+   "key": "claude:main"
+  },
+  {
+   "provider": "openai",
+   "id": "x",
+   "labels": [],
+   "key": "openai:x"
+  }
+ ],
+ "matches": [
+  {
+   "sel": "all",
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "sel": "all",
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "sel": "all",
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "sel": "all",
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "sel": "all",
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "sel": "all",
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "sel": "provider:claude",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "provider:gemini",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "label:test",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "label:test",
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "sel": "label:test",
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "sel": "label:test",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "label:test",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "label:test",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "label:company",
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "sel": "label:company",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "label:company",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "label:company",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "label:company",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "label:company",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "label:gemini",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "account:claude:claudev",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "account:gemini:gm",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "account:claude:gm",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "odd",
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "sel": "",
+   "acct": "openai:x",
+   "out": false
+  }
+ ],
+ "hides": [
+  {
+   "rule": 0,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 0,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 0,
+   "acct": "gemini:gm",
+   "out": false
+  },
+  {
+   "rule": 0,
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "rule": 0,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 0,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 1,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 1,
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "rule": 1,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 1,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 1,
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "rule": 1,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 2,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 2,
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "rule": 2,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 2,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 2,
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "rule": 2,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 3,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 3,
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "rule": 3,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 3,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 3,
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "rule": 3,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 4,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 4,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 4,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 4,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 4,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 4,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 5,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 6,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 6,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 6,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 6,
+   "acct": "gemini:other",
+   "out": false
+  },
+  {
+   "rule": 6,
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "rule": 6,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 7,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 7,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 7,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 7,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 7,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 7,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 8,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 8,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 8,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 8,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 8,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 8,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 9,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 10,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 11,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 12,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 12,
+   "acct": "claude:claudeTS",
+   "out": false
+  },
+  {
+   "rule": 12,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 12,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 12,
+   "acct": "claude:main",
+   "out": false
+  },
+  {
+   "rule": 12,
+   "acct": "openai:x",
+   "out": false
+  },
+  {
+   "rule": 13,
+   "acct": "claude:claudev",
+   "out": false
+  },
+  {
+   "rule": 13,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 13,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 13,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 13,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 13,
+   "acct": "openai:x",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "claude:claudev",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "claude:claudeTS",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "gemini:gm",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "gemini:other",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "claude:main",
+   "out": true
+  },
+  {
+   "rule": 14,
+   "acct": "openai:x",
+   "out": true
+  }
+ ],
+ "nameMatches": [
+  {
+   "p": "A",
+   "n": "A",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A",
+   "n": "A",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "A",
+   "n": "a",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A",
+   "n": "a",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "*",
+   "n": "",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "*",
+   "n": "",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "*",
+   "n": "x",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "*",
+   "n": "x",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "A*",
+   "n": "A",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A*",
+   "n": "A",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "A*",
+   "n": "AB",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A*",
+   "n": "AB",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "*A",
+   "n": "BA",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "*A",
+   "n": "BA",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "*A",
+   "n": "AB",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "*A",
+   "n": "AB",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "A*A",
+   "n": "A",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "A*A",
+   "n": "A",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "A*A",
+   "n": "AA",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A*A",
+   "n": "AA",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "A*B*C",
+   "n": "AxxBxxC",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A*B*C",
+   "n": "AxxBxxC",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "A*B*C",
+   "n": "AxxC",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "A*B*C",
+   "n": "AxxC",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "A**C",
+   "n": "AC",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "A**C",
+   "n": "AC",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "*_db_URL",
+   "n": "Floor_Db_Url",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "*_db_URL",
+   "n": "Floor_Db_Url",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "FLOOR_DB_URL",
+   "n": "floor_db_url",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "FLOOR_DB_URL",
+   "n": "floor_db_url",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "SECRET_*_KEY",
+   "n": "SECRET_KEY",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "SECRET_*_KEY",
+   "n": "SECRET_KEY",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "SECRET_*_KEY",
+   "n": "SECRET_X_KEY",
+   "ci": true,
+   "out": true
+  },
+  {
+   "p": "SECRET_*_KEY",
+   "n": "SECRET_X_KEY",
+   "ci": false,
+   "out": true
+  },
+  {
+   "p": "Ä*",
+   "n": "ä1",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "Ä*",
+   "n": "ä1",
+   "ci": false,
+   "out": false
+  },
+  {
+   "p": "A*",
+   "n": "É",
+   "ci": true,
+   "out": false
+  },
+  {
+   "p": "A*",
+   "n": "É",
+   "ci": false,
+   "out": false
+  }
+ ],
+ "launchFacts": [
+  {
+   "n": "PATH",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "PATH",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "SLACK_MCP_TOKEN",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "SLACK_MCP_TOKEN",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "Floor_Db_Url",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "Floor_Db_Url",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "SSOT_DB_URL",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "SSOT_DB_URL",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "ONLY_GEMINI_KEY",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "ONLY_GEMINI_KEY",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "SECRET_A_KEY",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "SECRET_A_KEY",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "secret_b_key",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "secret_b_key",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "HOME",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "HOME",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CONFIG_DIR",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CONFIG_DIR",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "Claude_Config_Dir",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "Claude_Config_Dir",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "CLAUDE_OTHER",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "CLAUDE_OTHER",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "UserProfile",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "UserProfile",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "USERPROFILE",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "USERPROFILE",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "MYPROFILE",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "MYPROFILE",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "HOMEDRIVE",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "HOMEDRIVE",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "HOMEPATH",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "HOMEPATH",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "HOMEPAGE",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "HOMEPAGE",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "TERM_PROGRAM",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "TERM_PROGRAM",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "COLORTERM",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "COLORTERM",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+   "isWin": false,
+   "out": true
+  },
+  {
+   "n": "home",
+   "isWin": true,
+   "out": true
+  },
+  {
+   "n": "home",
+   "isWin": false,
+   "out": false
+  },
+  {
+   "n": "x",
+   "isWin": true,
+   "out": false
+  },
+  {
+   "n": "x",
+   "isWin": false,
+   "out": false
+  }
+ ],
+ "names": [
+  "PATH",
+  "SLACK_MCP_TOKEN",
+  "Floor_Db_Url",
+  "SSOT_DB_URL",
+  "ONLY_GEMINI_KEY",
+  "SECRET_A_KEY",
+  "secret_b_key",
+  "HOME",
+  "CLAUDE_CONFIG_DIR",
+  "Claude_Config_Dir",
+  "CLAUDE_OTHER",
+  "UserProfile",
+  "USERPROFILE",
+  "MYPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "HOMEPAGE",
+  "TERM_PROGRAM",
+  "COLORTERM",
+  "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+  "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+ ],
+ "hiddenVariables": [
+  {
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": [
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER"
+   ]
+  },
+  {
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": [
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER"
+   ]
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": [
+    "Floor_Db_Url",
+    "SSOT_DB_URL",
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": [
+    "SSOT_DB_URL",
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": [
+    "SLACK_MCP_TOKEN",
+    "Floor_Db_Url",
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER",
+    "MYPROFILE",
+    "HOMEPAGE"
+   ]
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": [
+    "SLACK_MCP_TOKEN",
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER",
+    "MYPROFILE",
+    "HOMEPAGE"
+   ]
+  },
+  {
+   "acct": "gemini:other",
+   "isWin": true,
+   "out": [
+    "SLACK_MCP_TOKEN",
+    "Floor_Db_Url",
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER",
+    "MYPROFILE",
+    "HOMEPAGE"
+   ]
+  },
+  {
+   "acct": "gemini:other",
+   "isWin": false,
+   "out": [
+    "SLACK_MCP_TOKEN",
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER",
+    "MYPROFILE",
+    "HOMEPAGE"
+   ]
+  },
+  {
+   "acct": "claude:main",
+   "isWin": true,
+   "out": [
+    "Floor_Db_Url",
+    "SSOT_DB_URL",
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  },
+  {
+   "acct": "claude:main",
+   "isWin": false,
+   "out": [
+    "SSOT_DB_URL",
+    "ONLY_GEMINI_KEY",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  },
+  {
+   "acct": "openai:x",
+   "isWin": true,
+   "out": [
+    "Floor_Db_Url",
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "secret_b_key",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  },
+  {
+   "acct": "openai:x",
+   "isWin": false,
+   "out": [
+    "SSOT_DB_URL",
+    "SECRET_A_KEY",
+    "CLAUDE_OTHER",
+    "MYPROFILE"
+   ]
+  }
+ ],
+ "envFor": [
+  {
+   "acct": "claude:claudev",
+   "isWin": true,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  },
+  {
+   "acct": "claude:claudev",
+   "isWin": false,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": true,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": false,
+   "env": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "v-SLACK_MCP_TOKEN"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "SSOT_DB_URL",
+     "v-SSOT_DB_URL"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "SECRET_A_KEY",
+     "v-SECRET_A_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "CLAUDE_OTHER",
+     "v-CLAUDE_OTHER"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "MYPROFILE",
+     "v-MYPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "HOMEPAGE",
+     "v-HOMEPAGE"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ],
+   "out": [
+    [
+     "PATH",
+     "v-PATH"
+    ],
+    [
+     "Floor_Db_Url",
+     "v-Floor_Db_Url"
+    ],
+    [
+     "ONLY_GEMINI_KEY",
+     "v-ONLY_GEMINI_KEY"
+    ],
+    [
+     "secret_b_key",
+     "v-secret_b_key"
+    ],
+    [
+     "HOME",
+     "v-HOME"
+    ],
+    [
+     "CLAUDE_CONFIG_DIR",
+     "v-CLAUDE_CONFIG_DIR"
+    ],
+    [
+     "Claude_Config_Dir",
+     "v-Claude_Config_Dir"
+    ],
+    [
+     "UserProfile",
+     "v-UserProfile"
+    ],
+    [
+     "USERPROFILE",
+     "v-USERPROFILE"
+    ],
+    [
+     "HOMEDRIVE",
+     "v-HOMEDRIVE"
+    ],
+    [
+     "HOMEPATH",
+     "v-HOMEPATH"
+    ],
+    [
+     "TERM_PROGRAM",
+     "v-TERM_PROGRAM"
+    ],
+    [
+     "COLORTERM",
+     "v-COLORTERM"
+    ],
+    [
+     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
+     "v-CLAUDE_CODE_FORCE_SESSION_PERSISTENCE"
+    ],
+    [
+     "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG",
+     "v-CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
+    ]
+   ]
+  }
+ ],
+ "folderRule": [
+  {
+   "folder": "D:\\private",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\private",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\private",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": 8
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "d:/PRIVATE/x/y",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\privateer",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\priv",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": 8
+  },
+  {
+   "folder": "D:\\private\\\\",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": 8
+  },
+  {
+   "folder": "/home/x",
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "/home/x",
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "/home/x",
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "/home/x",
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": -1
+  },
+  {
+   "folder": "/home/x",
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": -1
+  },
+  {
+   "folder": "/home/x",
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": -1
+  }
+ ],
+ "featureRule": [
+  {
+   "feature": "links",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "links",
+   "acct": "claude:claudeTS",
+   "out": 6
+  },
+  {
+   "feature": "links",
+   "acct": "gemini:gm",
+   "out": 6
+  },
+  {
+   "feature": "links",
+   "acct": "gemini:other",
+   "out": -1
+  },
+  {
+   "feature": "links",
+   "acct": "claude:main",
+   "out": -1
+  },
+  {
+   "feature": "links",
+   "acct": "openai:x",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "claude:claudeTS",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "gemini:gm",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "gemini:other",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "claude:main",
+   "out": -1
+  },
+  {
+   "feature": "send",
+   "acct": "openai:x",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "claude:claudeTS",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "gemini:gm",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "gemini:other",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "claude:main",
+   "out": -1
+  },
+  {
+   "feature": "elsewhere",
+   "acct": "openai:x",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "claude:claudeTS",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "gemini:gm",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "gemini:other",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "claude:main",
+   "out": -1
+  },
+  {
+   "feature": "past",
+   "acct": "openai:x",
+   "out": -1
+  },
+  {
+   "feature": "usage",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "usage",
+   "acct": "claude:claudeTS",
+   "out": 7
+  },
+  {
+   "feature": "usage",
+   "acct": "gemini:gm",
+   "out": 7
+  },
+  {
+   "feature": "usage",
+   "acct": "gemini:other",
+   "out": 7
+  },
+  {
+   "feature": "usage",
+   "acct": "claude:main",
+   "out": 7
+  },
+  {
+   "feature": "usage",
+   "acct": "openai:x",
+   "out": 7
+  },
+  {
+   "feature": "nope",
+   "acct": "claude:claudev",
+   "out": -1
+  },
+  {
+   "feature": "nope",
+   "acct": "claude:claudeTS",
+   "out": -1
+  },
+  {
+   "feature": "nope",
+   "acct": "gemini:gm",
+   "out": -1
+  },
+  {
+   "feature": "nope",
+   "acct": "gemini:other",
+   "out": -1
+  },
+  {
+   "feature": "nope",
+   "acct": "claude:main",
+   "out": -1
+  },
+  {
+   "feature": "nope",
+   "acct": "openai:x",
+   "out": -1
+  }
+ ],
+ "why": [
+  {
+   "acct": "claude:claudev",
+   "isWin": true,
+   "out": {
+    "key": "claude:claudev",
+    "labels": [
+     "claude",
+     "company"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 17
+   }
+  },
+  {
+   "acct": "claude:claudev",
+   "isWin": false,
+   "out": {
+    "key": "claude:claudev",
+    "labels": [
+     "claude",
+     "company"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 18
+   }
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": true,
+   "out": {
+    "key": "claude:claudeTS",
+    "labels": [
+     "claude",
+     "test",
+     "personal"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url",
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "links",
+      "rule": 7,
+      "words": "feature \"Links between tiles\": hidden from label test",
+      "note": ""
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 14
+   }
+  },
+  {
+   "acct": "claude:claudeTS",
+   "isWin": false,
+   "out": {
+    "key": "claude:claudeTS",
+    "labels": [
+     "claude",
+     "test",
+     "personal"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "links",
+      "rule": 7,
+      "words": "feature \"Links between tiles\": hidden from label test",
+      "note": ""
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 16
+   }
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": true,
+   "out": {
+    "key": "gemini:gm",
+    "labels": [
+     "gemini",
+     "test"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "SLACK_MCP_TOKEN",
+      "rule": 2,
+      "words": "variable SLACK_MCP_TOKEN: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "SLACK_MCP_TOKEN"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 3,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 4,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "work secrets stay out",
+      "matches": [
+       "Floor_Db_Url"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url",
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "links",
+      "rule": 7,
+      "words": "feature \"Links between tiles\": hidden from label test",
+      "note": ""
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "HOME*",
+      "rule": 13,
+      "words": "variable HOME*: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "HOMEPAGE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 13
+   }
+  },
+  {
+   "acct": "gemini:gm",
+   "isWin": false,
+   "out": {
+    "key": "gemini:gm",
+    "labels": [
+     "gemini",
+     "test"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "SLACK_MCP_TOKEN",
+      "rule": 2,
+      "words": "variable SLACK_MCP_TOKEN: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "SLACK_MCP_TOKEN"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 3,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 4,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "work secrets stay out",
+      "matches": []
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "links",
+      "rule": 7,
+      "words": "feature \"Links between tiles\": hidden from label test",
+      "note": ""
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "HOME*",
+      "rule": 13,
+      "words": "variable HOME*: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "HOMEPAGE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 15
+   }
+  },
+  {
+   "acct": "gemini:other",
+   "isWin": true,
+   "out": {
+    "key": "gemini:other",
+    "labels": [
+     "gemini"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "SLACK_MCP_TOKEN",
+      "rule": 2,
+      "words": "variable SLACK_MCP_TOKEN: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "SLACK_MCP_TOKEN"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 3,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 4,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "work secrets stay out",
+      "matches": [
+       "Floor_Db_Url"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url",
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "HOME*",
+      "rule": 13,
+      "words": "variable HOME*: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "HOMEPAGE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 13
+   }
+  },
+  {
+   "acct": "gemini:other",
+   "isWin": false,
+   "out": {
+    "key": "gemini:other",
+    "labels": [
+     "gemini"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "SLACK_MCP_TOKEN",
+      "rule": 2,
+      "words": "variable SLACK_MCP_TOKEN: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "SLACK_MCP_TOKEN"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 3,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "variable",
+      "name": "FLOOR_DB_URL",
+      "rule": 4,
+      "words": "variable FLOOR_DB_URL: hidden from provider gemini",
+      "note": "work secrets stay out",
+      "matches": []
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "HOME*",
+      "rule": 13,
+      "words": "variable HOME*: hidden from provider gemini",
+      "note": "",
+      "matches": [
+       "HOMEPAGE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 15
+   }
+  },
+  {
+   "acct": "claude:main",
+   "isWin": true,
+   "out": {
+    "key": "claude:main",
+    "labels": [
+     "claude"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url",
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 14
+   }
+  },
+  {
+   "acct": "claude:main",
+   "isWin": false,
+   "out": {
+    "key": "claude:main",
+    "labels": [
+     "claude"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "ONLY_GEMINI_KEY",
+      "rule": 1,
+      "words": "variable ONLY_GEMINI_KEY: hidden from provider claude",
+      "note": "",
+      "matches": [
+       "ONLY_GEMINI_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 16
+   }
+  },
+  {
+   "acct": "openai:x",
+   "isWin": true,
+   "out": {
+    "key": "openai:x",
+    "labels": [
+     "openai"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "Floor_Db_Url",
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY",
+       "secret_b_key"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 15
+   }
+  },
+  {
+   "acct": "openai:x",
+   "isWin": false,
+   "out": {
+    "key": "openai:x",
+    "labels": [
+     "openai"
+    ],
+    "hidden": [
+     {
+      "kind": "variable",
+      "name": "*_DB_URL",
+      "rule": 5,
+      "words": "variable *_DB_URL: kept to label company",
+      "note": "",
+      "matches": [
+       "SSOT_DB_URL"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "rule": 6,
+      "words": "variable ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB: hidden from every account",
+      "note": "",
+      "matches": []
+     },
+     {
+      "kind": "feature",
+      "name": "usage",
+      "rule": 8,
+      "words": "feature \"Usage bars\": kept to account claudev",
+      "note": "7"
+     },
+     {
+      "kind": "folder",
+      "name": "D:\\private\\",
+      "rule": 9,
+      "words": "folder D:\\private\\: kept to account claudev",
+      "note": ""
+     },
+     {
+      "kind": "folder",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rule": 10,
+      "words": "folder xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: hidden from every account",
+      "note": ""
+     },
+     {
+      "kind": "variable",
+      "name": "SECRET_*_KEY",
+      "rule": 11,
+      "words": "variable SECRET_*_KEY: hidden from every account",
+      "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "matches": [
+       "SECRET_A_KEY"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "CLAUDE_*",
+      "rule": 12,
+      "words": "variable CLAUDE_*: hidden from every account",
+      "note": "",
+      "matches": [
+       "CLAUDE_OTHER"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "*PROFILE",
+      "rule": 14,
+      "words": "variable *PROFILE: kept to label company",
+      "note": "",
+      "matches": [
+       "MYPROFILE"
+      ]
+     },
+     {
+      "kind": "variable",
+      "name": "TERM_PROGRAM",
+      "rule": 15,
+      "words": "variable TERM_PROGRAM: hidden from every account",
+      "note": "",
+      "matches": []
+     }
+    ],
+    "shared": 17
+   }
+  }
+ ],
+ "whyNone": {
+  "key": "claude:claudev",
+  "labels": [
+   "claude",
+   "company"
+  ],
+  "hidden": [],
+  "shared": 21
+ },
+ "fromLists": [
+  {
+   "in": null,
+   "out": []
+  },
+  {
+   "in": {},
+   "out": []
+  },
+  {
+   "in": {
+    "gemini": [
+     "A",
+     "A",
+     "B",
+     "9x",
+     "a-b",
+     7
+    ],
+    "claude": [
+     "K"
+    ]
+   },
+   "out": [
+    {
+     "kind": "variable",
+     "name": "K",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "A",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "B",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "in": {
+    "gemini": "x",
+    "claude": null
+   },
+   "out": []
+  },
+  {
+   "in": {
+    "claude": [
+     "A"
+    ],
+    "gemini": [
+     "A"
+    ]
+   },
+   "out": [
+    {
+     "kind": "variable",
+     "name": "A",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "A",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    }
+   ]
+  }
+ ],
+ "toLists": [
+  {
+   "rules": [],
+   "out": {
+    "claude": [],
+    "gemini": []
+   }
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "out": {
+    "claude": [
+     "ONLY_GEMINI_KEY"
+    ],
+    "gemini": [
+     "SLACK_MCP_TOKEN",
+     "FLOOR_DB_URL"
+    ]
+   }
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "C",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "A",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "B",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    }
+   ],
+   "out": {
+    "claude": [
+     "C"
+    ],
+    "gemini": [
+     "A",
+     "B"
+    ]
+   }
+  }
+ ],
+ "withList": [
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "provider": "gemini",
+   "names": [
+    "FLOOR_DB_URL",
+    "NEW_ONE"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "NEW_ONE",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [],
+   "provider": "gemini",
+   "names": [
+    "FLOOR_DB_URL",
+    "NEW_ONE"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "NEW_ONE",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "provider": "gemini",
+   "names": [],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [],
+   "provider": "gemini",
+   "names": [],
+   "out": []
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "provider": "claude",
+   "names": [
+    "K",
+    "ONLY_GEMINI_KEY",
+    "K",
+    "bad name"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "K",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [],
+   "provider": "claude",
+   "names": [
+    "K",
+    "ONLY_GEMINI_KEY",
+    "K",
+    "bad name"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "K",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "provider": "gemini",
+   "names": "x",
+   "out": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [],
+   "provider": "gemini",
+   "names": "x",
+   "out": []
+  },
+  {
+   "rules": [
+    {
+     "kind": "variable",
+     "name": "ONLY_GEMINI_KEY",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ],
+   "provider": "claude",
+   "names": [
+    "Z"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "Z",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SLACK_MCP_TOKEN",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "FLOOR_DB_URL",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": "work secrets stay out"
+    },
+    {
+     "kind": "variable",
+     "name": "*_DB_URL",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "links",
+     "way": "hide",
+     "who": [
+      "label:test"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "feature",
+     "name": "usage",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": "7"
+    },
+    {
+     "kind": "folder",
+     "name": "D:\\private\\",
+     "way": "keep",
+     "who": [
+      "account:claude:claudev"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "folder",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "SECRET_*_KEY",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    },
+    {
+     "kind": "variable",
+     "name": "CLAUDE_*",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "HOME*",
+     "way": "hide",
+     "who": [
+      "provider:gemini"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "*PROFILE",
+     "way": "keep",
+     "who": [
+      "label:company"
+     ],
+     "note": ""
+    },
+    {
+     "kind": "variable",
+     "name": "TERM_PROGRAM",
+     "way": "hide",
+     "who": [
+      "all"
+     ],
+     "note": ""
+    }
+   ]
+  },
+  {
+   "rules": [],
+   "provider": "claude",
+   "names": [
+    "Z"
+   ],
+   "out": [
+    {
+     "kind": "variable",
+     "name": "Z",
+     "way": "hide",
+     "who": [
+      "provider:claude"
+     ],
+     "note": ""
+    }
+   ]
+  }
+ ]
+}

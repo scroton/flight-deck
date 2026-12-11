@@ -10,8 +10,6 @@ namespace deck { namespace core { namespace providers {
 
 namespace js = deck::session::js;
 
-const char* const kDefaultAccount = "default";
-
 const json& registry() {
   static const json reg = json::array({
     { { "id", "claude" }, { "name", "Claude" }, { "program", "Claude Code" }, { "kind", "claude" }, { "settingsKey", "claude" },
@@ -86,7 +84,7 @@ EnvList accountEnv(const std::string& id, const EnvList& env, const json& acct, 
     if (k != var) out.push_back(kv);
   }
   const std::string dir = acct.is_object() ? js::str(js::get(acct, "dir")) : std::string();
-  if (!(acct.is_object() && js::truthy(js::get(acct, "isDefault"))) && !dir.empty()) out.push_back({ var, dir });
+  if (!(acct.is_object() && js::truthy(js::get(acct, "standard"))) && !dir.empty()) out.push_back({ var, dir });   // (the standard folder: the variable left unset)
   return out;
 }
 
@@ -103,7 +101,38 @@ json view(const json& offered) {
 // `x || y` over two JSON values read as strings
 static std::string firstOf(const json& a, const json& b) { return js::truthy(a) ? js::toString(a) : js::truthy(b) ? js::toString(b) : std::string(); }
 
-json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts) {
+static std::string orderKey(const json& r) {
+  const std::string p = js::truthy(js::get(r, "provider")) ? js::toString(js::get(r, "provider")) : std::string("claude");
+  return p + ":" + (js::truthy(js::get(r, "id")) ? js::toString(js::get(r, "id")) : std::string());
+}
+json ordered(const json& rows, const json& order) {
+  std::vector<std::string> want;
+  if (order.is_array()) for (const json& k : order) want.push_back(js::toString(k));
+  std::vector<std::pair<size_t, json>> list;
+  if (rows.is_array()) for (const json& r : rows) {
+    size_t at = want.size(); const std::string k = orderKey(r);
+    for (size_t i = 0; i < want.size(); i++) if (want[i] == k) { at = i; break; }
+    list.emplace_back(at, r);
+  }
+  std::stable_sort(list.begin(), list.end(), [](const std::pair<size_t, json>& a, const std::pair<size_t, json>& b) { return a.first < b.first; });
+  json out = json::array();
+  for (const auto& kv : list) out.push_back(kv.second);
+  return out;
+}
+json orderFrom(const json& list, const std::function<std::string(const std::string&)>& claudeIdOf) {
+  json out = json::array();
+  if (list.is_array()) for (const json& r : list) {
+    if (!r.is_object()) continue;
+    const std::string provider = js::get(r, "provider") == json("gemini") ? "gemini" : "claude";
+    const std::string key = js::truthy(js::get(r, "key")) ? js::toString(js::get(r, "key")) : std::string();
+    const std::string id = provider == "claude" && claudeIdOf ? claudeIdOf(key) : key;
+    const json k = provider + ":" + id;
+    if (!id.empty() && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
+  }
+  return out;
+}
+
+json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts, const json& order) {
   json out = json::array();
   if (claude.is_array()) for (const json& a : claude) {
     out.push_back({ { "provider", "claude" }, { "id", js::get(a, "id") }, { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") },
@@ -112,65 +141,62 @@ json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccou
   if (geminiOffered && geminiAccounts.is_array()) for (const json& a : geminiAccounts) {
     const std::string lab = firstOf(js::get(a, "label"), js::get(a, "id"));
     out.push_back({ { "provider", "gemini" }, { "id", js::get(a, "id") }, { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") },
-      { "title", js::get(a, "id") == json(kDefaultAccount) ? std::string("New Gemini session (agy)") : "New Gemini session (agy) in " + lab } });
+      { "title", "New Gemini session (agy) in " + lab } });
   }
-  return out;
+  return ordered(out, order);
 }
 
-json accountRows(const json& claudeRows, const json& aliases, const json& gemini) {
+json accountRows(const json& claudeRows, const json& aliases, const json& gemini, const json& order) {
   json out = json::array();
   if (claudeRows.is_array()) for (const json& r : claudeRows) {
     std::string command;
     const json& kws = js::get(r, "keywords");
     if (kws.is_array()) for (const json& k : kws) { if (!command.empty()) command += ", "; command += js::toString(k); }
     const json& email = js::get(r, "email");
-    const json& lab = js::truthy(email) ? js::get(aliases, js::toString(email).c_str()) : js::get(aliases, js::toString(js::get(r, "id")).c_str());
+    const json& own = js::get(aliases, ("id:" + js::toString(js::get(r, "id"))).c_str());   // the row's own label, else its sign-in's
+    const json& lab = js::truthy(own) ? own : js::truthy(email) ? js::get(aliases, js::toString(email).c_str()) : js::get(aliases, js::toString(js::get(r, "id")).c_str());
     out.push_back({ { "provider", "claude" }, { "id", js::truthy(js::get(r, "id")) ? js::get(r, "id") : json() }, { "command", command }, { "dir", js::truthy(js::get(r, "dir")) ? js::get(r, "dir") : json("") },
       { "label", js::truthy(lab) ? lab : json("") }, { "who", js::truthy(email) ? email : json() }, { "fixed", false } });
   }
   if (gemini.is_object() && js::truthy(js::get(gemini, "found"))) {
-    out.push_back({ { "provider", "gemini" }, { "id", kDefaultAccount }, { "command", "" }, { "dir", "" }, { "label", js::truthy(js::get(gemini, "label")) ? js::get(gemini, "label") : json("gm") }, { "who", nullptr }, { "fixed", true } });
     const json& accts = js::get(gemini, "accounts");
     if (accts.is_array()) for (const json& a : accts) {
       out.push_back({ { "provider", "gemini" }, { "id", js::get(a, "id") }, { "command", js::truthy(js::get(a, "exe")) ? js::get(a, "exe") : json("") }, { "dir", js::truthy(js::get(a, "home")) ? js::get(a, "home") : json("") },
         { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") }, { "who", nullptr }, { "fixed", false } });
     }
   }
-  return out;
+  return ordered(out, order);
 }
 
 // String(x || '').trim()
 static std::string trimmed(const json& v) { return js::trim(js::truthy(v) ? js::toString(v) : std::string()); }
-// lower-cased, every run of other characters one '-', none at either end, 24 characters: an account's id from its label
-static std::string idOf(const std::string& s) {
-  std::string out; bool dash = false;
-  for (unsigned char c : s) {
-    const char l = (char)std::tolower(c);
-    if ((l >= 'a' && l <= 'z') || (l >= '0' && l <= '9')) { if (dash && !out.empty()) out += '-'; dash = false; out += l; }
-    else dash = true;
-  }
-  if (out.size() > 24) out.resize(24);
-  return out;
-}
-
-json splitRows(const json& rows) {
-  json claude = json::array(), accounts = json::array(), label = nullptr;
+json splitRows(const json& rows, bool hasGemini) {
+  json claude = json::array(), accounts = json::array(), order = json::array();
   bool seenGemini = false;
   if (rows.is_array()) for (const json& r : rows) {
     if (!r.is_object()) continue;
     const std::string provider = js::truthy(js::get(r, "provider")) ? js::toString(js::get(r, "provider")) : std::string("claude");
     const std::string lab = trimmed(js::get(r, "label")), command = trimmed(js::get(r, "command")), dir = trimmed(js::get(r, "dir"));
     const json& rid = js::get(r, "id");
-    if (provider == "claude") { claude.push_back({ { "keywords", command }, { "dir", dir }, { "label", lab }, { "id", js::truthy(rid) ? rid : json() } }); continue; }
+    if (provider == "claude") {
+      claude.push_back({ { "keywords", command }, { "dir", dir }, { "label", lab }, { "id", js::truthy(rid) ? rid : json() } });
+      const std::vector<std::string> kws = splitNames(command);          // command.split(/[\s,]+/).filter(Boolean)[0]
+      for (const std::string& k : kws) if (!k.empty()) { order.push_back({ { "provider", "claude" }, { "key", k } }); break; }
+      continue;
+    }
     if (provider != "gemini") continue;
     seenGemini = true;
-    if (rid == json(kDefaultAccount)) { label = lab; continue; }
-    std::string id = idOf(js::truthy(rid) ? js::toString(rid) : lab);
-    if (id.empty() || (dir.empty() && command.empty())) continue;
+    const std::string base = agy::idFrom(js::truthy(rid) ? js::toString(rid) : lab);
+    if (base.empty()) continue;
+    std::string id = base;
+    auto taken = [&](const std::string& x) { for (const json& a : accounts) if (a["id"] == x) return true; return false; };
+    for (int n = 2; taken(id); n++) id = base.substr(0, 21) + "-" + std::to_string(n);
     accounts.push_back({ { "id", id }, { "label", lab.empty() ? id.substr(0, 8) : lab }, { "exe", command }, { "home", dir } });
+    order.push_back({ { "provider", "gemini" }, { "key", id } });
   }
   json out = { { "claude", claude } };
-  out["gemini"] = seenGemini ? json{ { "label", label }, { "accounts", accounts } } : json();
+  out["gemini"] = seenGemini || hasGemini ? json{ { "accounts", accounts }, { "listed", true } } : json();
+  out["order"] = order;
   return out;
 }
 

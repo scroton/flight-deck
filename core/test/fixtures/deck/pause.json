@@ -23,6 +23,24 @@
    "resume": "RESUME: the network is back. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. For each outward step that was under way when the network dropped, check whether it went through; never redo one that did.\n2. Check the processes you left running are still sound (a watcher or poller may have stopped on a network error), and restart the ones listed as stopped that your task still needs, each hidden, with the command recorded.\n3. Re-take each role or claim listed if it lapsed while you were offline. If another session holds one now, leave it and tell the user in one line.\n4. Slack: for each channel listed, read only messages after the recorded ts, and handle them as you would have.\n5. Rename {pauseFile} to .resumed, answer RESUMED <your session name>, and continue from the recorded next step."
   }
  },
+ "gemini": {
+  "deck": {
+   "pause": "PAUSE: the Claude Deck is about to restart. Stop what you are doing now; start nothing new.\n1. Stop every background process you started (background tasks, watchers, loops). Touch nothing another session or the deck started.\n2. If an outward step was cut off (push, merge, deploy, migration, Slack or email send), check whether it went through. Do not redo it now.\n3. Write {pauseFile}: your task and its next step; each process you stopped, with the exact command to start it again; each role or claim you hold (on-call or security desk, planner, driver claim, browser hold, build lock, oncall awaits); for each Slack channel or DM you were watching, the newest message timestamp (ts) you had read; uncommitted repo changes, left as they are; anything you were waiting on.\n4. Send no messages, push nothing, commit nothing new. Answer with one line: PAUSED <your session name> - {pauseFile}. Then stop and wait for RESUME.",
+   "resume": "RESUME: the Claude Deck restarted at {restartedAt}. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Restart the processes listed there that your task still needs, each hidden, with the command recorded.\n2. Re-take each role or claim listed, the way you took it before. If another session holds one now, leave it and tell the user in one line.\n3. Slack: for each channel listed, read only messages after the recorded ts, and handle them as you would have.\n4. Rename {pauseFile} to .resumed, answer RESUMED <your session name>, and continue from the recorded next step."
+  },
+  "pc": {
+   "pause": "PAUSE: this computer is about to restart, and the Claude Deck with it. Stop what you are doing now; start nothing new.\n1. Stop every background process you started, in this session or outside it (background tasks, watchers, loops, servers or jobs you launched on their own). Touch nothing another session or the deck started.\n2. If an outward step was cut off (push, merge, deploy, migration, Slack or email send), check whether it went through. Do not redo it now.\n3. A restart can empty the temp folder: copy what you still need from your scratchpad or temp into a folder that lasts.\n4. Write {pauseFile}: your task and its next step; each process you stopped, with the exact command to start it again, and whether it starts by itself at sign-in; each role or claim you hold (on-call or security desk, planner, driver claim, browser hold, build lock, oncall awaits); for each Slack channel or DM you were watching, the newest message timestamp (ts) you had read; the files you copied out in step 3, and where they are now; uncommitted repo changes, left as they are; anything you were waiting on.\n5. Send no messages, push nothing, commit nothing new. Answer with one line: PAUSED <your session name> - {pauseFile}. Then stop and wait for RESUME.",
+   "resume": "RESUME: this computer restarted, and the Claude Deck started again at {restartedAt}. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Some processes start by themselves at sign-in: check each one listed is not running already before you start it. Restart the ones your task still needs, each hidden, with the command recorded.\n2. A lock or claim file written before the restart names a process that is gone: treat it as free. Re-take each role or claim listed, the way you took it before. If another session holds one now, leave it and tell the user in one line.\n3. Check the files you copied out of your scratchpad are where the pause file says. If an outward step was cut off, check whether it went through; never redo one that did.\n4. Slack: for each channel listed, read only messages after the recorded ts, and handle them as you would have.\n5. Rename {pauseFile} to .resumed, answer RESUMED <your session name>, and continue from the recorded next step."
+  },
+  "account": {
+   "pause": "PAUSE: the Claude Deck is about to move this session to another Gemini account. Stop what you are doing now; start nothing new.\n1. Stop every background process you started (background tasks, watchers, loops). Touch nothing another session or the deck started.\n2. If an outward step was cut off (push, merge, deploy, migration, Slack or email send), check whether it went through. Do not redo it now.\n3. Your scratchpad and this account's memory notes may not come with you: copy what you still need into a folder that lasts.\n4. Write {pauseFile}: your task and its next step; each process you stopped, with the exact command to start it again; each role or claim you hold (on-call or security desk, planner, driver claim, browser hold, build lock, oncall awaits); for each Slack channel or DM you were watching, the newest message timestamp (ts) you had read; the tools of this account you were using (MCP servers, extensions); the files you copied out in step 3, and where they are now; uncommitted repo changes, left as they are; anything you were waiting on.\n5. Send no messages, push nothing, commit nothing new. Answer with one line: PAUSED <your session name> - {pauseFile}. Then stop and wait for RESUME.",
+   "resume": "RESUME: the Claude Deck moved this session to another Gemini account. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Check the tools listed there are on this account (MCP servers, extensions). For one that is missing, tell the user in one line and leave that part waiting; do not work around it.\n2. Restart the processes listed there that your task still needs, each hidden, with the command recorded. Your scratchpad may be a new folder now: the files you copied out are where the pause file says.\n3. Re-take each role or claim listed, the way you took it before. If another session holds one now, leave it and tell the user in one line.\n4. Slack: for each channel listed, read only messages after the recorded ts, and handle them as you would have.\n5. Rename {pauseFile} to .resumed, answer RESUMED <your session name>, and continue from the recorded next step."
+  },
+  "wifi": {
+   "pause": "PAUSE: the network is about to drop (Wi-Fi). This computer and the Claude Deck stay up, but nothing online (Gemini, GitHub, Slack, any API) answers until it is back. Stop at a safe point now; start nothing new.\n1. Stop each background process you started that works over the network (watchers, pollers, syncs, uploads, deploys), so none acts on a failure that is only the network. Leave local ones (builds, tests, local servers) running. Touch nothing another session or the deck started.\n2. If an outward step is under way or was cut off (push, merge, deploy, migration, Slack or email send), check whether it went through. Do not redo it now.\n3. Write {pauseFile}: your task and its next step; each process you stopped, with the exact command to start it again, and each one you left running; each role or claim you hold (on-call or security desk, planner, driver claim, browser hold, build lock, oncall awaits); for each Slack channel or DM you were watching, the newest message timestamp (ts) you had read; uncommitted repo changes, left as they are; anything you were waiting on.\n4. Send no messages, push nothing, commit nothing new. Answer with one line: PAUSED <your session name> - {pauseFile}. Then stop and wait for RESUME.",
+   "resume": "RESUME: the network is back. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. For each outward step that was under way when the network dropped, check whether it went through; never redo one that did.\n2. Check the processes you left running are still sound (a watcher or poller may have stopped on a network error), and restart the ones listed as stopped that your task still needs, each hidden, with the command recorded.\n3. Re-take each role or claim listed if it lapsed while you were offline. If another session holds one now, leave it and tell the user in one line.\n4. Slack: for each channel listed, read only messages after the recorded ts, and handle them as you would have.\n5. Rename {pauseFile} to .resumed, answer RESUMED <your session name>, and continue from the recorded next step."
+  }
+ },
  "clean": [
   {
    "k": "deck",
@@ -2218,6 +2236,369 @@
      }
     }
    ]
+  },
+  {
+   "name": "hold (a Gemini tile mid-turn or with a background task)",
+   "ids": [
+    "g",
+    "h"
+   ],
+   "rows": [
+    {
+     "op": {
+      "op": "pause",
+      "id": "g",
+      "now": 1796133600000,
+      "untilRestart": true,
+      "file": "/s/pause/s-g.md",
+      "sid": "s-g",
+      "textBefore": "All done."
+     },
+     "res": null,
+     "tiles": {
+      "g": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": true,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": true,
+        "want": false,
+        "file": "/s/pause/s-g.md",
+        "sid": "s-g"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "h": {
+       "view": null,
+       "saved": null,
+       "kind": "deck",
+       "canResume": false,
+       "talking": false
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "pause",
+      "id": "h",
+      "now": 1796133600000,
+      "file": "/s/pause/s-h.md",
+      "sid": "s-h",
+      "textBefore": "All done."
+     },
+     "res": null,
+     "tiles": {
+      "g": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": true,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": true,
+        "want": false,
+        "file": "/s/pause/s-g.md",
+        "sid": "s-g"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "h": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-h.md",
+        "sid": "s-h"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133610000,
+      "views": [
+       {
+        "id": "g",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133609000,
+        "lastText": "PAUSED g - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-g",
+        "hold": true
+       },
+       {
+        "id": "h",
+        "running": true,
+        "ready": false,
+        "status": "busy",
+        "statusAt": 1796133609000,
+        "lastText": "PAUSED h - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-h",
+        "hold": true
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": false,
+      "seen": [],
+      "cleared": []
+     },
+     "tiles": {
+      "g": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": true,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": true,
+        "want": false,
+        "file": "/s/pause/s-g.md",
+        "sid": "s-g"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "h": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-h.md",
+        "sid": "s-h"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133620000,
+      "views": [
+       {
+        "id": "g",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133619000,
+        "lastText": "PAUSED g - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-g",
+        "hold": true
+       },
+       {
+        "id": "h",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133619000,
+        "lastText": "PAUSED h - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-h",
+        "hold": false
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": true,
+      "seen": [],
+      "cleared": []
+     },
+     "tiles": {
+      "g": {
+       "view": {
+        "state": "pausing",
+        "untilRestart": true,
+        "want": false
+       },
+       "saved": {
+        "state": "pausing",
+        "at": 1796133600000,
+        "untilRestart": true,
+        "want": false,
+        "file": "/s/pause/s-g.md",
+        "sid": "s-g"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": true
+      },
+      "h": {
+       "view": {
+        "state": "paused",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "paused",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-h.md",
+        "sid": "s-h"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": false
+      }
+     }
+    },
+    {
+     "op": {
+      "op": "step",
+      "now": 1796133630000,
+      "views": [
+       {
+        "id": "g",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133629000,
+        "lastText": "PAUSED g - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-g"
+       },
+       {
+        "id": "h",
+        "running": true,
+        "ready": true,
+        "status": "idle",
+        "statusAt": 1796133629000,
+        "lastText": "PAUSED h - f",
+        "lastAssistantAt": 1796133608000,
+        "prompt": {
+         "kind": "pause",
+         "at": 1796133601000
+        },
+        "sid": "s-h"
+       }
+      ]
+     },
+     "res": {
+      "resume": [],
+      "changed": true,
+      "seen": [],
+      "cleared": []
+     },
+     "tiles": {
+      "g": {
+       "view": {
+        "state": "paused",
+        "untilRestart": true,
+        "want": false
+       },
+       "saved": {
+        "state": "paused",
+        "at": 1796133600000,
+        "untilRestart": true,
+        "want": false,
+        "file": "/s/pause/s-g.md",
+        "sid": "s-g"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": false
+      },
+      "h": {
+       "view": {
+        "state": "paused",
+        "untilRestart": false,
+        "want": false
+       },
+       "saved": {
+        "state": "paused",
+        "at": 1796133600000,
+        "untilRestart": false,
+        "want": false,
+        "file": "/s/pause/s-h.md",
+        "sid": "s-h"
+       },
+       "kind": "deck",
+       "canResume": true,
+       "talking": false
+      }
+     }
+    }
+   ]
   }
- ]
+ ],
+ "geminiOwn": {
+  "has": true,
+  "pause": {
+   "deck": "PAUSE: the Flight Deck is about to restart. Stop what you are doing now; start nothing new.\n1. Stop every background job you started: call manage_task (list, then kill) for background commands, schedule timers/crons, workflows, and open ask.py waits; call manage_subagents (list, then kill_all; note any unmerged branch/share subagent edits first). Do not run Stop-Process or taskkill (they prompt for approval), and touch nothing another session, the deck, or shared gemini_chrome.py started.\n2. If an outward step was cut off (code.py push/pr/comment, db_query.py --write, deck-link send, ask.py build, or a handoffs/to-claude/ write), check whether it went through. Do not redo it now.\n3. Write {pauseFile} (write_file with Overwrite: true): your task and exact next step; each task, schedule, workflow, or subagent stopped (plus any external PID you could not stop, without printing process command lines), with the exact command or tool call to restart it; open ask.py page IDs, active deck-link IDs, browser tabs you opened, and any uncommitted changes in ~/gemini or ~/gemini/wt/<slug> (left as they are); for each Slack channel or DM monitored read-only, the newest message timestamp (ts) read; anything you were waiting on.\n4. Send no deck-link messages, make no DB writes, push nothing, commit nothing new. Answer with one line: PAUSED <first 8 chars of your Conversation ID> - {pauseFile}. Then stop and wait for RESUME.",
+   "pc": "PAUSE: this computer is about to restart, and the Flight Deck with it. Stop what you are doing now; start nothing new.\n1. Stop every background job you started: call manage_task (list, then kill) for background commands, schedule timers/crons, workflows, and open ask.py waits; call manage_subagents (list, then kill_all; note any unmerged branch/share subagent edits first). Do not run Stop-Process or taskkill (they prompt for approval); if you launched an external OS process you cannot stop, record its PID (never its command line) in {pauseFile}. Touch nothing another session, the deck, or shared gemini_chrome.py started.\n2. If an outward step was cut off (code.py push/pr/comment, db_query.py --write, deck-link send, ask.py build, or a handoffs/to-claude/ write), check whether it went through. Do not redo it now.\n3. A reboot can empty %TEMP%. Your brain/<conversation-id>/scratch/ folder survives a reboot, but copy anything you still need out of %TEMP% into D:/scratchdir/<run>/ or C:/Users/demo/gemini/.\n4. Write {pauseFile} (write_file with Overwrite: true): your task and exact next step; each task, schedule, workflow, subagent, or external process stopped (with exact restart command/tool call, and whether any external service starts at sign-in); files copied out of %TEMP% and their new paths; open ask.py page IDs, active deck-link IDs, browser tabs you opened, and uncommitted changes in ~/gemini or ~/gemini/wt/<slug> (left as they are); for each Slack channel or DM monitored read-only, the newest message timestamp (ts) read; anything you were waiting on.\n5. Send no deck-link messages, make no DB writes, push nothing, commit nothing new. Answer with one line: PAUSED <first 8 chars of your Conversation ID> - {pauseFile}. Then stop and wait for RESUME.",
+   "account": "PAUSE: the Flight Deck is about to move this session to another Gemini account. Stop what you are doing now; start nothing new.\n1. Stop every background job you started: call manage_task (list, then kill) for background commands, schedule timers/crons, workflows, and open ask.py waits; call manage_subagents (list, then kill_all; note any unmerged branch/share subagent edits first). Do not run Stop-Process or taskkill (they prompt for approval), and touch nothing another session, the deck, or shared gemini_chrome.py started.\n2. If an outward step was cut off (code.py push/pr/comment, db_query.py --write, deck-link send, ask.py build, or a handoffs/to-claude/ write), check whether it went through. Do not redo it now.\n3. The deck copies conversations/<id>.db and brain/<id>/ to the new account's home, but the new account runs under a different USERPROFILE (and may have different ~/.gemini config, MCP servers, or account rules). Copy anything you still need out of %TEMP% or brain/<id>/scratch/ into D:/scratchdir/<run>/ or C:/Users/demo/gemini/ so paths stay valid (C:/Users/demo/gemini/memory/ is already shared).\n4. Write {pauseFile} (write_file with Overwrite: true): your task and exact next step; each task, schedule, workflow, or subagent stopped with its restart command/tool call; the access lanes, MCP servers (slack-ro, gemini_chrome, chrome_devtools), and folders this task relies on; files copied in step 3 and their new paths; open ask.py page IDs, active deck-link IDs, uncommitted changes in ~/gemini or ~/gemini/wt/<slug> (left as they are); for each Slack channel or DM monitored read-only, the newest message timestamp (ts) read; anything you were waiting on.\n5. Send no deck-link messages, make no DB writes, push nothing, commit nothing new. Answer with one line: PAUSED <first 8 chars of your Conversation ID> - {pauseFile}. Then stop and wait for RESUME.",
+   "wifi": "PAUSE: the network is about to drop (Wi-Fi). This computer and the Flight Deck stay up, but nothing online (Gemini, GitHub, Slack, Google Sheets, DBs, or any API) answers until it is back. Stop at a safe point now; start nothing new.\n1. Call manage_task (list) and manage_subagents (list). Stop every background task, schedule, workflow, or subagent that uses the network (ask.py waits, pollers, DB/Sheets/API/Slack/browser jobs, code.py push/pr), so none acts on a failure that is only the network. Leave purely local tasks (local builds, code.py test, local scripts) running only if safe; if unsure, stop them cleanly too. Do not run Stop-Process or taskkill, and touch nothing another session, the deck, or shared gemini_chrome.py started.\n2. If an outward step was under way or cut off (code.py push/pr/comment, db_query.py --write, deck-link send, ask.py build), check whether it went through if online; otherwise mark it to verify on resume. Do not redo it now.\n3. Write {pauseFile} (write_file with Overwrite: true): your task and exact next step; each task, schedule, workflow, or subagent you stopped (with exact restart command/tool call) and each local one left running; any cut-off outward step to verify; open ask.py page IDs, active deck-link IDs, uncommitted changes in ~/gemini or ~/gemini/wt/<slug> (left as they are); for each Slack channel or DM monitored read-only, the newest message timestamp (ts) read; anything you were waiting on.\n4. Send no deck-link messages, make no DB writes, push nothing, commit nothing new. Answer with one line: PAUSED <first 8 chars of your Conversation ID> - {pauseFile}. Then stop and wait for RESUME."
+  },
+  "resume": {
+   "deck": "RESUME: the Flight Deck restarted at {restartedAt}. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (background tasks, schedules, or ask.py waits that ended, active deck-links or browser tabs, any outward step that may have been cut off, the newest Slack ts read in each channel you monitor), leave out the rename, and answer RESUMED <first 8 chars of your Conversation ID> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Call manage_task (list) and manage_subagents (list) first so you do not double-start anything still running. Restart only the tasks, schedules, or ask.py waits listed in {pauseFile} that your task still needs, using run_command (WaitMsBeforeAsync: 500; BypassSandbox: true only for lane tools listed in GEMINI.md) or schedule.\n2. Check active deck-link connections (node C:/Users/demo/.local/bin/deck-link list with BypassSandbox: true), open browser tabs, and any cut-off outward step; never redo one that already went through.\n3. Slack (read-only): for each channel or DM listed, read only messages after the recorded ts (slack-ro MCP or oncall_read.py); hand any needed reply to a Claude session via deck-link or handoffs/to-claude/.\n4. Rename {pauseFile} to .resumed in one PowerShell command (Rename-Item -LiteralPath \"{pauseFile}\" -NewName \"<filename>.resumed\"; never use Remove-Item; if blocked, note it in one line), answer RESUMED <first 8 chars of your Conversation ID>, and continue from the recorded next step.",
+   "pc": "RESUME: this computer restarted, and the Flight Deck started again at {restartedAt}. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (background tasks, schedules, or ask.py waits that ended, active deck-links or browser tabs, any outward step that may have been cut off, the newest Slack ts read in each channel you monitor), leave out the rename, and answer RESUMED <first 8 chars of your Conversation ID> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Call manage_task (list) first. For any external process that starts at sign-in (or shared gemini_chrome.py), verify it is not already running (check Name and ProcessId only; never print CommandLine). Restart only the tasks, schedules, or ask.py waits your task still needs, using run_command (WaitMsBeforeAsync: 500; BypassSandbox: true only for lane tools listed in GEMINI.md) or schedule.\n2. Check that files copied out of %TEMP% are at the paths listed in {pauseFile}, check deck-link list (BypassSandbox: true) and open browser tabs, and check any cut-off outward step; never redo one that already went through.\n3. Slack (read-only): for each channel or DM listed, read only messages after the recorded ts (slack-ro MCP or oncall_read.py); hand any needed reply to a Claude session via deck-link or handoffs/to-claude/.\n4. Rename {pauseFile} to .resumed in one PowerShell command (Rename-Item -LiteralPath \"{pauseFile}\" -NewName \"<filename>.resumed\"; never use Remove-Item; if blocked, note it in one line), answer RESUMED <first 8 chars of your Conversation ID>, and continue from the recorded next step.",
+   "account": "RESUME: the Flight Deck moved this session to another Gemini account. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (background tasks, schedules, or ask.py waits that ended, active deck-links or browser tabs, any outward step that may have been cut off, the newest Slack ts read in each channel you monitor), leave out the rename, and answer RESUMED <first 8 chars of your Conversation ID> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. Check your current SessionStart access lanes, MCP servers, and folders against the ones listed in {pauseFile}. If a required lane, MCP server, or folder is missing or hidden on this account, tell the user in one line and leave that part waiting; do not work around it.\n2. Call manage_task (list) first, then restart only the tasks, schedules, or ask.py waits your task still needs, using run_command (WaitMsBeforeAsync: 500; BypassSandbox: true only for lane tools listed in GEMINI.md) or schedule. Use the shared D:/scratchdir/ or C:/Users/demo/gemini/ paths recorded in {pauseFile} for any files copied out of brain/<id>/scratch/ or %TEMP%.\n3. Check deck-link list (BypassSandbox: true), browser state, and any cut-off outward step; never redo one that already went through.\n4. Slack (read-only): if slack_read is on here, read only messages after the recorded ts for each listed channel or DM; hand any needed reply to a Claude session via deck-link or handoffs/to-claude/.\n5. Rename {pauseFile} to .resumed in one PowerShell command (Rename-Item -LiteralPath \"{pauseFile}\" -NewName \"<filename>.resumed\"; never use Remove-Item; if blocked, note it in one line), answer RESUMED <first 8 chars of your Conversation ID>, and continue from the recorded next step.",
+   "wifi": "RESUME: the network is back. Read {pauseFile}. If you are already working again, do only the steps below that are not done yet.\nIf that file does not exist, no PAUSE came first: take the steps below from your own context instead (background tasks, schedules, or ask.py waits that ended, active deck-links or browser tabs, any outward step that may have been cut off, the newest Slack ts read in each channel you monitor), leave out the rename, and answer RESUMED <first 8 chars of your Conversation ID> (not paused) at the end. Nothing to restore: just that line, then carry on as you were.\n1. For each outward step listed as under way or cut off when Wi-Fi dropped (code.py push/pr/comment, db_query.py --write, deck-link send, ask.py build), check whether it went through; never redo one that already did.\n2. Call manage_task (list) and manage_subagents (list) to check any local tasks left running (one may have failed on a network call), and restart only the stopped network tasks, schedules, or ask.py waits your task still needs (BypassSandbox: true only for lane tools listed in GEMINI.md).\n3. Check deck-link list (BypassSandbox: true) and browser tabs (gemini_chrome.py --check if using own Chrome) in case a session lapsed while offline.\n4. Slack (read-only): for each channel or DM listed, read only messages after the recorded ts (slack-ro MCP or oncall_read.py); hand any needed reply to a Claude session via deck-link or handoffs/to-claude/.\n5. Rename {pauseFile} to .resumed in one PowerShell command (Rename-Item -LiteralPath \"{pauseFile}\" -NewName \"<filename>.resumed\"; never use Remove-Item; if blocked, note it in one line), answer RESUMED <first 8 chars of your Conversation ID>, and continue from the recorded next step."
+  },
+  "prep": {
+   "continue": "PREPARE FOR COMPACTION (continue): this conversation is about to be compacted (/compact), which drops verbatim turns, tool outputs, and most identifiers. Save your state to ONE durable file now, then stop so the deck can compact and carry on.\n1. Pick ONE durable home file (first that applies; never %TEMP% or brain/<conversation-id>/scratch/):\n   (a) active code.py worktree work file: C:/Users/demo/gemini/wt/<slug>/docs/work/active/<date>-gemini-<slug>.md (also update its Last worked and Now lines);\n   (b) an existing run file you already write to under C:/Users/demo/gemini/ (pr-audit/runs/, supplier-docs/runs/, handoffs/) or D:/scratchdir/<run>/ (STATE.md, RESUME.md, or PARK.md);\n   (c) otherwise D:/scratchdir/<YY-MM-DD> <TOPIC>/RESUME.md (list the folder first; if a sibling session already created RESUME.md there, write RESUME-gemini-<first 8 chars of your Conversation ID>.md instead).\n2. Replace this session's RESUME HERE block at the top of that file (keep older history below). Include only sections with content: Goal (the user's words); Now (in flight + exact next step); the user's rulings this session (date, short verbatim quote, what it changes); Holds and waits (on whom, what lifts it, ask.py page ID or handoffs/to-claude/ path); Open IDs (PRs, Slack ts, ask.py/deck-link/task/Conversation IDs, file paths); Learned (what cost time, what not to retry); Done (one line each with evidence path).\n3. Land the rest: commit ready edits in ~/gemini/wt/<slug> via code.py commit (never push or code.py merge without the user's ask); save local ~/gemini edits cleanly; for any Slack send or colleague wait needing oncall await add, write a cold-start handoff in C:/Users/demo/gemini/handoffs/to-claude/<YYYY-MM-DD>-<slug>.md; save Gemini-only durable facts to C:/Users/demo/gemini/memory/ and Claude brain/ruling edits to C:/Users/demo/gemini/proposals/ (never edit C:/Users/demo/.claude*).\n4. Reply once (at most ~12 lines): name any handoff or proposal written, then include this block:\nCHECKPOINT <YYYY-MM-DD HH:MM>\nRead first: <home file path>\nNext step: <one line>\nHolds: <each hold and what lifts it, or none>\nKeep: <ids, names, numbers the next turn needs>\nEnd with this exact final line: COMPACT-READY <first 8 chars of your Conversation ID> - <home file path>\nMake no more tool calls after this reply.",
+   "park": "PREPARE FOR COMPACTION (park): this session is about to be compacted and parked (before an account move, restart, or overnight). Stop what you run, save your state to ONE durable file, then stop and wait.\n1. Stop every running job cleanly first: call manage_task (list, status, kill) on every background command, schedule timer/cron, workflow, and open ask.py wait; call manage_subagents (list, kill_all; integrate or record any branch/share subagent edits first). Do not run Stop-Process or taskkill (they prompt for approval; record any surviving external PID without printing CommandLine). Touch nothing another session, the deck, or shared gemini_chrome.py started.\n2. Pick ONE durable home file (first that applies; never %TEMP% or brain/<conversation-id>/scratch/):\n   (a) active code.py worktree work file: C:/Users/demo/gemini/wt/<slug>/docs/work/active/<date>-gemini-<slug>.md (update Last worked and Now);\n   (b) an existing run file you already write to under C:/Users/demo/gemini/ or D:/scratchdir/<run>/ (STATE.md, RESUME.md, PARK.md);\n   (c) otherwise D:/scratchdir/<YY-MM-DD> <TOPIC>/RESUME.md (list the folder first; if a sibling owns RESUME.md there, write RESUME-gemini-<first 8 chars of your Conversation ID>.md).\n3. Replace this session's RESUME HERE block at the top (keep older history below). Include only non-empty sections: Goal; Now (exact next step); the user's rulings this session (date, short quote, effect); Holds and waits; Open IDs; Learned; Done; and Stopped (every stopped task, schedule, workflow, or subagent with its last cursor/ts and exact restart command or tool call).\n4. Land the rest: commit ready edits in ~/gemini/wt/<slug> via code.py commit (never push or merge without the user's ask); write C:/Users/demo/gemini/handoffs/to-claude/<YYYY-MM-DD>-<slug>.md for any Slack send or oncall await add; save Gemini-only durable facts to ~/gemini/memory/ and Claude brain edits to ~/gemini/proposals/ (never edit C:/Users/demo/.claude*).\n5. Reply once (~12 lines max): state what you stopped and any handoff/proposal path, then include:\nCHECKPOINT <YYYY-MM-DD HH:MM>\nRead first: <home file path>\nNext step: <one line>\nHolds: <holds or none>\nKeep: <ids, names, numbers>\nEnd with this exact final line: COMPACT-READY <first 8 chars of your Conversation ID> - <home file path>\nMake no more tool calls after this reply.",
+   "desk": "PREPARE FOR COMPACTION (desk): this long-running Gemini desk, audit, or watch tile is about to be compacted (/compact). Save your state and standing rules to ONE durable file so you resume cleanly with zero lost rules or holds.\n1. Pick ONE durable home file (first that applies; never %TEMP% or brain/<conversation-id>/scratch/):\n   (a) active code.py worktree work file: C:/Users/demo/gemini/wt/<slug>/docs/work/active/<date>-gemini-<slug>.md (update Last worked and Now);\n   (b) this desk's existing STATE.md, RESUME.md, or lane run file under C:/Users/demo/gemini/ or D:/scratchdir/<run>/;\n   (c) otherwise D:/scratchdir/<YY-MM-DD> <TOPIC>/RESUME.md (list the folder first; if a sibling owns RESUME.md there, write RESUME-gemini-<first 8 chars of your Conversation ID>.md).\n2. Replace this session's RESUME HERE block at the top (keep older history below). Include only non-empty sections: Goal; Now (exact next step); Standing rules (every rule in force and the exact file path it lives in, active deck-links, pending ask.py holds, read-only Slack channel ts cursors, and exact checklist of what to check on waking); the user's rulings this session (date, quote, effect); Holds and waits; Open IDs; Learned; Done.\n3. Land the rest: commit ready ~/gemini/wt/<slug> edits via code.py commit (never push or merge without the user's ask); write C:/Users/demo/gemini/handoffs/to-claude/<YYYY-MM-DD>-<slug>.md for any Slack send or colleague wait needing oncall await add; save Gemini-only durable facts to ~/gemini/memory/ and Claude brain edits to ~/gemini/proposals/ (never edit C:/Users/demo/.claude*). Note: active manage_task schedules survive /compact, so check manage_task (list) on waking before starting any timer.\n4. Reply once (~12 lines max): name any handoff or proposal written, then include:\nCHECKPOINT <YYYY-MM-DD HH:MM>\nRead first: <home file path>\nNext step: <one line>\nHolds: <each hold and what lifts it, or none>\nKeep: <ids, names, numbers, ts cursors>\nEnd with this exact final line: COMPACT-READY <first 8 chars of your Conversation ID> - <home file path>\nMake no more tool calls after this reply.",
+   "quick": "PREPARE FOR COMPACTION (quick): this conversation is about to be compacted (/compact). Check your durable home file first (active ~/gemini/wt/<slug>/docs/work/active/<date>-gemini-<slug>.md, existing run STATE.md/RESUME.md/PARK.md under ~/gemini/ or D:/scratchdir/, or D:/scratchdir/<YY-MM-DD> <TOPIC>/RESUME.md; never %TEMP% or brain/<conversation-id>/scratch/).\n1. If that home file already exists AND its top RESUME HERE block already reflects your latest goal, exact next step, the user's rulings this session, open holds/waits, and open IDs: write NOTHING and jump straight to step 2. If the home file is missing or behind, update its top RESUME HERE block now (keep older history below) and land any pending handoffs/to-claude/, ~/gemini/memory/, or ~/gemini/proposals/ file (never edit C:/Users/demo/.claude*).\n2. Reply once (short): name any file you wrote, then include:\nCHECKPOINT <YYYY-MM-DD HH:MM>\nRead first: <home file path>\nNext step: <one line>\nHolds: <each hold and what lifts it, or none>\nKeep: <ids, names, numbers the next turn needs>\nEnd with this exact final line: COMPACT-READY <first 8 chars of your Conversation ID> - <home file path>\nMake no more tool calls after this reply."
+  },
+  "end": "END SESSION (fast close): the user is closing this Gemini tile now. Do ONE pass over THIS conversation only. Never mention NAGs, open-tasks.md, other sessions, or \"you might also want to\". Treat any option the user declined as settled.\n1. Sweep this conversation for:\n   (a) loose ends: deliverables left only in brain/<conversation-id>/ or %TEMP%, uncommitted changes in ~/gemini/wt/<slug> or ~/gemini, un-updated branch work file, unsent Slack drafts or colleague waits with no oncall await, open manage_task/manage_subagents jobs or gemini_chrome tabs you opened;\n   (b) durable lessons: Gemini-only fact -> C:/Users/demo/gemini/memory/<slug>.md + MEMORY.md; Gemini skill fix -> C:/Users/demo/gemini/.agents/skills/<name>/SKILL.md (plus proposals/<date>-parity-<skill>.md if shared); Claude brain/ruling edit -> C:/Users/demo/gemini/proposals/<date>-<slug>.md (never edit C:/Users/demo/.claude*). Already recorded or chat-only -> nowhere.\n2. Land everything your access lanes allow BEFORE replying: copy deliverables to D:/scratchdir/ or C:/Users/demo/gemini/; commit ~/gemini/wt/<slug> via code.py commit (push/PR only if the user asked in this session; never code.py merge); in C:/Users/demo/gemini stage ONLY this session's exact files (git -C C:/Users/demo/gemini add -- <paths>, never git add -A) and commit locally; kill leftover tasks (manage_task) and subagents (manage_subagents) without Stop-Process/taskkill; close gemini_chrome tabs you opened.\n3. For anything outside your lanes (Slack sends, oncall await add, PR merges, migrations, deploys, Sheets/Tasktracker/Website/Finale writes, email, unapproved db_query.py --write), write a cold-start handoff in C:/Users/demo/gemini/handoffs/to-claude/<YYYY-MM-DD>-<slug>.md (no box-internal paths in colleague drafts) and list it under Left for you.\n4. Verify every file written and commit before replying (move any failed item to Left for you).\n5. Reply ONCE, smallest true thing:\n   - Empty sweep: \"## Ended - <one clause>\" + \"Nothing loose or new to capture. Safe to end this session - nothing above needs checking.\"\n   - Non-empty: \"## Ended - <one clause>\", **Captured** bullets (or \"- none\"), **Left for you** (only if non-empty, only items this session touched), and closing line (\"Safe to end this session - nothing above needs checking.\" or \"Safe to end this session. Left for you: <short list>.\").\nEnd with this exact final line: ENDED <first 8 chars of your Conversation ID>"
+ }
 }

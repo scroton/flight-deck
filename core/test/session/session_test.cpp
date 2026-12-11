@@ -165,6 +165,7 @@ static void testTranscript(const std::string& dir) {
     const bool local = c["note"] == "LOCAL-TIME";
     if (local && localOffsetMin(now) != fx["tzOffsetMin"].get<int>()) { std::printf("skip  transcript: %s (fixtures were generated in another time zone)\n", c["name"].get<std::string>().c_str()); continue; }
     TranscriptTail tail;
+    if (c.contains("branchBase")) tail.setBranchBase(c["branchBase"].get<std::string>());
     int stepNo = 0;
     for (const json& st : c["steps"]) {
       if (st["restart"].get<bool>()) tail.restart();
@@ -172,7 +173,7 @@ static void testTranscript(const std::string& dir) {
       tail.feed(bytes.data(), bytes.size(), now);
       const TailFacts& f = tail.facts();
       const json& a = st["after"];
-      json got = { { "title", optS(f.title) }, { "aiTitle", optS(tail.aiTitle) }, { "customTitle", optS(tail.customTitle) }, { "lastText", optS(f.lastText) }, { "lastRole", optS(f.lastRole) },
+      json got = { { "title", optS(f.title) }, { "aiTitle", optS(tail.aiTitle) }, { "customTitle", optS(tail.customTitle) }, { "forkedFrom", optS(tail.forkedFrom) }, { "namedAsBranch", tail.namedAsBranch() }, { "lastText", optS(f.lastText) }, { "lastRole", optS(f.lastRole) },
         { "lastAt", optS(f.lastAt) }, { "lastAssistantAt", optS(f.lastAssistantAt) }, { "lastModel", optS(f.lastModel) }, { "lastEffort", optS(f.lastEffort) },
         { "lastContextTokens", optN(f.lastContextTokens) }, { "ultracode", f.ultracode }, { "ultracodeAt", optN(f.ultracodeAt) }, { "cwd", optS(f.cwd) },
         { "lastPromptKind", optS(f.lastPromptKind) }, { "lastPromptAt", optN(f.lastPromptAt) }, { "recap", optS(f.recap) } };

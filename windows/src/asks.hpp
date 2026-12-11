@@ -456,6 +456,7 @@ class AskPane {
   void setMeta(const json& meta) {
     asks_ = arr(meta, "asks"); askLog_ = arr(meta, "askLog");
     tiles_ = arr(meta, "tiles"); accounts_ = arr(meta, "accounts");
+    agyAccounts_ = arr(meta, "agyAccounts"); agyLabel_ = str(meta, "agyLabel");
     const json& st = obj(meta, "settings"); cfg_ = obj(st, "asks");
     // meta.askFeed (the native core, HOST-NOTES.md "THE GUARD"): `guest` = another deck is serving the ask pages.
     // They still show, read-only: the deck refuses askDone / askDraft / askClear, so nothing here offers them.
@@ -543,9 +544,8 @@ class AskPane {
   }
   // a session's own: its waiting ask; once that is answered, its last answers read-only, until it asks again
   bool openFor(const json* tile) {
-    if (!tile || str(*tile, "kind") != "claude") return false;
-    const std::string sid = str(*tile, "sessionId");
-    if (askSession(sid)) { openPane(sid); return true; }
+    const std::string sid = tile ? askIdOf(*tile) : std::string(); if (sid.empty()) return false;   // a Claude tile, or a Gemini tile with its conversation
+    if (const json* s = askSession(sid)) { openPane(str(*s, "sessionId")); return true; }
     if (const json* last = askLastLog(sid)) { openPane("log:" + str(*last, "id")); return true; }
     return false;
   }
@@ -565,13 +565,13 @@ class AskPane {
   // a session tile's right-click (35-groups.js): its questions, or its last answers
   MenuItem menuItem(const json& t) {
     MenuItem out;
-    if (str(t, "kind") != "claude") return out;
-    const std::string sid = str(t, "sessionId"), tid = str(t, "id");
-    if (const json* s = askSession(sid)) {
+    const std::string tileSid = askIdOf(t), tid = str(t, "id"); if (tileSid.empty()) return out;
+    if (const json* s = askSession(tileSid)) {
+      const std::string sid = str(*s, "sessionId");   // as the page spells it
       const int n = askOpenCount(*s);
       out.has = true; out.label = std::string("Answer its question") + (n == 1 ? "" : "s") + " (" + std::to_string(n) + ")  " + khAsks_;
       out.run = [this, tid, sid] { if (deps_.activate) deps_.activate(tid); openPane(sid); };
-    } else if (const json* last = askLastLog(sid)) {
+    } else if (const json* last = askLastLog(tileSid)) {
       const std::string lid = str(*last, "id");
       out.has = true; out.label = "Its last answers (read-only)  " + khAsks_;
       out.run = [this, tid, lid] { if (deps_.activate) deps_.activate(tid); openPane("log:" + lid); };
@@ -580,6 +580,13 @@ class AskPane {
   }
   // for the palette's entries (88-palette.js): does this session ask, what it is called, how many questions wait
   bool hasAsk(const std::string& sessionId) const { return askSession(sessionId) != nullptr; }
+  // The id a tile's ask pages carry (49-asks.js askIdOf; 2026-12-09: Gemini tiles too): a Claude tile's session id; a
+  // Gemini tile's agy conversation id, which its ask.py gives the page as its session id. "" = none. Lower case: ids
+  // are compared that way (a page's is as typed).
+  static std::string lc(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
+  static std::string askIdOf(const json& t) { const std::string k = str(t, "kind"); return k == "claude" ? lc(str(t, "sessionId")) : k == "agy" ? lc(str(t, "conversationId")) : std::string(); }
+  // the id as the PAGE spells it (what the pane is opened with), for a tile's ask id; the id given when it has no page
+  std::string pageSid(const std::string& sid) const { const json* s = sid.empty() ? nullptr : askSession(sid); return s ? str(*s, "sessionId") : sid; }
   std::string sessionName(const std::string& sessionId) const { const json* s = askSession(sessionId); return s ? askName(*s) : std::string(); }
   int openCount(const std::string& sessionId) const { const json* s = askSession(sessionId); return s ? askOpenCount(*s) : 0; }
   // Esc while the app (not the web view) has the keyboard: the pane's own keydown. true = taken. Native: the
@@ -770,6 +777,7 @@ class AskPane {
   DeckLink link_; std::wstring origin_ = L"https://asks.claude-deck.invalid";
   std::string khZoom_ = "F6", khAsks_ = "F7";
   json asks_ = json::array(), askLog_ = json::array(), tiles_ = json::array(), accounts_ = json::array(), cfg_ = json::object();
+  json agyAccounts_ = json::array(); std::string agyLabel_;   // a Gemini tile's label beside its page (abbrOfTile)
   std::map<std::string, Frame> askFrames_, logFrames_;      // page id -> its frame (waiting / answered, read-only)
   std::map<std::string, Sec> sec_;                          // askSections: session id -> its header's state
   std::string mode_;                                        // askPaneMode
@@ -905,8 +913,8 @@ class AskPane {
   }
 
   // ---- 49-asks.js, the helpers at its head
-  const json* askSession(const std::string& sid) const { for (auto& s : asks_) if (str(s, "sessionId") == sid) return &s; return nullptr; }
-  const json* askTileOf(const std::string& sid) const { for (auto& t : tiles_) if (str(t, "kind") == "claude" && str(t, "sessionId") == sid) return &t; return nullptr; }
+  const json* askSession(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& s : asks_) if (lc(str(s, "sessionId")) == w) return &s; return nullptr; }
+  const json* askTileOf(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& t : tiles_) if (askIdOf(t) == w) return &t; return nullptr; }
   const json* tileById(const std::string& id) const { if (id.empty()) return nullptr; for (auto& t : tiles_) if (str(t, "id") == id) return &t; return nullptr; }
   static int askOpenCount(const json& s) { int n = 0; for (auto& r : arr(s, "rounds")) n += std::max(0, (int)num(r, "total") - (int)num(r, "answered")); return n; }
   const Prog* frameProg(const std::string& id) const { auto it = askFrames_.find(id); return it != askFrames_.end() && it->second.prog.has ? &it->second.prog : nullptr; }
@@ -916,14 +924,20 @@ class AskPane {
     return n;
   }
   static bool askUnsent(const json& s) { for (auto& r : arr(s, "rounds")) if (!truthy(obj(r, "sent"))) return true; return false; }
-  const json* askLastLog(const std::string& sid) const { for (auto& e : askLog_) if (str(e, "sessionId") == sid) return &e; return nullptr; }
+  const json* askLastLog(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& e : askLog_) if (lc(str(e, "sessionId")) == w) return &e; return nullptr; }
   static std::string tileTitle(const json& t) {   // 30-tiles.js tileTitle (a claude tile)
     const std::string ti = str(t, "title"); if (!ti.empty()) return ti;
-    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : "New session";
+    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : k == "agy" ? "Gemini" : "New session";
   }
   std::string askName(const json& s) const { const json* t = askTileOf(str(s, "sessionId")); if (t) return tileTitle(*t); const std::string ti = str(s, "title"); return ti.empty() ? str(s, "name") : ti; }
   std::string abbrOfTile(const json* t) const {
     if (!t) return "";
+    if (str(*t, "kind") == "agy") {                      // a Gemini tile: its Gemini account's label (sidebar.cpp agyAccountLabel)
+      const std::string id = str(*t, "agyAccount"), want = id.empty() ? std::string("default") : id;
+      for (auto& ga : agyAccounts_) if (str(ga, "id") == want && !str(ga, "label").empty()) return str(ga, "label");
+      if (!id.empty() && id != "default") return id;
+      return agyLabel_.empty() ? std::string("gm") : agyLabel_;
+    }
     const std::string a = str(*t, "account");
     for (auto& ac : accounts_) if (str(ac, "id") == a) return str(ac, "abbr");
     return "";
@@ -1496,7 +1510,7 @@ class AskPane {
         const bool tileId = truthy(obj(res, "tileId"));
         std::string msg;
         // every Done saves the answers file next to the page; a session in this deck (res.tileId) also gets ONE line naming it
-        const std::string status = t ? str(*t, "status") : "";
+        const std::string status = !t ? std::string() : (str(*t, "kind") == "agy" && !str(*t, "agyState").empty() && str(*t, "agyState") != "idle") ? str(*t, "agyState") : str(*t, "status");
         if (!tileId && s && truthy(obj(*s, "ended"))) msg = "Saved the answers file for " + str(*s, "name") + ". Its session has ended, so it is read when the session is resumed.";
         else if (!tileId) msg = "Saved the answers file for " + (s ? str(*s, "name") : std::string("it")) + " (it runs outside the deck); it picks it up if it is watching.";
         else if (truthy(obj(res, "esc"))) msg = "Done: saved the answers file, pressed Esc on its picker, then told it where the file is.";

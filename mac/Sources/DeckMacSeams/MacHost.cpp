@@ -20,11 +20,15 @@ struct MacHost : DBHost {
   std::unique_ptr<deck::mac::MacNet> netS;
   std::unique_ptr<deck::core::Http> httpS;
   std::unique_ptr<deck::core::Credentials> credentialsS;
+  std::unique_ptr<deck::mac::MacRunner> runnerS;       // the Gemini quota poll's hidden process (windows: WinRunner)
+  std::unique_ptr<deck::mac::MacFileLog> logS;         // <state dir>/deck.log (windows: WinFileLog)
 
   explicit MacHost(const DMSOptions& o) {
     envS.reset(new deck::mac::MacEnv(o.login_environment != 0));
     ptysS.reset(new deck::mac::MacPtyHost(inbox));
     clock = &clockS; files = &filesS; random = &randomS; procs = &procsS; env = envS.get(); ptys = ptysS.get();
+    runnerS.reset(new deck::mac::MacRunner(inbox)); runner = runnerS.get();   // only USED by a Gemini tile; starts nothing by itself
+    if (o.log_path && *o.log_path) { logS.reset(new deck::mac::MacFileLog(o.log_path)); log = logS.get(); }
     if (o.server) {
       listenerS.reset(new deck::mac::MacListener(inbox, o.test_port_low, o.test_port_high));
       netS.reset(new deck::mac::MacNet(o.test_port_low > 0));
@@ -38,7 +42,8 @@ struct MacHost : DBHost {
   }
   // db_deck_shutdown: the listener was stopped by the bridge (its thread joined); a request in flight is dropped.
   // The pty reader threads end by themselves when their children do (Deck::shutdown killed them).
-  void quiesce() override { httpS.reset(); http = nullptr; }
+  // The runner ends a run still going (its process group killed, its thread joined); no `done` is called after that.
+  void quiesce() override { httpS.reset(); http = nullptr; runnerS.reset(); runner = nullptr; }
 };
 }  // namespace
 

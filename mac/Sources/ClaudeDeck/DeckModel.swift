@@ -25,10 +25,28 @@ extension Dictionary where Key == String, Value == Any {
   func double(_ k: String) -> Double? { (self[k] as? NSNumber)?.doubleValue }
   func obj(_ k: String) -> JSONObject { self[k] as? JSONObject ?? [:] }
   func arr(_ k: String) -> [Any] { self[k] as? [Any] ?? [] }
+  // the names the packages use (Registries.swift): `num` is any JSON number, `dict` / `list` skip a null and a wrong type
+  func num(_ k: String) -> Double? { double(k) }
+  func dict(_ k: String) -> JSONObject { obj(k) }
+  func list(_ k: String) -> [Any] { arr(k) }
 }
 
+/// Anything that keeps the meta's raw JSON: a package reads a field the typed structs below do not carry WITHOUT editing
+/// this file (`tile.str("agyAccount")`, `meta.dict("restart")`, `meta.setting.bool("animations")`). A missing key, or one of
+/// another type, is "" / false / nil / [:] / [], never a crash.
+protocol RawBacked { var raw: JSONObject { get } }
+extension RawBacked {
+  func str(_ k: String) -> String { raw.str(k) }
+  func bool(_ k: String) -> Bool { raw.bool(k) }
+  func num(_ k: String) -> Double? { raw.num(k) }
+  func dict(_ k: String) -> JSONObject { raw.dict(k) }
+  func list(_ k: String) -> [Any] { raw.list(k) }
+}
+/// a bare JSON object with the same readers (`meta.setting`, `meta.usageView`)
+struct JSONView: RawBacked { let raw: JSONObject }
+
 /// One tile of `meta.tiles` (core/session/meta.cpp tileMeta writes it). Only what the shell draws or decides on.
-struct Tile {
+struct Tile: RawBacked {
   var id = "", kind = "", title = "", account = "", status = "", group = "", lastText = "", effort = "", cwd = "", model = ""
   var busy = false, waiting = false, asleep = false, pinned = false, exited = false, attention = false, ultracode = false
   var cloud = false, mouseOn = false, sgrMouse = false, altScreen = false, fresh = false
@@ -70,11 +88,11 @@ struct Tile {
 }
 
 /// One entry of `meta.accounts`. `abbr` is the account's own (30-tiles.js shows the mark only when it has one).
-struct Account { var id = "", label = "", dir = "", abbr = ""; var raw: JSONObject = [:]
+struct Account: RawBacked { var id = "", label = "", dir = "", abbr = ""; var raw: JSONObject = [:]
   init(_ o: JSONObject) { raw = o; id = o.str("id"); label = o.str("label"); dir = o.str("dir"); abbr = o.str("abbr") } }
 
 /// The last snapshot. `apply` returns which tile ids came and went so the window can prune its layout and panes.
-struct DeckMeta {
+struct DeckMeta: RawBacked {
   var tiles: [Tile] = []
   var accounts: [Account] = []
   var settings: JSONObject = [:]
@@ -85,6 +103,8 @@ struct DeckMeta {
   var triggers: [JSONObject] = []           // meta.triggers [{ name, value, at, by }]: the Special prompt form lists their names
   var now: Double = 0                       // meta.now: the deck's clock (ages are measured against it, not this machine's)
   var raw: JSONObject = [:]
+  /// meta.settings with the typed readers: `meta.setting.str("sidebarSide")`
+  var setting: JSONView { JSONView(raw: settings) }
 
   func tile(_ id: String) -> Tile? { tiles.first { $0.id == id } }
   func account(_ id: String) -> Account? { accounts.first { $0.id == id } }

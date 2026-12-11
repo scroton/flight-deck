@@ -7,6 +7,7 @@
 #include "rig.hpp"
 #include "../../deck/deck.hpp"
 #include "../../deck/agy.hpp"
+#include "../../deck/accountrules.hpp"
 #include "../../deck/startup.hpp"
 #include "../../deck/auditors.hpp"
 #include "../../deck/links.hpp"
@@ -34,7 +35,7 @@ void testOneWindow() {
   check("deck: deskInit answers { home, meta, platform, layout, windowIndex, grid }", init["t"] == "ok" && init["result"]["home"] == P("C:\\home") && init["result"]["windowIndex"] == 0 && init["result"]["grid"] == json{ { "rows", 2 }, { "cols", 2 } }
     && init["result"]["layout"] == json::object() && init["result"]["platform"]["keyHelp"]["next"] == (fake::posix() ? "Cmd+Shift+]" : "F12"), init.dump());
   const json m0 = init["result"]["meta"];
-  check("deck: the snapshot's shape", m0["accounts"][0] == json{ { "id", "claudet" }, { "label", "t@example.com" }, { "abbr", nullptr }, { "email", "t@example.com" }, { "key", "t@example.com" }, { "isDefault", false } }
+  check("deck: the snapshot's shape", m0["accounts"][0] == json{ { "id", "claudet" }, { "label", "t@example.com" }, { "abbr", nullptr }, { "email", "t@example.com" }, { "key", "t@example.com" }, { "standard", false } }
     && m0["accounts"].size() == 2 && m0["settings"]["driver"] == "auto" && m0["restart"]["armed"] == false && m0["restart"]["update"].is_null() && m0["triggers"].empty() && m0["usage"] == json::object()
     && m0["cloudOption"] == false && m0["browserOption"] == true && m0["restoring"] == true, m0.dump());
   r.advance(2100);
@@ -45,7 +46,7 @@ void testOneWindow() {
   fake::Pty* p = r.ptys.last();
   check("deck: newTile({ kind: 'shell' }) starts the shell command in the folder asked for, at 120 x 30", !id.empty() && p && p->spec.file == "cmd.exe" && p->spec.args == std::vector<std::string>{ "/d" } && p->spec.cwd == P("C:\\work dir") && p->spec.cols == 120 && p->spec.rows == 30);
   check("deck: its environment is the parent's without a Claude session's markers", p && noEnv(p->spec.env, "CLAUDECODE") && noEnv(p->spec.env, "CLAUDE_CODE_ENTRYPOINT") && noEnv(p->spec.env, "AI_AGENT") && noEnv(p->spec.env, "NO_COLOR")
-    && hasEnv(p->spec.env, "TERM_PROGRAM", "claude-deck") && hasEnv(p->spec.env, "COLORTERM", "truecolor") && hasEnv(p->spec.env, "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1") && hasEnv(p->spec.env, "Path", P("C:\\Windows")) && noEnv(p->spec.env, "CLAUDE_CONFIG_DIR"));
+    && hasEnv(p->spec.env, "TERM_PROGRAM", "claude-deck") && hasEnv(p->spec.env, "COLORTERM", "truecolor") && hasEnv(p->spec.env, "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1") && hasEnv(p->spec.env, "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1") && hasEnv(p->spec.env, "Path", P("C:\\Windows")) && noEnv(p->spec.env, "CLAUDE_CONFIG_DIR"));
   json t = r.tile(id);
   check("deck: the tile is in the meta as a running shell", t["kind"] == "shell" && t["status"] == "shell" && t["ptySize"] == json{ { "cols", 120 }, { "rows", 30 } } && t["account"].is_null() && t["sessionId"].is_null() && t["exited"] == false
     && t["cwd"] == P("C:\\work dir") && t["fresh"] == true && t["shownBy"].empty() && t["inWindow"].is_null() && t["sleepBlocker"] == "not a resumable session" && t["held"].empty(), t.dump());
@@ -450,6 +451,19 @@ void testClaude(const std::string& fx) {
     const size_t after = p->writes.size();
     r.advance(12000);
     check("triggers: once per edge, not every tick while it stays true", p->writes.size() == after);
+    // a file read while it is still being written (the skill's script writes it in place): left for the next look, never lost
+    r.files.put(P("C:\\state\\trigger-inbox\\late.json"), ""); r.files.put(P("C:\\state\\trigger-inbox\\half.json"), "{\"name\":\"half_wr");
+    r.advance(4100);
+    check("triggers: an empty inbox file and half a JSON object are left, nothing is set", r.files.has(P("C:\\state\\trigger-inbox\\late.json")) && r.files.has(P("C:\\state\\trigger-inbox\\half.json"))
+      && r.res(w, "triggersList").size() == 1, r.res(w, "triggersList").dump());
+    r.files.put(P("C:\\state\\trigger-inbox\\late.json"), "{\"name\":\"late_one\"}"); r.files.put(P("C:\\state\\trigger-inbox\\half.json"), "{\"name\":\"half_written\"}");
+    r.advance(4100);
+    check("triggers: ...and taken once they are whole", !r.files.has(P("C:\\state\\trigger-inbox\\late.json")) && !r.files.has(P("C:\\state\\trigger-inbox\\half.json")) && r.res(w, "triggersList").size() == 3, r.res(w, "triggersList").dump());
+    r.files.put(P("C:\\state\\trigger-inbox\\bad.json"), "{\"name\":"); r.advance(4100);
+    check("triggers: a file that is still not whole is kept for 10 s", r.files.has(P("C:\\state\\trigger-inbox\\bad.json")));
+    r.advance(8000);
+    check("triggers: ...then it is a malformed drop: removed", !r.files.has(P("C:\\state\\trigger-inbox\\bad.json")) && r.res(w, "triggersList").size() == 3);
+    r.res(w, "triggerRemove", { "late_one" }); r.res(w, "triggerRemove", { "half_written" });
     r.files.put(P("C:\\state\\trigger-inbox\\bare"), "ci_green"); r.advance(4000);
     check("triggers: a bare name sets it true; remove", r.res(w, "triggerRemove", { "ci_green" }) == true && r.res(w, "triggersList").empty()); }
   r.deck->shutdown();
@@ -1010,6 +1024,21 @@ void testPresence() {
   check("presence: a desk's userInput: remote again (and the tile's driver keeps this tree's word)", r.files.getJson(STATE)["where"] == "remote" && r.tile(sh)["driver"] == "phone");
   r.deck->windowKey(w);
   check("presence: a key anywhere in the deck's own window (the shell reports it)", r.files.getJson(STATE)["where"] == "office");
+  // a paste is written down: the tile, the screen it came from, its size; never its text (2026-12-08)
+  { const size_t n0 = r.log.lines.size();
+    const std::string t8 = sh.substr(0, 8);
+    r.send(dk, { { "t", "input" }, { "id", sh }, { "d", "\x1b[200~go ahead and, on this box\rsecond line\rthird\r\x1b[201~" } });
+    r.send(dk, { { "t", "input" }, { "id", sh }, { "d", std::string(39, 'a') + "\r" + std::string(20, 'b') } });
+    r.send(dk, { { "t", "input" }, { "id", sh }, { "d", "typed by hand\r" } });
+    r.send(dk, { { "t", "input" }, { "id", sh }, { "d", "\x1b[<0;10;5M" } });
+    r.send(dk, { { "t", "input" }, { "id", sh }, { "d", "\x1b[200~\x1b[201~" } });
+    std::string added; for (size_t i = n0; i < r.log.lines.size(); i++) added += r.log.lines[i] + "\n";
+    check("paste log: a bracketed paste from the desk: one line with the tile, the desk's name, its lines and characters",
+      r.log.count("[input] a paste into tile " + t8) == 2 && added.find(" from the remote desk (HOME-PC): 3 lines, 44 characters\n") != std::string::npos, added);
+    check("paste log: 40 bytes or more in one piece with no escape = a paste that came unbracketed, and the line says what that means",
+      added.find(" from the remote desk (HOME-PC): 2 lines, 60 characters, not bracketed (each line end in it is an Enter)\n") != std::string::npos, added);
+    check("paste log: never the text; typing, a mouse press and an empty paste write nothing", added.find("go ahead") == std::string::npos && added.find("aaaa") == std::string::npos && r.log.lines.size() == n0 + 2, added);
+    r.deck->windowKey(w); }
   // the deck's own writes are not the user
   r.send(dk, { { "t", "input" }, { "id", sh }, { "d", "k" } });
   r.record(T_DIR, cp->pid(), str(r.tile(cl)["sessionId"]), "idle"); r.feed(cp, "\r\n> ");
@@ -1640,6 +1669,47 @@ static void testFollow() {
   const std::string sid4 = "44444444-0000-4000-8000-000000000004";
   r.record(T_DIR, q->pid(), sid4, "idle"); r.advance(2000);
   check("follow: /resume of a free id: followed", r.tile(id2)["sessionId"] == sid4 && r.tile(id)["sessionId"] == sid2);
+  // ---- a branch Claude Code named by itself (its account-switch dialog, 2026-12-07): the tile keeps its name
+  auto branch = [&](const char* dir, const std::string& sidNew, const std::string& parent, const std::string& custom) {
+    std::string t = json{ { "type", "user" }, { "cwd", P("C:\\work") }, { "timestamp", "2027-01-15T08:00:00.000Z" }, { "forkedFrom", { { "sessionId", parent }, { "messageUuid", "m-1" } } }, { "message", { { "role", "user" }, { "content", "hello" } } } }.dump() + "\n";
+    if (!custom.empty()) t += "{\"type\":\"custom-title\",\"customTitle\":" + json(custom).dump() + "}\n{\"type\":\"agent-name\",\"agentName\":" + json(custom).dump() + "}\n";
+    r.files.put(r.transcriptPath(dir, sidNew), t);
+  };
+  const std::string sidB = "0dcd6f78-0000-4000-8000-0000000000b1", prompt = "RESUME: this computer restarted, and the Claude Deck started again at 2026-12-07 09:19:57 -05:00. Re (Branch)";
+  check("branch name: before the move the tile has its session's title", r.tile(id)["title"] == "Reporting page", r.tile(id).dump());
+  branch(T_DIR, sidB, sid2, prompt); r.record(T_DIR, p->pid(), sidB, "idle"); r.advance(2000); r.advance(2000);
+  json tb = r.tile(id);
+  check("branch name: the tile follows to the branch and KEEPS its name, not the prompt Claude Code named the branch after",
+    tb["sessionId"] == sidB && tb["title"] == "Reporting page", tb.dump());
+  { const json file = r.tilesFile(); json kept; for (const json& x : file["tiles"]) if (x["id"] == id) kept = x;
+    check("branch name: tiles.json has the kept name, for that session", kept["titleKept"] == json({ { "for", sidB }, { "title", "Reporting page" } }), kept.dump()); }
+  // moved again: a branch of the branch keeps the same name
+  const std::string sidC = "0dcd6f78-0000-4000-8000-0000000000c1";
+  branch(T_DIR, sidC, sidB, prompt + " (Branch)"); r.record(T_DIR, p->pid(), sidC, "idle"); r.advance(2000); r.advance(2000);
+  check("branch name: a branch of the branch (moved twice) keeps it too", r.tile(id)["sessionId"] == sidC && r.tile(id)["title"] == "Reporting page", r.tile(id).dump());
+  // a /rename inside the branch is the session's own name again
+  { std::string all; r.files.read(r.transcriptPath(T_DIR, sidC), all); r.files.put(r.transcriptPath(T_DIR, sidC), all + "{\"type\":\"custom-title\",\"customTitle\":\"Receiving, part two\"}\n"); }
+  r.advance(2000);
+  check("branch name: a /rename inside the branch shows", r.tile(id)["title"] == "Receiving, part two", r.tile(id).dump());
+  // a tile with no name to keep (renamed before this was built, or it never read the parent): the parent's title is
+  // looked up, in whichever account holds that transcript - here a branch of a branch, the first parent in ANOTHER account
+  const std::string sidP = "68c03c8d-0000-4000-8000-0000000000d1", sidQ = "68c03c8d-0000-4000-8000-0000000000d2", sidR = "68c03c8d-0000-4000-8000-0000000000d3";
+  r.files.put(r.transcriptPath(U_DIR, sidP), "{\"type\":\"ai-title\",\"aiTitle\":\"Production planner skill rulings\"}\n");
+  branch(U_DIR, sidQ, sidP, "Carry on: open the \"Read first\" file (Branch)");
+  branch(T_DIR, sidR, sidQ, "Carry on: open the \"Read first\" file (Branch) (Branch)");
+  const size_t logged = r.log.count("that Claude Code named by itself");
+  r.record(T_DIR, q->pid(), sidR, "idle"); r.advance(2000); r.advance(2000);
+  check("branch name: no name to keep: the parent's title, looked up through a parent that is such a branch itself (another account)",
+    r.tile(id2)["sessionId"] == sidR && r.tile(id2)["title"] == "Production planner skill rulings", r.tile(id2).dump());
+  r.advance(6000);
+  check("log: the looked-up name is one line", r.log.count("that Claude Code named by itself: the tile keeps the name \"Production planner skill rulings\"") == 1 && r.log.count("that Claude Code named by itself") == logged + 1, r.log.all());
+  // a branch whose parent is nowhere, in a tile with no name to keep: its own name stays (looked up once)
+  const std::string sidS = "68c03c8d-0000-4000-8000-0000000000d4";
+  branch(T_DIR, sidS, "ffffffff-0000-4000-8000-00000000000f", "Some prompt (Branch)");
+  const std::string id3 = r.claude(w); fake::Pty* p3 = r.ptys.last(); const std::string sid5 = str(r.tile(id3)["sessionId"]);
+  r.record(T_DIR, p3->pid(), sid5, "idle"); r.advance(2000);
+  r.record(T_DIR, p3->pid(), sidS, "idle"); r.advance(2000); r.advance(2000);
+  check("branch name: a parent that is nowhere and no name to keep: the branch's own name stays", r.tile(id3)["sessionId"] == sidS && r.tile(id3)["title"] == "Some prompt (Branch)", r.tile(id3).dump());
   r.deck->shutdown();
 }
 
@@ -1958,7 +2028,7 @@ static void testLinks() {
   check("links: each gets the CONNECTED message, the user as the opener, the other in full", tx.find(linkTag(lid) + " CONNECTED - the user opened this connection") != std::string::npos && tx.find("Claude session " + sy) != std::string::npos
     && ty.find("Claude session " + sx) != std::string::npos && tx.find("What for (the user's words): compare notes") != std::string::npos, tx.substr(0, 300));
   check("links: the same two again: the link already there", a.call(w, "connectTiles", { y, x, "" })["result"]["fresh"] == false);
-  check("links: a shell cannot be connected", a.call(w, "connectTiles", { x, sh, "" })["error"] == "only two Claude sessions can be connected");
+  check("links: a shell cannot be connected", a.call(w, "connectTiles", { x, sh, "" })["error"] == "only two running Claude or Gemini sessions can be connected");
   check("links: links.json holds it", a.files.getJson(P("C:\\state\\links.json")).size() == 1);
   // deck-link: a request with the tile's key is carried, tagged with its sender; the wrong key is refused
   idle();
@@ -2209,7 +2279,11 @@ static void testFullscreenTui() {
 // CLAUDE_DECK_AGY_CONVERSATIONS / CLAUDE_DECK_AGY_STATUS, its quota poll on the fake Runner. The rules underneath
 // are agy_test.cpp's (the JS's own answers); here: the deck around them, present, absent, and on a --no-claude deck.
 static const char* const AGY_A = "aaaaaaaa-0000-4000-8000-000000000001";
+// agy's full-screen rendering, on by default (agy.cpp launch; lib/agy.js FULL_SCREEN_SETTINGS)
+static const char* const AGY_FS = "{\"altScreenMode\":\"always\"}";
 static const char* const AGY_B = "bbbbbbbb-0000-4000-8000-000000000002";
+// every Gemini tile may write its pause file: the deck's pause folder rides as --add-dir (deck.cpp spawnTile; 2026-12-08)
+static std::string AGY_PD() { return P("C:\\state\\pause"); }
 static const char* const AGY_USAGE = "{\"conversation_id\":\"\",\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":["
   "{\"id\":\"gemini-weekly\",\"window\":\"weekly\",\"remaining_fraction\":0.9968,\"reset_time\":\"2026-12-10T06:13:08Z\"},{\"id\":\"gemini-5h\",\"window\":\"5h\",\"remaining_fraction\":0.9874,\"reset_time\":\"2026-12-03T11:13:08Z\"}]}]}}}";
 static std::string agyExePath() { return P("C:\\L\\agy\\bin\\agy.exe"); }
@@ -2251,11 +2325,14 @@ static void testAgyPresent() {
   // ---- the gm square: a new Gemini tile
   const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
   const PtySpawn sp = r.ptys.spawned.back();
-  check("agy: newTile {kind:'agy'} starts agy itself: `agy --remote-control` (remote control on by default)", r.ptys.spawned.size() == 1 && sp.file == EXE && sp.args == std::vector<std::string>{ "--remote-control" }, js::toString(json(sp.args)));
+  check("agy: what is typed into it goes as key events where the host needs that (Windows: agy loses characters outside ASCII otherwise)", r.ptys.spawned.size() == 1 && sp.unicodeKeys);
+  check("agy: newTile {kind:'agy'} starts agy itself: `agy --remote-control` (remote control on by default)", r.ptys.spawned.size() == 1 && sp.file == EXE && sp.args == std::vector<std::string>{ "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }, js::toString(json(sp.args)));
   bool bad = false; for (const std::string& a : sp.args) if (a == "-c" || a == "--continue" || a.find("dangerously") != std::string::npos) bad = true;
   check("agy: never -c, never --dangerously-skip-permissions", !bad);
   check("agy: its environment - DECK_TILE_ID and the deck's tile / state names; the secret variables gone; no Claude account", hasEnv(sp.env, "DECK_TILE_ID", id) && hasEnv(sp.env, "CLAUDE_DECK_TILE", id)
     && hasEnv(sp.env, "CLAUDE_DECK_USERDATA", P("C:\\state")) && noEnv(sp.env, "SLACK_MCP_TOKEN") && noEnv(sp.env, "CLAUDE_CONFIG_DIR") && noEnv(sp.env, "CLAUDECODE") && hasEnv(sp.env, "KEEP", "k"));
+  { std::string k; for (const auto& kv : sp.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") k = kv.second;
+    check("agy: its own link key at every start (CLAUDE_DECK_TILE_KEY, 32 hex): deck-link works in a Gemini tile (2026-12-08)", k.size() == 32, k); }
   check("agy: it starts in ~/gemini (it exists)", sp.cwd == P("C:\\home\\gemini"), sp.cwd);
   check("agy: the quota poll starts with the first agy tile: `agy usage --json`, the same stripped environment", r.runner.calls.size() == 1 && r.runner.calls[0].spec.file == EXE
     && r.runner.calls[0].spec.args == std::vector<std::string>{ "usage", "--json" } && noEnv(r.runner.calls[0].spec.env, "SLACK_MCP_TOKEN") && r.runner.calls[0].spec.timeoutMs == 30000);
@@ -2279,6 +2356,19 @@ static void testAgyPresent() {
     + agyLine({ { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "content", "Done, it prints." } }));
   t = r.tile(id);
   check("agy: the title and the last message from its transcript", t["title"] == "Fix the printer" && t["lastText"] == "Done, it prints.", t.value("title", json()).dump());
+  // the name the session gave itself (brain/<id>/scratch/tile-title.txt; 2026-12-09) shows in place of the prompt's
+  // first line, a rename in the deck beats it, and a blank file gives the prompt's line back
+  {
+    const std::string TT = P("C:\\agy\\brain\\") + AGY_A + P("\\scratch\\tile-title.txt");
+    r.files.put(TT, "Printer repair\nnot this line\n");
+    check("agy: the session's own title (scratch/tile-title.txt) replaces the prompt's first line", r.tile(id)["title"] == "Printer repair", r.tile(id).value("title", json()).dump());
+    r.call(w, "renameTile", { id, "the user's name" });
+    check("agy: a rename in the deck beats the session's own title", r.tile(id)["title"] == "the user's name", r.tile(id).value("title", json()).dump());
+    r.call(w, "renameTile", { id, "" });
+    check("agy: the rename cleared - the session's own title again", r.tile(id)["title"] == "Printer repair", r.tile(id).value("title", json()).dump());
+    r.files.put(TT, "  \n");
+    check("agy: a blank title file - the prompt's first line again", r.tile(id)["title"] == "Fix the printer", r.tile(id).value("title", json()).dump());
+  }
 
   // ---- the statusLine bridge: turn, model, effort, context, quota
   agyStatus(r, AGY_A, id, json::object());
@@ -2323,7 +2413,7 @@ static void testAgyPresent() {
     r.advance(400);
     check("agy refresh: Ctrl+C first (agy saves its conversation as it goes)", old->typed().find("\x03\x03\x03") != std::string::npos);
     r.advance(3000);
-    check("agy refresh: agy --conversation <id> --remote-control", r.ptys.spawned.size() == k + 1 && r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control" }, js::toString(json(r.ptys.spawned.back().args))); }
+    check("agy refresh: agy --conversation <id> --remote-control", r.ptys.spawned.size() == k + 1 && r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }, js::toString(json(r.ptys.spawned.back().args))); }
 
   // ---- exit, the poller stops; restart resumes and polls again
   { fake::Pty* cur = r.ptys.last(); r.ptys.exits.emplace_back(cur->token, 0); r.advance(100);
@@ -2333,14 +2423,15 @@ static void testAgyPresent() {
     r.advance(11 * 60000.0);
     check("agy usage: no agy tile running = no poll", r.runner.calls.size() == c0, std::to_string(r.runner.calls.size()) + " vs " + std::to_string(c0));
     r.call(w, "restartTile", { id });
-    check("agy restart: the same conversation, and the poll comes back at once", r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control" } && r.runner.calls.size() == c0 + 1); }
+    check("agy restart: the same conversation, and the poll comes back at once", r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() } && r.runner.calls.size() == c0 + 1); }
 
   // ---- Settings: the agy keys, cleaned
   { const json s = r.res(w, "saveSettings", json::array({ { { "agy", { { "remoteControl", false }, { "label", " gemini-long " }, { "stripEnv", "KEEP SLACK_MCP_TOKEN" } } } } }));
-    check("agy settings: cleaned as lib/agy.js settingsOf (label cut to 8, the own list as typed)", s["agy"] == json{ { "enabled", true }, { "label", "gemini-l" }, { "remoteControl", false }, { "cwd", "" }, { "stripEnv", { "KEEP", "SLACK_MCP_TOKEN" } }, { "accounts", json::array() } }, s["agy"].dump());
+    check("agy settings: cleaned as lib/agy.js settingsOf (label cut to 8, the own list as typed)", s["agy"] == json{ { "enabled", true }, { "label", "gemini-l" }, { "remoteControl", false }, { "fullScreen", true }, { "cwd", "" }, { "stripEnv", { "KEEP", "SLACK_MCP_TOKEN" } },
+      { "accounts", json::array({ { { "id", "gm" }, { "label", "gemini-l" }, { "exe", "" }, { "home", "" } } }) }, { "listed", true } }, s["agy"].dump());   // (a label sent the earlier way names the row in agy's standard place)
     check("agy settings: the label in the meta", r.fresh()["agyLabel"] == "gemini-l");
     r.call(w, "refreshTile", { id, json::object() }, 3500);
-    check("agy settings: remote control off = plain `agy --conversation <id>`; the own list removes KEEP", r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A } && noEnv(r.ptys.spawned.back().env, "KEEP"), js::toString(json(r.ptys.spawned.back().args)));
+    check("agy settings: remote control off = `agy --conversation <id>` and its full-screen setting; the own list removes KEEP", r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--settings", AGY_FS, "--add-dir", AGY_PD() } && noEnv(r.ptys.spawned.back().env, "KEEP"), js::toString(json(r.ptys.spawned.back().args)));
     check("agy settings: getSettings says agyFound", r.res(w, "getSettings")["agyFound"] == true);
     r.res(w, "saveSettings", json::array({ { { "agy", { { "enabled", false } } } } }));
     m = r.fresh();
@@ -2351,7 +2442,7 @@ static void testAgyPresent() {
 
   // ---- a second tile, no remote control, with the bridge folder present: the status file that names it is the claim
   const std::string id2 = str(r.res(w, "newTile", json::array({ { { "kind", "agy" }, { "cwd", P("C:\\work") } } })));
-  check("agy: a second tile, remote control off: plain `agy`, in the folder asked for", r.ptys.spawned.back().args.empty() && r.ptys.spawned.back().cwd == P("C:\\work"), js::toString(json(r.ptys.spawned.back().args)));
+  check("agy: a second tile, remote control off: `agy` with its full-screen setting alone, in the folder asked for", r.ptys.spawned.back().args == std::vector<std::string>{ "--settings", AGY_FS, "--add-dir", AGY_PD() } && r.ptys.spawned.back().cwd == P("C:\\work"), js::toString(json(r.ptys.spawned.back().args)));
   agyStatus(r, AGY_B, id2, json::object());
   r.advance(4100);
   check("agy claim (bridge): no remote control and never prompted: nothing claimed yet", r.tile(id2)["conversationId"].is_null());
@@ -2367,7 +2458,7 @@ static void testAgyPresent() {
   // ---- the deck restarts: the tile comes back with its conversation
   { const size_t k = r.ptys.spawned.size();
     r.boot(); r.advance(3000);
-    bool found = false; for (size_t i = k; i < r.ptys.spawned.size(); i++) if (r.ptys.spawned[i].file == EXE && r.ptys.spawned[i].args == std::vector<std::string>{ "--conversation", AGY_A }) found = true;
+    bool found = false; for (size_t i = k; i < r.ptys.spawned.size(); i++) if (r.ptys.spawned[i].file == EXE && r.ptys.spawned[i].args == std::vector<std::string>{ "--conversation", AGY_A, "--settings", AGY_FS, "--add-dir", AGY_PD() }) found = true;
     check("agy restore: the saved tile starts again with its conversation", found && r.tile(id)["conversationId"] == AGY_A && r.tile(id)["kind"] == "agy"); }
   // ---- ... and on a deck where agy is gone, it is not started (and nothing is offered)
   { r.files.remove(EXE);
@@ -2382,15 +2473,39 @@ static void testAgyPresent() {
 // Gemini accounts (agy.hpp, deck_agy.cpp moveAgyTile): a Gemini tile moved to another agy install - its conversation copied
 // there, its agy started again with that install's home. 2026-12-03: built, not run against a real second install;
 // this runs it on the fakes only.
+// deck-link in a Gemini tile (2026-12-08, the user's ask page r24): a running Gemini tile is connected to a Claude tile, both
+// list the link, and its deck-link request is believed with its own key (and only with it)
+static void testAgyLinks() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  r.files.dirs.insert(P("C:\\home\\gemini"));
+  const ClientId w = r.boot();
+  const std::string g = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  std::string kg; for (const auto& kv : r.ptys.spawned.back().env) if (kv.first == "CLAUDE_DECK_TILE_KEY") kg = kv.second;
+  const std::string c = r.claude(w);
+  r.advance(2100);
+  check("agy links: a Gemini tile's meta carries links ([] = none)", r.tile(g)["links"] == json::array(), r.tile(g).value("links", json()).dump());
+  const json res = r.call(w, "connectTiles", { g, c, "post it in #production-logs" });
+  const std::string lid = str(res["result"]["link"]["id"]);
+  check("agy links: connectTiles joins a running Gemini tile and a Claude tile, on the deck's channel", res["result"]["fresh"] == true && lid.size() == 6 && res["result"]["link"]["channel"] == "deck", res.dump().substr(0, 300));
+  r.advance(1500);
+  check("agy links: both tiles list it", r.tile(g)["links"].size() == 1 && r.tile(g)["links"][0]["other"] == c && r.tile(c)["links"][0]["other"] == g);
+  const std::string dir = P("C:\\state\\links\\");
+  r.files.put(dir + g + ".1764795600000-b1b2b3.request.json", json({ { "tile", g }, { "key", kg }, { "op", "list" }, { "at", r.clock.t } }).dump());
+  r.files.put(dir + g + ".1764795600001-b1b2b4.request.json", json({ { "tile", g }, { "key", "wrong" }, { "op", "list" } }).dump());
+  r.advance(kLinksPollMs + 500);
+  const json ok = r.files.getJson(dir + g + ".1764795600000-b1b2b3.result.json"), bad = r.files.getJson(dir + g + ".1764795600001-b1b2b4.result.json");
+  check("agy links: deck-link list from the Gemini tile with its key: answered, naming the Claude tile", ok["ok"] == true && str(ok["note"]).find(lid) == 0, ok.dump());
+  check("agy links: the wrong key: refused", bad["ok"] == false, bad.dump());
+}
 static void testAgyMove() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   const ClientId w = r.boot();
   const std::string GW = P("C:\\gw");
   r.call(w, "saveSettings", { { { "agy", { { "accounts", json::array({ { { "id", "work" }, { "label", "gm-w" }, { "home", GW } } }) } } } } });
   json m = r.fresh();
-  check("agy accounts: the meta lists them, the default install first", m["agyAccounts"] == json::array({ { { "id", "default" }, { "label", "gm" } }, { { "id", "work" }, { "label", "gm-w" } } }), m.value("agyAccounts", json()).dump());
+  check("agy accounts: the meta lists them, one row each (a list sent the earlier way keeps the row in agy's standard place)", m["agyAccounts"] == json::array({ { { "id", "gm" }, { "label", "gm" } }, { { "id", "work" }, { "label", "gm-w" } } }), m.value("agyAccounts", json()).dump());
   const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
-  check("agy accounts: a new Gemini tile is on the default install (agyAccount null)", r.tile(id).contains("agyAccount") && r.tile(id)["agyAccount"].is_null());
+  check("agy accounts: a request that names no account (a view of an earlier build) means the row in agy's standard place; the tile carries its id", r.tile(id)["agyAccount"] == "gm" && r.tilesFile()["tiles"][0]["agyAccount"] == "gm" && r.tilesFile()["tiles"][0]["agyHome"] == "", r.tile(id).value("agyAccount", json()).dump());
   agyBorn(r, AGY_A, r.clock.t + 1500);
   r.advance(4100);
   r.files.put(agyConv() + P("\\") + AGY_A + ".db-wal", "W");
@@ -2409,12 +2524,69 @@ static void testAgyMove() {
     for (const auto& kv : sp.env) if (kv.first == (fake::posix() ? "HOME" : "USERPROFILE")) home = kv.second; }
   check("agy move: its agy starts again with that install's home and resumes the conversation", resumes && home == GW, home);
   check("agy move: the tile is on the other Gemini account (meta, tiles.json)", r.tile(id)["agyAccount"] == "work" && r.tilesFile()["tiles"][0]["agyAccount"] == "work", r.tile(id).value("agyAccount", json()).dump());
-  check("agy move: logged", r.log.count("gemini " + id.substr(0, 8) + " default -> work") == 1, r.log.all().substr(0, 600));
+  check("agy move: logged", r.log.count("gemini " + id.substr(0, 8) + " gm -> work") == 1, r.log.all().substr(0, 600));
   check("agy move: to the account it is on - refused", str(r.call(w, "moveTile", { id, "work" })["error"]) == "the conversation is already in that Gemini account");
   check("agy move: an unknown account - refused", str(r.call(w, "moveTile", { id, "nope" })["error"]) == "unknown Gemini account: nope");
   r.call(w, "refreshTile", { id }); r.advance(4000);
   bool kept = false; if (!r.ptys.spawned.empty()) for (const auto& kv : r.ptys.spawned.back().env) if (kv.first == (fake::posix() ? "HOME" : "USERPROFILE") && kv.second == GW) kept = true;
   check("agy move: a refresh keeps it on that install", kept && r.tile(id)["agyAccount"] == "work");
+  // Move every session, between two Gemini accounts (2026-12-09): the accounts go as "g:<id>"
+  check("agy moveAll: a Gemini and a Claude account - refused", str(r.call(w, "moveAll", { "g:work", "claudet" })["error"]) == "pick two accounts of the same provider" && str(r.call(w, "moveAll", { "claudet", "g:gm" })["error"]) == "pick two accounts of the same provider");
+  check("agy moveAll: the same account, an unknown one - refused", str(r.call(w, "moveAll", { "g:work", "g:work" })["error"]) == "same account" && str(r.call(w, "moveAll", { "g:work", "g:nope" })["error"]) == "unknown account");
+  if (!deck::edition::kPublic) {
+    const json none = r.call(w, "moveAll", { "g:gm", "g:work" }, 3000)["result"];
+    check("agy moveAll: no tile on the account named - nothing moved", none.value("moved", -1) == 0 && none.value("errors", json::array({ 1 })).empty() && r.tile(id)["agyAccount"] == "work", none.dump());
+    const json all = r.call(w, "moveAll", { "g:work", "g:gm", true }, 8000)["result"];
+    r.advance(4000);
+    check("agy moveAll: every Gemini tile of the one account is on the other; no 'continue' is queued for it", all.value("moved", -1) == 1 && all.value("errors", json::array({ 1 })).empty() && all.value("usageSessions", -1) == 0 && r.tile(id)["agyAccount"] == "gm", all.dump());
+    const json only = r.call(w, "moveAll", { "g:gm", "g:work", false, json::array({ "some-other-tile" }) }, 3000)["result"];
+    check("agy moveAll: 'these' with the tile not ticked - it stays", only.value("moved", -1) == 0 && r.tile(id)["agyAccount"] == "gm", only.dump());
+  }
+}
+// A Gemini tile's ask pages (2026-12-09): its ask.py gives a page the agy conversation id as its session id, so the
+// page is the tile's - not "session ended", and Done types ONE line into the tile naming its own reader.
+static void testAgyAsks() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  const std::string AD = P("C:\\asks"), PAGE = "ask_gem-test_0123abcd_r1_1209-2000_cafe", pageFile = AD + P("\\pages\\") + PAGE + ".html";
+  r.opt.askStateDir = AD; r.opt.askDownloads = { P("C:\\dl") };
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  agyBorn(r, AGY_A, r.clock.t + 1500);
+  r.advance(4100);
+  check("agy asks: the tile holds its conversation", r.tile(id)["conversationId"] == AGY_A, r.tile(id).value("conversationId", json()).dump());
+  std::string up = AGY_A; for (char& c : up) c = (char)std::toupper((unsigned char)c);   // typed in capitals: still its page
+  r.files.put(pageFile, "<body>page</body>");
+  r.files.put(AD + P("\\") + AGY_A + ".json", json{ { "session_id", up }, { "session_name", "gemini-test" }, { "account", "gemini" }, { "answers", json::object() }, { "rounds", json::array({
+    { { "id", PAGE }, { "round", 1 }, { "status", "open" }, { "created", "2027-01-15T08:00:00-05:00" }, { "title", "Two things" }, { "source", "skill" }, { "page", pageFile },
+      { "items", json::array({ { { "qid", "Q1" }, { "key", "k1" }, { "title", "first" }, { "question", "Which colour?" } }, { { "qid", "Q2" }, { "key", "k2" }, { "title", "second" }, { "question", "And then?" } } }) } } }) } }.dump());
+  r.advance(16000);          // (the feed asks who is live every 15 s: past the look it took before the tile had its conversation)
+  json m = r.fresh();
+  check("agy asks: the page is listed, and its session has NOT ended (the Gemini tile is here)", m["asks"].size() == 1 && m["asks"][0]["sessionId"] == up && m["asks"][0]["account"] == "gemini" && m["asks"][0]["ended"] == false, m["asks"].dump().substr(0, 500));
+  const json answers = { { "kind", "ask-page-answers" }, { "id", PAGE }, { "answered", 2 }, { "total", 2 }, { "later", 0 }, { "lines", { "Q1 (first): blue", "Q2 (second): yes" } }, { "state", json::object() } };
+  json done = r.call(w, "askDone", { up, json::array({ { { "id", PAGE }, { "answers", answers } } }) });
+  const std::string file = AD + P("\\pages\\") + PAGE + ".answers.json";
+  check("agy asks: Done finds the Gemini tile by its conversation id - { how, files, tileId, esc false }", done["result"]["how"] == "file" && done["result"]["tileId"] == id && done["result"]["esc"] == false && r.files.has(file), done.dump().substr(0, 500));
+  json tl = r.tile(id); const json held = tl["held"].is_array() ? tl["held"] : json::array();
+  check("agy asks: one line is held for the tile, naming the file and Gemini's own reader (ask.py)", held.size() == 1 && held[0]["kind"] == "next"
+    && held[0]["text"] == "My answers are saved in a file - read it with ask.py --session-id <your conversation id> read <page id>. " + PAGE + " (2 of 2 answered): " + file, held.dump().substr(0, 600));
+  r.call(w, "closeTile", { id }, 6000); r.advance(16000);
+  m = r.fresh();
+  check("agy asks: its tile closed - the page reads 'session ended'", m["asks"].size() == 1 && m["asks"][0]["ended"] == true, m["asks"].dump().substr(0, 300));
+}
+// a Gemini tile that runs is a live session for the one-deck marker (2026-12-09: a deck with only Gemini tiles
+// counted as empty to the other deck and to the keepalive)
+static void testAgyLive() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  r.opt.oneDeck = { { "deck", "native" }, { "sharedDir", P("C:\\shared") }, { "exe", P("C:\\bin\\ClaudeDeckNative.exe") }, { "args", json::array({ "--local" }) }, { "defaultDeck", true } };
+  const ClientId w = r.boot();
+  const std::string marker = P("C:\\shared") + P("\\active.json");
+  r.advance(31000);
+  check("agy live: no tile, no live session", r.files.getJson(marker)["liveSessions"] == 0, r.files.getJson(marker).dump());
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  r.advance(31000);
+  check("agy live: a running Gemini tile is a live session in the marker", r.files.getJson(marker)["liveSessions"] == 1, r.files.getJson(marker).dump());
+  r.call(w, "closeTile", { id }, 6000); r.advance(31000);
+  check("agy live: closed - none again", r.files.getJson(marker)["liveSessions"] == 0, r.files.getJson(marker).dump());
 }
 
 // Special prompts and auditors on a Gemini tile (2026-12-03; agy.hpp turnOf / promptVisible, the Gemini side's answers on
@@ -2476,7 +2648,7 @@ static void testAgyModel() {
   r.advance(4100);
   fake::Pty* p = r.ptys.last();
   const std::string PROMPT = "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\r\n>\r\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\r\n? for shortcuts";
-  check("agy model: a new tile starts with no --model, and shows no pin", r.ptys.spawned.size() == 1 && r.ptys.spawned[0].args == std::vector<std::string>{ "--remote-control" } && r.tile(id)["modelPin"].is_null() && r.tile(id)["effortPin"].is_null());
+  check("agy model: a new tile starts with no --model, and shows no pin", r.ptys.spawned.size() == 1 && r.ptys.spawned[0].args == std::vector<std::string>{ "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() } && r.tile(id)["modelPin"].is_null() && r.tile(id)["effortPin"].is_null());
   agyStatus(r, AGY_A, id, json::object());             // busy
   r.advance(3000);
   const size_t n0 = r.ptys.spawned.size();
@@ -2492,7 +2664,7 @@ static void testAgyModel() {
   r.feed(p, PROMPT);
   r.advance(9000);
   check("agy model: idle at agy's prompt -> restarted with its conversation and `--model <id>` alone", r.ptys.spawned.size() == n0 + 1
-    && r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--model", "gemini-4-neon-high" } && r.tile(id)["modelPending"] == false && r.tile(id)["modelPin"] == "gemini-4-neon-high",
+    && r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD(), "--model", "gemini-4-neon-high" } && r.tile(id)["modelPending"] == false && r.tile(id)["modelPin"] == "gemini-4-neon-high",
     js::toString(json(r.ptys.spawned.back().args)));
   check("agy model: an effort is refused (it is part of the id), so is what is not an id; the pin stays", str(r.call(w, "setTileModel", { id, { { "effort", "high" } } })["error"]).rfind("a Gemini tile has no separate effort", 0) == 0
     && str(r.call(w, "setTileModel", { id, { { "model", "two words" } } })["error"]).rfind("not a model id", 0) == 0 && r.tile(id)["modelPin"] == "gemini-4-neon-high");
@@ -2504,7 +2676,7 @@ static void testAgyModel() {
   const ClientId w2 = b.deck->addWindow();
   b.deck->start(); b.call(w2, "deskInit");
   b.advance(4000);
-  check("agy model: a deck restart resumes the tile with its model", !b.ptys.spawned.empty() && b.ptys.spawned[0].args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--model", "gemini-4-neon-high" } && b.tile(id)["modelPin"] == "gemini-4-neon-high",
+  check("agy model: a deck restart resumes the tile with its model", !b.ptys.spawned.empty() && b.ptys.spawned[0].args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD(), "--model", "gemini-4-neon-high" } && b.tile(id)["modelPin"] == "gemini-4-neon-high",
     b.ptys.spawned.empty() ? "none" : js::toString(json(b.ptys.spawned[0].args)));
   // "agy's default" clears it: with no turn running (idle at its prompt) the tile restarts without the flag
   fake::Pty* p2 = b.ptys.last();
@@ -2514,7 +2686,7 @@ static void testAgyModel() {
   const size_t n1 = b.ptys.spawned.size();
   const json d = b.res(w2, "setTileModel", { id, { { "model", nullptr } } });
   b.advance(9000);
-  check("agy model: agy's default removes the flag", d["model"].is_null() && b.ptys.spawned.size() == n1 + 1 && b.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control" }
+  check("agy model: agy's default removes the flag", d["model"].is_null() && b.ptys.spawned.size() == n1 + 1 && b.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }
     && b.tile(id)["modelPin"].is_null() && !b.tilesFile()["tiles"][0].contains("model"), js::toString(json(b.ptys.spawned.back().args)) + " " + d.dump());
   // a saved model that is not an id is dropped, never handed to agy
   b.deck->shutdown();
@@ -2522,7 +2694,7 @@ static void testAgyModel() {
   { json tj = agyTileJson("g9", AGY_A); tj["model"] = "--dangerously x"; c.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ tj }) } }.dump()); }
   agyBorn(c, AGY_A, 1);
   c.boot(); c.advance(4000);
-  check("agy model: a saved model that is not an id is dropped", !c.ptys.spawned.empty() && c.ptys.spawned[0].args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control" } && c.tile("g9")["modelPin"].is_null(),
+  check("agy model: a saved model that is not an id is dropped", !c.ptys.spawned.empty() && c.ptys.spawned[0].args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() } && c.tile("g9")["modelPin"].is_null(),
     c.ptys.spawned.empty() ? "none" : js::toString(json(c.ptys.spawned[0].args)));
 }
 
@@ -2536,13 +2708,13 @@ static void testProvidersDeck() {
   check("providers: the meta carries the registry - Claude, then Gemini, each with its solid colour and white letters, both offered",
     m["providers"].is_array() && m["providers"].size() == 2 && m["providers"][0]["id"] == "claude" && m["providers"][0]["offered"] == true && m["providers"][0]["colour"]["fill"] == "#b85c3c" && m["providers"][0]["colour"]["text"] == "#ffffff"
     && m["providers"][1]["id"] == "gemini" && m["providers"][1]["offered"] == true && m["providers"][1]["colour"]["fill"] == "#2b5bb5" && m["providers"][1]["colour"]["text"] == "#ffffff", m.value("providers", json()).dump());
-  check("providers: every account of every provider - the Claude accounts, then Gemini's own (the square list); the earlier keys stay",
+  check("providers: every account of every provider is a row - the Claude accounts, then Gemini's (the square list, with no order set); the earlier keys stay",
     m["allAccounts"].is_array() && m["allAccounts"].size() == m["accounts"].size() + 1 && m["allAccounts"][0]["provider"] == "claude" && m["allAccounts"][0]["id"] == m["accounts"][0]["id"]
-    && m["allAccounts"].back() == json{ { "provider", "gemini" }, { "id", "default" }, { "label", "gm" }, { "title", "New Gemini session (agy)" } } && m["agyOption"] == true && m["agyAccounts"].size() == 1, m.value("allAccounts", json()).dump());
+    && m["allAccounts"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "label", "gm" }, { "title", "New Gemini session (agy) in gm" } } && m["agyOption"] == true && m["agyAccounts"].size() == 1, m.value("allAccounts", json()).dump());
   json st = r.res(w, "getSettings");
-  check("providers: getSettings has ONE account table - the Claude rows (their keywords as the command), then Gemini's built-in row (not removable)",
+  check("providers: getSettings has ONE account table - the Claude rows (their keywords as the command), then Gemini's row, removable like any other",
     st["allAccountRows"].is_array() && st["allAccountRows"].size() == st["accountRows"].size() + 1 && st["allAccountRows"][0]["provider"] == "claude" && st["allAccountRows"][0]["command"] == "claudet" && st["allAccountRows"][0]["fixed"] == false
-    && st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "default" }, { "command", "" }, { "dir", "" }, { "label", "gm" }, { "who", nullptr }, { "fixed", true } }, st.value("allAccountRows", json()).dump());
+    && st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "command", "" }, { "dir", "" }, { "label", "gm" }, { "who", nullptr }, { "fixed", false } }, st.value("allAccountRows", json()).dump());
   check("providers: ...the registry, Claude's strip list (none), and agy's settings as they APPLY (its strip list filled in)",
     st["providers"].size() == 2 && st["claude"] == json{ { "stripEnv", json::array() } } && st["agy"]["stripEnv"].is_array() && st["agy"]["stripEnv"].size() == 6 && st["agy"]["label"] == "gm", st.value("agy", json()).dump());
 
@@ -2578,6 +2750,137 @@ static void testProvidersDeck() {
   check("providers: Gemini switched off - not offered, no Gemini square", m["providers"][1]["offered"] == false && m["allAccounts"].size() == m["accounts"].size(), m["allAccounts"].dump());
   check("providers: ...its accounts stay in the table", r.res(w, "getSettings")["allAccountRows"].size() == m["accounts"].size() + 2);
 }
+// ---------------------------------------------------------------- no main account (2026-12-08)
+// "rather than gilligan + the rest": every account of every provider is a row; the account in a provider's standard
+// folder is one of them (a launch fact, never a rank); a tile stores its account's id; a tile whose account is not in
+// Settings stays where it is and offers the move.
+static void testNoMainAccount() {
+  const std::string STD = P("C:\\home\\.claude");
+  // ---- the parser: only what a line names; the standard folder's line carries no CLAUDE_CONFIG_DIR
+  { const std::vector<Account> none = parseAccounts("", P("C:\\home"), !fake::posix());
+    check("accounts: a keyword file that names no account gives none (no built-in one)", none.empty());
+    const std::string text = "alias claudevv='CLAUDE_CONFIG_DIR=\"$HOME/.claude-vv\" claude'\nalias claudev='CLAUDE_CONFIG_DIR=\"$HOME/.claude-vv\" claude'\nalias main='claude'\nalias claude='claude'\n";
+    const std::vector<Account> a = parseAccounts(text, P("C:\\home"), !fake::posix());
+    check("accounts: the standard folder is a row like the others - listed beside them, in the file's order, its id its shortest keyword",
+      a.size() == 2 && a[0].id == "claudev" && !a[0].standard && a[1].id == "main" && a[1].standard && a[1].dir == STD && a[1].aliases == std::vector<std::string>{ "main", "claude" }, a.size() > 1 ? a[1].id : "");
+    EnvList parent = { { "CLAUDE_CONFIG_DIR", "x" }, { "PATH", "p" } };
+    check("accounts: the standard folder's session starts with CLAUDE_CONFIG_DIR unset, any other with its folder", a.size() == 2 && noEnv(envFor(parent, a[1]), "CLAUDE_CONFIG_DIR") && hasEnv(envFor(parent, a[0]), "CLAUDE_CONFIG_DIR", a[0].dir));
+    check("accounts: the keyword `claude` is taken only for the standard folder; its line has no folder in it", aliasKeywordOk("claude", true) && !aliasKeywordOk("claude", false) && aliasKeywordOk("vv_2", false) && !aliasKeywordOk("a-b", false)
+      && aliasLine("main", "", true) == "alias main='claude'" && aliasLine("vv", "$HOME/.claude-vv", false) == "alias vv='CLAUDE_CONFIG_DIR=\"$HOME/.claude-vv\" claude'" && aliasSeedLine() == "alias claude='claude'");
+    check("accounts: the file's header says the standard folder is a line too, and names no default account", aliasHeader("X").find("standard folder (~/.claude) is a line too") != std::string::npos && aliasHeader("X").find("default") == std::string::npos); }
+
+  // ---- the first start of a deck that may write the keyword file
+  { // (a) the file names no account: the standard folder's line is written once, under the id an earlier deck's tiles carry
+    Rig r; r.opt.allowAccountEdit = true; r.files.files.erase(fake::norm(ALIAS));
+    const ClientId w = r.boot(); (void)w;
+    const json m = r.fresh();
+    check("first start, no account named: the line for the standard folder is written, and it is the one account", m["accounts"].size() == 1 && m["accounts"][0]["id"] == "claude" && m["accounts"][0]["standard"] == true
+      && r.files.get(ALIAS).find("alias claude='claude'\n") != std::string::npos && r.files.getJson(P("C:\\state\\settings.json"))["accountsSeeded"] == true, r.files.get(ALIAS));
+    check("first start: logged", r.log.count("the keyword file named no account") == 1, r.log.all().substr(0, 300)); }
+  { // (b) it names others and the standard folder holds a sign-in: listed once as "main", with its own label
+    Rig r; r.opt.allowAccountEdit = true; r.files.put(STD + P("\\.credentials.json"), "{}");
+    const std::string before = r.files.get(ALIAS);
+    const ClientId w = r.boot();
+    json m = r.fresh();
+    const json last = m["accounts"].back();
+    check("first start, others named, ~/.claude signed in: it is listed as \"main\", after the rows that were there, labelled main", m["accounts"].size() == 3 && last["id"] == "main" && last["standard"] == true && last["label"] == "main"
+      && r.files.get(ALIAS) == before + "alias main='claude'\n" && r.files.getJson(P("C:\\state\\settings.json"))["aliases"]["id:main"] == "main", m["accounts"].dump());
+    bool bak = false; for (const auto& kv : r.files.files) if (kv.first.find("account-aliases.bak-") != std::string::npos) bak = true;
+    check("first start: the file as it was is kept beside it", bak);
+    // it is a row like the others: removed in Settings, it stays removed
+    const json stNow = r.res(w, "getSettings");   // (kept: a range-for over a temporary's member would dangle)
+    json rows = json::array(); for (const json& a : stNow["accountRows"]) if (a["id"] != "main") rows.push_back({ { "keywords", a["keywords"][0] }, { "dir", a["dir"] } });
+    r.res(w, "saveAccounts", json::array({ rows }));
+    check("...removed in Settings: gone from the file and the list", r.fresh()["accounts"].size() == 2 && r.files.get(ALIAS).find("alias main=") == std::string::npos);
+    r.deck->shutdown();
+    Rig b; b.opt.allowAccountEdit = true; b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
+    b.boot();
+    check("...and the next start does not put it back (the step runs once)", b.fresh()["accounts"].size() == 2 && b.files.get(ALIAS).find("alias main=") == std::string::npos, b.files.get(ALIAS)); }
+  { // (c) others named, the standard folder holds no sign-in: nothing is written
+    Rig r; r.opt.allowAccountEdit = true;
+    const std::string before = r.files.get(ALIAS);
+    r.boot();
+    check("first start, others named, no sign-in in ~/.claude: the file is left as it is", r.files.get(ALIAS) == before && r.fresh()["accounts"].size() == 2); }
+  { // (d) a deck that may not write the file (a test's): it reads a file with no account as if the line were there
+    Rig r; r.files.files.erase(fake::norm(ALIAS));
+    r.boot();
+    check("a deck that may not write the keyword file: one account, the standard folder's, and no file written", r.fresh()["accounts"].size() == 1 && r.fresh()["accounts"][0]["id"] == "claude" && !r.files.isFile(ALIAS)); }
+
+  // ---- Settings > Accounts writes the standard folder's line like any other row's
+  { Rig r; r.opt.allowAccountEdit = true;
+    const ClientId w = r.boot();
+    const json rows = r.res(w, "saveAccounts", json::array({ json::array({ { { "keywords", "claudet" }, { "dir", P("C:\\home\\.claude-t") } }, { { "keywords", "cl, claude" }, { "dir", "~/.claude" } }, { { "keywords", "claude x" }, { "dir", P("C:\\home\\.claude-x") } } }) }));
+    const std::string text = r.files.get(ALIAS);
+    check("saveAccounts: a row in the standard folder is written with no folder in its line, the keyword `claude` kept for it and refused elsewhere",
+      text.find("alias cl='claude'\nalias claude='claude'\n") != std::string::npos && text.find("alias claude='CLAUDE_CONFIG_DIR") == std::string::npos && text.find("alias x='CLAUDE_CONFIG_DIR=\"$HOME/.claude-x\" claude'") != std::string::npos, text);
+    check("saveAccounts: it comes back as a row beside the others, its keywords whole", rows.size() == 3 && rows[1]["id"] == "cl" && rows[1]["standard"] == true && rows[1]["keywords"] == json::array({ "cl", "claude" }), rows.dump()); }
+
+  // ---- the user's order of the rows, across providers
+  { Rig r; r.opt.allowClaude = true; agyInstall(r);
+    const ClientId w = r.boot();
+    r.call(w, "saveSettings", { { { "accountOrder", json::array({ { { "provider", "gemini" }, { "key", "gm" } }, { { "provider", "claude" }, { "key", "claudeu" } }, { { "provider", "claude" }, { "key", "nobody" } } }) } } });
+    const json m = r.fresh();
+    check("order: the squares follow the table's order - a Gemini row first, then the Claude row named, then the rest", m["allAccounts"].size() == 3 && m["allAccounts"][0]["provider"] == "gemini" && m["allAccounts"][1]["id"] == "claudeu" && m["allAccounts"][2]["id"] == "claudet", m["allAccounts"].dump());
+    check("order: kept as provider:id keys (a keyword that names no account is left out), and the table reads the same", r.files.getJson(P("C:\\state\\settings.json"))["accountOrder"] == json::array({ "gemini:gm", "claude:claudeu" })
+      && r.res(w, "getSettings")["allAccountRows"][0]["provider"] == "gemini", r.files.getJson(P("C:\\state\\settings.json")).value("accountOrder", json()).dump()); }
+
+  // ---- a Gemini tile an earlier deck saved names no account: it gets the id of the row in agy's standard place
+  { Rig r; r.opt.allowClaude = true; agyInstall(r);
+    r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ agyTileJson("g-1", AGY_A) }) } }.dump());
+    r.boot(); r.advance(4000);
+    check("migration: a Gemini tile with no account id runs on the row in agy's standard place and carries its id (meta, tiles.json)", r.tile("g-1")["agyAccount"] == "gm" && r.tilesFile()["tiles"][0]["agyAccount"] == "gm" && !r.ptys.spawned.empty(), r.tile("g-1").dump().substr(0, 300));
+    check("migration: logged", r.log.count("tile g-1: it named no Gemini account (an earlier deck's built-in one): now \"gm\", the same install") == 1, r.log.all().substr(0, 400)); }
+
+  // ---- a tile whose account is not in Settings: kept, not started, never moved to another; the move is offered
+  { Rig r; r.opt.allowClaude = true; agyInstall(r);
+    json gone = agyTileJson("g-2", AGY_B); gone["agyAccount"] = "old"; gone["agyHome"] = P("C:\\oldhome");
+    const std::string sid = "5e551011-0000-4000-8000-000000000001";
+    json cl = { { "id", "c-1" }, { "kind", "claude" }, { "account", "claudegone" }, { "accountDir", P("C:\\home\\.claude-gone") }, { "sessionId", sid }, { "cwd", P("C:\\work") }, { "pinned", false }, { "group", nullptr }, { "createdAt", 1 }, { "title", "Old job" }, { "userTitle", nullptr } };
+    json renamed = cl; renamed["id"] = "c-2"; renamed["account"] = "oldkeyword"; renamed["accountDir"] = P("C:\\home\\.claude-u"); renamed["sessionId"] = "5e551011-0000-4000-8000-000000000002";
+    r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ gone, cl, renamed }) } }.dump());
+    { const std::string goneDir = P("C:\\home\\.claude-gone"); r.transcript(goneDir.c_str(), sid, "Old job", "x"); }
+    const ClientId w = r.boot(); r.advance(6000);
+    const json g = r.tile("g-2"), c = r.tile("c-1"), c2 = r.tile("c-2");
+    check("gone: a Gemini tile whose account is not in Settings is kept, not started, and says so (never the other account)", g["kind"] == "agy" && g["exited"] == true && g["agyAccount"] == "old"
+      && g["accountGone"] == json{ { "id", "old" }, { "where", P("C:\\oldhome") } }, g.dump().substr(0, 400));
+    check("gone: a Claude tile whose account is not in Settings is kept (an earlier deck dropped it), not started, and says so", c["kind"] == "claude" && c["exited"] == true && c["account"] == "claudegone"
+      && c["accountGone"] == json{ { "id", "claudegone" }, { "where", P("C:\\home\\.claude-gone") } } && c["title"] == "Old job", c.dump().substr(0, 400));
+    check("gone: a tile whose account only changed its keyword is found by its folder and takes the row's id", c2["account"] == "claudeu" && !c2.contains("accountGone") && c2["exited"] == false
+      && r.log.count("tile c-2: its account \"oldkeyword\" is \"claudeu\" now (the same folder)") == 1, c2.dump().substr(0, 300));
+    bool started = false; for (const PtySpawn& sp : r.ptys.spawned) for (const std::string& a : sp.args) if (a == sid || a == AGY_B) started = true;
+    check("gone: nothing was started for either", !started);
+    check("gone: both stay in tiles.json with their account ids", r.tilesFile()["tiles"].size() == 3 && r.tilesFile()["tiles"][0]["agyAccount"] == "old" && r.tilesFile()["tiles"][1]["account"] == "claudegone" && r.tilesFile()["tiles"][1]["accountDir"] == P("C:\\home\\.claude-gone"), r.tilesFile()["tiles"].dump().substr(0, 500));
+    check("gone: Restart says why, and starts nothing", str(r.call(w, "restartTile", { "c-1" })["error"]) == "unknown account: claudegone" && str(r.call(w, "restartTile", { "g-2" })["error"]) == "the Gemini account \"old\" is not in Settings > Accounts" && !started);
+    // the move: the Gemini conversation is copied from the folders it last ran in
+    r.files.put(P("C:\\oldhome\\.gemini\\antigravity-cli\\conversations\\") + AGY_B + ".db", "DB");
+    r.call(w, "moveTile", { "g-2", "gm" }); r.advance(4000);
+    check("gone: the Gemini tile moves to a row that is there - its conversation copied from the home it last ran in, started on that account", r.files.isFile(agyConv() + P("\\") + AGY_B + ".db") && r.tile("g-2")["agyAccount"] == "gm"
+      && !r.tile("g-2").contains("accountGone") && r.tile("g-2")["exited"] == false, r.tile("g-2").dump().substr(0, 300));
+    // the move: userswitch reads a copy of the keyword file with the gone account's line
+    const size_t n0 = r.ptys.spawned.size();
+    r.call(w, "moveTile", { "c-1", "claudet" }); r.advance(4000);
+    const PtySpawn mv = r.ptys.spawned.size() > n0 ? r.ptys.spawned.back() : PtySpawn();
+    std::string zshrc; for (const auto& kv : mv.env) if (kv.first == "USERSWITCH_ZSHRC") zshrc = kv.second;
+    check("gone: the Claude tile moves through userswitch, which is given the keyword file plus the line of the folder it last ran in",
+      !mv.args.empty() && mv.args.back() == "claudegone --resume " + sid && zshrc == P("C:\\state\\aliases-move.txt")
+      && r.files.get(zshrc).find("alias claudet=") != std::string::npos && r.files.get(zshrc).find("alias claudegone='CLAUDE_CONFIG_DIR=\"" + (fake::posix() ? P("C:\\home\\.claude-gone") : std::string("C:/home/.claude-gone")) + "\" claude'") != std::string::npos,
+      js::toString(json(mv.args)) + " | " + zshrc + " | " + r.files.get(zshrc));
+    check("gone: ...and the tile is on the account it moved to", r.tile("c-1")["account"] == "claudet" && !r.tile("c-1").contains("accountGone")); }
+
+  // ---- a Gemini row removed while its tile runs: the tile is not restarted on another account
+  { Rig r; r.opt.allowClaude = true; agyInstall(r);
+    const ClientId w = r.boot();
+    r.call(w, "saveSettings", { { { "agy", { { "listed", true }, { "accounts", json::array({ { { "id", "gm" }, { "label", "gm" } }, { { "id", "work" }, { "label", "gw" }, { "home", P("C:\\gw") } } }) } } } } });
+    const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" }, { "agyAccount", "work" } } })));
+    r.call(w, "saveSettings", { { { "agy", { { "listed", true }, { "accounts", json::array({ { { "id", "gm" }, { "label", "gm" } } }) } } } } });
+    const size_t n0 = r.ptys.spawned.size();
+    const json e = r.call(w, "refreshTile", { id, json::object() }, 4000);
+    r.advance(4000);
+    bool onOther = false; for (size_t i = n0; i < r.ptys.spawned.size(); i++) { bool home = false; for (const auto& kv : r.ptys.spawned[i].env) if (kv.second == P("C:\\gw")) home = true; if (!home) onOther = true; }
+    check("removed row: a refresh does not start the tile on the account that is left", !onOther && r.tile(id)["agyAccount"] == "work", e.dump() + " " + r.tile(id).dump().substr(0, 300));
+    check("removed row: a new tile that names no account takes the only one there is", r.tile(str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } }))))["agyAccount"] == "gm"); }
+}
+
 // a deck that found no agy: Gemini is in the registry (not offered), no Gemini square, no Gemini row
 static void testProvidersNoAgy() {
   Rig r; r.opt.allowClaude = true;
@@ -2587,6 +2890,138 @@ static void testProvidersNoAgy() {
   const json st = r.res(w, "getSettings");
   bool gem = false; for (const json& row : st["allAccountRows"]) if (row["provider"] == "gemini") gem = true;
   check("providers, no agy: no Gemini row in the account table", !gem && st["allAccountRows"].size() == st["accountRows"].size(), st["allAccountRows"].dump());
+}
+
+// ---------------------------------------------------------------- a Gemini tile is busy, waiting, quiet - and pausable (2026-12-08)
+// the user: at the release 27 restart the pause went only to the Claude tiles, and a Gemini tile was cut mid-turn. The deck
+// reads a Gemini tile's turn (agy's statusLine, else its transcript, else its screen) and its open background tasks; both
+// block restart-when-quiet like a Claude session's; Pause / Pause until restart / Resume cover it.
+static void testAgyQuietPause() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  r.files.dirs.insert(P("C:\\home\\gemini")); r.files.dirs.insert(agyStatusDir());
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  fake::Pty* p = r.ptys.last();
+  const std::string t8 = id.substr(0, 8), TR = P("C:\\agy\\brain\\") + AGY_A + P("\\.system_generated\\logs\\transcript.jsonl"), TASK = std::string(AGY_A) + "/task-47";
+  auto reasons = [&](Rig& x) { const json m = x.fresh(); json out = json::array(); for (const json& b : m["restart"]["blockers"]) if (b["id"] == id) out.push_back(b["reason"]); return out; };
+  auto row = [](Rig& x, json o) { o["created_at"] = isoTime(x.clock.t); return agyLine(o); };
+  check("agy quiet: every Gemini start may write into the deck's pause folder (--add-dir), which exists", r.ptys.spawned.back().args == std::vector<std::string>{ "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }
+    && r.files.isDir(AGY_PD()), js::toString(json(r.ptys.spawned.back().args)));
+  check("agy quiet: a new tile that was never prompted is in nobody's way", reasons(r).empty() && r.tile(id)["agyTasks"] == json::array(), reasons(r).dump());
+
+  // ---- without the statusLine bridge: its screen
+  r.feed(p, "\x1b[2J\x1b[HThinking...   esc to cancel");
+  check("agy quiet: no status file, \"esc to cancel\" on its screen -> mid-turn (no start time known)", reasons(r) == json::array({ "mid-turn" }), reasons(r).dump());
+  r.feed(p, "\x1b[2J\x1b[H\xE2\x94\x80\xE2\x94\x80\r\n>\r\n\xE2\x94\x80\xE2\x94\x80\r\n? for shortcuts");
+  check("agy quiet: ...its prompt drawn after it -> quiet again", reasons(r).empty(), reasons(r).dump());
+
+  // ---- agy's statusLine: a turn in flight, a permission question
+  agyStatus(r, AGY_A, id, json::object());            // busy; the status file that names the tile is its claim
+  r.advance(2100);
+  check("agy quiet: busy by its statusLine -> a restart blocker like a Claude session's", r.tile(id)["conversationId"] == AGY_A && reasons(r) == json::array({ "mid-turn (<1m)" }), reasons(r).dump());
+  // restart-blockers.json: the same rows, for a session outside the deck (deck-restart on the box)
+  const std::string BF = P("C:\\state\\restart-blockers.json");
+  r.advance(2100);                                     // (its own tick, every 2 s)
+  { const json bf = r.files.getJson(BF);
+    check("blockers file: the restart strip's rows in the state folder - the Gemini tile mid-turn, nothing paused, the time it was written",
+      bf["v"] == 1 && bf["everySeconds"] == 30 && bf["blockers"].size() == 1 && bf["blockers"][0]["id"] == id && str(bf["blockers"][0]["reason"]).rfind("mid-turn", 0) == 0
+      && bf["paused"] == json::array() && bf["armed"] == false && js::dateParse(str(bf["at"])) > r.clock.t - 2500 && bf["pid"].is_number(), bf.dump()); }
+  r.advance(180000);
+  check("agy quiet: ...with how long the turn has run", reasons(r) == json::array({ "mid-turn (3m)" }), reasons(r).dump());
+  { const json bf = r.files.getJson(BF);
+    check("blockers file: written again at least every 30 s while nothing changes (its time is fresh, its row counts on)", js::dateParse(str(bf["at"])) > r.clock.t - 30500 && bf["blockers"][0]["reason"] == "mid-turn (3m)", bf.dump()); }
+  r.feed(p, "\x1b[1mRequesting permission for:\x1b[0m\r\n  git push\r\n");
+  check("agy quiet: its permission question -> waiting for you", reasons(r) == json::array({ "waiting for you" }), reasons(r).dump());
+  r.send(w, { { "t", "input" }, { "id", id }, { "d", "1" }, { "kind", "key" } });
+  r.advance(61000);                                    // (past "typed Ns ago")
+
+  // ---- its transcript: a background task it started, still open at its prompt
+  r.files.put(TR, row(r, { { "step_index", 0 }, { "source", "USER_EXPLICIT" }, { "type", "USER_INPUT" }, { "status", "DONE" }, { "content", "<USER_REQUEST>\nRun the audit\n</USER_REQUEST>" } })
+    + row(r, { { "step_index", 1 }, { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "status", "DONE" }, { "tool_calls", json::array({ { { "name", "run_command" } } }) } })
+    + row(r, { { "step_index", 2 }, { "source", "MODEL" }, { "type", "GENERIC" }, { "status", "RUNNING" }, { "content", "Created At: x\nTool is running as a background task with task id: " + TASK + "\nTask Description: sleep" } })
+    + row(r, { { "step_index", 3 }, { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "status", "DONE" }, { "content", "Started the audit in the background." } }));
+  agyStatus(r, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  r.advance(2100);
+  check("agy quiet: idle at its prompt with a background task still open -> a blocker that names it; the tile's meta lists it",
+    reasons(r) == json::array({ "background task: 47" }) && r.tile(id)["agyTasks"] == json::array({ "47" }) && r.tile(id)["agyState"] == "idle", reasons(r).dump() + " " + r.tile(id)["agyTasks"].dump());
+
+  // ---- Pause until restart: Esc, then the PAUSE prompt in Gemini's wording, the pause file named for its conversation
+  const std::string file = AGY_PD() + P("\\") + AGY_A + ".md";
+  const size_t n0 = p->typed().size();
+  check("agy pause: Pause until restart is taken", r.res(w, "pauseTile", json::array({ id, { { "untilRestart", true } } })) == true && r.tile(id)["pause"]["state"] == "pausing" && r.tile(id)["pause"]["untilRestart"] == true, r.tile(id)["pause"].dump());
+  r.advance(1200);
+  { const std::string typed = p->typed().substr(n0);
+    check("agy pause: Esc, then the PAUSE prompt as one paste: Gemini's wording, its file <pause folder>/<conversation>.md", typed.compare(0, 1, "\x1b") == 0 && typed.find("\x1b[200~PAUSE: " DECK_EDITION_THE " is about to restart.") != std::string::npos
+      // (Gemini's OWN text since 2026-12-09, gemini_prompts.hpp; the public edition has none and types the swapped wording)
+      && typed.find("Monitors") == std::string::npos
+      && (deck::edition::kPublic
+        ? typed.find("(background tasks, watchers, loops)") != std::string::npos && typed.find("Write " + file + ":") != std::string::npos && typed.find("PAUSED <your session name> - " + file) != std::string::npos
+        : typed.find("call manage_task (list, then kill)") != std::string::npos && typed.find("Write " + file + " (write_file with Overwrite: true):") != std::string::npos
+          && typed.find("PAUSED <first 8 chars of your Conversation ID> - " + file) != std::string::npos && typed.find("{pauseFile}") == std::string::npos),
+      json(typed).dump().substr(0, 300)); }
+  r.advance(3000);
+  // its answer, while the task is still open: not paused yet
+  agyStatus(r, AGY_A, id, json::object()); r.advance(2100);
+  r.files.put(TR, r.files.get(TR) + row(r, { { "step_index", 4 }, { "source", "USER_EXPLICIT" }, { "type", "USER_INPUT" }, { "status", "DONE" }, { "content", "<USER_REQUEST>\nPAUSE: " DECK_EDITION_THE " is about to restart.\n</USER_REQUEST>" } })
+    + row(r, { { "step_index", 5 }, { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "status", "DONE" }, { "content", "Wrote it.\nPAUSED audit - " + file } }));
+  r.advance(1000);
+  agyStatus(r, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  r.advance(4100);
+  check("agy pause: its PAUSED line while its background task is still open -> still pausing", r.tile(id)["pause"]["state"] == "pausing" && r.tile(id)["agyTasks"] == json::array({ "47" }), r.tile(id)["pause"].dump());
+  // the task ends: paused
+  r.files.put(TR, r.files.get(TR) + row(r, { { "step_index", 6 }, { "source", "SYSTEM" }, { "type", "SYSTEM_MESSAGE" }, { "status", "DONE" },
+    { "content", "<SYSTEM_MESSAGE>\n[Message] sender=" + TASK + " content=Task id \"" + TASK + "\" finished with result:\nDuration: 9s" } }));
+  r.advance(4100);
+  check("agy pause: idle and no task open -> paused, until restart; nothing in the restart's way", r.tile(id)["pause"]["state"] == "paused" && r.tile(id)["pause"]["untilRestart"] == true && r.tile(id)["agyTasks"] == json::array() && reasons(r).empty(),
+    r.tile(id)["pause"].dump() + " " + reasons(r).dump());
+  r.advance(2100);
+  { const json bf = r.files.getJson(BF);
+    check("blockers file: the paused Gemini tile is listed as paused until restart, and nothing is in the way",
+      bf["blockers"] == json::array() && bf["paused"].size() == 1 && bf["paused"][0]["id"] == id && bf["paused"][0]["state"] == "paused" && bf["paused"][0]["untilRestart"] == true, bf.dump()); }
+  { const json saved = r.tilesFile()["tiles"][0]["pause"];
+    check("agy pause: kept in tiles.json with its file and its conversation", saved["state"] == "paused" && saved["untilRestart"] == true && saved["file"] == file && saved["sid"] == AGY_A, saved.dump()); }
+  check("agy pause: logged as a Gemini tile's", r.log.count("[pause] " + t8 + " (gemini) until restart: PAUSE sent (" + file + ")") == 1 && r.log.count("[pause] " + t8 + ": pausing -> paused") == 1, r.log.all());
+  check("agy pause: paused already -> Pause is not offered twice by pauseAll, Resume all would take it", r.res(w, "pauseAll", json::array({ json::object() })) == 0);
+
+  // ---- the deck restarts: the tile resumes its conversation and gets RESUME at its prompt
+  r.deck->shutdown();
+  check("blockers file: removed at a normal quit (no file = no deck running)", !r.files.isFile(BF));
+  Rig b; b.opt.allowClaude = true; agyInstall(b); b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
+  // a background task the process before this one left open ended with it: never a blocker after the restart
+  b.files.put(TR, b.files.get(TR) + agyLine({ { "step_index", 7 }, { "source", "MODEL" }, { "type", "GENERIC" }, { "status", "RUNNING" }, { "created_at", isoTime(r.clock.t) },
+    { "content", "Tool is running as a background task with task id: " + std::string(AGY_A) + "/task-60" } }) + agyLine({ { "step_index", 8 }, { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "status", "DONE" }, { "created_at", isoTime(r.clock.t) }, { "content", "PAUSED audit - " + file } }));
+  b.make();
+  const ClientId w2 = b.deck->addWindow();
+  b.deck->start(); b.call(w2, "deskInit");
+  b.advance(4000);
+  fake::Pty* p2 = b.ptys.last();
+  check("agy pause: after the restart the tile resumes its conversation, still paused, a Resume queued", !b.ptys.spawned.empty() && b.ptys.spawned[0].args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }
+    && b.tile(id)["pause"]["state"] == "paused" && b.tile(id)["pause"]["want"] == true, b.tile(id)["pause"].dump());
+  check("agy quiet: a task left open by the process before the restart is not counted", b.tile(id)["agyTasks"] == json::array() && reasons(b).empty(), b.tile(id)["agyTasks"].dump() + reasons(b).dump());
+  b.advance(30000);
+  check("agy pause: no RESUME before agy is idle at its prompt", p2->typed().find("RESUME:") == std::string::npos, json(p2->typed()).dump().substr(0, 200));
+  agyStatus(b, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  b.feed(p2, "\xE2\x94\x80\xE2\x94\x80\r\n>\r\n\xE2\x94\x80\xE2\x94\x80\r\n? for shortcuts");
+  b.advance(8000);
+  check("agy pause: idle at its prompt -> RESUME typed, no Esc, Gemini's wording, the same file, the deck's start", p2->typed().find("\x1b[200~RESUME: " DECK_EDITION_THE " restarted at ") != std::string::npos
+    && p2->typed().find("Read " + file + ".") != std::string::npos && p2->typed().find("\x1b\x1b[200~") == std::string::npos && b.tile(id)["pause"]["state"] == "resuming", json(p2->typed()).dump().substr(0, 300));
+  b.files.put(file, "what the session wrote at the pause");   // (and never renamed: agy has no rename of its own)
+  agyStatus(b, AGY_A, id, json::object()); b.advance(2100);
+  b.files.put(TR, b.files.get(TR) + row(b, { { "step_index", 9 }, { "source", "USER_EXPLICIT" }, { "type", "USER_INPUT" }, { "status", "DONE" }, { "content", "<USER_REQUEST>\nRESUME: " DECK_EDITION_THE " restarted.\n</USER_REQUEST>" } })
+    + row(b, { { "step_index", 10 }, { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "status", "DONE" }, { "content", "RESUMED audit" } }));
+  b.advance(1000);
+  agyStatus(b, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  b.advance(4100);
+  check("agy pause: its RESUMED turn ended -> plain again", b.tile(id)["pause"].is_null(), b.tile(id)["pause"].dump());
+  check("agy pause: its pause file was still there: the deck gave it its .resumed name", !b.files.isFile(file) && b.files.get(file + ".resumed") == "what the session wrote at the pause"
+    && b.log.count("[pause] " + t8 + " (gemini): resumed with its pause file still there: renamed to .resumed") == 1, b.log.all().substr(0, 400));
+  check("agy pause: the resume logged as a Gemini tile's", b.log.count("[pause] resuming " + t8 + " (gemini) (" + file + ")") == 1, b.log.all());
+
+  // ---- Resume on a Gemini tile that is not paused; an exited one takes neither
+  check("agy pause: Resume on a tile that is not paused is queued like a Claude session's", b.res(w2, "resumeTile", json::array({ id })) == true && b.tile(id)["pause"]["by"] == "resume", b.tile(id)["pause"].dump());
+  b.ptys.exits.emplace_back(p2->token, 0); b.advance(200);
+  check("agy pause: an exited Gemini tile cannot be paused or resumed", b.call(w2, "pauseTile", json::array({ id, json::object() }))["error"] == "only a running Claude or Gemini session can be paused"
+    && b.call(w2, "resumeTile", json::array({ id }))["error"] == "only a Claude or Gemini session can be resumed");
 }
 
 static void testAgyAbsent() {
@@ -2601,7 +3036,7 @@ static void testAgyAbsent() {
   const json e2 = r.call(w, "newTile", json::array({ { { "kind", "weird" } } }));
   check("agy absent: an unknown kind is refused, never started as Claude", e2["t"] == "err" && str(e2["error"]) == "unknown tile kind: weird" && r.ptys.spawned.empty(), e2.dump());
   const json s = r.res(w, "getSettings");
-  check("agy absent: getSettings says agyFound false (its section hidden); the settings keep the defaults", s["agyFound"] == false && s["agy"] == agy::defaults(), s.value("agy", json()).dump());
+  check("agy absent: getSettings says agyFound false (its section hidden); the settings keep the defaults (the row in agy's standard place among them)", s["agyFound"] == false && s["agy"] == agy::listAll(json())["agy"], s.value("agy", json()).dump());
   r.advance(11 * 60000.0);
   check("agy absent: no poll, no process, ever", r.runner.calls.empty() && r.ptys.spawned.empty());
   r.deck->shutdown();
@@ -2627,6 +3062,102 @@ static void appendLong(Rig& r, const std::string& sid, const std::string& text) 
   const std::string f = r.transcriptPath(T_DIR, sid);
   r.files.put(f, r.files.get(f) + json{ { "type", "summary" }, { "pad", std::string(300000, 'x') } }.dump() + "\n"
     + json{ { "type", "assistant" }, { "timestamp", isoTime(r.clock.t) }, { "message", { { "role", "assistant" }, { "model", "claude-fable-5-1" }, { "content", json::array({ { { "type", "text" }, { "text", text } } }) } } } }.dump() + "\n");
+}
+// ---- the sessions' status files are read by the shell's quick worker, not on the deck's thread (2026-12-08: the office
+// deck's window froze for 172 s in readLiveOf < collectMeta while the disk was busy). The fake worker takes quick jobs
+// only when a scenario says so; every other scenario reads them in place, as before.
+// (the worker's quick jobs are run, and the deck given a moment, a few times over: a look, then what it leads to)
+static void settle(Rig& r, int rounds = 6) { for (int i = 0; i < rounds; i++) { r.advance(300); r.worker.finishQuick(); } r.advance(300); }
+static void testLiveOffThread() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true;
+  const ClientId w = r.boot();
+  const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+  check("live: the first read of a run is in place, and the next one is asked of the quick worker", r.worker.quick.size() >= 1 && r.worker.quickWaiting() >= 1, std::to_string(r.worker.quick.size()));
+  r.record(T_DIR, p->pid(), sid, "busy"); r.advance(2000);
+  const std::string before = str(r.tile(id)["status"]);
+  check("live: while that read is out the deck's thread reads no status file: the tile shows what was known", before != "busy" && r.worker.quickWaiting() >= 1, before);
+  r.worker.finishQuick(); r.advance(200);
+  check("live: the worker's answer brings the new status by itself (a push)", r.tile(id)["status"] == "busy", r.tile(id).dump());
+  r.advance(300);
+  check("live: it is asked again a quarter of a second later, with nobody asking", r.worker.quickWaiting() >= 1, std::to_string(r.worker.quickWaiting()));
+  r.advance(31000);                            // by now every kind of look has been asked for once (the slowest: every 30 s)
+  const size_t asked = r.worker.quick.size();
+  r.advance(60000);
+  check("live: never a second look of a kind while one is out", r.worker.quick.size() == asked && r.worker.quickWaiting() >= 1, std::to_string(r.worker.quick.size()) + " after " + std::to_string(asked));
+  r.record(T_DIR, p->pid(), sid, "idle"); r.worker.finishQuick(); r.advance(200);
+  check("live: the next change arrives the same way", r.tile(id)["status"] == "idle", r.tile(id).dump());
+  // the transcripts are the worker's too since 2026-12-08: where the file is, its size, and what a turn added
+  r.transcript(T_DIR, sid, "A title", "first words"); r.advance(1500);
+  const bool notYet = r.tile(id)["title"] != "A title";
+  settle(r);
+  const bool first = r.tile(id)["title"] == "A title" && r.tile(id)["lastText"] == "first words";
+  answer(r, sid, "second words"); settle(r);
+  check("live: the transcripts are found, measured and read beside this thread, turn by turn", notYet && first && r.tile(id)["lastText"] == "second words", r.tile(id).dump().substr(0, 240));
+  // the worker answers after the deck has gone: nothing happens
+  r.advance(300);
+  r.deck->shutdown(); r.worker.finishQuick();
+  check("live: an answer after shutdown is dropped", true);
+}
+// ---- the deck's other periodic looks at small files and folders go to the quick worker as well (2026-12-08: release 24
+// on a disk Windows Update kept busy - the window stalled 18 times, up to 23.6 s, in the ask pages' folder, the phone
+// page's files, the two inboxes and the transcripts' sizes). The fake files note every call the deck's own thread makes.
+static void testLooksBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  const std::string ASKS = P("C:\\asks"), INBOX = P("C:\\state\\trigger-inbox"), LINKS = P("C:\\state\\links");
+  r.opt.askStateDir = ASKS;
+  const ClientId w = r.boot();
+  const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+  r.record(T_DIR, p->pid(), sid, "idle"); r.transcript(T_DIR, sid, "A title", "first words");
+  settle(r);
+  check("looks: the tile knows its transcript (found, measured and read by the worker)", r.tile(id)["title"] == "A title" && r.tile(id)["lastText"] == "first words", r.tile(id).dump().substr(0, 200));
+
+  // a quiet minute, the worker answering as it is asked: the deck's own thread touches none of those folders
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  const std::string T = T_DIR;
+  check("looks: in a quiet minute the deck's own thread makes no file call in the ask pages' folder", r.files.ownIn(ASKS) == 0, std::to_string(r.files.ownIn(ASKS)));
+  check("looks: ...none in the trigger inbox or the links inbox", r.files.ownIn(INBOX) == 0 && r.files.ownIn(LINKS) == 0, std::to_string(r.files.ownIn(INBOX)) + " " + std::to_string(r.files.ownIn(LINKS)));
+  check("looks: ...none for a transcript or a status file", r.files.ownIn(T + P("\\projects")) == 0 && r.files.ownIn(T + P("\\sessions")) == 0, std::to_string(r.files.ownIn(T + P("\\projects"))) + " " + std::to_string(r.files.ownIn(T + P("\\sessions"))));
+  check("looks: deck.json's heartbeat is still written (beside the main thread)", r.files.getJson(ASKS + P("\\deck.json"))["kind"] == "claude-deck-asks", r.files.get(ASKS + P("\\deck.json")));
+  const std::string beat0 = str(r.files.getJson(ASKS + P("\\deck.json"))["at"]);
+  settle(r, 110);
+  check("looks: ...and it moves every 30 s", str(r.files.getJson(ASKS + P("\\deck.json"))["at"]) != beat0 && r.files.ownIn(ASKS) == 0, beat0);
+  r.files.watch = false;
+
+  // an ask page appears: seen when the look comes back, not before
+  r.files.put(ASKS + P("\\s-1.json"), json{ { "session_id", "s-1" }, { "session_name", "outside" }, { "answers", json::object() }, { "rounds", json::array({
+    { { "id", "ask_looks_0123abcd_r1_1118-0930_beef" }, { "round", 1 }, { "status", "open" }, { "created", "2027-01-15T08:00:00-05:00" }, { "title", "One thing" }, { "source", "skill" }, { "page", ASKS + P("\\pages\\x.html") },
+      { "items", json::array({ { { "qid", "Q1" }, { "key", "k1" }, { "title", "first" }, { "question", "Which colour?" } } }) } } }) } }.dump());
+  r.advance(4100);
+  const bool unseen = r.fresh()["asks"].empty();
+  r.worker.finishQuick(); r.advance(200);
+  check("looks: a new ask page is seen when the worker's look comes back, not before", unseen && r.fresh()["asks"].size() == 1 && r.fresh()["asks"][0]["rounds"][0]["id"] == "ask_looks_0123abcd_r1_1118-0930_beef", r.fresh()["asks"].dump().substr(0, 200));
+  // a draft saved in the pane while a look is out
+  r.advance(4100);
+  const bool saved = r.res(w, "askDraft", { "ask_looks_0123abcd_r1_1118-0930_beef", { { "state", { { "Q1", { { "text", "blue" }, { "pick", nullptr } } } } }, { "drafted", 1 }, { "answered", 0 }, { "later", 0 }, { "total", 1 } } }) == true;
+  settle(r, 20);
+  check("looks: a draft saved while a look is out is kept, and the looks go on", saved && r.fresh()["asks"].size() == 1 && r.fresh()["asks"][0]["rounds"][0]["drafted"] == 1, r.fresh()["asks"].dump().substr(0, 240));
+
+  // a trigger dropped by a session
+  r.files.put(INBOX + P("\\drop-1.json"), "{\"name\":\"ci_green\",\"by\":\"session 12\"}");
+  r.advance(4100);
+  const bool waits = r.files.has(INBOX + P("\\drop-1.json")) && r.res(w, "triggersList").empty();
+  r.worker.finishQuick(); r.advance(200);
+  check("looks: a dropped trigger is taken when the look finds it", waits && !r.files.has(INBOX + P("\\drop-1.json")) && r.res(w, "triggersList").size() == 1, r.res(w, "triggersList").dump());
+
+  // a request in the links inbox (not a valid one: what matters is that it is answered)
+  r.files.put(LINKS + P("\\deadbeef.1764795600000-a1b2c3.request.json"), "{}");
+  r.advance(1600);
+  const bool there = r.files.has(LINKS + P("\\deadbeef.1764795600000-a1b2c3.request.json"));
+  r.worker.finishQuick(); r.advance(200);
+  check("looks: a request in the links inbox is answered when the look finds it", there && !r.files.has(LINKS + P("\\deadbeef.1764795600000-a1b2c3.request.json")) && r.files.has(LINKS + P("\\deadbeef.1764795600000-a1b2c3.result.json")));
+
+  // Pause needs the transcript's end this instant: read in place, whatever is out
+  answer(r, sid, "the text before the pause"); r.advance(1500);
+  check("looks: Pause while a turn's lines are still unread reads them in place", r.res(w, "pauseTile", { id, json::object() }) == true && r.tile(id)["lastText"] == "the text before the pause", r.tile(id).dump().substr(0, 200));
+  settle(r);
+  check("looks: ...and the worker's late answers change nothing", r.tile(id)["lastText"] == "the text before the pause" && r.tile(id)["pause"]["state"] == "pausing", r.tile(id)["pause"].dump());
+  r.deck->shutdown(); r.worker.finishQuick();
 }
 static void testTailOffThread() {
   Rig r; r.opt.allowClaude = true; r.offThread = true;
@@ -2692,14 +3223,195 @@ static void testTailOffThread() {
     && (b.advance(20000), first->typed().find("RESUME:") == first->typed().rfind("RESUME:")), b.tile(ida)["pause"].dump());
   b.deck->shutdown();
   b.worker.finishAll();        // (an answer after shutdown: dropped)
+
+  // ---- the two session listings (past sessions, sessions elsewhere): their file side is the worker's; a window's badge asks
+  // for both by itself, and on a busy disk that held the main thread for up to 84 s (the stall logger, 2026-12-07)
+  Rig l; l.opt.allowClaude = true; l.offThread = true;
+  const ClientId wl = l.boot();
+  l.procs.alivePids.insert(7001);
+  l.record(T_DIR, 7001, "s-elsewhere", "busy", { { "cwd", P("C:\\proj") }, { "name", "elsewhere" } });
+  l.transcript(T_DIR, "s-elsewhere", "Running in a terminal", "x", 3000);
+  l.transcript(T_DIR, "s-dead", "An old one", "x", 3000);
+  auto replyTo = [&](int rid) -> json { for (const json& f : l.out[wl]) if ((f["t"] == "ok" || f["t"] == "err") && f.value("rid", json()) == rid) return f; return json(); };
+  const size_t jobs0 = l.worker.calls.size();
+  l.send(wl, { { "t", "call" }, { "rid", 9101 }, { "fn", "pastSessions" }, { "args", json::array() } });
+  l.send(wl, { { "t", "call" }, { "rid", 9102 }, { "fn", "pastSessions" }, { "args", json::array() } });
+  l.send(wl, { { "t", "call" }, { "rid", 9103 }, { "fn", "externalSessions" }, { "args", json::array() } });
+  l.advance(500);
+  check("listings: asked twice and once: one job each for the worker, and no answer yet", l.worker.calls.size() == jobs0 + 2 && replyTo(9101).is_null() && replyTo(9102).is_null() && replyTo(9103).is_null(),
+    std::to_string(l.worker.calls.size() - jobs0));
+  l.worker.finishAll(); l.advance(10);
+  check("listings: the past sessions, to both askers", replyTo(9101)["t"] == "ok" && replyTo(9101)["result"].size() == 1 && replyTo(9101)["result"][0]["sessionId"] == "s-dead" && replyTo(9101)["result"][0]["title"] == "An old one"
+    && replyTo(9102)["result"] == replyTo(9101)["result"], replyTo(9101).dump());
+  check("listings: the session elsewhere, with its title", replyTo(9103)["t"] == "ok" && replyTo(9103)["result"].size() == 1 && replyTo(9103)["result"][0]["sessionId"] == "s-elsewhere"
+    && replyTo(9103)["result"][0]["title"] == "Running in a terminal" && replyTo(9103)["result"][0]["pid"] == 7001, replyTo(9103).dump());
+  l.send(wl, { { "t", "call" }, { "rid", 9104 }, { "fn", "pastSessions" }, { "args", json::array() } });
+  check("listings: asked again afterwards: a new job", l.worker.calls.size() == jobs0 + 3 && replyTo(9104).is_null());
+  l.deck->shutdown();
+  l.worker.finishAll();
+}
+
+// ---------------------------------------------------------------- what each account sees is rules, not rank (2026-12-08)
+// core/deck/deck_rules.cpp over core/deck/accountrules.cpp (the rules themselves: accountrules_test.cpp, against the
+// JavaScript's answers). Here the deck around them: the table an earlier deck's two lists become, nothing different on
+// that day; labels and rules saved by the table's own view; the environment of every start; the features; the "why"
+// view; a view of an earlier build that still saves its list; a list an earlier release changed in between.
+static void testAccountRulesDeck() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  r.env.env.emplace_back("FLOOR_DB_URL", "db-x");
+  const ClientId w = r.boot();
+  auto ruleNames = [](const json& rules) { std::string o; for (const json& x : rules) o += (o.empty() ? "" : " ") + str(x["kind"]).substr(0, 1) + ":" + str(x["name"]) + (x["way"] == "keep" ? "<" : ">") + str(x["who"][0]); return o; };
+  json st = r.res(w, "getSettings");
+  check("account rules: the first start - Gemini's list of an earlier deck is the table's first rows, one a name, \"hidden from provider gemini\"; Claude's list had none",
+    st["accountRules"].is_array() && st["accountRules"].size() == 6 && st["accountRules"][0] == json{ { "kind", "variable" }, { "name", "SLACK_MCP_TOKEN" }, { "way", "hide" }, { "who", json::array({ "provider:gemini" }) }, { "note", "" } }
+    && st["accountRules"][1]["name"] == "FLOOR_DB_URL" && st["accountLabels"] == json::object(), st.value("accountRules", json()).dump().substr(0, 300));
+  check("account rules: ...the two lists still say what they said (an earlier release reads them)", st["agy"]["stripEnv"].size() == 6 && st["agy"]["stripEnv"][0] == "SLACK_MCP_TOKEN" && st["claude"] == json{ { "stripEnv", json::array() } }, st["agy"]["stripEnv"].dump());
+  check("account rules: getSettings carries the features a rule can hide and what the deck removes for every session",
+    st["ruleFeatures"].size() == 5 && st["ruleFeatures"][0]["id"] == "links" && st["ruleFeatures"][4]["id"] == "usage" && st["ruleOwn"] == json::array({ "CLAUDE_*", "CLAUDECODE*", "AI_AGENT", "NO_COLOR" }), st.value("ruleFeatures", json()).dump());
+  { const json& wy = st["accountWhy"];
+    check("account rules: a \"why\" view per account - Gemini's lists the six rows with the names they take on this PC, a Claude account's is empty",
+      wy.is_object() && wy.size() == 3 && wy["gemini:gm"]["hidden"].size() == 6 && wy["gemini:gm"]["hidden"][0]["rule"] == 1 && wy["gemini:gm"]["hidden"][0]["matches"] == json::array({ "SLACK_MCP_TOKEN" })
+      && wy["gemini:gm"]["hidden"][0]["words"] == "variable SLACK_MCP_TOKEN: hidden from provider gemini" && wy["gemini:gm"]["hidden"][2]["matches"] == json::array() && wy["gemini:gm"]["labels"] == json::array({ "gemini" })
+      && wy["claude:claudet"]["hidden"].empty() && wy["claude:claudeu"]["hidden"].empty() && wy["claude:claudet"]["shared"].get<int>() == wy["gemini:gm"]["shared"].get<int>() + 2, wy.dump().substr(0, 500)); }
+  // nothing behaves differently on that day: a Gemini session starts without the list's names, a Claude session with everything
+  const std::string g0 = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  fake::Pty* pg = r.ptys.last();
+  check("account rules: a Gemini session starts without the names (as the list had it), everything else there", pg && r.tile(g0)["kind"] == "agy" && noEnv(pg->spec.env, "SLACK_MCP_TOKEN") && noEnv(pg->spec.env, "FLOOR_DB_URL") && hasEnv(pg->spec.env, "KEEP", "k"));
+  const std::string c0 = r.claude(w, "claudet", P("C:\\work"));
+  fake::Pty* pc = r.ptys.last();
+  check("account rules: a Claude session starts with all of it", pc && hasEnv(pc->spec.env, "SLACK_MCP_TOKEN", "secret-x") && hasEnv(pc->spec.env, "FLOOR_DB_URL", "db-x") && hasEnv(pc->spec.env, "KEEP", "k") && !r.tile(c0).contains("hiddenFeatures"));
+
+  // the table's own Save: labels by account, the rows as typed (who as words; a row with nobody named or no name is dropped)
+  json rules = st["accountRules"];
+  rules.push_back({ { "kind", "variable" }, { "name", "KEEP" }, { "way", "hide" }, { "who", "label Test" }, { "note", "  not for test accounts " } });
+  rules.push_back({ { "kind", "variable" }, { "name", "SLACK_MCP_TOKEN" }, { "way", "keep" }, { "who", "account claudet" }, { "note", "" } });
+  rules.push_back({ { "kind", "feature" }, { "name", "links" }, { "way", "hide" }, { "who", "account claudeu" }, { "note", "" } });
+  rules.push_back({ { "kind", "variable" }, { "name", "NOBODY" }, { "way", "hide" }, { "who", "" }, { "note", "" } });
+  rules.push_back({ { "kind", "variable" }, { "name", "bad name" }, { "way", "hide" }, { "who", "all" }, { "note", "" } });
+  r.call(w, "saveSettings", { { { "accountRules", rules }, { "accountLabels", { { "claude:claudeu", "Test, personal" }, { "gemini:gm", "" }, { "claude:nobody", "x" } } } } });
+  st = r.res(w, "getSettings");
+  check("account rules: saved clean - who as selectors, the note trimmed, the two rows that say nothing dropped",
+    st["accountRules"].size() == 9 && st["accountRules"][6] == json{ { "kind", "variable" }, { "name", "KEEP" }, { "way", "hide" }, { "who", json::array({ "label:test" }) }, { "note", "not for test accounts" } }
+    && st["accountRules"][7]["who"] == json::array({ "account:claude:claudet" }) && st["accountRules"][8] == json{ { "kind", "feature" }, { "name", "links" }, { "way", "hide" }, { "who", json::array({ "account:claude:claudeu" }) }, { "note", "" } },
+    st["accountRules"].dump().substr(300));
+  check("account rules: the labels saved by account (lower case, an empty one left out)", st["accountLabels"]["claude:claudeu"] == json::array({ "test", "personal" }) && !st["accountLabels"].contains("gemini:gm"), st["accountLabels"].dump());
+  check("account rules: the two lists are written back from the table - Gemini's the same six, Claude's none (a label, a keep or one account is no list row)",
+    st["agy"]["stripEnv"].size() == 6 && st["claude"]["stripEnv"].empty() && r.files.getJson(P("C:\\state\\settings.json"))["agy"]["stripEnv"].size() == 6 && r.files.getJson(P("C:\\state\\settings.json"))["rulesMade"] == true, st["agy"]["stripEnv"].dump());
+  const std::string cu = r.claude(w, "claudeu", P("C:\\work"));
+  fake::Pty* pu = r.ptys.last();
+  check("account rules: a session of the account labelled test starts without KEEP (its label) and without SLACK_MCP_TOKEN (kept to another account); its own account is still told",
+    pu && noEnv(pu->spec.env, "KEEP") && noEnv(pu->spec.env, "SLACK_MCP_TOKEN") && hasEnv(pu->spec.env, "FLOOR_DB_URL", "db-x") && hasEnv(pu->spec.env, "CLAUDE_CONFIG_DIR", U_DIR));
+  const std::string ct = r.claude(w, "claudet", P("C:\\work"));
+  fake::Pty* pt = r.ptys.last();
+  check("account rules: the account it is kept to still gets it", pt && hasEnv(pt->spec.env, "SLACK_MCP_TOKEN", "secret-x") && hasEnv(pt->spec.env, "KEEP", "k"));
+  { const json wy = st["accountWhy"]["claude:claudeu"];
+    check("account rules: why, for that account - the three rows that hide something from it, each with its rule's number and words",
+      wy["labels"] == json::array({ "claude", "test", "personal" }) && wy["hidden"].size() == 3 && wy["hidden"][0]["rule"] == 7 && wy["hidden"][0]["note"] == "not for test accounts" && wy["hidden"][1]["rule"] == 8
+      && wy["hidden"][1]["words"] == "variable SLACK_MCP_TOKEN: kept to account claudet" && wy["hidden"][2]["kind"] == "feature" && wy["hidden"][2]["name"] == "links", wy.dump()); }
+
+  // a feature rule: links are hidden from claudeu - the deck refuses with the rule, and the tile says so to the views
+  { const std::string sct = str(r.tile(ct)["sessionId"]), scu = str(r.tile(cu)["sessionId"]);
+    r.transcript(T_DIR, sct, "t", "hi"); r.transcript(U_DIR, scu, "u", "hi"); r.advance(2100);
+    if (fake::Pty* p = ptyOf(r, sct)) r.record(T_DIR, p->pid(), sct, "idle");
+    if (fake::Pty* p = ptyOf(r, scu)) r.record(U_DIR, p->pid(), scu, "idle");
+    r.advance(1500);
+    const json no = r.call(w, "connectTiles", { ct, cu, "" });
+    check("account rules: links hidden from an account - a connection with its tile is refused, naming the rule", str(no["error"]).find("links are hidden from " + cu.substr(0, 8)) == 0 && str(no["error"]).find("rule 9: feature \"Links between tiles\": hidden from account claudeu)") != std::string::npos, no.dump());
+    check("account rules: ...its tile's meta says which features are hidden from it; another account's says nothing", r.tile(cu)["hiddenFeatures"] == json::array({ "links" }) && !r.tile(ct).contains("hiddenFeatures"), r.tile(cu).dump().substr(0, 200));
+    const json ok = r.call(w, "connectTiles", { ct, c0, "" });
+    check("account rules: ...two tiles of an account it is not hidden from connect as before", ok["result"]["fresh"] == true, ok.dump().substr(0, 200)); }
+
+  // sessions elsewhere and past sessions: an account a rule hides them for is not listed
+  r.procs.alivePids.insert(7001); r.procs.alivePids.insert(7002);
+  r.record(T_DIR, 7001, "s-else-t", "busy", { { "cwd", P("C:\\proj") } }); r.record(U_DIR, 7002, "s-else-u", "busy", { { "cwd", P("C:\\proj") } });
+  r.transcript(T_DIR, "s-else-t", "T elsewhere", "x", 3000); r.transcript(U_DIR, "s-else-u", "U elsewhere", "x", 3000);
+  r.transcript(T_DIR, "s-past-t", "T past", "x", 3000); r.transcript(U_DIR, "s-past-u", "U past", "x", 3000);
+  auto ids = [](const json& rows) { std::string o; for (const json& x : rows) o += (o.empty() ? "" : " ") + str(x["sessionId"]); return o; };
+  check("account rules: with no rule on them both accounts' sessions are listed", r.res(w, "externalSessions").size() == 2 && r.res(w, "pastSessions").size() == 2, ids(r.res(w, "externalSessions")) + " | " + ids(r.res(w, "pastSessions")));
+  rules = st["accountRules"];
+  rules.push_back({ { "kind", "feature" }, { "name", "elsewhere" }, { "way", "hide" }, { "who", "label test" }, { "note", "" } });
+  rules.push_back({ { "kind", "feature" }, { "name", "past" }, { "way", "keep" }, { "who", "account claudeu" }, { "note", "" } });
+  r.call(w, "saveSettings", { { { "accountRules", rules } } });
+  check("account rules: \"elsewhere\" hidden from the test account - only the other account's session is listed", ids(r.res(w, "externalSessions")) == "s-else-t", ids(r.res(w, "externalSessions")));
+  check("account rules: \"past\" kept to one account - only its past sessions are listed", ids(r.res(w, "pastSessions")) == "s-past-u", ids(r.res(w, "pastSessions")));
+  check("account rules: a save that sends no labels leaves them", r.res(w, "getSettings")["accountLabels"]["claude:claudeu"] == json::array({ "test", "personal" }));
+  // (a view sends the labels of the accounts it has rows for: an account it did not show keeps its own)
+  r.call(w, "saveSettings", { { { "accountLabels", { { "gemini:gm", "G" } } } } });
+  check("account rules: labels sent for one account leave another account's alone", r.res(w, "getSettings")["accountLabels"] == json{ { "claude:claudeu", json::array({ "test", "personal" }) }, { "claude:nobody", json::array({ "x" }) }, { "gemini:gm", json::array({ "g" }) } }, r.res(w, "getSettings")["accountLabels"].dump());
+  r.call(w, "saveSettings", { { { "accountLabels", { { "gemini:gm", "" } } } } });
+  check("account rules: ...and an emptied box removes that account's", r.res(w, "getSettings")["accountLabels"] == json{ { "claude:claudeu", json::array({ "test", "personal" }) }, { "claude:nobody", json::array({ "x" }) } }, r.res(w, "getSettings")["accountLabels"].dump());
+
+  // a view of an EARLIER build saves Gemini's list: the list's rows follow it, every other rule stays
+  r.call(w, "saveSettings", { { { "agy", { { "stripEnv", "KEEP FLOOR_DB_URL" } } } } });
+  st = r.res(w, "getSettings");
+  check("account rules: an earlier view saved Gemini's list - the list's rows are those names where the list was, the other rules untouched",
+    ruleNames(st["accountRules"]) == "v:KEEP>provider:gemini v:FLOOR_DB_URL>provider:gemini v:KEEP>label:test v:SLACK_MCP_TOKEN<account:claude:claudet f:links>account:claude:claudeu f:elsewhere>label:test f:past<account:claude:claudeu"
+    && st["agy"]["stripEnv"] == json::array({ "KEEP", "FLOOR_DB_URL" }), ruleNames(st["accountRules"]));
+  const std::string g1 = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  fake::Pty* pg1 = r.ptys.last();
+  check("account rules: ...a new Gemini session starts by the table as it is now (KEEP gone; SLACK_MCP_TOKEN gone too, kept to a Claude account)", pg1 && r.tile(g1)["kind"] == "agy" && noEnv(pg1->spec.env, "KEEP") && noEnv(pg1->spec.env, "FLOOR_DB_URL") && noEnv(pg1->spec.env, "SLACK_MCP_TOKEN"));
+  r.call(w, "saveSettings", { { { "claude", { { "stripEnv", "FLOOR_DB_URL" } } } } });
+  st = r.res(w, "getSettings");
+  check("account rules: ...and Claude's list the same way: one row \"hidden from provider claude\", at the end", st["accountRules"].size() == 8 && st["accountRules"][7] == json{ { "kind", "variable" }, { "name", "FLOOR_DB_URL" }, { "way", "hide" }, { "who", json::array({ "provider:claude" }) }, { "note", "" } }
+    && st["claude"]["stripEnv"] == json::array({ "FLOOR_DB_URL" }), ruleNames(st["accountRules"]));
+  r.deck->shutdown();
+
+  // an earlier release ran in between and changed a list: the table's rows for that list follow it at the next start
+  { Rig q; q.opt.allowClaude = true; agyInstall(q);
+    json disk = r.files.getJson(P("C:\\state\\settings.json"));
+    disk["agy"]["stripEnv"] = json::array({ "SLACK_MCP_TOKEN" });   // (release 28's Settings > Providers wrote this)
+    q.files.put(P("C:\\state\\settings.json"), disk.dump());
+    const ClientId wq = q.boot();
+    const json s2 = q.res(wq, "getSettings");
+    check("account rules: a list an earlier release changed in between - the rows of that list follow it at the start, nothing else moves",
+      ruleNames(s2["accountRules"]) == "v:SLACK_MCP_TOKEN>provider:gemini v:KEEP>label:test v:SLACK_MCP_TOKEN<account:claude:claudet f:links>account:claude:claudeu f:elsewhere>label:test f:past<account:claude:claudeu v:FLOOR_DB_URL>provider:claude"
+      && s2["agy"]["stripEnv"] == json::array({ "SLACK_MCP_TOKEN" }) && s2["accountLabels"]["claude:claudeu"] == json::array({ "test", "personal" }), ruleNames(s2["accountRules"]));
+    q.deck->shutdown(); }
+
+  // launch facts: a pattern never takes the variable that tells a session its account or its home; and Gemini's usage
+  // poll is made again when the table changes
+  { Rig z; z.opt.allowClaude = true; agyInstall(z);
+    const ClientId wz = z.boot();
+    const std::string GW = P("C:\\gw");
+    z.call(wz, "saveSettings", { { { "agy", { { "accounts", json::array({ { { "id", "work" }, { "label", "gw" }, { "exe", "" }, { "home", GW } } }) } } } } });
+    const std::string g0 = str(z.res(wz, "newTile", json::array({ { { "kind", "agy" }, { "agyAccount", "work" } } })));
+    const size_t polls = z.runner.calls.size();
+    check("account rules (facts): before the rule the Gemini usage poll has KEEP", polls >= 1 && hasEnv(z.runner.calls.back().spec.env, "KEEP", "k") && z.tile(g0)["kind"] == "agy");
+    json rz = z.res(wz, "getSettings")["accountRules"];
+    for (const char* n : { "CLAUDE_*", "HOME*", "USER*", "KEEP", "*" "_PROGRAM" }) rz.push_back({ { "kind", "variable" }, { "name", n }, { "way", "hide" }, { "who", "all" }, { "note", "" } });
+    z.call(wz, "saveSettings", { { { "accountRules", rz } } });
+    check("account rules (facts): the table changed - Gemini's usage poll is made again, by the rules as they are now (no KEEP)", z.runner.calls.size() == polls + 1 && noEnv(z.runner.calls.back().spec.env, "KEEP"), std::to_string(z.runner.calls.size()) + " after " + std::to_string(polls));
+    z.call(wz, "saveSettings", { { { "fontSize", 15 } } });
+    check("account rules (facts): a save that changes no rule leaves the poll alone", z.runner.calls.size() == polls + 1);
+    const std::string cz = z.claude(wz, "claudeu", P("C:\\work"));
+    fake::Pty* pz = z.ptys.last();
+    check("account rules (facts): \"CLAUDE_*\" hidden from every account - a Claude session still gets its account's folder and what the deck sets; KEEP is gone",
+      pz && hasEnv(pz->spec.env, "CLAUDE_CONFIG_DIR", U_DIR) && hasEnv(pz->spec.env, "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1") && hasEnv(pz->spec.env, "TERM_PROGRAM", "claude-deck") && noEnv(pz->spec.env, "KEEP") && !z.tile(cz).contains("accountGone"));
+    const std::string g1 = str(z.res(wz, "newTile", json::array({ { { "kind", "agy" }, { "agyAccount", "work" } } })));
+    fake::Pty* pgz = z.ptys.last();
+    check("account rules (facts): \"HOME*\" and \"USER*\" hidden - a Gemini session of an account with its own home still has that home", pgz && z.tile(g1)["agyAccount"] == "work" && hasEnv(pgz->spec.env, "HOME", GW) && (fake::posix() || hasEnv(pgz->spec.env, "USERPROFILE", GW)) && noEnv(pgz->spec.env, "KEEP"));
+    const json wy = z.res(wz, "getSettings")["accountWhy"]["claude:claudeu"];
+    bool factListed = false; for (const json& h : wy["hidden"]) for (const json& m : h.value("matches", json::array())) if (deck::core::accountrules::isLaunchFact(str(m), !fake::posix())) factListed = true;
+    check("account rules (facts): \"why\" does not list a launch fact as taken", !factListed && !wy["hidden"].empty(), wy.dump().substr(0, 400));
+    z.deck->shutdown(); }
+
+  // usage: an account whose usage a rule hides is not asked for and not shown
+  { Rig u; u.usage = true;
+    u.files.put(P("C:\\state\\settings.json"), json({ { "usageLive", true }, { "rulesMade", true }, { "accountRules", json::array({ { { "kind", "feature" }, { "name", "usage" }, { "way", "hide" }, { "who", json::array({ "account:claude:claudet" }) }, { "note", "" } } }) } }).dump());
+    u.creds.stamps[T_DIR] = "1"; u.creds.oauth[T_DIR] = { { "claudeAiOauth", { { "accessToken", "FAKE-TOKEN" }, { "subscriptionType", "max" }, { "expiresAt", 9e15 } } } };
+    HttpResponse ok; ok.status = 200; ok.body = "{\"five_hour\":{\"utilization\":33,\"resets_at\":\"2027-01-15T12:00:00Z\"},\"seven_day\":{\"utilization\":5,\"resets_at\":null}}";
+    u.http.byToken["FAKE-TOKEN"] = ok;
+    u.boot();
+    check("account rules: usage hidden from an account - it is not asked for and has no bars; the other account's are there", u.http.asked.empty() && !u.fresh()["usage"].contains("claudet") && u.fresh()["usage"].contains("claudeu"), u.fresh()["usage"].dump());
+    u.deck->shutdown(); }
 }
 
 void testScenarios(const std::string& fx, const std::string&) {
   if (!want("deck")) return;
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
-  scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("follow", testFollow);
+  scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
-  scenario("agy present", testAgyPresent); scenario("agy move", testAgyMove); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
+  scenario("agy present", testAgyPresent); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

@@ -13,6 +13,14 @@ on:
         description: also run `swift build` in mac/
         type: boolean
         default: true
+      app_only:
+        description: only the app (swift build, first launch, driven runs) - skip the core suites, the bridge test and the seams
+        type: boolean
+        default: false
+      only:
+        description: driven runs - only these packages' files, e.g. m08,m13 (empty = all)
+        type: string
+        default: ''
 jobs:
   build:
     runs-on: macos-latest
@@ -32,22 +40,27 @@ jobs:
         run: clang++ --version; swift --version; sw_vers
       - name: core model (core/test/run.cpp)
         id: model
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: clang++ -std=c++17 -O2 core/model/layout.cpp core/model/hibernate.cpp core/model/prompts.cpp core/model/triggers.cpp core/test/run.cpp -o /tmp/deck-model && /tmp/deck-model
       - name: core vt (xterm.js parity)
         id: vt
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: clang++ -std=c++17 -O2 -Wall core/vt/terminal.cpp core/vt/buffer.cpp core/vt/parser.cpp core/vt/unicode.cpp core/test/vt/vt_test.cpp -o /tmp/deck-vt && /tmp/deck-vt core/test/fixtures/vt
       - name: core proto
         id: proto
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: clang++ -std=c++17 -O1 -Wall core/test/proto/proto_test.cpp -o /tmp/deck-proto && /tmp/deck-proto core/test/fixtures
       - name: core session
         id: session
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: clang++ -std=c++17 -O1 -Wall core/session/*.cpp core/test/session/session_test.cpp -o /tmp/deck-session && /tmp/deck-session core/test/fixtures/session
       - name: core deck (Windows fakes, then --posix)
         id: deck
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: |
           clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck
@@ -58,12 +71,14 @@ jobs:
           grep -q " 0 failed" /tmp/deck-win.txt && grep -q " 0 failed" /tmp/deck-posix.txt
       - name: core input (keys, mouse)
         id: input
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: |
           clang++ -std=c++17 -O1 -Wall -Wextra core/test/input/keys_test.cpp core/deck/platform.cpp core/deck/util.cpp -o /tmp/deck-keys && /tmp/deck-keys | tail -3
           clang++ -std=c++17 -O1 -Wall core/test/input/mouse_test.cpp -o /tmp/deck-mouse && /tmp/deck-mouse core/test/input/mouse-vectors.json | tail -3
       - name: mac bridge test (the C facade on fake seams)
         id: bridge
+        if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: |
           clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
@@ -90,3 +105,67 @@ jobs:
             case "$s" in *:failure) bad=1;; esac
           done
           exit $bad
+      # ---- the first RUNS (2026-12-10): the Mac port is brought up to the Windows shell, tested on these runners.
+      # README "First-build checklist" steps 3 and 5: the macOS seams for real, then the app itself on a scratch deck,
+      # with a picture of the runner's screen. Nothing here can turn the run red yet: these are the first looks.
+      - name: mac seams smoke (every macOS seam once, then the deck on them)
+        id: seams
+        if: ${{ always() && !inputs.app_only }}
+        continue-on-error: true
+        run: |
+          mkdir -p mac/test-out
+          clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
+            core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp mac/Sources/DeckCoreBridge/DeckBridge.cpp \
+            mac/Sources/DeckMacSeams/PosixSeams.cpp mac/Sources/DeckMacSeams/MacPty.cpp mac/Sources/DeckMacSeams/MacListener.cpp \
+            mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
+            -x objective-c++ -fobjc-arc mac/Sources/DeckMacSeams/MacHttp.mm -x c++ mac/Tests/seams_smoke.cpp \
+            -framework Foundation -framework CoreFoundation -o /tmp/deck-seams > mac/test-out/seams-build.txt 2>&1 || { tail -60 mac/test-out/seams-build.txt; exit 1; }
+          rc=0; perl -e 'alarm 120; exec @ARGV' /tmp/deck-seams > mac/test-out/seams.txt 2>&1 || rc=$?
+          tail -60 mac/test-out/seams.txt; echo "seams exit $rc"; exit $rc
+      - name: first launch (the app on a scratch deck, 15 s, a picture of the screen)
+        id: launch
+        if: ${{ always() }}
+        continue-on-error: true
+        run: |
+          mkdir -p mac/test-out
+          BIN="$(cd mac && swift build --show-bin-path)/ClaudeDeck"
+          if [ ! -x "$BIN" ]; then
+            echo "no binary at $BIN (swift build failed or was not asked for): the compiler's errors, kept with the pictures"
+            (cd mac && swift build 2>&1 | grep -E -A7 "error:" | head -400) > mac/test-out/swift-errors.txt || true
+            head -150 mac/test-out/swift-errors.txt
+            exit 1
+          fi
+          ST="${RUNNER_TEMP:-/tmp}/deck-state"; rm -rf "$ST"; mkdir -p "$ST"
+          "$BIN" --test --state-dir "$ST" > mac/test-out/launch-stdout.txt 2> mac/test-out/launch-stderr.txt &
+          PID=$!
+          sleep 6;  screencapture -x mac/test-out/launch-6s.png  || echo "screencapture failed (6 s)"
+          sleep 9;  screencapture -x mac/test-out/launch-15s.png || echo "screencapture failed (15 s)"
+          if kill -0 $PID 2>/dev/null; then echo "RUNNING after 15 s (pid $PID)"; alive=1; else rc=0; wait $PID || rc=$?; echo "EXITED EARLY, code $rc"; alive=0; fi
+          osascript -e 'tell application "System Events" to get the name of every window of (every process whose unix id is '"$PID"')' > mac/test-out/launch-windows.txt 2>&1 || true
+          cat mac/test-out/launch-windows.txt
+          kill $PID 2>/dev/null || true; sleep 2; kill -9 $PID 2>/dev/null || true
+          ls -laR "$ST" > mac/test-out/launch-state-dir.txt 2>&1 || true
+          find "$ST" -maxdepth 2 -name '*.log' -exec cp {} mac/test-out/ \; 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/ClaudeDeck* mac/test-out/ 2>/dev/null || true
+          echo "---- stderr (last 60)"; tail -60 mac/test-out/launch-stderr.txt
+          echo "---- stdout (last 30)"; tail -30 mac/test-out/launch-stdout.txt
+          [ "$alive" = 1 ]
+      - name: driven runs (the test driver - launch, a shell tile that echoes, the palette)
+        id: driven
+        if: ${{ always() }}
+        continue-on-error: true
+        run: |
+          BIN="$(cd mac && swift build --show-bin-path)/ClaudeDeck"
+          [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 1; }
+          rc=0; CI_RUNS_ONLY="${{ inputs.only }}" bash mac/tools/ci-run.sh "$BIN" || rc=$?
+          for f in mac/test-out/*.log.txt; do [ -f "$f" ] && { echo "==== $f"; tail -80 "$f"; }; done
+          for f in mac/test-out/launch.stdout.txt mac/test-out/shell.stdout.txt mac/test-out/palette.stdout.txt; do [ -s "$f" ] && { echo "==== $f"; tail -30 "$f"; }; done
+          exit $rc
+      - name: keep the pictures and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-out
+          path: mac/test-out
+          if-no-files-found: warn
+          retention-days: 14

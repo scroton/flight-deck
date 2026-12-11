@@ -21,6 +21,7 @@ deck::core::Pauses::View viewOf(const json& v) {
   o.lastAssistantAt = v.contains("lastAssistantAt") && v["lastAssistantAt"].is_number() ? v["lastAssistantAt"].get<double>() : 0;
   if (v.contains("prompt") && v["prompt"].is_object()) { o.hasPrompt = true; o.promptKind = v["prompt"].value("kind", std::string()); o.promptAt = v["prompt"]["at"].get<double>(); }
   o.sid = v.contains("sid") && v["sid"].is_string() ? v["sid"].get<std::string>() : std::string();
+  o.hold = v.value("hold", false);
   return o;
 }
 std::string s(const json& o, const char* k) { return o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); }
@@ -39,6 +40,39 @@ void testPauseRules(const std::string& fixtures) {
     size_t dr = 0; while (dr < r.size() && dr < wr.size() && r[dr] == wr[dr]) dr++;
     check("pause PAUSE text: " + k, p == wp, "differs at " + std::to_string(dp) + ": " + p.substr(dp, 60) + " | want " + wp.substr(dp, 60));
     check("pause RESUME text: " + k, r == wr, "differs at " + std::to_string(dr) + ": " + r.substr(dr, 60) + " | want " + wr.substr(dr, 60));
+  }
+  // where a Gemini tile's pause file goes: beside the deck's folder, never in it (a deny on the deck's state must not stop it)
+  check("pause Gemini's folder: beside the deck's own, named after it", agyPauseDirFor("C:\\Users\\x\\AppData\\Roaming\\claude-deck-native\\local") == joinPath(joinPath("C:\\Users\\x\\AppData\\Roaming", "flight-deck-pause"), "claude-deck-native"), agyPauseDirFor("C:\\Users\\x\\AppData\\Roaming\\claude-deck-native\\local"));
+  check("pause Gemini's folder: not under the deck's folder", agyPauseDirFor("C:\\Users\\x\\AppData\\Roaming\\claude-deck-native\\local").find("claude-deck-native\\") == std::string::npos);
+  check("pause Gemini's folder: a state folder too shallow keeps the deck's own", agyPauseDirFor("C:\\state") == joinPath("C:\\state", "pause"));
+  check("pause Gemini's folder: a slash at the end of the folder changes nothing", agyPauseDirFor("D:\\x\\deck\\\\local") == agyPauseDirFor("D:\\x\\deck\\local") && agyPauseDirFor("D:\\x\\deck\\local\\") == agyPauseDirFor("D:\\x\\deck\\local")
+    && agyPauseDirFor("D:\\x\\deck\\local") == joinPath(joinPath("D:\\x", "flight-deck-pause"), "deck"), agyPauseDirFor("D:\\x\\deck\\\\local"));
+  check("pause Gemini's folder: a deck at a drive's root, or at a share's, keeps the deck's own (never the root itself)", agyPauseDirFor("C:\\deck\\local") == joinPath("C:\\deck\\local", "pause")
+    && agyPauseDirFor("\\\\srv\\share\\local") == joinPath("\\\\srv\\share\\local", "pause"), agyPauseDirFor("C:\\deck\\local") + " | " + agyPauseDirFor("\\\\srv\\share\\local"));
+  // Gemini's OWN texts (2026-12-09): what a Gemini tile is typed, byte for byte the JS's, and what the deck reads back
+  // still holds of them. The public edition has none (gemini_prompts.hpp is empty there): the swapped wording below.
+  if (!deck::edition::kPublic && f.contains("geminiOwn") && f["geminiOwn"].value("has", false)) {
+    const json& g = f["geminiOwn"];
+    for (const std::string& k : pauseKinds()) {
+      const std::string p = pauseGeminiText(k), r = resumeGeminiText(k);
+      check("pause Gemini's own PAUSE text: " + k, p == g["pause"][k].get<std::string>(), p.substr(0, 120));
+      check("pause Gemini's own RESUME text: " + k, r == g["resume"][k].get<std::string>(), r.substr(0, 120));
+      check("pause Gemini's own texts keep what the deck needs: " + k, p.compare(0, 6, "PAUSE:") == 0 && r.compare(0, 7, "RESUME:") == 0 && p.find("{pauseFile}") != std::string::npos && r.find("{pauseFile}") != std::string::npos
+        && pausePausedLine("PAUSED 0deed39d - C:/x/y.md") && p.find("PAUSED <") != std::string::npos && r.find("RESUMED <") != std::string::npos && r.find("not paused") != std::string::npos);
+    }
+    for (auto it = g["prep"].begin(); it != g["prep"].end(); ++it) check("pause Gemini's Prepare for compaction text: " + it.key(), std::string(geminiprompts::prep(it.key())) == it.value().get<std::string>());
+    check("pause Gemini's End session text", std::string(geminiprompts::end()) == g["end"].get<std::string>());
+    check("pause Gemini: an unknown reason falls back to the swapped wording", pauseGeminiText("nonsense") == pauseGeminiText("deck") && std::string(geminiprompts::prep("nonsense")).empty());
+  }
+  // a Gemini tile's wording (2026-12-08): the JS's forGemini over each text, and no word of Claude Code's own left in it
+  for (const std::string& k : pauseKinds()) {
+    const std::string p = pauseForGemini(pausePromptText(k)), r = pauseForGemini(resumePromptText(k));
+    check("pause PAUSE text for Gemini: " + k, p == asEdition(f["gemini"][k]["pause"].get<std::string>()), p.substr(0, 200));
+    check("pause RESUME text for Gemini: " + k, r == asEdition(f["gemini"][k]["resume"].get<std::string>()), r.substr(0, 200));
+    std::string rest = p + r;
+    const std::string ed = DECK_EDITION_THE;
+    for (size_t at = rest.find(ed); at != std::string::npos; at = rest.find(ed, at)) rest.erase(at, ed.size());
+    check("pause Gemini texts name no Claude tool: " + k, rest.find("Claude") == std::string::npos && rest.find("claude") == std::string::npos && rest.find("Monitors") == std::string::npos, rest.substr(0, 200));
   }
   check("pause: no reason = the deck restart's texts", std::string(pausePromptText()) == pausePromptText("deck") && std::string(resumePromptText()) == resumePromptText("deck"));
   for (const json& run : f["runs"]) {

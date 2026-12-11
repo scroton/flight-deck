@@ -166,14 +166,17 @@ void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const Re
   m.zones.clear();
   const float x = area.x + 4, w = area.w - 8, cx = x + 1 + 8, cw = w - 2 - 16;
   const float lh = p.LN(12), selH = lh + 4 + 2;
-  auto label = [&](const std::string& id) { return W(p.acctLabel(id)); };
+  // a Gemini account is "g:<id>" here (app.cpp moveIds; 60-move.js moveGem): its own label, its tiles, no usage bars
+  auto gem = [](const std::string& id) { return id.rfind("g:", 0) == 0; };
+  auto gemOf = [](const json& t) { return std::string("g:") + (S(t, "agyAccount").empty() ? std::string("default") : S(t, "agyAccount")); };
+  auto label = [&](const std::string& id) { return W(gem(id) ? p.agyAccountLabel(id.substr(2)) : p.acctLabel(id)); };
   std::map<std::string, int> cnt;
   const json& tiles = O(meta, "tiles");
-  if (tiles.is_array()) for (auto& t : tiles) if (S(t, "kind") == "claude") cnt[S(t, "account")]++;
+  if (tiles.is_array()) for (auto& t : tiles) { if (S(t, "kind") == "claude") cnt[S(t, "account")]++; else if (S(t, "kind") == "agy") cnt[gemOf(t)]++; }
   auto fake = [&](const std::string& id) { json t = json::object(); t["account"] = id; bool f = false; const json& sc = O(O(O(meta, "usage"), id), "scoped"); if (sc.is_array()) for (auto& s : sc) if (lower(S(s, "model")).find("fable") != std::string::npos) f = true; t["model"] = f ? "fable" : ""; t["kind"] = "claude"; return t; };
   const json fromT = fake(m.from), toT = fake(m.to);
   std::vector<const json*> list;
-  if (m.advanced && tiles.is_array()) for (auto& t : tiles) if (S(t, "kind") == "claude" && S(t, "account") == m.from) list.push_back(&t);
+  if (m.advanced && tiles.is_array()) for (auto& t : tiles) if (gem(m.from) ? S(t, "kind") == "agy" && gemOf(t) == m.from : S(t, "kind") == "claude" && S(t, "account") == m.from) list.push_back(&t);
   auto msgOf = [&](const json& t) { std::wstring src = W(S(t, "lastText")), line, out; auto flush = [&] { while (!line.empty() && iswspace(line.back())) line.pop_back(); bool blank = true; for (wchar_t c : line) if (!iswspace(c)) blank = false; if (!blank) { if (!out.empty()) out += L'\n'; out += line; } line.clear(); }; for (wchar_t c : src) { if (c == L'\r') continue; if (c == L'\n') flush(); else line += c; } flush(); return out; };
   const std::wstring title0 = L"Open sessions of one account as another";
   float tsize = 12; for (int guard = 0; guard < 20 && tsize > 8 && p.tw(title0, p.F(tsize)) > cw - 4; guard++) tsize -= 0.5f;
@@ -202,10 +205,10 @@ void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const Re
       }
     };
     select("from", cx, cw, label(m.from) + L" (" + std::to_wstring(cnt[m.from]) + L")"); y += selH + 4;
-    y += p.bars(fromT, cx, y, cw, draw, false, "") + 4 + 4;
+    y += (gem(m.from) ? 0 : p.bars(fromT, cx, y, cw, draw, false, "")) + 4 + 4;
     if (draw) p.tb(L"as", cx, y + 3 + p.baseIn(lh, 12), 22, p.F(12), kFg, Align::Left, false);
     select("to", cx + 22 + 6, cw - 28, label(m.to)); y += selH + 4;
-    y += p.bars(toT, cx, y, cw, draw, false, "") + 4 + 6;
+    y += (gem(m.to) ? 0 : p.bars(toT, cx, y, cw, draw, false, "")) + 4 + 6;
     if (m.advanced) {
       // .move-pick: one row per session of the source account, ticked by default; white bound = picked
       float py = 0; std::vector<std::pair<float, float>> spans;
@@ -323,7 +326,8 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
         if (draw) { obtn(p, r, lab, bf, st.hoverPart == "sm-quick" && st.hover == id, false); oz(m.zones, "sm-quick", id, r); }
         qx += bw + 4;
       };
-      btn(L"All", "all"); btn(L"None", "none");
+      btn(L"All", "all"); btn(L"None", "none"); btn(L"Busy", "busy");   // Busy: the sessions something keeps active (the restart strip's rows)
+      if (m.anyPaused) btn(L"Paused", "paused");   // the paused ones, with Resume chosen
       for (auto& a : m.accts) btn(a.second, "acct:" + a.first);
       y = qy + 20 + 6;
     }
@@ -332,6 +336,7 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
       const Font tf = p.F(12), mf = p.F(10);
       for (auto& r : m.rows) {
         float h = 3 + p.wrap(r.name, 0, 0, cw - 13, tf, kFg, lh, 0, true, false);
+        if (!r.busy.empty()) h += p.LN(10);
         if (m.refused.count(r.id)) h += p.LN(10);
         h += 3 + 2;
         spans.push_back({ py, h }); py += h + 3;
@@ -353,6 +358,7 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
           if (row.on) { p.border(r, Rgba::hex(0xffffff)); p.fill(RectF(r.x, r.y, 2, r.h), Rgba::hex(0xffffff)); }
           float ty = r.y + 1 + 3;
           ty += p.wrap(row.name, r.x + 2 + 5, ty, cw - 13, tf, kFg, lh, 0, true, true);
+          if (!row.busy.empty()) { p.tb(row.busy, r.x + 7, ty + p.baseIn(p.LN(10), 10), cw - 13, mf, Rgba::hex(0x8c8c8c), Align::Left, true); ty += p.LN(10); }   // .pk-busy: one line, cut with an ellipsis
           auto rf = m.refused.find(row.id);
           if (rf != m.refused.end()) p.tb(L"refused: " + rf->second, r.x + 7, ty + p.baseIn(p.LN(10), 10), cw - 13, mf, kAmber, Align::Left, false);
           if (off) p.popOpacity();

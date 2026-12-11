@@ -5,23 +5,27 @@ runs** (`core/`: the deck itself, the terminal engine, the frame codec, the layo
 
 ## State — read this first
 
-**This tree was written on a Windows box with no Swift toolchain, no macOS SDK and no Mac. It is a first draft.**
+**Since 2026-12-10 this shell compiles and RUNS on GitHub's macOS runners, driven by a test driver. No person has used
+it at a real Mac yet.** It was written on a Windows box with no Swift toolchain; the runners are the only Mac it has
+met. Feature-by-feature status is `PARITY.md`'s job, not this file's.
 
 | Part | Language | State |
 |---|---|---|
-| `Sources/DeckCoreBridge` — a C ABI over the core | C++17 | **built and tested here** with g++ against the real core: `Tests/build.ps1` → **125 passed, 0 failed**; on Apple clang in the mac CI: 125 / 0 (run 45233494050) |
-| `Sources/DeckMacSeams/KeychainNames.hpp` — which Keychain items hold an account's sign-in | C++17 | **tested here** against vectors written by the real `lib/platform.js` (`Tests/gen-keychain-names.js`) |
-| `Sources/DeckMacSeams/MacSeams.hpp` — the seam classes' declarations | C++17 | **checked here**: all 8 satisfy `core/deck/seams.hpp` (a `-fsyntax-only` probe in `Tests/build.ps1`) |
-| `Sources/DeckMacSeams/*.cpp`, `MacHttp.mm` — the macOS seams' bodies | C++ / Objective-C++ | **UNBUILT, UNTESTED** (forkpty, libproc, BSD sockets, URLSession do not exist here) |
-| `Sources/ClaudeDeck/*.swift` — the app | Swift | **COMPILES** on GitHub's macOS runners (`.github/workflows/mac.yml`, by hand; last: 45233494050, the ask pane included, no warnings); **never run** |
-| `Sources/ClaudeDeck/AskHostPage.swift` — the ask pane's host document (JavaScript) | JS in a Swift string | **tested here** in headless Edge against fake ask pages: `Tests/askhost-test/run.ps1` → **58 passed, 0 failed** (Blink, not WebKit) |
-| `Package.swift`, the module maps, `tools/make-app.sh`, `Tests/seams_smoke.cpp` | | **UNBUILT / UNRUN** |
+| `Sources/DeckCoreBridge` — a C ABI over the core | C++17 | **built and tested** on Windows with g++ (`Tests/build.ps1`, also `-Strict`: 256 checks, 0 failed) and on Apple clang in the workflow's `bridge` step |
+| `Sources/DeckMacSeams/KeychainNames.hpp`, `MacMemory.hpp` — Keychain item names; the memory-pressure reading | C++17 | **tested on Windows** (`Tests/gen-keychain-names.js` vectors from the real `lib/platform.js`; `bridge_test.cpp`) |
+| `Sources/DeckMacSeams/MacSeams.hpp` — the seam classes' declarations | C++17 | checked on Windows: all 8 satisfy `core/deck/seams.hpp` (a `-fsyntax-only` probe in `Tests/build.ps1`) |
+| `Sources/DeckMacSeams/*.cpp`, `MacHttp.mm` — the macOS seams' bodies | C++ / Objective-C++ | **built and run on the runners** by `Tests/seams_smoke.cpp` (the workflow's `seams` step) |
+| `Sources/ClaudeDeck/*.swift` — the app | Swift | **compiles** (`swift build`), **launches**, and is **driven by `--do` scripts** on the runners ("How it is tested"). Not used by a person |
+| `Sources/ClaudeDeck/AskHostPage.swift` — the ask pane's host document (JavaScript) | JS in a Swift string | **tested on Windows** in headless Edge against fake ask pages (`Tests/askhost-test/run.ps1`; Blink, not WebKit). No driven run opens the ask pane's web view |
+| `Package.swift`, the module maps | | work: `swift build` passes on the runners, symlinks followed |
+| `tools/make-app.sh`, `tools/open-setup-session.sh` | bash | **UNRUN** on a Mac: no workflow step calls them |
 
-Every line whose API shape was written from memory AND that the author knew to be unsure of is marked `// VERIFY:`
-with what to check (`grep -rn VERIFY mac/Sources mac/Package.swift`: 23 lines, 21 distinct checks). An unmarked
-line is not a promise: the first build WILL have errors beyond the marks. The design goal was to keep them shallow
-- wrong labels, optionality and `override`s, not a wrong architecture. `PARITY.md` tracks the shell against the same rows as
-`windows/PARITY.md`; nothing there is claimed "done".
+Every line whose API shape was written from memory and was unsure carries `// VERIFY:` (`grep -rn VERIFY mac/Sources
+mac/Package.swift`: 112 lines today). Most were written before any compiler saw the code. A mark that compiled is not
+thereby right at runtime: check it when you meet it, then delete it.
+
+2026-12-10: nineteen packages (feature packages M03-M21, the registries, the bridge adds, the test driver, fix-up 1)
+were merged and brought up on the runners. `PARITY.md` has the rows.
 
 ## Architecture
 
@@ -43,11 +47,12 @@ line is not a promise: the first build WILL have errors beyond the marks. The de
 - **Shared C++ (nothing of it is copied):** the deck (`core/deck`: tiles, the call table, clients and windows, meta,
   the driver rules, persistence, the phone / desk server down to the websocket frames), the terminal (`core/vt`),
   the frames (`core/proto`), the placement rules (`core/model/layout`).
-- **C++ glue with a C face (`DeckCoreBridge`, ~740 lines):** what `windows/host/localdeck.cpp` +
+- **C++ glue with a C face (`DeckCoreBridge`, ~1,000 lines):** what `windows/host/localdeck.cpp` +
   `windows/src/deckhost.hpp` are for the Windows shell, minus every HWND: options → `core::DeckOptions`, the pump,
   windows as clients, and plain-function access to the terminal, the layout, the key table and the mouse table.
 - **C++ / Objective-C++ for the OS (`DeckMacSeams`):** POSIX and libproc in `.cpp`; ONE `.mm` file (URLSession).
-- **Swift (`ClaudeDeck`, ~2,750 lines in 12 files):** everything a person sees and touches.
+- **Swift (`ClaudeDeck`, 16,054 lines in 50 files):** everything a person sees and touches. Feature packages plug in
+  through `Registries.swift` and `DeckPanels.register`, each in its own file.
 
 ### Why a C façade, and not the core's headers through Swift's C++ interop
 
@@ -75,8 +80,8 @@ fills a `DBCell` array), layout geometry, keys, mouse reports.
 `DeckConnection` is a window's link to a deck. LOCAL: a client of the in-process `DBDeck`; frames are direct calls.
 REMOTE: the same frames as websocket text to `wss://<deck>/desk/ws?t=<token>` (`URLSessionWebSocketTask`). Both
 build every outgoing frame with `core/proto/frames.hpp` (through `db_conn_*`) and receive one `DBFrame` per frame,
-so `DeckWindowController` has a single `if conn.isLocal` for the things R8 forbids a remote (terminal replies,
-mouse and focus reports, 0x16 on an empty paste). `Tests/bridge_test.cpp` runs the two ends against each other: a
+so the window code branches on `conn.isLocal` only where R8 forbids a remote something (terminal replies,
+mouse and focus reports, 0x16 on an empty paste): 14 places in `DeckWindowController.swift`, 37 in all of the Swift. `Tests/bridge_test.cpp` runs the two ends against each other: a
 remote connection of the bridge talking to the bridge's own server over an in-memory websocket.
 
 ### Threads
@@ -95,6 +100,14 @@ Other threads **only enqueue** (`db::Inbox`, a mutex and a deque, in `DeckBridge
 The inbox's wake callback is the one function called off the main thread; it does `DispatchQueue.main.async`.
 Frames for a window are queued and delivered when the OUTERMOST bridge call returns, so a reply never re-enters a
 window from inside its own send (the Windows shell posts them for the same reason; the test checks it).
+
+### A window's views
+
+`DeckWindowController` sets `window.contentView` to a plain root `NSView`. Inside it sits the `NSSplitView`
+(sidebar | terminal area). Panels (the palette, Settings, Move every session ...) and the away note are added to the
+ROOT view, around the split view, never to the split view: a subview of an `NSSplitView` becomes one more pane (the
+second runner run showed an open palette squeezing the sidebar to 205 points). The split view keeps the sidebar's
+width when the window resizes; the terminals take the rest.
 
 ### Chrome: AppKit, not Metal
 
@@ -135,9 +148,9 @@ no function of the Windows pane dropped. `AskPane.swift` + `AskHostPage.swift`; 
   2 min after in a minimised window (made again when the window comes back), made again if its WebContent process
   dies. While it is open nothing typed reaches a terminal behind it; the deck's Cmd keys still work from inside a
   page (AppDelegate's local key monitor); Esc inside a page stays the page's.
-- **Not run on a Mac yet.** It compiles (the mac CI); the host document's JavaScript is run here in headless Edge
-  (`Tests/askhost-test`, Blink); the Swift around it - the scheme handler, the message handler, keys, links,
-  downloads, the web view's life - has never run. To try it on a Mac: `swift run ClaudeDeck --test --state-dir
+- **Not run on a Mac yet.** It compiles (the workflow); the host document's JavaScript is run on Windows in headless
+  Edge (`Tests/askhost-test`, Blink); the Swift around it - the scheme handler, the message handler, keys, links,
+  downloads, the web view's life - is covered by no driven run (none opens the pane). To try it on a Mac: `swift run ClaudeDeck --test --state-dir
   /tmp/deck-scratch` with `ASK_PAGE_STATE_DIR` naming a scratch ask-page state, then Cmd+Shift+A or the asks tile.
 
 ### The renderer (docs/NATIVE-PORT.md §7)
@@ -149,45 +162,111 @@ no function of the Windows pane dropped. `AskPane.swift` + `AskHostPage.swift`; 
 | Persistent atlas, instanced quads, one draw call | `GlyphAtlas` (one per process, shared by every window) rasterises a cell's text once with CoreText — in `update()`, **never in `draw(in:)`**; `draw(in:)` is one `drawPrimitives(instanceCount:)` over one buffer holding every pane's cells and cursors |
 | `MTLResourceStorageModeShared` | the instance buffer and the atlas texture |
 
-Not in the draft: ligatures / shaping across cells (each cell is shaped alone, as xterm's DOM renderer does), curly
-and dotted underlines (drawn straight), the scrollbar, the mirror's font shrink.
+Not done: ligatures / shaping across cells (each cell is shaped alone, as xterm's DOM renderer does), curly and
+dotted underlines (drawn as a plain line, `TerminalRenderer.swift`), the mirror's font shrink (nothing in the Swift
+mentions it). The scrollbar is done: `Scrollbar.swift`, drawn by the AppKit chrome layer over the Metal view.
+Block elements U+2580-259F are drawn as shapes (`BlockGlyphs.swift`), not from the font.
 
 ## Layout
+
+Line counts are `wc -l` of the file as of 2026-12-10.
 
 | Path | What | Lines |
 |---|---|---|
 | `Package.swift` | SwiftPM: `DeckCore` (C++, the repo's `core/`), `DeckCoreBridge`, `DeckMacSeams`, `ClaudeDeck` | 68 |
 | `Sources/DeckCore/core` → `../../../core` | **a symlink**: the same sources the Windows shell compiles | — |
 | `Sources/DeckCore/windows/src/mouse.hpp` → `windows/src/mouse.hpp` | **a symlink** to the one pure header shared from the Windows tree | — |
-| `Sources/DeckCoreBridge/include/DeckBridge.h` | the C ABI (the Swift module is this header only) | 341 |
-| `Sources/DeckCoreBridge/include/DeckBridgeHost.hpp` | `DBHost` + the inbox: what a seam library fills in (C++, not in the Swift module) | 74 |
-| `Sources/DeckCoreBridge/DeckBridge.cpp` | the façade | 737 |
-| `Sources/DeckMacSeams/include/DeckMacSeams.h` | `dms_host_create`, the state folder, the instance lock, the exit watchdog, relaunch | 63 |
-| `Sources/DeckMacSeams/MacSeams.hpp` | the seam classes | 120 |
-| `Sources/DeckMacSeams/PosixSeams.cpp` | Clock, Files (atomic replace by rename, `F_FULLFSYNC`), Random, Env (the login shell's environment), ProcessList (libproc), Net (getifaddrs, `tailscale serve status`), the process helpers | 383 |
+| `Sources/DeckCore/include/DeckCore.h` | the C target's one empty public header | 4 |
+| `Sources/DeckCoreBridge/include/DeckBridge.h` | the C ABI (the Swift module is this header only) | 412 |
+| `Sources/DeckCoreBridge/include/DeckBridgeHost.hpp` | `DBHost` + the inbox: what a seam library fills in (C++, not in the Swift module) | 77 |
+| `Sources/DeckCoreBridge/include/module.modulemap` | the Swift module map for the header above | 7 |
+| `Sources/DeckCoreBridge/DeckBridge.cpp` | the façade | 1010 |
+| `Sources/DeckMacSeams/include/DeckMacSeams.h` | `dms_host_create`, the state folder, the instance lock, the exit watchdog, relaunch, the log path | 69 |
+| `Sources/DeckMacSeams/include/module.modulemap` | the Swift module map for it | 6 |
+| `Sources/DeckMacSeams/MacSeams.hpp` | the seam classes | 149 |
+| `Sources/DeckMacSeams/PosixSeams.cpp` | Clock, Files (atomic replace by rename, `F_FULLFSYNC`), Random, Env (the login shell's environment), ProcessList (libproc; memory via `MacMemory.hpp`), Net (getifaddrs, `tailscale serve status`), the process helpers | 402 |
+| `Sources/DeckMacSeams/MacMemory.hpp` | the pure half of the Mac memory-pressure reading (`kern.memorystatus_level`); tested on Windows | 20 |
 | `Sources/DeckMacSeams/MacPty.cpp` | PtyHost: `forkpty`, node-pty's termios, `TIOCSWINSZ`, SIGHUP + SIGKILL to the group, exit after the last byte | 235 |
 | `Sources/DeckMacSeams/MacListener.cpp` | Listener: BSD sockets, one poll thread | 163 |
-| `Sources/DeckMacSeams/MacCredentials.cpp`, `KeychainNames.hpp` | Credentials: `.credentials.json`, else the Keychain through `/usr/bin/security` exactly as `lib/platform.js` | 128 + 57 |
+| `Sources/DeckMacSeams/MacCredentials.cpp` | Credentials: `.credentials.json`, else the Keychain through `/usr/bin/security` exactly as `lib/platform.js` | 137 |
+| `Sources/DeckMacSeams/KeychainNames.hpp` | which Keychain items hold an account's sign-in (pure; tested on Windows) | 67 |
 | `Sources/DeckMacSeams/MacHttp.mm` | Http: URLSession | 63 |
-| `Sources/DeckMacSeams/MacHost.cpp` | all of the above as one `DBHost` | 51 |
-| `Sources/ClaudeDeck/main.swift`, `AppDelegate.swift` | the process: modes, menu bar, windows, Cmd+W / Cmd+Q rules, toasts, Dock bounce, restart, the instance lock | 11 + 264 |
-| `Sources/ClaudeDeck/DeckHost.swift` | the local deck and its pump; the shell's Notifier / Lifecycle callbacks | 161 |
-| `Sources/ClaudeDeck/DeckConnection.swift` | local / remote connection; `GridLayout` | 277 |
-| `Sources/ClaudeDeck/DeckModel.swift`, `Theme.swift` | the meta as values; the look as numbers | 108 + 43 |
-| `Sources/ClaudeDeck/DeckWindowController.swift` | one window: selection, layout, chord, attach / shown / resize, meta, keys | 414 |
-| `Sources/ClaudeDeck/TerminalPane.swift` | one terminal's view state; key code → the shared key table | 183 |
-| `Sources/ClaudeDeck/TerminalRenderer.swift` | the atlas, the instances, the shader | 345 |
-| `Sources/ClaudeDeck/TerminalAreaView.swift` | keys (`NSTextInputClient`), Option as Meta, mouse, wheel, copy / paste, drop target, pane chrome | 440 |
-| `Sources/ClaudeDeck/SidebarView.swift` | tiles, bars, tools, rename, close confirm, drag source | 315 |
-| `Sources/ClaudeDeck/Panels.swift` | the panel structure; the palette worked (its ask entries too); `WebPanel` (structure, for the cloud panes) | 207 |
-| `Sources/ClaudeDeck/AskPane.swift` | the ask pane: `AskModel`, the WKWebView's life, the deck calls, links, downloads, `AskSchemeHandler` | 562 |
+| `Sources/DeckMacSeams/MacRunLog.cpp` | Runner (`posix_spawn`, a pipe, a worker thread per run, its own process group) and the file Log (1 MB, then `.1`) | 162 |
+| `Sources/DeckMacSeams/MacHost.cpp` | all of the above as one `DBHost` | 56 |
+| `Sources/ClaudeDeck/main.swift` | the entry point: an `NSApplication` with `AppDelegate`, no nib | 11 |
+| `Sources/ClaudeDeck/AppDelegate.swift` | the process: modes, menu bar, windows, Cmd+W / Cmd+Q rules, toasts, Dock bounce, restart, the instance lock, the local key monitor | 324 |
+| `Sources/ClaudeDeck/Edition.swift` | owner build or public build (`Edition.isPublic`); the public export replaces this file | 9 |
+| `Sources/ClaudeDeck/DeckHost.swift` | the local deck and its pump; the shell's Notifier / Lifecycle callbacks | 174 |
+| `Sources/ClaudeDeck/DeckConnection.swift` | local / remote connection; `GridLayout` | 300 |
+| `Sources/ClaudeDeck/DeckModel.swift` | the meta as Swift values, read defensively | 142 |
+| `Sources/ClaudeDeck/Theme.swift` | the look as numbers, from `renderer/style.css` | 46 |
+| `Sources/ClaudeDeck/DeckWindowController.swift` | one window: root view, split view, selection, layout, chord, attach / shown / resize, meta, keys | 470 |
+| `Sources/ClaudeDeck/Registries.swift` | the seven plug-in points of the feature packages: tile-menu sections, window-key chain, deck-event handlers, panel factories, the tile face's pieces, the tool row, typed readers over the raw meta; `Registries.bootstrap()` registers every built-in once | 641 |
+| `Sources/ClaudeDeck/Panels.swift` | the panel structure (`DeckPanels.register`), the palette, `WebPanel` | 241 |
+| `Sources/ClaudeDeck/PaletteExtras.swift` | the palette's added rows and word filter (M16) | 113 |
+| `Sources/ClaudeDeck/SearchPane.swift` | the search pane over the tiles (M16) | 239 |
+| `Sources/ClaudeDeck/TerminalPane.swift` | one terminal's view state; key code → the shared key table | 193 |
+| `Sources/ClaudeDeck/TerminalRenderer.swift` | Metal: the atlas, the instances, the shader | 401 |
+| `Sources/ClaudeDeck/TerminalAreaView.swift` | the `MTKView`, keys (`NSTextInputClient`), Option as Meta, mouse, wheel, copy / paste, drop target, pane chrome | 528 |
+| `Sources/ClaudeDeck/TerminalSelection.swift` | selection, copy and scroll keys over the bridge's `db_term_selection_*` (M03) | 248 |
+| `Sources/ClaudeDeck/Scrollbar.swift` | the pane's scrollbar (M03) | 104 |
+| `Sources/ClaudeDeck/BlockGlyphs.swift` | block elements U+2580-259F drawn as shapes (M03) | 73 |
+| `Sources/ClaudeDeck/ShiftTap.swift` | a lone Shift tap as a zoom key, over `db_shifttap_*` (M04) | 109 |
+| `Sources/ClaudeDeck/WalkAndFocus.swift` | the F11 / F12 walk, zoom, selected empty slot, focus model, drop zone labels, collapsed rail, window title suffix (M04) | 771 |
+| `Sources/ClaudeDeck/SidebarView.swift` | tiles, bars, tool row, rename, close confirm, drag source | 641 |
+| `Sources/ClaudeDeck/TileStrip.swift` | the selected tile's action strip, confirm row, pin, browser menu, "New ... in a new window" (M05) | 463 |
+| `Sources/ClaudeDeck/TileFacePieces.swift` | the tile's face: tint, marks, effort tag, usage bars, tooltips, the pane name's face (M06) | 570 |
+| `Sources/ClaudeDeck/Animation.swift` | the one animation clock: pulses, rainbow hue, bar-width ease (M06) | 178 |
+| `Sources/ClaudeDeck/RemoteDesk.swift` | rules of a remote desk: click reports, held paste, picture paste, local grid layout, drops (M07) | 324 |
+| `Sources/ClaudeDeck/Providers.swift` | providers and their accounts handled one way: the new-session squares, Gemini helpers (M08) | 239 |
+| `Sources/ClaudeDeck/GeminiTile.swift` | what is a Gemini (agy) tile's own: ask id, face words, menu rows, model list (M08) | 178 |
+| `Sources/ClaudeDeck/Settings.swift` | the Settings panel, every section the deck's `getSettings` answers (M09) | 626 |
+| `Sources/ClaudeDeck/SettingsProviders.swift` | one account table for every provider, Settings > Providers (M09) | 629 |
+| `Sources/ClaudeDeck/SettingsRules.swift` | Settings > Accounts > "What each account sees": labels, why view, rules table (M09) | 189 |
+| `Sources/ClaudeDeck/Groups.swift` | the grouped tile list, group bars and menus, the inline name prompt (M10) | 462 |
+| `Sources/ClaudeDeck/Prompts.swift` | the tile menu's auditor rows and held-prompt words (M11) | 126 |
+| `Sources/ClaudeDeck/SpecialPrompt.swift` | the Special prompt form (next turn, at a time, recurring, triggered) | 196 |
+| `Sources/ClaudeDeck/Compaction.swift` | Prepare for compaction (4 variants) and End session: texts, order, one call per prompt (M11) | 113 |
+| `Sources/ClaudeDeck/Pause.swift` | Pause / Resume / Pause until restart: words and calls | 97 |
+| `Sources/ClaudeDeck/SendMany.swift` | the Send to several sessions panel (M11) | 498 |
+| `Sources/ClaudeDeck/PullPanels.swift` | Elsewhere and Past: two lists in one panel over the sidebar (M12) | 484 |
+| `Sources/ClaudeDeck/MoveAll.swift` | Move every session: one account's sessions opened as another (M13) | 443 |
+| `Sources/ClaudeDeck/RestartStrip.swift` | Restart when quiet: the button, the strip, the clock in the tool row (M14) | 384 |
+| `Sources/ClaudeDeck/Driver.swift` | who drives a session's size: the driver button, its words, the re-send on becoming driver (M14) | 165 |
+| `Sources/ClaudeDeck/Connect.swift` | connected sessions: "Connect with...", picking mode, "what for?", palette rows (M15) | 285 |
+| `Sources/ClaudeDeck/CloudDialog.swift` | "New cloud session": the dialog and its registration (M17) | 329 |
+| `Sources/ClaudeDeck/CloudPane.swift` | a cloud tile's claude.ai page in a `WKWebView` over its terminal, one data store per account (M17) | 584 |
+| `Sources/ClaudeDeck/LocalExtras.swift` | local-mode extras: real-run switches, stall logger, sidebar side, trust-prompt size re-send, maximised window (M18) | 302 |
+| `Sources/ClaudeDeck/FirstRun.swift` | which deck this launch is on, the first-run box, the palette's deck-switching rows (M21) | 291 |
+| `Sources/ClaudeDeck/LinkStore.swift` | where this Mac remembers a remote deck's link and the last deck used (M21) | 94 |
+| `Sources/ClaudeDeck/AskPane.swift` | the ask pane: `AskModel`, the `WKWebView`'s life, the deck calls, links, downloads, `AskSchemeHandler` | 563 |
 | `Sources/ClaudeDeck/AskHostPage.swift` | the ask pane's host document (49-asks.js's pane as JavaScript) | 575 |
-| `Tests/bridge_test.cpp`, `build.ps1` | the façade on fake seams, as a Mac configures it — **runs on Windows** | 511 + 73 |
-| `Tests/gen-keychain-names.js`, `keychain-names.json` | vectors from the real `lib/platform.js` | |
-| `Tests/askhost-test/run.ps1`, `harness.js`, `fakepage.html` | the ask pane's host document in headless Edge against fake pages speaking the skill's host bridge — **runs on Windows** | |
-| `Tests/seams_smoke.cpp` | every real seam once, then the deck on them — **for the Mac, unrun** | 133 |
-| `tools/make-app.sh` | wrap the build in `Claude Deck Native.app` (unsigned) | 50 |
-| `PARITY.md` | the Windows parity rows, with this shell's status | |
+| `Sources/ClaudeDeck/TestDriver.swift` | the test driver behind `--do` / `--shot`: steps run through the handlers a hand reaches, pictures, a log | 835 |
+| `Sources/ClaudeDeck/FixupSteps.swift` | driver words for the tool row (`mfx1sidebar`, `dump mfx1`; fix-up 1) | 54 |
+| `Tests/bridge_test.cpp`, `Tests/build.ps1` | the façade on fake seams, as a Mac configures it — **runs on Windows and in the workflow** | 808 + 73 |
+| `Tests/gen-keychain-names.js`, `Tests/keychain-names.json` | vectors from the real `lib/platform.js` | 20 + 83 |
+| `Tests/askhost-test/run.ps1`, `harness.js`, `fakepage.html` | the ask pane's host document in headless Edge against fake pages speaking the skill's host bridge — **runs on Windows** | 63 + 277 + 41 |
+| `Tests/seams_smoke.cpp` | every real seam once (the Runner and the Log too), then the deck on them — **runs in the workflow** | 175 |
+| `Tests/TESTDRIVER.md` | the driver's options, step words and dumps | 130 |
+| `tools/ci-run.sh` | the driven runs: launch, shell, palette, menu, then `ci-runs/*.sh` | 113 |
+| `tools/ci-runs/*.sh` | one file per package, 18 files, sourced in name order (named in "How it is tested") | — |
+| `tools/make-app.sh` | wrap the build in `Claude Deck Native.app` (unsigned) — unrun | 65 |
+| `tools/open-setup-session.sh` | the first-run setup session in Terminal (settings, then "set up the rest with Claude Code") — unrun | 262 |
+| `PARITY.md` | the Windows parity rows, with this shell's status | 370 |
+| `../.github/workflows/mac.yml` | the workflow (by hand only) | see "How it is tested" |
+
+### Package M02: what the bridge gained
+
+The Mac parity audit's bridge gaps B1-B5, closed in `DeckBridge.h` / `DeckMacSeams` and proved on Windows by `Tests/bridge_test.cpp`
+(125 → 256 checks): **B1** the selection engine on `DBTerm` (`db_term_selection_*`: begin / drag / end, the rows to paint, the
+tidy copy text, the selection following its text inside `db_term_feed`; `core/vt/selection.hpp`); **B2** `db_conn_click` (a remote's
+click frame, gated as `sendClickReport`); **B3** `db_shifttap_*` (a lone Shift tap; replays every vector of
+`core/test/input/shifttap-vectors.json`); **B4** `MacRunner` + `MacFileLog` (`MacRunLog.cpp`, wired in `MacHost.cpp`; a log needs
+`DMSOptions.log_path`, e.g. `dms_default_log_path()`); **B5** `db_conn_layout` / `db_conn_leaving` return 0 and send nothing on a
+remote. Two new `// VERIFY:` lines (`posix_spawn_file_actions_addchdir_np`, `POSIX_SPAWN_CLOEXEC_DEFAULT`) in `MacRunLog.cpp`.
+Swift now uses B1 (`TerminalSelection.swift` drives `db_term_selection_*`; the old `db_term_text` is still in the
+header), B2 (`DeckConnection.swift`) and B3 (`ShiftTap.swift`). `MacRunLog.cpp` and the new `seams_smoke.cpp` cases
+have since built and run on the runners.
 
 ### How the core is pulled in — the same sources, never a copy
 
@@ -198,7 +277,8 @@ tree's pure mouse header. Every C++ target adds `headerSearchPath("../DeckCore")
 `Tests/build.ps1` (which passes `-I <repo root>`). On a Windows checkout with `core.symlinks=false` the two links
 are small text files; nothing on Windows reads them.
 
-**If SwiftPM will not follow the symlink** (`VERIFY` in `Package.swift`): the fallbacks, in order of preference —
+SwiftPM DID follow the symlink on the runners (`swift build` passes), so the fallbacks below are not needed. **If it
+ever will not** (`VERIFY` in `Package.swift`): the fallbacks, in order of preference —
 (1) move `Package.swift` to the repo root with `path: "core"` / `path: "mac/Sources/…"`, nothing else changes;
 (2) build the core + bridge + seams as one static library with the clang++ lines below and link it from a
 `systemLibrary` / `binaryTarget`; (3) an Xcode project with the folders added by reference.
@@ -212,14 +292,63 @@ compiled from source at launch (`makeLibrary(source:)`), so plain `swift build` 
 build step. `UNUserNotificationCenter` needs a bundle: `swift run` gives a deck without toasts;
 `tools/make-app.sh` gives the real thing.
 
+## How it is tested
+
+Mac minutes cost 10x on a private repo, so the workflow runs **only when started by hand** (`workflow_dispatch`, 25
+minute cap), never on a push. `.github/workflows/mac.yml`, job `build` on `macos-latest`. Every step is
+`continue-on-error`, so one run shows every layer's state. In order: the core suites on Apple clang (model, vt,
+proto, session, deck with the Windows fakes and again with `--posix`, input), the bridge test, `swift build`, the
+seams smoke test, a 15 s first launch with two screenshots, then the driven runs.
+
+Inputs: `swift` (also run `swift build`; default on), `app_only` (skip the core suites, the bridge test and the seams:
+swift build, first launch, driven runs only), `only` (driven runs: only these packages' files, e.g. `m08,m13`; empty =
+all). Pictures and logs are uploaded as the artifact `mac-test-out` (14 days).
+
+**The driver.** `ClaudeDeck --do "<steps>" --shot <png>` (`Sources/ClaudeDeck/TestDriver.swift`; words, options and
+dumps in `Tests/TESTDRIVER.md`) runs a script against the real window through the handlers a hand reaches, takes
+pictures, writes `<png>.log.txt` ending `DONE steps=<n> failed=<n>`, and exits. Its step words are those of
+`windows/src/script.hpp`.
+
+**The runs.** `tools/ci-run.sh <binary>` gives each run its own scratch state folder and fake home, runs it, and checks
+it: exit 0 within 60 s, `failed=0`, and the run's own check (`log:` text or a `screen:` line). Four runs are its own:
+`launch`, `shell` (a shell tile echoes), `palette`, `menu`. The rest are `tools/ci-runs/*.sh`, one file per package,
+sourced in name order, each calling the same `run`:
+
+| File | Covers |
+|---|---|
+| `m03-terminal.sh` | scrollbar, drag-scroll, copy on select, alt-screen copy, Cmd+Up / Down, synchronized output, block glyphs |
+| `m04-keys.sh` | the F11 / F12 walk, zoom, selected empty slot, Shift tap, drop label, collapsed rail, title suffix, key owner |
+| `m05-strip.sh` | the selected tile's action strip |
+| `m06-tileface.sh` | tint, effort tag, bars, link mark, animation timer |
+| `m07-remote.sh` | remote-desk rules, against a scratch deck started with `--serve` on loopback |
+| `m08-gemini.sh` | provider squares, Claude-off look, a Gemini tile's label, model menu, special prompt |
+| `m09-settings.sh` | Providers, the account table, tile buttons, the rules table |
+| `m10-groups.sh` | groups |
+| `m11-prompts.sh` | Prepare for compaction, End session, Send to several |
+| `m12-pull.sh` | Elsewhere and Past |
+| `m13-moveall.sh` | Move every session |
+| `m14-restart.sh` | the restart strip, the driver button, the clock |
+| `m15-connect.sh` | Connect, picking mode |
+| `m16-palette-search.sh` | the palette's added rows, the search pane |
+| `m17-cloud.sh` | the cloud pane and the New cloud session dialog |
+| `m18-local.sh` | local-mode extras |
+| `m21-firstrun.sh` | first run and the remembered link |
+| `mfx1-toolrow.sh` | the sidebar's tool row at narrow widths (fix-up 1) |
+
+What this proves: the code runs and its handlers do what the scripts say. What it does not: real keyboards and input
+methods, a human's eye on the pixels, a real Claude account, the Keychain, the `.app` bundle. The synthetic events go
+through the app's own key monitor and window, not through the system's event queue. No run opens the ask pane.
+Locally you can run the same driver on a Mac (`tools/ci-run.sh .build/debug/ClaudeDeck`).
+
 ## First-build checklist (for the first session with a Mac)
 
-**Headline: prove the core on clang first, then each layer upward — core tests → the bridge test → the seams
-smoke test → `swift build` → a window with one shell tile → remote mode. Do not start with `swift build`.**
-Each step isolates one layer, so an error names its own cause. Keep a list of what you change; fix `// VERIFY:`
-marks as you meet them and delete the mark.
+**Status, 2026-12-10: steps 1-5 were done on the GitHub runners (the workflow does each, see "How it is tested"), and
+the driven runs went on from there. Steps 6-10 need a person at a Mac.** The order below still holds for a fresh
+checkout: prove the core on clang first, then each layer upward — core tests → the bridge test → the seams smoke test
+→ `swift build` → a window with one shell tile → remote mode. Do not start with `swift build`. Keep a list of what you
+change; fix `// VERIFY:` marks as you meet them and delete the mark.
 
-1. **The core alone, with Apple clang** (these mirror `core/test/*/build.ps1`; from the repo root):
+1. **The core alone, with Apple clang** — *done on the runners* (these mirror `core/test/*/build.ps1`; from the repo root):
    ```
    clang++ -std=c++17 -O2 core/model/layout.cpp core/model/hibernate.cpp core/model/prompts.cpp core/model/triggers.cpp core/test/run.cpp -o /tmp/deck-model && /tmp/deck-model
    clang++ -std=c++17 -O2 -Wall core/vt/terminal.cpp core/vt/buffer.cpp core/vt/parser.cpp core/vt/unicode.cpp core/test/vt/vt_test.cpp -o /tmp/deck-vt && /tmp/deck-vt core/test/fixtures/vt
@@ -227,46 +356,49 @@ marks as you meet them and delete the mark.
    clang++ -std=c++17 -O1 -Wall core/session/*.cpp core/test/session/session_test.cpp -o /tmp/deck-session && /tmp/deck-session core/test/fixtures/session
    clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck && /tmp/deck-deck core/test/fixtures/deck "$PWD"
    ```
-   Expected on Windows today: model all passed, vt 184/184 × 3, proto 51/51, deck 27,852 passed. **Expect on a Mac:**
+   The workflow also runs the deck suite with `--posix`, the POSIX-path proof. Expected on Windows today: model all passed, vt 184/184 × 3, proto 51/51, deck 27,852 passed. **Expect on a Mac:**
    missing `#include`s that libstdc++ supplied transitively and libc++ does not (`<cstring>`, `<cstdio>`,
    `<algorithm>`, `<cmath>`) — add them in the core, they are harmless on Windows; warnings libc++ / clang add
    (`-Wunused-lambda-capture`, sign compares); and, in the deck test's `server` section only, failures where
    `fake::DiskFiles` opens the repo's pages with `\`-joined paths (the test's fixtures are Windows-shaped; the core
    under test is not at fault — the bridge test below is the POSIX-path proof).
-2. **The bridge, with clang** (the test that passes on Windows today, unchanged):
+2. **The bridge, with clang** — *done on the runners* (the test that passes on Windows today, unchanged):
    ```
    clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
      core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp \
      mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge mac/Tests
    ```
-   → `125 passed, 0 failed`. This is the deck configured as a Mac (`darwin`, `/` paths, `$SHELL -l`) on fakes.
-3. **The seams, for real** (starts `/bin/sh`, `/bin/cat`, your login shell; binds 127.0.0.1:8811–8812; writes
+   → `256 passed, 0 failed` (the count on Windows; the workflow prints the tail). This is the deck configured as a Mac (`darwin`, `/` paths, `$SHELL -l`) on fakes.
+3. **The seams, for real** — *done on the runners* (starts `/bin/sh`, `/bin/cat`, your login shell; binds 127.0.0.1:8811–8812; writes
    under `/tmp`; never Claude, never the Keychain):
    ```
    clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
      core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp mac/Sources/DeckCoreBridge/DeckBridge.cpp \
      mac/Sources/DeckMacSeams/PosixSeams.cpp mac/Sources/DeckMacSeams/MacPty.cpp mac/Sources/DeckMacSeams/MacListener.cpp \
-     mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp \
+     mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
      -x objective-c++ -fobjc-arc mac/Sources/DeckMacSeams/MacHttp.mm -x c++ mac/Tests/seams_smoke.cpp \
      -framework Foundation -framework CoreFoundation -o /tmp/deck-seams && /tmp/deck-seams
    ```
    Fix one seam at a time, in the file's order: clock / random / env → files → processes → `runCapture` → the pty
    → the listener → the deck on all of them. The pty is where the time will go (see below).
-4. **`cd mac && swift build`.** First the three C-family targets (`swift build --target DeckMacSeams`), then the
+4. **`cd mac && swift build`** — *done on the runners.* First the three C-family targets (`swift build --target DeckMacSeams`), then the
    app. This is where the symlink, the two `module.modulemap`s and every Swift `VERIFY` are met.
-5. **A window.** `swift run ClaudeDeck --test --state-dir /tmp/deck-scratch` — a scratch local deck: no Claude, no
+5. **A window** — *done on the runners: the first launch and the driven runs.* `swift run ClaudeDeck --test --state-dir /tmp/deck-scratch` — a scratch local deck: no Claude, no
    ask feed, loopback only, no login-shell probe. Expect, in order: a window with an empty sidebar; "New terminal"
    (`>_`) makes a tile; its pane shows a prompt; typing works; the window resizes the pty. Check the glyphs are
    the right way up and on their baseline (`GlyphAtlas.rasterise` has the one `VERIFY` that decides it).
-6. **Input.** Arrows, Ctrl+C, Option+B (ESC b), a dead key (Option+E then E), an input method (marked text at the
+6. **Input** — *needs a person* (the driven runs send synthetic keys and mouse events only). Arrows, Ctrl+C, Option+B (ESC b), a dead key (Option+E then E), an input method (marked text at the
    cursor), Cmd+C / Cmd+V, the wheel, a selection, `vim` (alternate screen), `htop` or `less` (mouse).
-7. **Layout.** Two terminals; Option+1+3 and Option+2+4 put them side by side; drag a tile onto a pane; drag one
+7. **Layout** — *needs a person* (`m04-keys` drives the chord and walk, not a hand's drag). Two terminals; Option+1+3 and Option+2+4 put them side by side; drag a tile onto a pane; drag one
    out of the window (a second window); Cmd+W on the last window, then the Dock icon (the sessions are still there).
-8. **Remote mode** against a scratch Electron or Windows deck: `swift run ClaudeDeck --remote 'http://127.0.0.1:<port>/?t=<token>'`.
-9. **The bundle:** `swift build -c release && tools/make-app.sh`, then toasts, the Dock bounce, a restart.
-10. Only then, and only on the owner's word: `--allow-claude` with a real account; usage polling (the Keychain).
+8. **Remote mode** — *needs a person* (`m07-remote` covers the rules against a loopback deck). Against a scratch Electron or Windows deck: `swift run ClaudeDeck --remote 'http://127.0.0.1:<port>/?t=<token>'`.
+9. **The bundle** — *needs a person; unrun:* `swift build -c release && tools/make-app.sh`, then toasts, the Dock bounce, a restart.
+10. *Needs a person.* Only then, and only on the owner's word: `--allow-claude` with a real account; usage polling (the Keychain).
 
 ### What is most likely to break, in the order you will meet it
+
+(Written before the first runs. The compile-time items, 1 and 3-7, have since been passed on the runners; 2, 8, 9
+and 10 are runtime and only partly exercised.)
 
 1. **libc++ vs libstdc++ in the core** (step 1): missing includes. Mechanical.
 2. **`forkpty` details** (step 3): `<util.h>` vs `<pty.h>`; the child between `fork` and `exec` may only make

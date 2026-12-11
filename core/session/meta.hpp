@@ -136,7 +136,7 @@ QuietView quietView(const TileState& t, const json& meta, const TranscriptTail* 
 struct DeckInputs {
   double now = 0;
   bool restoring = false;
-  json accounts = json::array();                    // publicAccounts(): [{ id, label, abbr, email, key, isDefault }]
+  json accounts = json::array();                    // publicAccounts(): [{ id, label, abbr, email, key, standard }]
   json settings = json::object();                   // the whole settings object
   json pagesShown = json::array();
   std::vector<std::string> groups;

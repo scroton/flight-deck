@@ -107,6 +107,7 @@
     "USERPROFILE": "C:\\Users\\fixture",
     "MYCLAUDE_CODE": "kept",
     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE": "1",
+    "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1",
     "COLORTERM": "truecolor",
     "CLAUDE_CONFIG_DIR": "C:\\Users\\fixture\\.claude-v"
    }
@@ -126,6 +127,7 @@
     "Path": "C:\\Windows",
     "COLORTERM": "truecolor",
     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE": "1",
+    "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1",
     "TERM_PROGRAM": "claude-deck"
    }
   },
@@ -142,6 +144,7 @@
     "Path": "C:\\Windows",
     "SystemRoot": "C:\\Windows",
     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE": "1",
+    "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1",
     "TERM_PROGRAM": "claude-deck",
     "COLORTERM": "truecolor"
    }

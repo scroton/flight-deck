@@ -59,12 +59,15 @@ class Inbox {
 // The OS side of one deck. The seam pointers are owned by whoever made the host (a subclass holds them) and must
 // stay valid until the host is destroyed, which must be AFTER the deck's.
 //   required  clock, files, ptys, procs, random, env
-//   optional  listener + net (both, or there is no phone / desk server), http + credentials (both, or no polling)
+//   optional  listener + net (both, or there is no phone / desk server), http + credentials (both, or no polling),
+//             log (<state dir>/deck.log), runner (one hidden process: Gemini's `agy usage --json` quota poll; none = the bars
+//             come from agy's status file only)
 struct DBHost {
   deck::core::Clock* clock = nullptr; deck::core::Files* files = nullptr; deck::core::PtyHost* ptys = nullptr;
   deck::core::ProcessList* procs = nullptr; deck::core::Random* random = nullptr; deck::core::Env* env = nullptr;
   deck::core::Listener* listener = nullptr; deck::core::Net* net = nullptr;
   deck::core::Http* http = nullptr; deck::core::Credentials* credentials = nullptr;
+  deck::core::Log* log = nullptr; deck::core::Runner* runner = nullptr;
   std::shared_ptr<db::Inbox> inbox = std::make_shared<db::Inbox>();
   virtual ~DBHost() {}
   // db_deck_shutdown: stop whatever threads still push (the listener is stopped by the bridge before this)

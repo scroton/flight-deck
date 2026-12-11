@@ -32,6 +32,10 @@ EnvList baseEnv(const EnvList& parent) {
     env.push_back(kv);
   }
   envSet(env, "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1");
+  // Claude Code 2.1.339 (2026-12-07): a session resumed under another login than the one that started it stops at
+  // "This session belongs to another account", and its "Copy to <login> and continue" FORKS the session to a new id.
+  // Every account move met it. With this set there is no dialog and the session continues in place, under its own id.
+  envSet(env, "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1");
   envSet(env, "TERM_PROGRAM", "claude-deck");
   envSet(env, "COLORTERM", "truecolor");
   return env;
@@ -39,7 +43,7 @@ EnvList baseEnv(const EnvList& parent) {
 
 EnvList envFor(const EnvList& parent, const Account& acct) {
   EnvList env = baseEnv(parent);
-  if (acct.isDefault) envDelete(env, "CLAUDE_CONFIG_DIR"); else envSet(env, "CLAUDE_CONFIG_DIR", acct.dir);
+  if (acct.standard) envDelete(env, "CLAUDE_CONFIG_DIR"); else envSet(env, "CLAUDE_CONFIG_DIR", acct.dir);
   return env;
 }
 
@@ -75,11 +79,29 @@ static bool isAsciiSpace(char c) { return c == ' ' || c == '\t' || c == '\v' || 
 
 std::string normalizePath(const std::string& p, bool win) { return win ? normalizeWinPath(p) : viewerPathNormalize(p, false); }
 
+// path.normalize(path.join(HOME, '.claude'))
+std::string standardDirOf(const std::string& home, bool win) { return normalizePath(home + (win ? "\\" : "/") + ".claude", win); }
+std::string aliasHeader(const std::string& product) {
+  return "# Claude Code account aliases. Read by userswitch (session moves) and " + product + " (the sidebar).\n"
+    "# Edited by " + product + " > Settings > Accounts; hand edits are fine too. One line per keyword:\n"
+    "#   alias <keyword>='CLAUDE_CONFIG_DIR=\"$HOME/.claude-<name>\" claude'\n"
+    "# Keywords are [A-Za-z0-9_]. The account in Claude Code's standard folder (~/.claude) is a line too, written with no\n"
+    "# CLAUDE_CONFIG_DIR:   alias <keyword>='claude'\n"
+    "\n";
+}
+std::string aliasLine(const std::string& kw, const std::string& rel, bool standard) {
+  return standard ? "alias " + kw + "='claude'" : "alias " + kw + "='CLAUDE_CONFIG_DIR=\"" + rel + "\" claude'";
+}
+bool aliasKeywordOk(const std::string& kw, bool standard) {
+  if (kw.empty()) return false;
+  for (char c : kw) if (!isWordChar((unsigned char)c)) return false;
+  return kw != "claude" || standard;
+}
+std::string aliasSeedLine() { return aliasLine("claude", "", true); }
+
 std::vector<Account> parseAccounts(const std::string& text, const std::string& home, bool win) {
-  // path.normalize(path.join(HOME, '.claude'))
-  const std::string defaultDir = normalizePath(home + (win ? "\\" : "/") + ".claude", win);
+  const std::string defaultDir = standardDirOf(home, win);   // a line with no CLAUDE_CONFIG_DIR names the standard folder
   std::vector<Account> byDir;
-  { Account a; a.id = "claude"; a.aliases = { "claude" }; a.dir = defaultDir; a.isDefault = true; byDir.push_back(a); }
   size_t at = 0;
   while (at <= text.size()) {
     size_t nl = text.find('\n', at); if (nl == std::string::npos) nl = text.size();
@@ -124,11 +146,10 @@ std::vector<Account> parseAccounts(const std::string& text, const std::string& h
     dir = normalizePath(dir, win);
     Account* acct = nullptr;
     for (auto& a : byDir) if (a.dir == dir) acct = &a;
-    if (!acct) { Account a; a.id = name; a.dir = dir; byDir.push_back(a); acct = &byDir.back(); }
+    if (!acct) { Account a; a.id = name; a.dir = dir; a.standard = dir == defaultDir; byDir.push_back(a); acct = &byDir.back(); }
     acct->aliases.push_back(name);
-    if (!acct->isDefault && name.size() < acct->id.size()) acct->id = name;     // the shortest alias is the display name
+    if (name.size() < acct->id.size()) acct->id = name;     // the shortest alias is the display name
   }
-  if (byDir.size() > 1) byDir.erase(std::remove_if(byDir.begin(), byDir.end(), [](const Account& a) { return a.isDefault; }), byDir.end());
   for (auto& a : byDir) { a.key = a.id; a.label = a.id; }
   return byDir;
 }
@@ -143,15 +164,15 @@ const Account* accountById(const std::vector<Account>& accounts, const std::stri
 
 json publicAccounts(const std::vector<Account>& accounts) {
   json out = json::array();
-  for (const auto& a : accounts) out.push_back({ { "id", a.id }, { "label", a.label }, { "abbr", a.abbr }, { "email", a.email }, { "key", a.key }, { "isDefault", a.isDefault } });
+  for (const auto& a : accounts) out.push_back({ { "id", a.id }, { "label", a.label }, { "abbr", a.abbr }, { "email", a.email }, { "key", a.key }, { "standard", a.standard } });
   return out;
 }
 json accountRows(const std::vector<Account>& accounts) {
   json out = json::array();
   for (const auto& a : accounts) {
     json kw = json::array();
-    for (const auto& k : a.aliases) if (k != "claude") kw.push_back(k);
-    out.push_back({ { "id", a.id }, { "keywords", kw }, { "dir", a.dir }, { "email", truthy(a.email) ? a.email : json() }, { "label", a.label }, { "isDefault", a.isDefault } });
+    for (const auto& k : a.aliases) kw.push_back(k);
+    out.push_back({ { "id", a.id }, { "keywords", kw }, { "dir", a.dir }, { "email", truthy(a.email) ? a.email : json() }, { "label", a.label }, { "standard", a.standard } });
   }
   return out;
 }
@@ -253,6 +274,7 @@ json defaultSettings(const std::string& home, const std::string& cwdOverride) {
     { "grid", { { "rows", 2 }, { "cols", 2 } } },
     { "oneWindow", true },
     { "stepEscape", true },
+    { "shiftTapZoom", false },
     { "driver", "auto" },
     { "asks", { { "deckThreshold", nullptr }, { "picker", "alongside" }, { "usePages", true }, { "background", true }, { "showTile", true }, { "showMarks", true }, { "closeOnDone", true } } },
     { "deskOpen", true },
@@ -445,8 +467,10 @@ json applySettings(const json& D, const json& settings, const json& s, const std
       { "usePages", b("usePages") }, { "background", b("background") }, { "showTile", b("showTile") }, { "showMarks", b("showMarks") }, { "closeOnDone", b("closeOnDone") } };
   }
   if (get(s, "stepEscape").is_boolean()) next["stepEscape"] = get(s, "stepEscape");
+  if (get(s, "shiftTapZoom").is_boolean()) next["shiftTapZoom"] = get(s, "shiftTapZoom");
   // Gemini (agy) tiles: agy.hpp settingsOf cleans every field (main.js `next.agy = Agy.settingsOf({ ...Agy.settingsOf(settings.agy), ...s.agy })`)
-  if (get(s, "agy").is_object()) { json a = agy::settingsOf(get(settings, "agy")); for (auto it = s["agy"].begin(); it != s["agy"].end(); ++it) a[it.key()] = it.value(); next["agy"] = agy::settingsOf(a); }
+  // (agy.hpp mergeSaved: a view of an earlier build sends its list without the row in agy's standard place - it is kept)
+  if (get(s, "agy").is_object()) next["agy"] = agy::mergeSaved(get(settings, "agy"), s["agy"]);
   // Settings > Providers: the variables kept out of Claude sessions (providers.hpp; none by default). main.js:
   // `if (s.claude && typeof s.claude === 'object' && s.claude.stripEnv !== undefined) next.claude = { stripEnv: cleanStrip(...) }`
   if (get(s, "claude").is_object() && s["claude"].contains("stripEnv")) next["claude"] = { { "stripEnv", providers::cleanStrip(s["claude"]["stripEnv"], json::array()) } };

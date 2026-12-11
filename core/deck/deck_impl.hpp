@@ -4,6 +4,7 @@
 #include "onedeck.hpp"
 #include "agy.hpp"
 #include "providers.hpp"
+#include "accountrules.hpp"
 #include "deck.hpp"
 #include "hash.hpp"
 #include "asks.hpp"
@@ -40,6 +41,11 @@
 #include <set>
 
 namespace deck { namespace core {
+struct Account;
+// deck.cpp: Claude Code's own records and transcripts, read with nothing of the deck's (so a Worker's job may)
+std::string findTranscriptIn(Files& files, const std::string& configDir, const std::string& sessionId);
+// `sig`: everything the answer was made of (each file's name and text, and whether its pid was alive), for "did it change"
+session::LiveMap readLiveOf(Files& files, ProcessList& procs, const std::vector<Account>& accounts, std::string* sig = nullptr);
 
 namespace js = deck::session::js;
 using deck::session::TileState;
@@ -55,8 +61,9 @@ constexpr double AUDITOR_TICK_MS = 2000;              // main.js AUDITOR_TICK_MS
 constexpr double SHELL_HOST_TICK_MS = 3000;
 constexpr double UPDATE_CHECK_MS = 30000;
 constexpr double USAGE_TICK_MS = 10000;
-constexpr double HELD_TICK_MS = 5000;
+constexpr double HELD_TICK_MS = 2000;      // lib/queue.js start(): how often the held prompts are looked at (5 s until 2026-12-07)
 constexpr double TRIGGER_INBOX_MS = 4000;
+constexpr double TRIGGER_PARTIAL_MS = 10000;   // an inbox file that is not all there yet is kept this long (lib/triggers.js PARTIAL_KEEP)
 constexpr double DESK_INBOX_MS = 1500;                 // lib/deskopen.js start(pollMs = 1500)
 constexpr double EXIT_WATCHDOG_MS = 8000;              // main.js armExitWatchdog
 constexpr size_t CLOUD_TASK_MAX = 24000;               // main.js CLOUD_TASK_MAX
@@ -98,6 +105,10 @@ struct Tile {
   // claude.exe (its pid writes sessions/<pid>.json); followRefused = the id last refused (another tile holds it)
   bool direct = false, claudeBound = false; double claudePid = 0; json claudeProcStart;
   std::optional<std::string> followRefused;
+  // The name a tile keeps through a branch Claude Code named by itself (keepBranchTitle): titleKept = the name,
+  // titleKeptFor = the session id it is kept for (the one the tile followed to, or the branch whose parent was looked
+  // up); branchLooked = the branch whose parent was looked up and has no name. Kept in tiles.json as `titleKept`.
+  std::string titleKept, titleKeptFor, branchLooked;
   std::unique_ptr<StartupWatch> startup;
   std::unique_ptr<TrustWatch> trust;
   json meta;                               // t.meta: what the last pass published
@@ -108,25 +119,36 @@ struct Tile {
   // or --remote-control, made one), the folder's files at this start (never claimed), its first Enter since this start,
   // what this process's statusLine wrote, its transcript's title and last message, and its permission prompt
   std::string agyConversation;
-  std::vector<std::string> agyDirs;        // the --add-dir folders of this start (an auditor's inbox)
-  std::string agyAccount;                  // its Gemini account (agy.hpp "Gemini accounts": another agy install); "" = the default one
+  std::vector<std::string> agyDirs;        // the --add-dir folders of this start (the pause files' folder; an auditor's inbox)
+  std::string agyAccount;                  // its Gemini account: the id of its row in settings.agy.accounts (agy.hpp "Gemini accounts")
+  // No account is a fallback (2026-12-08): a tile whose account is no longer in Settings is kept, not started, and
+  // says so (meta accountGone). What its account last was is remembered, so a row that only changed its keyword is found
+  // again by its folder, and a move away from a gone account still knows where the conversation lives.
+  bool accountGone = false;
+  std::string accountDir;                  // a Claude tile: the folder its account lives in (the launch that last worked)
+  std::string agyHome; bool agyHomeKnown = false;   // a Gemini tile: its account's home folder ("" = this user's own)
   bool agyHasSeen = false; std::set<std::string> agySeen;
   double agySubmitAt = 0, agyScanAt = 0; bool agyRc = false;
   std::optional<agy::Status> agyStatus;
   bool agyHasView = false; agy::View agyView;
+  agy::OwnTitle agyOwnTitle;               // the name its session gave itself (agy.hpp ownTitle), empty = none
+  // a Gemini tile's title: that name, else its first prompt's first line (main.js agyTitleOf)
+  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : agyHasView ? agyView.title : std::string(); }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
+  std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
 };
 
 struct SpawnSpec {
   std::string kind;
   std::optional<std::string> account, sessionId, cwd, moveFrom;
   bool force = false;                      // a move: `userswitch --force` (the target copy is backed up)
+  std::string moveDir;                     // a move away from an account that is not in Settings: the folder the tile last ran in
   bool hasBrowser = false; std::optional<bool> browser;
   bool hasDesk = false; std::optional<std::string> desk;
   std::string model, prompt;               // this start only
   std::optional<std::string> cloudId, task; // kind 'cloud': the session it holds, or the task `claude --cloud` makes one from
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
-  std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account ("" = the default install); unset = what the tile had
+  std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
 };
 
 // A window of the deck (main.js `wins`): a real one, or a remote desk's virtual entry.
@@ -207,6 +229,9 @@ struct Deck::Impl {
   std::unique_ptr<HeldPrompts> held;
   std::map<std::string, TriggerRow> triggers;
   QuietRestart quiet;
+  // restart-blockers.json (blockersFileTick): what was last written, and when
+  std::string blockersKey; double blockersAt = 0; bool blockersOut = false;   // (Out: a write is with the worker - never a second one)
+  void blockersFileTick();
   RestoreRefresh restoreRefresh; int restoreRefreshTimer = 0;   // redraw every restored session's pane once (restorerefresh.hpp)
   Pauses pauses; double deckStartedAt = 0; bool pauseUnsaved = false;                      // Pause / Resume / Pause until restart (pause.hpp)
   Auditors auditors; Deliveries deliveries;                      // auditor sessions and their children (auditors.hpp)
@@ -232,7 +257,7 @@ struct Deck::Impl {
   struct AgyPoll { bool made = false, running = false, inFlight = false; int timer = 0; uint64_t gen = 0;
     std::string exe, cwd; EnvList env; json last; double at = 0; std::string error; } agyPoll;
   std::shared_ptr<bool> agyAlive = std::make_shared<bool>(true);
-  std::shared_ptr<bool> tailAlive = std::make_shared<bool>(true);   // a transcript read answering after shutdown is dropped
+  std::shared_ptr<bool> tailAlive = std::make_shared<bool>(true);   // a worker's answer (a transcript read, a listing) after shutdown is dropped
   uint64_t tailJobs = 0;                                            // the last read handed to the worker
   bool agyOn() const;                       // installed here, switched on, and this deck may start sessions
   json providersView() const { return providers::view({ { "claude", true }, { "gemini", agyOn() } }); }   // main.js providersView: the registry as the views get it
@@ -242,6 +267,7 @@ struct Deck::Impl {
   agy::Dirs agyDirsOf(const Tile& t);
   std::string agyTurn(Tile& t, bool fresh);   // a Gemini tile's turn for special prompts and auditors (agy.hpp turnOf)
   bool agyAtPrompt(Tile& t);                  // idle, and its prompt on the screen
+  agy::Quiet agyQuiet(Tile& t, double at);    // for the restart check and Pause: its turn and its open background tasks (agy.hpp quiet)
   void moveAgyTile(Tile& tile, const std::string& targetId, std::function<void()> ok, std::function<void(const std::string&)> err);
   void agyClaimTick();
   void agyTileTick();
@@ -284,6 +310,16 @@ struct Deck::Impl {
   void logEvent(const std::string& tag, const std::string& text) { if (!sm.log) return; const double t = now(); sm.log->line(pauseLocalStamp(t, sm.clock->localOffsetMs(t)) + " [" + tag + "] " + text); }
   static std::string id8(const std::string& id) { return id.substr(0, 8); }
   Tile* tileById(const std::string& id) { for (auto& t : tiles) if (t->s.id == id) return t.get(); return nullptr; }
+  // the tile an ask page's session id names (main.js askTileFor; 2026-12-09): a Claude tile by its session id, a
+  // Gemini tile by its agy conversation id (its ask.py gives the page that id). Compared in lower case.
+  Tile* askTileFor(const std::string& sid) {
+    const std::string w = lowerAscii(sid); if (w.empty()) return nullptr;
+    for (auto& t : tiles) {
+      if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && lowerAscii(*t->s.sessionId) == w) return t.get();
+      if (t->s.kind == "agy" && !t->agyConversation.empty() && lowerAscii(t->agyConversation) == w) return t.get();
+    }
+    return nullptr;
+  }
   Tile* tileByGen(uint64_t gen) { for (auto& t : tiles) if (t->pty && t->gen == gen) return t.get(); return nullptr; }
   Client* clientById(ClientId id) { for (auto& c : clients) if (c->id == id) return c.get(); return nullptr; }
   layout::Grid grid() const;
@@ -316,6 +352,23 @@ struct Deck::Impl {
   void loadSettings();
   void loadAccounts();
   void refreshAccounts();
+  void explicitAccounts();                    // the first start with no built-in account: every provider's accounts become rows
+  json agyAccountFor(const std::string& want) const;   // a Gemini tile's row: the one named, the only one when none is; null = not in Settings
+  json goneView(const Tile& t) const;         // meta accountGone: { id, where } | null
+  // What each account sees is rules, not rank (deck_rules.cpp; accountrules.hpp): settings.accountRules / accountLabels
+  json accountRules() const;
+  accountrules::Acct ruleAcct(const std::string& provider, const std::string& id) const;
+  json ruleAccounts() const;                  // [{ provider, id }] of every account
+  EnvList ruleEnv(const std::string& provider, const std::string& id, const EnvList& env) const;   // env less what is hidden from that account
+  json ruleHidden(const std::string& provider, const std::string& id, const EnvList& env) const;   // ...the names it loses
+  bool ruleFolderHidden(const std::string& provider, const std::string& id, const std::string& folder) const;
+  int featureRuleOf(const Tile& t, const char* feature) const;        // the rule's place, or -1
+  std::string featureRefusal(const Tile& t, const char* feature) const;   // "" or why not, naming the rule
+  json hiddenFeatures(const Tile& t) const;   // meta hiddenFeatures: the features hidden from the tile's account
+  std::vector<Account> accountsFor(const char* feature) const;        // the Claude accounts a feature is not hidden from
+  json accountsWhy() const;                   // Settings' "why" view, one per account
+  void rulesFirstStart();                     // an earlier deck's two lists become the table's first rows
+  void rulesSaved(const json& sent);          // a Settings save: the table, the labels, and the two lists written back
   const Account* acctById(const std::optional<std::string>& id) const { return id ? accountById(accounts, *id) : nullptr; }
 
   // transcripts + live status
@@ -325,7 +378,42 @@ struct Deck::Impl {
   void readTailNow(Tile& t);                           // its facts are needed this instant: read in place, the worker's answer dropped
   // the worker has its FIRST read: the file has a history and `tail` knows none of it yet (nothing is judged by it)
   static bool tailUnread(const Tile& t) { return t.tail && t.tailBusy && t.tailOffset == 0; }
+  // The sessions' status files (every account's sessions/*.json, and is each pid alive). Until 2026-12-08 they were
+  // read HERE at every collectMeta, about 90 file calls a time. With the disk busy each call took tens of ms, pushMeta
+  // came from many timers, and the office deck's window froze for 172 s (the stall logger: readLiveOf < collectMeta).
+  // Now: the first read of a run is in place; after it the shell's quick worker reads them every kLiveEveryMs and this
+  // returns what it last brought, at once. A change brings a pushMeta. A shell without a quick worker (the tests'
+  // default, the Mac shell today): in place every time, as before.
   session::LiveMap readLive() const;
+  static constexpr double kLiveEveryMs = 250;
+  mutable session::LiveMap liveKept; mutable std::string liveSig;
+  mutable bool liveHave = false, liveBusy = false, liveQuick = false;
+  mutable double liveAt = 0, liveSlowSaidAt = 0;
+  void refreshLive();                       // ask the quick worker for a read (nothing while one is out)
+  void liveTick();                          // from tick(): keeps what readLive returns fresh whoever asks, or nobody
+  // Each transcript's size (and, for a tile with none yet, where its transcript is) was looked at here at every
+  // collectMeta, under a budget, in release 24; since 2026-12-08 the quick worker looks (tailLook, every 250 ms at
+  // most, one look at a time) and what a turn added is read there too (readTailBeside). The phone page's fingerprint
+  // (extras) likewise: what the last look brought, a new look every 5 s.
+  double tailNextAt = 0;
+  bool tailLookOut = false;
+  void tailLook();
+  void pollTailAt(Tile& t, double at, const FileStat& st, bool beside);
+  bool readTailBeside(Tile& t, uint64_t size);
+  json extrasKept; double extrasAt = 0;
+  // The deck's other periodic looks at small files and folders (2026-12-08, release 24 on a disk Windows Update kept
+  // busy: 18 stalls of 1 to 23.6 s, every one in such a look): the ask pages' folder every 4 s, deck.json every 30 s,
+  // the links inbox every 1.5 s, the trigger inbox every 4 s, the phone page's files. lookBeside runs `look` on the
+  // shell's quick worker (it touches nothing of the deck's) and `then` here afterwards: then(false) when the worker
+  // gave the job up. False = no quick worker (or the deck is going down): nothing ran, the caller works in place.
+  bool lookBeside(std::function<void()> look, std::function<void(bool ran)> then);
+  void slowLookSaid(const char* what, double asked);     // a look that took a second or more is logged, once a minute each
+  std::map<std::string, double> slowLookAt;
+  bool askLookOut = false, askBeatOut = false, linksLookOut = false, triggerLookOut = false, extrasOut = false;
+  void askScanTick();
+  void askBeatTick();
+  void linksInboxTick();
+  void triggerInboxTick();
   bool isResumable(Tile& t, double at);
 
   // meta
@@ -368,6 +456,8 @@ struct Deck::Impl {
   bool setPinned(const std::string& id, bool pinned);
   void reorderPinned(const json& ids);
   void renameTile(const std::string& id, const json& title);
+  bool keepBranchTitle(Tile& t);                       // true = it learned a name to keep (save the state)
+  std::string titleOfSession(const std::string& sessionId, int depth) const;
   void setTileGroup(const std::string& id, const json& group);
   json setGroups(const json& names);
   void resetTile(const std::string& id) { toAll({ { "t", "reset" }, { "id", id } }); }
@@ -453,6 +543,14 @@ struct Deck::Impl {
   // sessions elsewhere / past, adopt, moves
   json externalSessions();
   json pastSessions(size_t limit = 80);
+  // the same two, answered later: their file side runs on the shell's Worker when there is one (with none: at once)
+  void externalSessionsLater(std::function<void(const json&)> done);
+  void pastSessionsLater(std::function<void(const json&)> done);
+  json externalFinish(std::vector<json> rows);          // + the cloud sessions no tile holds, newest first (this thread's part)
+  std::set<std::string> hostedSessionIds() const;
+  // one listing out at a time: whoever asks while it is out is answered by it
+  struct Listing { bool out = false; std::vector<std::function<void(const json&)>> waiting; };
+  Listing pastListing, externalListing;
   void adoptSession(const json& s, std::function<void(const json&)> ok, std::function<void(const std::string&)> err);
   void moveTile(const std::string& id, const std::string& target, const json& opts, std::function<void()> ok, std::function<void(const std::string&)> err);
   // a move userswitch refused: the tile starts the source session again, on the source account (main.js recoverRefusedMove)
@@ -469,11 +567,24 @@ struct Deck::Impl {
   void redrawTiles(const std::vector<std::string>& ids);
   // Pause / Resume / Pause until restart (main.js pauseTile / resumeTile / pauseAll / resumeAll / pauseTick)
   std::string pauseFileOf(const std::string& sid) const { return joinPath(joinPath(stateDir, "pause"), sid + ".md"); }
-  bool pausable(const Tile& t) const { return t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty() && t.pty && !t.s.asleep && !t.s.exited; }
+  // a running Claude session, or a running Gemini (agy) tile (2026-12-08: Pause covers Gemini tiles)
+  bool pausable(const Tile& t) const { return t.pty && !t.s.asleep && !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || t.s.kind == "agy"); }
+  // what a pause is kept under: the session id; a Gemini tile's conversation ("" until it has one), its file named for
+  // the conversation, else for the tile
+  std::string pauseSidOf(const Tile& t) const { return t.s.kind == "agy" ? t.agyConversation : (t.s.sessionId ? *t.s.sessionId : std::string()); }
+  // A Gemini tile's pause file is NOT inside the deck's own folder (2026-12-09; main.js agyPauseDir): a Gemini setup that
+  // denies agy every write under the deck's state (permissions.deny, which --add-dir does not lift) could never write
+  // it. Beside the deck's folder instead: <the folder that holds the deck's>/flight-deck-pause/<the deck's folder name>/
+  std::string agyPauseDir() const { return agyPauseDirFor(stateDir); }   // pause.hpp
+  std::string pauseFileFor(const Tile& t) const {
+    if (t.s.kind == "agy") return joinPath(agyPauseDir(), (t.agyConversation.empty() ? "gemini-" + t.s.id : pauseSidOf(t)) + ".md");
+    return pauseFileOf(pauseSidOf(t));
+  }
+  std::string pauseDir() const { return joinPath(stateDir, "pause"); }
   void typePrompt(const std::string& id, const std::string& text, bool esc);
   // kind: why ("deck" | "pc" | "account" | "wifi", pause.hpp pauseKinds); resumeTile: "" = the pause's own; resumeAll
   // all: every running Claude session, paused or not (2026-12-01; main.js resumeAll opts.all)
-  bool resumable(const Tile& t) const { return t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty() && !t.s.exited; }
+  bool resumable(const Tile& t) const { return !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || (t.s.kind == "agy" && t.pty)); }
   bool pauseTile(const std::string& id, bool untilRestart, std::string& why, const std::string& kind = "deck");
   bool resumeTile(const std::string& id, std::string& why, const std::string& kind = std::string());
   int pauseAll(bool untilRestart, const std::string& kind = "deck");

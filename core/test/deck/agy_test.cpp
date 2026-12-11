@@ -23,7 +23,18 @@ void load(fake::MemFiles& m, const json& store) {
   }
   if (store.contains("dirs")) for (const json& d : store["dirs"]) m.dirs.insert(fake::norm(d.get<std::string>()));
 }
-json viewJson(const agy::View& v) { return { { "size", v.size }, { "title", v.title }, { "lastText", v.lastText } }; }
+json viewJson(const agy::View& v) {
+  json tasks = json::array(); for (const agy::Task& t : v.tasks) tasks.push_back({ { "id", t.id }, { "at", t.at } });
+  return { { "size", v.size }, { "title", v.title }, { "lastText", v.lastText }, { "textAt", v.textAt }, { "last", v.last }, { "lastAt", v.lastAt },
+    { "prompt", v.hasPrompt ? json{ { "kind", v.promptKind }, { "at", v.promptAt } } : json() }, { "tasks", tasks } };
+}
+agy::View viewOf(const json& p) {
+  agy::View v; v.size = p["size"].get<double>(); v.title = p["title"].get<std::string>(); v.lastText = p["lastText"].get<std::string>();
+  v.textAt = p.value("textAt", 0.0); v.last = p.value("last", std::string()); v.lastAt = p.value("lastAt", 0.0);
+  if (p.contains("prompt") && p["prompt"].is_object()) { v.hasPrompt = true; v.promptKind = p["prompt"]["kind"].get<std::string>(); v.promptAt = p["prompt"]["at"].get<double>(); }
+  if (p.contains("tasks")) for (const json& t : p["tasks"]) v.tasks.push_back({ t["id"].get<std::string>(), t["at"].get<double>() });
+  return v;
+}
 json optS(const std::optional<std::string>& o) { return o ? json(*o) : json(); }
 json statusJson(const std::optional<agy::Status>& st) {
   if (!st) return json();
@@ -112,9 +123,19 @@ void testAgy(const std::string& fixtures) {
   for (const json& c : f["transcriptView"]) {
     fake::MemFiles m; load(m, c["store"]);
     agy::View prev; const bool hasPrev = !c["prev"].is_null();
-    if (hasPrev) { prev.size = c["prev"]["size"].get<double>(); prev.title = s(c["prev"]["title"]); prev.lastText = s(c["prev"]["lastText"]); }
+    if (hasPrev) prev = viewOf(c["prev"]);
     const json got = viewJson(agy::transcriptView(s(c["file"]), hasPrev ? &prev : nullptr, m));
     check("agy transcriptView #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 300));
+  }
+  check("agy titlePath", agy::titlePath(s(f["titlePath"]["conv"]), s(f["titlePath"]["id"])) == s(f["titlePath"]["out"]), agy::titlePath(s(f["titlePath"]["conv"]), s(f["titlePath"]["id"])));
+  i = 0;
+  for (const json& c : f["ownTitle"]) {
+    fake::MemFiles m; load(m, c["store"]);
+    agy::OwnTitle prev; const bool hasPrev = !c["prev"].is_null();
+    if (hasPrev) { prev.mtimeMs = c["prev"]["mtimeMs"].get<double>(); prev.size = c["prev"]["size"].get<double>(); prev.title = c["prev"]["title"].get<std::string>(); }
+    const agy::OwnTitle o = agy::ownTitle(s(c["file"]), hasPrev ? &prev : nullptr, m);
+    const json got = { { "mtimeMs", o.mtimeMs }, { "size", o.size }, { "title", o.title } };
+    check("agy ownTitle #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 300));
   }
   i = 0;
   for (const json& c : f["promptText"]) { const std::string got = agy::promptText(c["in"]); check("agy promptText #" + std::to_string(i++) + " " + cut(c["in"]), got == s(c["out"]), got); }
@@ -164,6 +185,17 @@ void testAgy(const std::string& fixtures) {
   i = 0;
   for (const json& c : f["promptVisible"]) check("agy promptVisible #" + std::to_string(i++) + " " + cut(c["recent"]), agy::promptVisible(s(c["recent"])) == c["out"].get<bool>());
   i = 0;
+  for (const json& c : f["taskName"]) check("agy taskName " + c["id"].dump(), agy::taskName(s(c["id"])) == s(c["out"]), agy::taskName(s(c["id"])));
+  i = 0;
+  for (const json& c : f["quiet"]) {
+    agy::View v; const bool has = c["view"].is_object(); if (has) v = viewOf(c["view"]);
+    const agy::Quiet q = agy::quiet(s(c["turn"]), has ? &v : nullptr, c["startedAt"].get<double>(), c["now"].get<double>(), c["screenBusy"].get<bool>());
+    const json got = { { "status", q.status }, { "tasks", q.tasks } };
+    check("agy quiet #" + std::to_string(i++), got == c["out"], got.dump() + " want " + c["out"].dump());
+  }
+  i = 0;
+  for (const json& c : f["busyVisible"]) check("agy busyVisible #" + std::to_string(i++), agy::busyVisible(s(c["recent"])) == c["out"].get<bool>(), cut(c["recent"]));
+  i = 0;
   for (const json& c : f["turnOf"]) {
     agy::Status st; if (c["live"].is_object() && c["live"]["state"].is_string()) st.state = c["live"]["state"].get<std::string>();
     const std::string got = agy::turnOf(c["running"].get<bool>(), c["waiting"].get<bool>(), c["live"].is_object() ? &st : nullptr);
@@ -205,8 +237,21 @@ void testAgy(const std::string& fixtures) {
     check("agy accountsView #" + std::to_string(i), agy::accountsView(st) == c["view"], agy::accountsView(st).dump());
     for (const json& o : c["of"]) { const std::string id = o["id"].is_string() ? o["id"].get<std::string>() : std::string(); const json a = agy::accountOf(st, id);
       check("agy accountOf #" + std::to_string(i) + " " + o["id"].dump(), a == o["out"], a.dump()); }
+    check("agy standardOf #" + std::to_string(i), agy::standardOf(st) == c["standard"], agy::standardOf(st).dump());
+    check("agy onlyAccount #" + std::to_string(i), agy::onlyAccount(st) == c["only"], agy::onlyAccount(st).dump());
     i++;
   }
+  for (const json& c : f["idFrom"]) { const std::string in = c["in"].is_string() ? c["in"].get<std::string>() : c["in"].is_null() ? std::string() : c["in"].dump();
+    check("agy idFrom " + c["in"].dump(), agy::idFrom(in) == s(c["out"]), agy::idFrom(in)); }
+  i = 0;
+  for (const json& c : f["listAll"]) {
+    const json got = agy::listAll(c["in"]);
+    check("agy listAll #" + std::to_string(i), got == c["out"], got.dump());
+    const json again = agy::listAll(got["agy"]);
+    check("agy listAll #" + std::to_string(i++) + " again: nothing added", again == c["again"] && again["added"].is_null(), again.dump());
+  }
+  i = 0;
+  for (const json& c : f["mergeSaved"]) { const json got = agy::mergeSaved(c["cur"], c["inc"]); check("agy mergeSaved #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
   for (const json& c : f["accountDirs"]) {
     fake::Env e; e.env.clear(); for (auto it = c["env"].begin(); it != c["env"].end(); ++it) e.env.emplace_back(it.key(), it.value().get<std::string>());

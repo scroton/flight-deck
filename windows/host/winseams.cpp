@@ -6,6 +6,7 @@
 #define NOMINMAX
 #endif
 #include "winseams.hpp"
+#include "../../core/input/keys.hpp"   // unicodeAsKeyEvents (PtySpawn::unicodeKeys)
 #include "stall.hpp"          // what the main thread is doing, for the stall logger
 
 #include <windows.h>
@@ -134,11 +135,12 @@ bool WinProcessList::commit(double& used, double& limit) { stall::Scope doing("m
 namespace {
 class WinPty : public core::Pty {
  public:
-  WinPty(std::unique_ptr<ConPty> p, uint64_t token, WinPtyHost::Trace trace) : p_(std::move(p)), token_(token), trace_(std::move(trace)) {}
+  WinPty(std::unique_ptr<ConPty> p, uint64_t token, WinPtyHost::Trace trace, bool unicodeKeys) : p_(std::move(p)), token_(token), trace_(std::move(trace)), unicodeKeys_(unicodeKeys) {}
   uint32_t pid() const override { return p_->pid(); }
   int cols() const override { return p_->cols(); }
   int rows() const override { return p_->rows(); }
-  bool write(const std::string& bytes) override { if (trace_) trace_(token_, "write", bytes); return p_->write(bytes); }
+  // (PtySpawn::unicodeKeys: a character outside ASCII as a key event of its own, core/input/keys.hpp; the trace keeps what was asked)
+  bool write(const std::string& bytes) override { if (trace_) trace_(token_, "write", bytes); return p_->write(unicodeKeys_ ? deck::input::unicodeAsKeyEvents(bytes) : bytes); }
   bool resize(int cols, int rows) override { if (trace_) trace_(token_, "resize", std::to_string(cols) + " x " + std::to_string(rows)); return p_->resize(cols, rows); }
   void kill() override { if (trace_) trace_(token_, "kill", p_->exited() ? "already exited" : ""); p_->kill(); }
   bool exited() const override { return p_->exited(); }
@@ -147,6 +149,7 @@ class WinPty : public core::Pty {
   std::unique_ptr<ConPty> p_;
   uint64_t token_;
   WinPtyHost::Trace trace_;
+  bool unicodeKeys_ = false;
 };
 }  // namespace
 
@@ -163,7 +166,7 @@ std::unique_ptr<core::Pty> WinPtyHost::spawn(const core::PtySpawn& spec, uint64_
     [post, token](uint32_t code) { post(token, true, code, nullptr, 0); }, error);
   if (trace_) trace_(token, p ? "spawn" : "spawn failed", spec.file + (p ? " pid " + std::to_string(p->pid()) : std::string(error ? ": " + *error : std::string())));
   if (!p) return nullptr;
-  return std::unique_ptr<core::Pty>(new WinPty(std::move(p), token, trace_));
+  return std::unique_ptr<core::Pty>(new WinPty(std::move(p), token, trace_, spec.unicodeKeys));
 }
 
 }}  // namespace deck::host

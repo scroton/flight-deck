@@ -93,6 +93,9 @@ for (const why of ['user', 'session', 'gone', 'other']) for (const other of [B, 
     { tile: C.id, key: 'k-c', op: 'connect', to: 'Build bot work', why: 'w' }, { tile: C.id, key: 'k-c', op: 'connect', to: 'Deck checks' }, { tile: C.id, key: 'k-c', op: 'connect', to: 'Deck checks', why: ' \n ' },
     { tile: C.id, key: 'k-c', op: 'connect', why: 'w' }, { tile: B.id, key: 'k-b', op: 'connect', to: 'Deck checks', why: 'w' }, { tile: C.id, key: 'k-c', op: 'connect', to: G.title, why: 'w' },
     { tile: C.id, key: 'k-c', op: 'connect', to: 'Deck checks', why: 'line\nbreak' },
+    // a Gemini (agy) tile links like a Claude tile (2026-12-08): it opens one to a Claude tile, lists, is refused without its key
+    { tile: G.id, key: 'k-g', op: 'connect', to: 'Deck checks', why: 'post it in #production-logs' }, { tile: G.id, key: 'k-g', op: 'list' },
+    { tile: G.id, key: 'k-a', op: 'list' },
     { tile: A.id, key: 'k-a', op: 'rm' }, { tile: A.id, key: 'k-a' }, { tile: A.id, key: 'k-a', op: null },
   ];
   for (const r of reqs) out.requests.push({ req: r, may: true, out: L.checkRequest(r, { tiles, links, now: NOW }) });

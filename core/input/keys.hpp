@@ -109,6 +109,37 @@ inline std::string pasteBytes(const std::string& utf8, bool bracketed) {
   return "\x1b[200~" + clean + "\x1b[201~";
 }
 
+// ---- characters outside ASCII, for a Windows console program that reads key-DOWN events only (2026-12-08)
+// Text written into a pseudoconsole is turned into key events by Windows' console layer. A character it cannot make
+// with the keyboard layout or the console's input code page (the deck's link marks U+27E6 U+21C4 U+27E7, any CJK, most
+// symbols) is handed over as an Alt+numpad CHORD: Alt down, the digits of '?' in the code page, and the character
+// itself only on the final Alt key-UP. Node's and .NET's readers take it from there; a reader that looks at key-downs
+// alone (agy, a Go program) loses it - measured: "QQ<U+27E6><U+21C4> ab12cd<U+27E7> ZZ" arrived in agy's prompt box as
+// "QQ ab12cd ZZ", typed or pasted. The console layer also takes key events ready-made, in win32-input-mode:
+//   ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _      (virtual key, scan code, the character, key down, control state, repeat)
+// so each such character is written as its own key-down and key-up with Vk 0, and arrives as exactly that. ASCII, a
+// character outside the BMP and anything that is not whole UTF-8 go through as they are.
+inline std::string unicodeAsKeyEvents(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size();) {
+    const unsigned char c = (unsigned char)s[i];
+    if (c < 0x80) { out += s[i++]; continue; }
+    const size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 0;
+    bool ok = (n == 2 || n == 3) && i + n <= s.size();
+    uint32_t cp = n == 3 ? (c & 0x0Fu) : (c & 0x1Fu);
+    for (size_t k = 1; ok && k < n; k++) {
+      const unsigned char d = (unsigned char)s[i + k];
+      if ((d & 0xC0) != 0x80) ok = false; else cp = (cp << 6) | (d & 0x3Fu);
+    }
+    if (!ok || cp < 0x80 || (cp >= 0xD800 && cp <= 0xDFFF)) { out += s[i++]; continue; }
+    const std::string u = std::to_string(cp);
+    out += "\x1b[0;0;" + u + ";1;0;1_\x1b[0;0;" + u + ";0;0;1_";
+    i += n;
+  }
+  return out;
+}
+
 // ---- files dropped on a terminal (20-terminals.js quotePath; Alex's, from the Mac branch). A native terminal types
 // the quoted path of a file dropped on it; the deck does the same, typed as a paste (pasteBytes). Quoting as the JS:
 // on Windows double quotes, only when the path holds white space or one of & ( ) [ ] { } ^ = ; ! ' + , ` ~ (a " is

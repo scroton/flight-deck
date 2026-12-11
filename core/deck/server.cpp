@@ -139,23 +139,33 @@ size_t Server::sockets() const { size_t n = 0; for (const auto& kv : conns_) if 
 // The key in a viewer path: derived from the token, so it needs no storage and a new token retires it
 std::string Server::pageKey() const { return hexOf(hmacSha256(token_, "deck pages")).substr(0, 16); }
 
-json Server::extras() {
-  // assetsFingerprint: four stats; currentBuild: the BUILD string compiled into the page's own source
-  std::string assets;
-  for (const char* f : { "index.html", "app.js", "style.css", "sw.js" }) {
-    const FileStat st = files_.stat(join({ "renderer", "phone", f }));
-    if (st.exists && !st.isDir) assets += std::string(f) + ":" + json(st.mtimeMs).dump() + ":" + std::to_string(st.size) + ";";
-    else assets += std::string(f) + ":none;";
-  }
-  json build;
-  std::string src;
-  if (files_.readRange(join({ "renderer", "phone", "app.js" }), 0, 16000, src)) {
-    src = js::sliceUnits(src, 4000);
-    const std::string mark = "const BUILD = '";
-    const size_t a = src.find(mark);
-    if (a != std::string::npos) { const size_t b = src.find('\'', a + mark.size()); if (b != std::string::npos && b > a + mark.size()) build = src.substr(a + mark.size(), b - a - mark.size()); }
-  }
-  return { { "assets", assets }, { "build", build }, { "pageKey", pageKey() } };
+json Server::extras() { return extrasWith(extrasLook()()); }
+json Server::extrasWith(const json& looked) {
+  return { { "assets", js::get(looked, "assets") }, { "build", js::get(looked, "build") }, { "pageKey", pageKey() } };
+}
+// The file half: it holds the four paths and the Files, and touches nothing of the server's (any thread).
+std::function<json()> Server::extrasLook() {
+  Files* const files = &files_;
+  std::vector<std::pair<std::string, std::string>> paths;
+  for (const char* f : { "index.html", "app.js", "style.css", "sw.js" }) paths.push_back({ f, join({ "renderer", "phone", f }) });
+  return [files, paths]() -> json {
+    // assetsFingerprint: four stats; currentBuild: the BUILD string compiled into the page's own source
+    std::string assets;
+    for (const auto& p : paths) {
+      const FileStat st = files->stat(p.second);
+      if (st.exists && !st.isDir) assets += p.first + ":" + json(st.mtimeMs).dump() + ":" + std::to_string(st.size) + ";";
+      else assets += p.first + ":none;";
+    }
+    json build;
+    std::string src;
+    if (files->readRange(paths[1].second, 0, 16000, src)) {
+      src = js::sliceUnits(src, 4000);
+      const std::string mark = "const BUILD = '";
+      const size_t a = src.find(mark);
+      if (a != std::string::npos) { const size_t b = src.find('\'', a + mark.size()); if (b != std::string::npos && b > a + mark.size()) build = src.substr(a + mark.size(), b - a - mark.size()); }
+    }
+    return { { "assets", assets }, { "build", build } };
+  };
 }
 
 std::string Server::serveUrl(int port) {

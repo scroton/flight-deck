@@ -11,8 +11,15 @@ const P = require(path.join(__dirname, '..', '..', '..', 'lib', 'pause.js'));
 
 const T0 = Date.parse('2026-12-01T14:00:00.000Z');
 const S = 1000;
-const out = { kinds: P.KINDS, prompts: {}, clean: [], runs: [] };
+const out = { kinds: P.KINDS, prompts: {}, gemini: {}, clean: [], runs: [] };
 for (const k of P.KINDS) out.prompts[k] = { pause: P.PAUSE_PROMPTS[k], resume: P.RESUME_PROMPTS[k] };
+// a Gemini tile's wording of each (2026-12-08; forGemini)
+for (const k of P.KINDS) out.gemini[k] = { pause: P.forGemini(P.PAUSE_PROMPTS[k]), resume: P.forGemini(P.RESUME_PROMPTS[k]) };
+// ...and Gemini's OWN texts (2026-12-09; renderer/js/34-geminiprompts.js through geminiPause / geminiResume), with the
+// two menus' texts: what core/deck/gemini_prompts.hpp must hold byte for byte (not in the public edition: empty there)
+const GP = require(path.join(__dirname, '..', '..', '..', 'renderer', 'js', '34-geminiprompts.js'));
+out.geminiOwn = { has: GP.has(), pause: {}, resume: {}, prep: GP.PREP, end: GP.END };
+for (const k of P.KINDS) { out.geminiOwn.pause[k] = P.geminiPause(k); out.geminiOwn.resume[k] = P.geminiResume(k); }
 for (const k of ['deck', 'pc', 'account', 'wifi', '', 'PC', 'nonsense']) out.clean.push({ k, out: P.cleanKind(k) });
 
 // a view as main.js builds it (lib/pause.js step)
@@ -76,6 +83,16 @@ run('load', ['a', 'b', 'c', 'd'], [
   { op: 'load', id: 'c', saved: { state: 'pausing', at: T0, untilRestart: true, want: false, kind: 'pc' }, resumeAll: false },
   { op: 'load', id: 'd', saved: { state: 'paused', at: T0, untilRestart: false, want: false, by: 'prompt', sid: 's-d', kind: 'nope' }, resumeAll: true },
   { op: 'step', now: T0 + 60 * S, views: ['a', 'b', 'c', 'd'].map(id => V(id, { statusAt: T0 + 59 * S, lastAssistantAt: T0 - 2 * S })), settled: true },
+]);
+// a Gemini tile (2026-12-08): its PAUSED line counts only once it is quiet - `hold` while its turn runs or a background
+// task it started is still open; a Resume asked meanwhile goes when it is ready, as for any tile
+run('hold (a Gemini tile mid-turn or with a background task)', ['g', 'h'], [
+  { op: 'pause', id: 'g', now: T0, untilRestart: true, file: '/s/pause/s-g.md', sid: 's-g', textBefore: 'All done.' },
+  { op: 'pause', id: 'h', now: T0, file: '/s/pause/s-h.md', sid: 's-h', textBefore: 'All done.' },
+  { op: 'step', now: T0 + 10 * S, views: ['g', 'h'].map(id => V(id, { hold: true, status: 'busy', ready: false, statusAt: T0 + 9 * S, lastText: `PAUSED ${id} - f`, lastAssistantAt: T0 + 8 * S, prompt: { kind: 'pause', at: T0 + S } })) },
+  { op: 'step', now: T0 + 20 * S, views: [V('g', { hold: true, statusAt: T0 + 19 * S, lastText: 'PAUSED g - f', lastAssistantAt: T0 + 8 * S, prompt: { kind: 'pause', at: T0 + S } }),
+    V('h', { hold: false, statusAt: T0 + 19 * S, lastText: 'PAUSED h - f', lastAssistantAt: T0 + 8 * S, prompt: { kind: 'pause', at: T0 + S } })] },
+  { op: 'step', now: T0 + 30 * S, views: ['g', 'h'].map(id => V(id, { statusAt: T0 + 29 * S, lastText: `PAUSED ${id} - f`, lastAssistantAt: T0 + 8 * S, prompt: { kind: 'pause', at: T0 + S } })) },
 ]);
 
 const file = path.join(__dirname, '..', 'fixtures', 'deck', 'pause.json');

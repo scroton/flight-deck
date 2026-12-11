@@ -1,0 +1,97 @@
+# mac/tools/ci-runs/m04-keys.sh - package M04: the walk (F11 / F12 as a preview), zoom and its refusal note, the selected empty
+# slot, the Shift tap, the drop's zone label, the collapsed rail, the window title's suffix, the name's flash, the keyboard's
+# owner (chrome / terminal). Sourced by ../ci-run.sh: uses its `run`, $OUT, $PASS, $FAILN, $SUMMARY. UNRUN: written on Windows.
+# Window content is 1400x900, the sidebar 340 wide: on the default 2x2 grid the centre of cell 4 (bottom right) is about (1135, 675).
+# Steps added to the driver for this file: shift down|up, focus chrome|terminal, dropover|dropat|dropend, dump walk
+# (mac/Tests/TESTDRIVER.md). Two tiles are made with `zone new-shell` twice; `tap alt+1` then puts the selected one in cell 1.
+
+# ---- extra checks on a finished run's log (each is its own ok / FAIL line; `run` only takes one check)
+m04_log() { printf '%s/%s.png.log.txt' "$OUT" "$1"; }
+m04_report() { # <ok 0|1> <line>
+  if [ "$1" -eq 0 ]; then PASS=$((PASS + 1)); line="ok   $2"; else FAILN=$((FAILN + 1)); line="FAIL $2"; fi
+  echo "$line"
+  SUMMARY="$SUMMARY$line
+"
+}
+m04_count() { # <run> <extended regexp> -> how many log lines match
+  if [ -f "$(m04_log "$1")" ]; then grep -c -E -- "$2" "$(m04_log "$1")" || true; else echo 0; fi
+}
+m04_expect() { # <run> <what> <regexp> <wanted count>
+  n="$(m04_count "$1" "$3")"
+  if [ "$n" -eq "$4" ]; then m04_report 0 "$1: $2"; else m04_report 1 "$1: $2 ($n lines match /$3/, wanted $4)"; fi
+}
+m04_walk_line() { # <run> <n | $> -> the n-th `walk=` line of the dump
+  [ -f "$(m04_log "$1")" ] && grep '^walk=' "$(m04_log "$1")" | sed -n "${2}p"
+}
+m04_walk_field() { # <run> <n | $> <field> -> its value
+  m04_walk_line "$1" "$2" | sed -n "s/.*$3=\([^ ]*\).*/\1/p"
+}
+m04_field_is() { # <run> <n | $> <field> <wanted> <what>
+  v="$(m04_walk_field "$1" "$2" "$3")"
+  if [ "$v" = "$4" ]; then m04_report 0 "$1: $5"; else m04_report 1 "$1: $5 (walk line $2: $3=$v, wanted $4)"; fi
+}
+
+TWO="zone new-shell; wait 1200; zone new-shell; wait 1200; tap alt+1; wait 300"
+
+# (1) the walk, Esc: Cmd+Shift+] twice then Esc ends on the first tile; the zone `walk` is there during the walk and gone after; no
+#     layout is sent (a preview saves nothing)
+run m04-walk-esc "log:walk=off" \
+  --after 1200 \
+  --do "$TWO; dump walk; key cmd+shift+]; wait 300; dump walk; dump zones; key cmd+shift+]; wait 300; dump walk; key esc; wait 300; dump walk; dump zones; dump calls; shot walk"
+m04_field_is m04-walk-esc 2 walk on "a step starts the walk"
+m04_field_is m04-walk-esc 3 walk on "a second step keeps it"
+m04_field_is m04-walk-esc '$' walk off "Esc ends it"
+a="$(m04_walk_field m04-walk-esc 1 selected)"; b="$(m04_walk_field m04-walk-esc '$' selected)"
+if [ -n "$a" ] && [ "$a" = "$b" ]; then m04_report 0 "m04-walk-esc: Esc ends on the tile the walk began on ($a)"; else m04_report 1 "m04-walk-esc: Esc ended on '$b', the walk began on '$a'"; fi
+m04_expect m04-walk-esc "zone walk is listed during the walk, once" '^zone walk ' 1
+m04_expect m04-walk-esc "no layout was sent by the preview" 'm04 layout-save' 0
+
+# (2) the walk, committed by any key that is not a step: the layout is saved once
+run m04-walk-commit "log:m04 layout-save" \
+  --after 1200 \
+  --do "$TWO; key cmd+shift+]; wait 200; text x; wait 400; dump walk; dump layout; dump calls"
+m04_field_is m04-walk-commit '$' walk off "a key that is not a step ended the walk"
+m04_expect m04-walk-commit "the commit saved the layout once" 'm04 layout-save' 1
+
+# (3) zoom: a hand change to the grid while zoomed is refused with a note (Windows wording: "Zoomed - double-click the pane name or
+#     press <key> ..."), and the zoom key brings the grid back
+run m04-zoom "log:note Zoomed" \
+  --after 1200 \
+  --do "$TWO; key cmd+shift+enter; wait 400; dump walk; tap alt+2; wait 300; dump layout; key cmd+shift+enter; wait 400; dump walk"
+v="$(m04_walk_field m04-zoom 1 zoomed)"
+if [ -n "$v" ] && [ "$v" != "-" ]; then m04_report 0 "m04-zoom: the zoom key zoomed the selected pane ($v)"; else m04_report 1 "m04-zoom: not zoomed ($v)"; fi
+m04_field_is m04-zoom '$' zoomed - "the zoom key again brought the grid back"
+
+# (4) the Shift tap: off by default (nothing), then on (a tap zooms, a second tap unzooms)
+run m04-shifttap "log:a tap of Shift" \
+  --after 1200 \
+  --do "$TWO; shift down; shift up; wait 300; dump walk; call saveSettings [{'shiftTapZoom':true}]; wait 800; shift down; shift up; wait 300; dump walk; shift down; shift up; wait 300; dump walk"
+m04_field_is m04-shifttap 1 zoomed - "setting off: a tap of Shift does nothing"
+v="$(m04_walk_field m04-shifttap 2 zoomed)"
+if [ -n "$v" ] && [ "$v" != "-" ]; then m04_report 0 "m04-shifttap: setting on: a tap zoomed ($v)"; else m04_report 1 "m04-shifttap: setting on, still not zoomed ($v)"; fi
+m04_field_is m04-shifttap 3 zoomed - "a second tap brought the grid back"
+
+# (5) the selected empty slot: a click on an empty cell selects it (zone slot); stepping to the unplaced tile fills THAT slot
+run m04-slot "log:cells=[4]" \
+  --after 1200 \
+  --do "$TWO; click 1135 675; wait 200; dump walk; dump zones; key cmd+shift+]; wait 300; dump layout; dump walk; key esc"
+m04_field_is m04-slot 1 emptySlot "[4]" "a click on the empty cell selected it"
+m04_expect m04-slot "zone slot is listed" '^zone slot 4 ' 1
+
+# (6) the drop's zone label (zone drop-label while a tile is over the area), the collapsed rail (zone rail; a click opens), the
+#     window title's suffix
+run m04-drop-rail "log:zone drop-label" \
+  --after 1200 \
+  --do "$TWO; dropover other 1135 675; wait 200; dump zones; dropend; wait 100; dump zones; key cmd+b; wait 400; dump zones; dump state; dump walk; shot rail; zone rail; wait 400; dump zones"
+m04_expect m04-drop-rail "the label goes with the drop (listed once)" '^zone drop-label ' 1
+m04_expect m04-drop-rail "the collapsed sidebar leaves a rail (listed once, gone after the click)" '^zone rail ' 1
+m04_expect m04-drop-rail "the window title ends with the deck's kind" "local' content=" 1
+
+# (7) the name's flash after a pane-name click (a beat later), the keyboard's owner: Enter hands it to the terminal; a bare digit with
+#     the chrome holding the keys makes the chord
+run m04-redraw-focus "log:m04 flash" \
+  --after 1200 \
+  --do "zone new-shell; wait 1200; zone pane-name sel; wait 700; dump calls; focus chrome; dump walk; key enter; wait 200; dump walk; focus chrome; tap 3; wait 300; dump layout"
+m04_field_is m04-redraw-focus 1 chromeKeys true "focus chrome: the chrome holds the keys"
+m04_field_is m04-redraw-focus 2 chromeKeys false "Enter handed the keyboard to the terminal"
+m04_expect m04-redraw-focus "a bare digit in the chrome placed the tile in cell 3" 'cells=\[3\]' 1

@@ -333,14 +333,14 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'risen', name: 'ci_green', at: 0 }, { op: 'tick', now: 700300 }, { op: 'risen', name: 'ci_green', at: 800000 }, { op: 'tick', now: 800100, tileId: 't2' },
       { op: 'add', now: 800200, tileId: 't1', spec: { kind: 'next', text: 'second for the same tile' } }, { op: 'tick', now: 2000 + 20 * 60000 + 800000 },
     ]),
-    scenario('sent-rows-clear', [   // 2026-12-03: a clean send clears after 10 minutes; failed and "typed?" stay until removed
+    scenario('sent-rows-clear', [   // a clean send clears after a minute (2026-12-07; ten since 12-03); failed and "typed?" stay until removed
       { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2' } },
       { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'goes in cleanly' } },
       { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'next', text: 'typed, never confirmed' } },
       { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'timed', text: 'never lands', at: 1500 } },
       { op: 'tick', now: 2000, tileId: 't1' },
       { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy' } },
-      { op: 'tick', now: 2000 + 9 * 60000, tileId: 't1' }, { op: 'tick', now: 2000 + 10 * 60000 + 1, tileId: 't1' },
+      { op: 'tick', now: 2000 + 50000, tileId: 't1' }, { op: 'tick', now: 2000 + 60000 + 1, tileId: 't1' },
       { op: 'tick', now: 1500 + 6 * H + 1, tileId: 't2' },
       { op: 'tick', now: 2000 + 30 * H, tileId: 't2' }, { op: 'reload' }, { op: 'tick', now: 2000 + 60 * H, tileId: 't2' },
       { op: 'remove', qid: 'id-2' }, { op: 'remove', qid: 'id-3' },

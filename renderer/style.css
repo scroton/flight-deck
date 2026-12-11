@@ -65,13 +65,20 @@ input { font: inherit; }
 .tile.renaming .t-abbr, .tile.renaming .t-age { display: none; }
 .tile.renaming .t-title { flex: 1 1 100%; }
 .t-title input.rename { display: block; width: 100%; height: 28px; background: #0f0f0f; border: 1px solid #555; color: var(--fg); border-radius: 0; padding: 2px 8px; font-size: 13.5px; }
-.tile:hover { background: #1b1b1b; }
-.tile.active { background: #222; border-color: #bdbdbd; }
+/* the provider's tint (2026-12-09: "very slight and hint, not be overpowering"): a Gemini tile sits a touch cool,
+   a Claude tile (cloud too) a touch warm, a shell tile stays the neutral grey. Only the surface and the selected border
+   move; the effort colours, the busy green and the amber of a desk keep their own rules */
+.tile.agy { --tile: #15181e; --tile-hover: #191d25; --tile-sel: #1e232d; --tile-sel-border: #aebbd2; }
+.tile.claude { --tile: #191715; --tile-hover: #1d1a18; --tile-sel: #25211e; --tile-sel-border: #cfbfb3; }
+.tile:hover { background: var(--tile-hover, #1b1b1b); }
+.tile.active { background: var(--tile-sel, #222); border-color: var(--tile-sel-border, #bdbdbd); }
 .tile.dragging { opacity: 0.45; }
 /* connect-picking (30-tiles.js connectPickStart): lit = can be connected with (crosshair), dim = cannot */
 .tile.pick-ok { cursor: crosshair; background: #1d3a22; border-color: #6fcf7a; box-shadow: 0 0 0 1px #6fcf7a; }
 .tile.pick-ok:hover { background: #26502d; }
 .tile.pick-dim { opacity: 0.35; cursor: not-allowed; }
+.term.pick-ok { cursor: crosshair; }
+.term.pick-ok::before { content: ""; position: absolute; inset: 1px; border: 2px solid #6fcf7a; pointer-events: none; z-index: 6; }   /* its pane is lit too: a click there picks it */
 #connect-pick-hint { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 1000; background: #1d3a22; border: 1px solid #6fcf7a; color: var(--fg); padding: 5px 12px; font-size: 13px; pointer-events: none; }
 #connect-pick-hint[hidden] { display: none; }
 .tile.drop-before { box-shadow: 0 -3px 0 0 var(--fg-dim); }
@@ -95,6 +102,9 @@ input { font: inherit; }
 /* a Gemini (agy) tile wears its label in Gemini's blue, as does the gm button (2026-12-03, through his Gemini
    session: "a distinct accent colour") */
 .tile.agy .t-abbr { color: #8ab4f8; }
+/* and a Claude tile wears its account in a muted clay (2026-12-09); a busy tile's label is green whatever the provider */
+.tile.claude .t-abbr { color: #c39a86; }
+.tile.agy .t-abbr.busy, .tile.claude .t-abbr.busy { color: var(--green); }
 .t-title { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 1.25; color: var(--fg);
   white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .t-title.untitled { color: var(--fg-dim); font-style: italic; }
@@ -379,6 +389,19 @@ body.hide-bars .tile .t-bars { display: none !important; }
 .acct-row { display: contents; }
 .acct-row input { min-width: 0; width: 100%; }
 .acct-row .a-who { color: var(--fg-dim); font-size: 11px; overflow-wrap: anywhere; min-width: 0; text-align: right; justify-self: end; }
+/* what each account sees (50-settings.js paintRules): the accounts with their labels and "why", then the rules table - plain rows, one grid each */
+#rules-section h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
+#rule-accts { display: grid; grid-template-columns: minmax(90px, auto) minmax(100px, 1fr) auto; gap: 4px 6px; align-items: center; font-size: 12px; margin: 4px 0; }
+#rule-accts .ra-name { color: var(--fg-dim); font-size: 11px; overflow-wrap: anywhere; }
+#rule-accts input { min-width: 0; width: 100%; }
+#rule-accts .ra-why { grid-column: 1 / -1; font-size: 11.5px; color: #b4b4b4; padding: 2px 0 6px 10px; border-left: 2px solid #3a3a3a; }
+#rule-accts .ra-why div { margin: 1px 0; overflow-wrap: anywhere; }
+#rule-accts .ra-why .dim { color: #8c8c8c; }
+#rule-rows { display: grid; grid-template-columns: 74px minmax(90px, 1.85fr) 92px minmax(90px, 1.1fr) minmax(40px, 0.55fr) 20px; gap: 4px 6px; align-items: center; font-size: 12px; margin: 4px 0; }
+#rule-rows .rule-head { color: #8c8c8c; font-size: 11px; }
+.rule-row { display: contents; }
+.rule-row input, .rule-row select { min-width: 0; width: 100%; }
+.rule-row select { padding: 1px 2px; }
 /* graphs settings: show | name | from → to */
 /* a folding block inside a Settings section (Tiles -> Tile buttons) */
 .set-fold { margin: 6px 0 4px; }
@@ -443,6 +466,7 @@ input:focus { outline: 1px solid #555; }
 .pick-row .pk-title { font-size: 12px; color: var(--fg); overflow-wrap: anywhere; }
 .pick-row .pk-msg { font-size: 10px; line-height: 13px; color: #b8b8b8; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pick-row .pk-usage { font-size: 10px; color: #f0b429; }
+.pick-row .pk-busy { font-size: 10px; color: #8c8c8c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .move-actions button, #move-all-confirm button { background: var(--btn); border: 1px solid var(--btn-border); color: var(--fg); font-size: 11.5px; height: 20px; padding: 0 8px; margin-left: 4px; }
 #move-all-confirm { flex: 1 1 auto; min-width: 0; }
 #sendmany-menu .move-actions button { background: var(--btn); border: 1px solid var(--btn-border); color: var(--fg); font-size: 11.5px; height: 20px; padding: 0 8px; margin-left: 4px; }
@@ -550,6 +574,8 @@ body.anim-on .term.growing .pane-name { animation: label-grow 0.8s step-end infi
   background: rgba(12, 12, 12, 0.82); border-bottom-right-radius: 4px; pointer-events: auto; }
 .term .pane-name:empty { display: none; }
 .term .pane-name .abbr { font-weight: 600; color: var(--fg-dim); }
+.term .pane-name .abbr.claude { color: #c39a86; }   /* the provider's colour, as on its tile (2026-12-09) */
+.term .pane-name .abbr.agy { color: #8ab4f8; }
 .term .pane-name .abbr.busy { color: var(--green); }
 /* a file is being dragged over this pane: outline it, the way Finder outlines a drop target */
 .term.dropping::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid #3b78ff; background: rgba(59, 120, 255, 0.06); }
@@ -699,6 +725,11 @@ body.anim-on .term.desk-attn::before { animation: desk-attn-pulse 1.6s ease-in-o
 .at-age { flex: 0 0 auto; color: var(--fg-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 /* the asks tile is the selection: the session tile behind the terminal stops looking selected */
 body.asks-focus #tiles .tile.active { border-color: transparent; background: var(--tile); }
+/* ...and no pane carries the selected lines: what shows as selected is what the zoom key acts on (2026-12-09) */
+body.asks-focus .term.grid.placed.active::after { border-color: #1e1e1e; }
+/* ...nor does its tile keep the effort ring of the selected look (the level's colour, the rainbow, the purple pulse) */
+body.asks-focus.effort-color #tiles .tile.active { border-color: transparent; animation: none; }
+body.asks-focus.effort-color #tiles .tile.active.effort-max::after, body.asks-focus.effort-color #tiles .tile.active.effort-max.ultracode::before { display: none; }
 
 /* the pane: over the whole terminal area, as F6's zoom is; the session tiles and their panes stay where they are */
 #ask-pane { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); outline: none; }
