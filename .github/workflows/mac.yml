@@ -1,6 +1,6 @@
 # .github/workflows/mac.yml - the Swift shell's first builds, on GitHub's macOS runners (there is no Mac here).
 # This repo is PUBLIC, so GitHub's macOS minutes are free: the workflow runs on every push and pull request (and by
-# hand), with a 25-minute cap. A step that fails shows red in its own line AND fails the job (the last step).
+# hand), with a 45-minute cap. A step that fails shows red in its own line AND fails the job (the last step).
 # Order as mac/README.md "First-build checklist" asks: the core on Apple clang first, each
 # layer upward, `swift build` last - every step runs (continue-on-error) so ONE run shows every layer's state.
 name: mac
@@ -27,7 +27,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       # the deck suite's route bodies were recorded from the office PC's checkout (Windows line endings) and serve
       # @xterm from node_modules: the same here, so a difference left is the code's, not the checkout's
@@ -154,6 +154,7 @@ jobs:
         id: driven
         if: ${{ always() }}
         continue-on-error: true
+        timeout-minutes: 25     # its own cap, under the job's: a run that is cut here still uploads its pictures and logs
         run: |
           BIN="$(cd mac && swift build --show-bin-path)/ClaudeDeck"
           [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 1; }

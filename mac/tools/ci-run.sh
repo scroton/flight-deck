@@ -27,6 +27,7 @@ export BASH_SILENCE_DEPRECATION_WARNING=1      # the shell tile runs /bin/bash: 
 PASS=0
 FAILN=0
 SUMMARY=""
+: > "$OUT/summary.txt"      # written line by line too: a run that is cut short still leaves what it got to
 
 # run <name> <check> <driver args…>      check: "" | log:<fixed text a line of the log must start with / contain> | screen:<exact output line>
 run() {
@@ -66,6 +67,7 @@ run() {
     FAILN=$((FAILN + 1)); line="FAIL $name (${secs}s): $why"
   fi
   echo "$line"
+  echo "$line" >> "$OUT/summary.txt"
   SUMMARY="$SUMMARY$line
 "
 }

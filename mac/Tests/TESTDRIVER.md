@@ -291,7 +291,7 @@ Then every `tools/ci-runs/*.sh` (18 files, one per package: `m03-terminal.sh` â€
 
 ## The workflow (`.github/workflows/mac.yml`)
 
-Runs only by hand (`workflow_dispatch`; a private repo's macOS minutes count 10x), 25-minute cap, every step
+Runs only by hand (`workflow_dispatch`; a private repo's macOS minutes count 10x), 45-minute cap (the driven runs 25), every step
 `continue-on-error` so one run shows every layer. Inputs:
 
 | Input | Type, default | Meaning |
