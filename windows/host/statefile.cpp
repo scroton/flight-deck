@@ -170,6 +170,15 @@ bool WinFiles::remove(const std::string& path) { return removeFile(path); }
 bool WinFiles::copy(const std::string& from, const std::string& to) { return copyFile(from, to); }
 bool WinFiles::writeAtomic(const std::string& path, const std::string& text) { return host::writeAtomic(path, text); }
 bool WinFiles::write(const std::string& path, const std::string& bytes) { return writeFile(path, bytes); }
+// emptied while another process holds it open for append (writeFile opens with no sharing and would be refused)
+bool WinFiles::truncate(const std::string& path) {
+  stall::Scope doing("file truncate", path);
+  HANDLE h = CreateFileW(W(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  const bool ok = SetEndOfFile(h) != 0;      // a new handle's pointer is at 0
+  CloseHandle(h);
+  return ok;
+}
 bool WinFiles::rename(const std::string& from, const std::string& to) { stall::Scope doing("file rename", from); return MoveFileExW(W(from).c_str(), W(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
 WinFiles& winFiles() { static WinFiles f; return f; }
 double WinClock::nowMs() { return host::nowMs(); }

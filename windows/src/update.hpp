@@ -20,6 +20,13 @@
 //      install.ps1 does), the exe is swapped as in 3, and the manifest then says `packageSha256` = that zip. An exe that
 //      is current beside a package that is not (or not recorded: a deck installed by install.ps1 records none) gets the
 //      files alone, and needs no restart; when every file turns out the same already, that is "up to date" (recorded). No manifest, no zip in the release, or no tar.exe = step 3 as before.
+//   THE TWO NAMES (2026-12-09, the rename to Flight Deck): the exe was ClaudeDeckNative.exe until release 32 and is FlightDeck.exe
+//   since (core/deck/edition.hpp DECK_EDITION_EXE / DECK_EDITION_LEGACY_EXE). A deck on release 32 or older asks the release
+//   for ClaudeDeckNative.exe by that name and swaps the file at ITS OWN path, so every release ships the exe under BOTH names
+//   (two assets, two lines in SHA256SUMS with the one hash, both files in the zip's root). This code asks for its own edition's
+//   name, may itself still be running as the old file name (until rename.hpp renames it at its first start), swaps the file at
+//   its own path whatever it is called, and never copies the OTHER name's exe into the install folder (a migrated install must
+//   not get a stale second exe back). A release that lacks the edition's name is refused with a note, nothing swapped.
 // gpg and tar run hidden (CREATE_NO_WINDOW). No gpg on the machine = no update, and the check says so.
 #pragma once
 #include <windows.h>
@@ -40,6 +47,7 @@ namespace update {
 static const char* const kLatestApi = "https://api.github.com/repos/" DECK_EDITION_RELEASES_REPO "/releases/latest";
 static const char* const kFingerprint = DECK_EDITION_RELEASE_KEY;
 static const char* const kExeName = DECK_EDITION_EXE;
+static const char* const kLegacyExeName = DECK_EDITION_LEGACY_EXE;       // "" = the edition never had another name
 
 // 1 up to date, 2 updated (restart to use it), 3 the files beside the exe updated (the exe was current: no restart),
 // -1 not done (why). `files` / `removed`: what step 4 copied over and took away.
@@ -189,11 +197,17 @@ inline bool readManifest(const std::wstring& p, nlohmann::json& m) {
 // that cannot be written and is the same already (a font the running deck holds open) is fine; any other one stops it,
 // with nothing recorded, so the next check does it again (the copy can be repeated). Then the files only the OLDER
 // package had (`oldFiles`, the manifest's list) go. -> false + why.
+// (A file at the package's root named like either of the edition's exes is never copied here: the running one is swapped
+// by swapExe, and the OTHER name's - the zip ships both - would be a stale second exe beside it.)
+inline bool isExeName(const std::wstring& rel) {
+  const std::wstring l = lowerW(rel);
+  return l == lowerW(wide(kExeName)) || (kLegacyExeName[0] && l == lowerW(wide(kLegacyExeName)));
+}
 inline bool applyPackage(const std::wstring& pkg, const std::wstring& dest, const std::wstring& exeName, const std::vector<std::wstring>& files,
                          const std::vector<std::wstring>& oldFiles, int& copied, int& removed, std::string& why) {
   copied = 0; removed = 0;
   for (const auto& rel : files) {
-    if (lowerW(rel) == lowerW(exeName) || lowerW(rel) == L"install-manifest.json") continue;
+    if (lowerW(rel) == lowerW(exeName) || isExeName(rel) || lowerW(rel) == L"install-manifest.json") continue;
     const std::wstring from = pkg + L"\\" + rel, to = dest + L"\\" + rel;
     std::string a, b; if (!readFile(from, a)) { why = "a file of the package could not be read (" + utf8(rel) + ")"; return false; }
     if (readFile(to, b) && a == b) continue;                       // the same already
@@ -208,7 +222,7 @@ inline bool applyPackage(const std::wstring& pkg, const std::wstring& dest, cons
   for (const auto& rel : oldFiles) {
     const std::wstring l = lowerW(rel);
     if (l.empty() || l.find(L"..") != std::wstring::npos || l.find(L':') != std::wstring::npos || l[0] == L'\\' || l[0] == L'/') continue;   // only ever a file under the install folder
-    if (l == lowerW(exeName) || l == L"install-manifest.json") continue;
+    if (l == lowerW(exeName) || isExeName(rel) || l == L"install-manifest.json") continue;
     bool still = false; for (const auto& n : now) if (n == l) { still = true; break; }
     if (!still && exists(dest + L"\\" + rel) && DeleteFileW((dest + L"\\" + rel).c_str())) removed++;
   }
@@ -260,7 +274,8 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
       if (n == "SHA256SUMS") sumsUrl = u; else if (n == "SHA256SUMS.asc") sigUrl = u; else if (n == kExeName) exeUrl = u;
       assets.push_back({ n, u });
     }
-    if (sumsUrl.empty() || sigUrl.empty() || exeUrl.empty()) return fail("the latest release has no signed exe");
+    if (sumsUrl.empty() || sigUrl.empty()) return fail("the latest release has no signed exe");
+    if (exeUrl.empty()) return fail(std::string("the latest release has no asset named ") + kExeName + (kLegacyExeName[0] ? std::string(" (a release that ships only the older name ") + kLegacyExeName + " is refused: nothing was changed)" : std::string()));
     if (!httpGet(sumsUrl, sums, err, 1u << 16) || !httpGet(sigUrl, sig, err, 1u << 16)) return fail("the release's hash list did not download (" + err + ")");
     if (log) log("update: downloaded SHA256SUMS and its signature");
   } else {
@@ -271,7 +286,9 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
   if (!verifySums(keys, sums, sig, why)) return fail("signature check FAILED: " + why);
   if (log) log("update: SHA256SUMS is signed by the release key (" + std::string(kFingerprint) + ")");
   const std::string want = lower(sumFor(sums, kExeName));
-  if (want.size() != 64) return fail("the signed list has no line for " + std::string(kExeName));
+  if (want.size() != 64) return fail("the signed list has no line for " + std::string(kExeName) + (kLegacyExeName[0] && sumFor(sums, kLegacyExeName).size() == 64 ? std::string(" (it names only the older ") + kLegacyExeName + "; a release must ship both names: nothing was changed)" : std::string()));
+  // the older name's line, when the release has one, is the same exe: two names, one hash (a release where they differ is broken)
+  if (kLegacyExeName[0]) { const std::string lw = lower(sumFor(sums, kLegacyExeName)); if (lw.size() == 64 && lw != want) return fail(std::string("the signed list gives ") + kExeName + " and " + kLegacyExeName + " different hashes: nothing was changed"); }
   std::string mine; if (!readFile(exePath, mine)) return fail("could not read this exe");
   const bool exeCurrent = deck::core::hexOf(deck::core::sha256(mine)) == want;
   // ---- step 4: an installed deck takes the whole package
@@ -305,17 +322,21 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
     auto done = [&](const std::string& w) { std::string o; runHidden(L"cmd.exe /c rmdir /s /q \"" + work + L"\"", o); return w.empty() ? res : fail(w); };
     if (!writeFile(work + L"\\package.zip", zip)) return done("could not write a temp folder");
     if (runHidden(L"\"" + tar + L"\" -xf \"" + work + L"\\package.zip\" -C \"" + out + L"\"", said) != 0) return done("the package could not be unpacked (tar.exe)");
-    // the package's own folder: the one that holds the exe (the zip has one folder at its top)
+    // the package's own folder: the one that holds the exe - under ANY of its names (this file's own, the edition's, the older
+    // one; the zip has one folder at its top, or none) - and which of them is read
+    std::vector<std::wstring> names = { exeName, wide(kExeName) }; if (kLegacyExeName[0]) names.push_back(wide(kLegacyExeName));
+    auto holdsExe = [&](const std::wstring& d) { for (const auto& n : names) if (exists(d + L"\\" + n)) return true; return false; };
     std::wstring pkg = out;
-    if (!exists(pkg + L"\\" + exeName)) {
+    if (!holdsExe(pkg)) {
       WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((out + L"\\*").c_str(), &fd);
       if (h != INVALID_HANDLE_VALUE) {
-        do { const std::wstring n = fd.cFileName; if (n != L"." && n != L".." && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && exists(out + L"\\" + n + L"\\" + exeName)) { pkg = out + L"\\" + n; break; } } while (FindNextFileW(h, &fd));
+        do { const std::wstring n = fd.cFileName; if (n != L"." && n != L".." && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && holdsExe(out + L"\\" + n)) { pkg = out + L"\\" + n; break; } } while (FindNextFileW(h, &fd));
         FindClose(h);
       }
     }
-    std::string fresh;
-    if (!readFile(pkg + L"\\" + exeName, fresh)) return done("the package holds no " + utf8(exeName));
+    std::string fresh; bool gotExe = false;
+    for (const auto& n : names) if (!gotExe && exists(pkg + L"\\" + n)) gotExe = readFile(pkg + L"\\" + n, fresh);
+    if (!gotExe) return done("the package holds no " + std::string(kExeName) + (kLegacyExeName[0] ? std::string(" (nor ") + kLegacyExeName + ")" : std::string()));
     if (deck::core::hexOf(deck::core::sha256(fresh)) != want) return done("the exe in the package is not the one the signed list names: not installed");
     std::vector<std::wstring> files; listFiles(pkg, L"", files);
     std::vector<std::wstring> oldFiles;
@@ -326,7 +347,7 @@ inline Result check(const std::wstring& exePath, const std::string& keys, const 
     if (!exeCurrent && !swapExe(exePath, fresh, why2)) return done(why2);
     // the manifest: what is installed now (install.ps1 and uninstall.ps1 read `files`)
     nlohmann::json list = nlohmann::json::array();
-    for (const auto& f : files) if (lowerW(f) != L"install-manifest.json") list.push_back(utf8(f));
+    for (const auto& f : files) if (lowerW(f) != L"install-manifest.json" && (!isExeName(f) || lowerW(f) == lowerW(exeName))) list.push_back(utf8(f));   // the other name's exe was not copied: the list says what is there
     SYSTEMTIME t; GetLocalTime(&t); char ts[40]; snprintf(ts, sizeof ts, "%04d-%02d-%02dT%02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     manifest["files"] = list; manifest["packageSha256"] = zipWant; manifest["updatedAt"] = ts; manifest["updatedBy"] = "self-update";
     if (!res.version.empty()) manifest["updatedTo"] = res.version;

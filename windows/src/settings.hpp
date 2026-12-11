@@ -213,7 +213,7 @@ void settingsFill(Settings& m, const json& s) {
   m.agyFound = truthy(s, "agyFound");
   if (m.agyFound) {
     const json& a = O(s, "agy");
-    m.checks["set-agy-on"] = boolOr(a, "enabled", true); m.checks["set-agy-rc"] = boolOr(a, "remoteControl", true); m.checks["set-agy-full"] = boolOr(a, "fullScreen", true);
+    m.checks["set-agy-on"] = boolOr(a, "enabled", true); m.checks["set-agy-rc"] = boolOr(a, "remoteControl", false); m.checks["set-agy-full"] = boolOr(a, "fullScreen", true);
     E("set-agy-cwd", W(S(a, "cwd")));
     std::string strip; if (O(a, "stripEnv").is_array()) for (auto& n : O(a, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
     E("set-agy-strip", W(strip));
@@ -609,7 +609,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       if (m.agyFound) {
         subhead(L"Gemini (agy)");
         checkField(L"Offer Gemini sessions (their squares beside the accounts, and the palette)", "set-agy-on");
-        checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; from the next start or refresh)", "set-agy-rc");
+        checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; off unless ticked: Google allows about ten such links on an account; from the next start or refresh)", "set-agy-rc");
         checkField(L"Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)", "set-agy-full");
         textField(L"Gemini session folder", "set-agy-cwd", L"blank = ~/gemini if it exists, else your home folder");
         if (m.rulesSent) hint(L"What is kept out of Gemini sessions is in Accounts, under \"What each account sees\": the rules \"hidden from provider gemini\". The deck starts agy without those variables, so a Gemini session never sees their values.");

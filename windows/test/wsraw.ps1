@@ -11,7 +11,7 @@
 #             bytes counted), the close handshake; then WinHTTP on the same deck for the comparison
 #   nodeflate the server refuses the extension: the client works uncompressed
 #   breakraw  the exe's own client cannot read what it gets: auto falls back to WinHTTP (and raw alone does not)
-#   exe       ClaudeDeckNative.exe itself (headless, a temp --state-dir): auto = raw + compressed; the fallback logged once
+#   exe       FlightDeck.exe itself (headless, a temp --state-dir): auto = raw + compressed; the fallback logged once
 # Node runs in this console (no window); ports 8841-8847 on 127.0.0.1, a made-up token. Exit 1 when a check fails.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
@@ -154,7 +154,7 @@ try {
     } finally { Stop-Deck $d }
   }
   if (Want 'exe') {
-    '== exe (ClaudeDeckNative.exe, headless)'
+    '== exe (FlightDeck.exe, headless)'
     $exe = Join-Path $root ('windows\build\' + $DeckEdition.Exe)
     foreach ($case in @(@{ mode = 'deck'; port = 8846; cfg = $null }, @{ mode = 'breakraw'; port = 8847; cfg = $null }, @{ mode = 'deck'; port = 8846; cfg = 'winhttp' })) {
       $d = Start-Deck $case.mode $case.port

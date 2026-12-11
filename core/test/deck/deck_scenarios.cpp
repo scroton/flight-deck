@@ -2289,7 +2289,10 @@ static const char* const AGY_USAGE = "{\"conversation_id\":\"\",\"status\":\"SUC
 static std::string agyExePath() { return P("C:\\L\\agy\\bin\\agy.exe"); }
 static std::string agyConv() { return P("C:\\agy\\conversations"); }
 static std::string agyStatusDir() { return P("C:\\agy\\deck-status"); }
-static void agyInstall(Rig& r) {
+// (rc: remote control ON in the deck's settings, as every scenario here was written; it is OFF by default since 2026-12-11,
+// which testAgyStderr's last block checks)
+static void agyInstall(Rig& r, bool rc = true) {
+  if (rc) r.files.put(P("C:\\state\\settings.json"), "{\"agy\":{\"remoteControl\":true}}");
   r.env.env.emplace_back("CLAUDE_DECK_AGY", agyExePath());
   r.env.env.emplace_back("CLAUDE_DECK_AGY_CONVERSATIONS", agyConv());
   r.env.env.emplace_back("CLAUDE_DECK_AGY_STATUS", agyStatusDir());
@@ -2326,7 +2329,7 @@ static void testAgyPresent() {
   const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
   const PtySpawn sp = r.ptys.spawned.back();
   check("agy: what is typed into it goes as key events where the host needs that (Windows: agy loses characters outside ASCII otherwise)", r.ptys.spawned.size() == 1 && sp.unicodeKeys);
-  check("agy: newTile {kind:'agy'} starts agy itself: `agy --remote-control` (remote control on by default)", r.ptys.spawned.size() == 1 && sp.file == EXE && sp.args == std::vector<std::string>{ "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }, js::toString(json(sp.args)));
+  check("agy: newTile {kind:'agy'} starts agy itself: `agy --remote-control` (remote control on in Settings)", r.ptys.spawned.size() == 1 && sp.file == EXE && sp.args == std::vector<std::string>{ "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD() }, js::toString(json(sp.args)));
   bool bad = false; for (const std::string& a : sp.args) if (a == "-c" || a == "--continue" || a.find("dangerously") != std::string::npos) bad = true;
   check("agy: never -c, never --dangerously-skip-permissions", !bad);
   check("agy: its environment - DECK_TILE_ID and the deck's tile / state names; the secret variables gone; no Claude account", hasEnv(sp.env, "DECK_TILE_ID", id) && hasEnv(sp.env, "CLAUDE_DECK_TILE", id)
@@ -2497,6 +2500,73 @@ static void testAgyLinks() {
   check("agy links: deck-link list from the Gemini tile with its key: answered, naming the Claude tile", ok["ok"] == true && str(ok["note"]).find(lid) == 0, ok.dump());
   check("agy links: the wrong key: refused", bad["ok"] == false, bad.dump());
 }
+// A Gemini tile's standard error goes to a file of its own, never its pane (2026-12-11: a refused remote-control link was
+// printed over agy's UI every few seconds). The start names the file; an agy that ends with an error gets the file's tail
+// written into its pane; the refusal is noted once in the deck's log; a file past its cap is emptied.
+static void testAgyStderr() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  const PtySpawn sp = r.ptys.spawned.back();
+  const std::string ef = P("C:\\state\\agy-stderr\\") + id + ".log";
+  check("agy stderr: the start names a file of the tile's own under the deck's state folder", sp.stderrFile == ef, sp.stderrFile);
+  check("agy stderr: ...which is there, empty", r.files.has(ef) && r.files.get(ef).empty());
+  { const std::string sh = r.shell(w); check("agy stderr: a shell tile has none", r.ptys.spawned.back().stderrFile.empty() && !sh.empty()); }
+  fake::Pty* p = r.ptys.byToken(r.ptys.lastToken - 1) ? r.ptys.byToken(r.ptys.lastToken - 1) : nullptr;
+  for (auto& kv : r.ptys.live) if (kv.second->spec.stderrFile == ef) p = kv.second;
+  check("agy stderr: (the test found the tile's process)", p != nullptr);
+  if (!p) return;
+  // the refusal: one line in the deck's log for this start, however long agy goes on
+  const std::string refusal = "[[1,{\"__sm__\":{\"status\":[[{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\",\"status\":\"RESOURCE_EXHAUSTED\"}}]]}}],[2,\"close\"]]\n"
+    "2026/12/11 12:08:54 Read Loop (req 51): err=context canceled\n";
+  r.send(w, { { "t", "attach" }, { "id", id } });
+  r.files.put(ef, refusal);
+  r.advance(30000); r.fresh();
+  check("agy stderr: the file is looked at once a minute, not sooner", r.log.count("remote-control link is refused") == 0);
+  r.advance(31000); r.fresh();
+  check("agy stderr: the remote-control refusal is one line of the deck's log", r.log.count("[agy] tile " + id.substr(0, 8) + ": its remote-control link is refused (429 RESOURCE_EXHAUSTED") == 1, r.log.all().substr(0, 600));
+  r.files.put(ef, refusal + refusal + refusal);
+  r.advance(61000); r.fresh();
+  check("agy stderr: ...once for a start, not once a minute", r.log.count("remote-control link is refused") == 1);
+  check("agy stderr: nothing of it is written into the pane while agy runs", r.data(w, id).find("Read Loop") == std::string::npos);
+  // the cap
+  r.files.put(ef, std::string(1000001, 'x'));
+  r.advance(61000); r.fresh();
+  check("agy stderr: a file past 1,000,000 bytes is emptied", r.files.has(ef) && r.files.get(ef).empty(), std::to_string(r.files.get(ef).size()));
+  // an agy that ends with an error says why, in its pane, before the exit is announced
+  r.files.put(ef, "Error: you are not signed in\r\nrun `agy login`\r\n\r\n");
+  const size_t n0 = r.out[w].size();
+  r.ptys.exits.emplace_back(p->token, 1); r.pump();
+  const std::string want = "\r\n[claude-deck] agy's error output (" + ef + "):\r\nError: you are not signed in\r\nrun `agy login`\r\n";
+  { size_t dataAt = 0, exitAt = 0; auto& v = r.out[w];
+    for (size_t i = n0; i < v.size(); i++) { if (v[i]["t"] == "data" && v[i]["id"] == id && v[i]["d"] == want) dataAt = i + 1; if (v[i]["t"] == "exit" && v[i]["id"] == id) exitAt = i + 1; }
+    check("agy stderr: an agy that ends with an error gets the file's tail in its pane, as a data frame", dataAt > 0, r.data(w, id, n0));
+    check("agy stderr: ...before its exit is announced", dataAt > 0 && exitAt > dataAt); }
+  // ...and one that ends cleanly, or wrote nothing, gets nothing
+  { Rig q; q.opt.allowClaude = true; agyInstall(q);
+    const ClientId w2 = q.boot();
+    const std::string a = str(q.res(w2, "newTile", json::array({ { { "kind", "agy" } } })));
+    const std::string f2 = P("C:\\state\\agy-stderr\\") + a + ".log";
+    q.files.put(f2, "some log line\n");
+    fake::Pty* pa = q.ptys.last();
+    q.ptys.exits.emplace_back(pa->token, 0); q.pump();
+    check("agy stderr: a clean exit writes nothing into the pane", q.data(w2, a).find("agy's error output") == std::string::npos);
+    const std::string b2 = str(q.res(w2, "newTile", json::array({ { { "kind", "agy" } } })));
+    fake::Pty* pb = q.ptys.last();
+    q.ptys.exits.emplace_back(pb->token, 3); q.pump();
+    check("agy stderr: an error exit with an empty file writes nothing either", q.data(w2, b2).find("agy's error output") == std::string::npos); }
+  // remote control is OFF unless Settings says on (2026-12-11, ask r34: "off by default, and a per-tile switch")
+  { Rig d; d.opt.allowClaude = true; agyInstall(d, false);
+    const ClientId w3 = d.boot();
+    const std::string a = str(d.res(w3, "newTile", json::array({ { { "kind", "agy" } } })));
+    const PtySpawn s0 = d.ptys.spawned.back();
+    check("agy remote control: a new Gemini tile starts WITHOUT --remote-control", !a.empty() && std::find(s0.args.begin(), s0.args.end(), "--remote-control") == s0.args.end(), js::toString(json(s0.args)));
+    d.res(w3, "saveSettings", json::array({ { { "agy", { { "remoteControl", true } } } } }));
+    const std::string b3 = str(d.res(w3, "newTile", json::array({ { { "kind", "agy" } } })));
+    const PtySpawn s1 = d.ptys.spawned.back();
+    check("agy remote control: ticked in Settings, the next start has it", !b3.empty() && std::find(s1.args.begin(), s1.args.end(), "--remote-control") != s1.args.end(), js::toString(json(s1.args))); }
+}
+
 static void testAgyMove() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   const ClientId w = r.boot();
@@ -2780,17 +2850,23 @@ static void testNoMainAccount() {
     check("first start, no account named: the line for the standard folder is written, and it is the one account", m["accounts"].size() == 1 && m["accounts"][0]["id"] == "claude" && m["accounts"][0]["standard"] == true
       && r.files.get(ALIAS).find("alias claude='claude'\n") != std::string::npos && r.files.getJson(P("C:\\state\\settings.json"))["accountsSeeded"] == true, r.files.get(ALIAS));
     check("first start: logged", r.log.count("the keyword file named no account") == 1, r.log.all().substr(0, 300)); }
-  { // (b) it names others and the standard folder holds a sign-in: listed once as "main", with its own label
+  { // (b) it names others and the standard folder holds a sign-in: NOTHING is added (2026-12-09: "leave it out";
+    //     releases 28-32 appended `alias main='claude'` here)
     Rig r; r.opt.allowAccountEdit = true; r.files.put(STD + P("\\.credentials.json"), "{}");
     const std::string before = r.files.get(ALIAS);
+    r.boot();
+    const json m = r.fresh();
+    bool bak = false; for (const auto& kv : r.files.files) if (kv.first.find("account-aliases.bak-") != std::string::npos) bak = true;
+    check("first start, others named, ~/.claude signed in: the file is left as it is, no \"main\" row, no label for one", m["accounts"].size() == 2 && r.files.get(ALIAS) == before && !bak
+      && !r.files.getJson(P("C:\\state\\settings.json"))["aliases"].contains("id:main") && r.files.getJson(P("C:\\state\\settings.json"))["accountsSeeded"] == true, m["accounts"].dump());
+    check("...and nothing about it in the log", r.log.count("standard folder (~/.claude), which holds a sign-in") == 0); }
+  { // (b2) a `main` line an earlier release (28-32) or a person wrote is still a row like the others, and removable
+    Rig r; r.opt.allowAccountEdit = true; r.files.put(STD + P("\\.credentials.json"), "{}");
+    r.files.put(ALIAS, r.files.get(ALIAS) + "alias main='claude'\n");
     const ClientId w = r.boot();
     json m = r.fresh();
     const json last = m["accounts"].back();
-    check("first start, others named, ~/.claude signed in: it is listed as \"main\", after the rows that were there, labelled main", m["accounts"].size() == 3 && last["id"] == "main" && last["standard"] == true && last["label"] == "main"
-      && r.files.get(ALIAS) == before + "alias main='claude'\n" && r.files.getJson(P("C:\\state\\settings.json"))["aliases"]["id:main"] == "main", m["accounts"].dump());
-    bool bak = false; for (const auto& kv : r.files.files) if (kv.first.find("account-aliases.bak-") != std::string::npos) bak = true;
-    check("first start: the file as it was is kept beside it", bak);
-    // it is a row like the others: removed in Settings, it stays removed
+    check("a main line already in the file: still listed, the standard folder's row", m["accounts"].size() == 3 && last["id"] == "main" && last["standard"] == true, m["accounts"].dump());
     const json stNow = r.res(w, "getSettings");   // (kept: a range-for over a temporary's member would dangle)
     json rows = json::array(); for (const json& a : stNow["accountRows"]) if (a["id"] != "main") rows.push_back({ { "keywords", a["keywords"][0] }, { "dir", a["dir"] } });
     r.res(w, "saveAccounts", json::array({ rows }));
@@ -2798,7 +2874,7 @@ static void testNoMainAccount() {
     r.deck->shutdown();
     Rig b; b.opt.allowAccountEdit = true; b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
     b.boot();
-    check("...and the next start does not put it back (the step runs once)", b.fresh()["accounts"].size() == 2 && b.files.get(ALIAS).find("alias main=") == std::string::npos, b.files.get(ALIAS)); }
+    check("...and the next start does not put it back", b.fresh()["accounts"].size() == 2 && b.files.get(ALIAS).find("alias main=") == std::string::npos, b.files.get(ALIAS)); }
   { // (c) others named, the standard folder holds no sign-in: nothing is written
     Rig r; r.opt.allowAccountEdit = true;
     const std::string before = r.files.get(ALIAS);
@@ -3416,5 +3492,5 @@ void testScenarios(const std::string& fx, const std::string&) {
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
-  scenario("agy present", testAgyPresent); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
+  scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

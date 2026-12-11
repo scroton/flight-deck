@@ -207,35 +207,29 @@ void D::refreshAccounts() {
 // No provider has a built-in account (2026-12-08: "rather than gilligan + the rest"). The first start of a deck
 // that keeps none turns what an earlier deck kept without a row into rows, once, and says so in the log:
 //   Claude  the account in Claude Code's standard folder (~/.claude), which an earlier deck kept without a line (and hid
-//           whenever the file named another), gets its line when the file has none for it:
-//             - the file names NO account: `alias claude='claude'` (what that deck showed, under the id its tiles carry);
-//             - it names others, and the standard folder holds a sign-in: `alias main='claude'`, labelled "main" (the user,
-//               2026-12-08, of his own deck: "we want it to list the main one, as a 'main' if there is a reason for the
-//               claude deck to know about it" - sessions live in that folder, and without a row the deck cannot list,
-//               adopt or move them). After this one start it is a row like the others: it can be removed in Settings.
+//           whenever the file named another), gets its line ONLY when the file names NO account at all:
+//           `alias claude='claude'` (what that deck showed, under the id its tiles carry).
+//           A file that names others gets nothing added (2026-12-09: "leave it out"). Releases 28-32 appended
+//           `alias main='claude'`, labelled "main", when the standard folder held a sign-in; the reason given for it
+//           (sessions living in that folder) were headless runs, and that folder can be the same sign-in and seat as
+//           a listed account. A `main` line written by hand, or by one of those releases, is still read as a row like
+//           the others (aliasLine / the parse are unchanged) and can be removed in Settings.
 //   Gemini  the install in this user's own home (an earlier deck's built-in account, named by settings.agy.label)
 //           becomes the first row of settings.agy.accounts (agy.hpp listAll).
 // A tile that named no account gets its row's id when it is restored (restore).
 void D::explicitAccounts() {
   bool changed = false;
   if (opt.allowAccountEdit && js::get(settings, "accountsSeeded") != json(true)) {
-    const bool win = sm.env->os() == "win32";
-    const std::string stdDir = standardDirOf(home, win);
-    bool listed = false; for (const Account& a : accounts) if (a.standard) listed = true;
-    const bool signedIn = sm.files->isFile(joinPath(stdDir, ".credentials.json")) || sm.files->isFile(joinPath(home, ".claude.json"));
-    if (!listed && (accounts.empty() || signedIn)) {
-      std::string kw = accounts.empty() ? "claude" : "main";
-      for (int n = 2; accountById(accounts, kw); n++) kw = "main" + std::to_string(n);
+    if (accounts.empty()) {
+      const std::string kw = "claude";
       std::string text; const bool had = sm.files->read(aliasFile, text);
       if (!had || text.empty()) text = aliasHeader(DECK_EDITION_PRODUCT);
       else if (text.back() != '\n') text += '\n';
       text += aliasLine(kw, "", true) + "\n";
       if (had) sm.files->copy(aliasFile, aliasFile + ".bak-" + isoStamp(now()));
       sm.files->write(aliasFile, text);
-      if (!accounts.empty()) settings["aliases"]["id:" + kw] = kw;   // its own label: it may sign in as another row does
       loadAccounts();
-      logEvent("accounts", std::string(kw == "claude" ? "the keyword file named no account" : "the keyword file had no line for Claude Code's standard folder (~/.claude), which holds a sign-in")
-        + ": wrote " + aliasLine(kw, "", true) + " in " + aliasFile + " (a row like the others now: Settings > Accounts)");
+      logEvent("accounts", "the keyword file named no account: wrote " + aliasLine(kw, "", true) + " in " + aliasFile + " (a row like the others now: Settings > Accounts)");
     }
     settings["accountsSeeded"] = true; changed = true;
   }
@@ -1023,6 +1017,12 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     if (tile->agyConversation.empty()) { tile->agySeen = agy::seenNames(agyFiles(ga)); tile->agyHasSeen = true; }
     // a deck that may not start sessions starts no agy either (a --no-claude test deck)
     if (!opt.allowClaude) { s.modes.reset(); return failed(l.file, "starting sessions is switched off in the native local deck (allowClaude)"); }
+    // its standard error goes to a file of its own, emptied at each start, never onto its pane (seams.hpp
+    // PtySpawn::stderrFile; 2026-12-11: a refused remote-control link was printed over the UI every few seconds)
+    { const std::string dir = joinPath(stateDir, "agy-stderr");
+      tile->agyErrFile = joinPath(dir, s.id + ".log"); tile->agyErrCheckedAt = at; tile->agyErrRead = 0; tile->agyRcRefused = false;
+      sm.files->makeDirs(dir); sm.files->truncate(tile->agyErrFile);
+      ps.stderrFile = tile->agyErrFile; }
   } else {
     // THE SEAM. Everything main.js's Claude branches decide is decided here…
     ClaudeLaunch launch;
@@ -2511,6 +2511,7 @@ void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
       // it again there, and a DIVERGED refusal also shows both copies in a strip
       try { d->recoverRefusedMove(*t, *mvFrom, mvTo, t->replay.all()); recovered = true; } catch (const std::exception& e) { d->logEvent("move", std::string("recovery failed: ") + e.what()); }
     }
+    if (t->s.kind == "agy" && *t->s.exitCode != 0) d->agyShowStderr(*t);   // an agy that ended with an error says why (its stderr is in a file)
     if (!recovered) d->toAll({ { "t", "exit" }, { "id", t->s.id }, { "exitCode", *t->s.exitCode } });
     if (t->s.kind == "cloud") d->cloudCreated(*t);            // `claude --cloud "<task>"` has exited: did it make a session?
     if (t->s.kind == "agy") d->syncAgyUsage();               // the last running Gemini tile: its quota poller stops

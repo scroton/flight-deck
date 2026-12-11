@@ -40,6 +40,10 @@ void testOptions() {
     && shippingExeName("/opt/deck/" + X) && shippingExeName(X));
   C("shippingExeName: a test exe, a tool, nothing, a name that only contains it", !shippingExeName("deck-host-test.exe") && !shippingExeName("") && !shippingExeName("C:\\x\\" + X + ".bak")
     && !shippingExeName("C:\\x\\My" + X));
+  // the name the exe had before 2026-12-09 (an install not renamed yet runs as that): still the app, in the owner's edition only
+  { const std::string L = deck::edition::kLegacyExeName;
+    C("shippingExeName: the edition's older exe name (" + (L.empty() ? std::string("none in this edition") : L) + ") is the app too, and a name that only contains it is not",
+      L.empty() ? !shippingExeName("ClaudeDeckNative.exe") : (shippingExeName("C:\\p\\" + L) && shippingExeName(lowerAscii(L)) && !shippingExeName("C:\\p\\x" + L))); }
   // ---- Claude sessions
   using V = std::vector<std::string>;
   C("allowClaude: the app on its own folder starts Claude; on a scratch --state-dir it does not; another process never",

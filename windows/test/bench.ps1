@@ -1,4 +1,4 @@
-# windows/test/bench.ps1 — what a frame costs: ClaudeDeckNative.exe --bench (no deck, no socket, nothing on screen).
+# windows/test/bench.ps1 — what a frame costs: FlightDeck.exe --bench (no deck, no socket, nothing on screen).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/bench.ps1 [-Name bench] [-Frames 200] [-Size 1400x900] [-Dpi 0]
 # Draws the sixty-tile fixture in the sidebar and four panes of text, case by case, on the off-screen bitmap and on
 # the real window target (a window parked off every screen, never activated). Writes windows/test/out/<Name>.txt.

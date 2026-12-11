@@ -74,6 +74,15 @@ void testAgy(const std::string& fixtures) {
   const json f = loadFixture(fixtures, "agy");
   { json se = json::array(); for (const auto& n : agy::secretEnv()) se.push_back(n); check("agy: SECRET_ENV", se == f["secretEnv"], se.dump()); }
   check("agy: DEFAULTS", agy::defaults() == f["defaults"], agy::defaults().dump());
+  // stderrTail: the same vectors as test/agy-unit.js (2026-12-11)
+  { std::string twenty, want15; for (int k = 1; k <= 20; k++) { twenty += "L" + std::to_string(k) + "\n"; if (k >= 6) want15 += (k > 6 ? "\r\n" : "") + ("L" + std::to_string(k)); }
+    check("agy stderrTail: empty", agy::stderrTail("").empty() && agy::stderrTail("\n\r\n\n").empty());
+    check("agy stderrTail: one line", agy::stderrTail("a\n") == "a");
+    check("agy stderrTail: CR LF in, CR LF out, trailing blank lines dropped", agy::stderrTail("a\r\nb\r\n\r\n") == "a\r\nb");
+    check("agy stderrTail: the last 15 lines", agy::stderrTail(twenty) == want15, agy::stderrTail(twenty));
+    check("agy stderrTail: over 2000 bytes with no line end: the last 2000", agy::stderrTail(std::string(2500, 'x')) == std::string(2000, 'x'));
+    check("agy stderrTail: over 2000 bytes: from the first whole line", agy::stderrTail(std::string(1500, 'A') + "\n" + std::string(1500, 'B') + "\nC\n") == std::string(1500, 'B') + "\r\nC");
+    check("agy stderr: the remote-control refusal is recognised", agy::stderrShowsRemoteControlRefused("{\"error\":{\"code\":429,\"message\":\"x\",\"status\":\"RESOURCE_EXHAUSTED\"}}") && !agy::stderrShowsRemoteControlRefused("Read Loop (req 51): err=context canceled")); }
   check("agy: the claim windows", agy::CLAIM_BEFORE_MS == f["claimMs"]["before"].get<double>() && agy::CLAIM_AFTER_MS == f["claimMs"]["after"].get<double>() && agy::CLAIM_RC_MS == f["claimMs"]["rc"].get<double>());
   int i = 0;
   for (const json& c : f["settingsOf"]) { const json got = agy::settingsOf(c["in"]); check("agy settingsOf #" + std::to_string(i++) + " " + cut(c["in"]), got == c["out"], got.dump()); }

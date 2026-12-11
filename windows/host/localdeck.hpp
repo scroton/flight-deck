@@ -48,7 +48,7 @@ namespace deck { namespace host {
 // THE SHIPPING DEFAULT of allowClaude (decided 2026-11-18, after the launch was proven against a real claude.exe:
 // HOST-NOTES.md "The real runs"). The owner's goal is a native deck that replaces the Electron one, so a REAL
 // local deck starts Claude sessions, and nothing else does unless it says so:
-//   - the app itself (the process is ClaudeDeckNative.exe) on its own state folder (no `--state-dir`): ON;
+//   - the app itself (the process is FlightDeck.exe) on its own state folder (no `--state-dir`): ON;
 //   - the app on a scratch state folder (`--state-dir <folder>`: every test of the app — app.cpp refuses a test
 //     run without one — and any throwaway deck): OFF;
 //   - any other process (windows/host-test's exes, a tool that links the host): OFF;
@@ -61,7 +61,7 @@ bool shippingAllowClaudeHere();
 // THE SHIPPING DEFAULT of the ask feed (lib/asks.js; decided 2026-11-19). A deck with a feed READS the ask-page
 // skill's state folder and WRITES deck.json into it every 30 s (the skill then opens no browser window for an ask
 // page: the deck shows it). That folder is the owner's real one unless ASK_PAGE_STATE_DIR says otherwise, so:
-//   - the app itself (ClaudeDeckNative.exe) on its own state folder (no `--state-dir`): ON, the real folder, as
+//   - the app itself (FlightDeck.exe) on its own state folder (no `--state-dir`): ON, the real folder, as
 //     the Electron deck (lib/asks.js locations());
 //   - anything else (a scratch `--state-dir` deck, a test exe): ON only when ASK_PAGE_STATE_DIR is set in the
 //     environment (`envNamesAskDir`) — a throwaway deck never touches the real folder by default. (The Electron
@@ -70,7 +70,7 @@ bool shippingAllowClaudeHere();
 bool shippingAsks(const std::wstring& exe, const std::vector<std::wstring>& args, bool envNamesAskDir);
 bool shippingAsksHere();
 // THE SHIPPING DEFAULT of the exit watchdog (main.js armExitWatchdog): the process is ended 8 s after the deck
-// began to shut down if it is still there. ON only when the process IS ClaudeDeckNative.exe — a test exe makes
+// began to shut down if it is still there. ON only when the process IS FlightDeck.exe — a test exe makes
 // and shuts down many decks and must outlive each of them.
 bool shippingExitWatchdog(const std::wstring& exe);
 bool shippingExitWatchdogHere();
@@ -179,7 +179,7 @@ struct LocalDeckOptions {
 //     options    core::DeckOptions, complete      server     core::ServerOptions: the asset root and --serve's port
 //     stateDir   the state folder as resolved     wantsHttp  hand the core Http + Credentials (polling was asked for)
 // The shipping rules above are core/deck/options.hpp's too (shippingAllowClaude / shippingAsks /
-// shippingExitWatchdog), asked with "is this exe ClaudeDeckNative.exe".
+// shippingExitWatchdog), asked with "is this exe FlightDeck.exe".
 using DeckBuild = core::DeckBuild;
 core::HostOptions toHostOptions(const LocalDeckOptions& o);
 DeckBuild buildDeckOptions(const LocalDeckOptions& o, core::Env& env);

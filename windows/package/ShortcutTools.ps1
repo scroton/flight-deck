@@ -7,13 +7,18 @@
 # Nothing here knows a destination: every path is an argument.
 
 . $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'edition.ps1')) { Join-Path $PSScriptRoot 'edition.ps1' } else { Join-Path $PSScriptRoot '..\edition.ps1' })   # the edition's names (beside it in a package; windows\edition.ps1 in a checkout)
-# the edition's (core/deck/edition.hpp; in this copy: demo.claude-deck-native, "Claude Deck Native.lnk", ClaudeDeckNative.exe)
+# the edition's (core/deck/edition.hpp; in this copy: demo.claude-deck-native, "Flight Deck.lnk", FlightDeck.exe)
 $script:DeckAppId = $DeckEdition.AppId                        # notify.hpp kAppId
 $script:DeckShortcutName = $DeckEdition.Shortcut + '.lnk'     # notify.hpp kShortcutName
 $script:DeckExeName = $DeckEdition.Exe
 $script:DeckDescription = $DeckEdition.Description + ': all Claude Code sessions in one window'
 $script:DeckProgramsDir = $DeckEdition.ProgramsDir            # %LOCALAPPDATA%\Programs\<this>
 $script:DeckStateDir = $DeckEdition.StateDir                  # %APPDATA%\<this>
+# what the exe, the shortcut and the folder were called before 2026-12-09 ('' = this edition never had another name; an
+# edition.json of an older package has none of these keys either): an install made then is updated in place, under the new names
+$script:DeckLegacyExeName = [string]$DeckEdition.LegacyExe
+$script:DeckLegacyShortcutName = $(if ($DeckEdition.LegacyShortcut) { [string]$DeckEdition.LegacyShortcut + '.lnk' } else { '' })
+$script:DeckLegacyProgramsDir = [string]$DeckEdition.LegacyProgramsDir
 
 if (-not ('DeckPkg.Shortcut' -as [type])) {
   Add-Type -Language CSharp -TypeDefinition @'

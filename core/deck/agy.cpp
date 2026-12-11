@@ -19,7 +19,7 @@ const std::vector<std::string>& secretEnv() {
   return v;
 }
 json defaults() {
-  return { { "enabled", true }, { "label", "gm" }, { "remoteControl", true }, { "fullScreen", true }, { "cwd", "" }, { "stripEnv", secretEnv() }, { "accounts", json::array() }, { "listed", false } };
+  return { { "enabled", true }, { "label", "gm" }, { "remoteControl", false }, { "fullScreen", true }, { "cwd", "" }, { "stripEnv", secretEnv() }, { "accounts", json::array() }, { "listed", false } };
 }
 
 // UTF-16 units of a UTF-8 string (String.prototype.length)
@@ -70,7 +70,7 @@ json settingsOf(const json& sIn) {
   for (const std::string& n0 : names) { const std::string n = js::trim(n0); if (envNameOk(n) && std::find(clean.begin(), clean.end(), n) == clean.end()) clean.push_back(n); }
   const std::string label = js::sliceUnits(js::trim(js::truthy(a["label"]) ? js::toString(a["label"]) : std::string()), 8);
   return { { "enabled", a["enabled"] != json(false) }, { "label", label.empty() ? std::string("gm") : label },
-    { "remoteControl", a["remoteControl"] != json(false) }, { "fullScreen", a["fullScreen"] != json(false) }, { "cwd", js::trim(js::truthy(a["cwd"]) ? js::toString(a["cwd"]) : std::string()) }, { "stripEnv", clean },
+    { "remoteControl", a["remoteControl"] == json(true) }, { "fullScreen", a["fullScreen"] != json(false) }, { "cwd", js::trim(js::truthy(a["cwd"]) ? js::toString(a["cwd"]) : std::string()) }, { "stripEnv", clean },
     { "accounts", accountsOf(a["accounts"]) },     // the Gemini accounts (at the end)
     { "listed", a["listed"] == json(true) } };
 }
@@ -187,6 +187,31 @@ Launch launch(const std::string& exe, const std::string& conversationId, const E
     if (!put) l.env.emplace_back("DECK_TILE_ID", tileId);
   }
   return l;
+}
+
+std::string stderrTail(const std::string& text) {
+  std::string s = text;
+  if (s.size() > 2000) {
+    s.erase(0, s.size() - 2000);
+    const size_t nl = s.find('\n');
+    if (nl != std::string::npos) s.erase(0, nl + 1);
+  }
+  std::vector<std::string> lines;
+  for (size_t i = 0;;) {
+    const size_t nl = s.find('\n', i);
+    std::string line = s.substr(i, nl == std::string::npos ? std::string::npos : nl - i);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    lines.push_back(line);
+    if (nl == std::string::npos) break;
+    i = nl + 1;
+  }
+  while (!lines.empty() && lines.back().empty()) lines.pop_back();
+  std::string out;
+  for (size_t i = lines.size() > 15 ? lines.size() - 15 : 0; i < lines.size(); i++) { if (!out.empty()) out += "\r\n"; out += lines[i]; }
+  return out;
+}
+bool stderrShowsRemoteControlRefused(const std::string& text) {
+  return text.find("RESOURCE_EXHAUSTED") != std::string::npos && text.find("\"code\":429") != std::string::npos;
 }
 
 FileTimes listConversations(const std::string& dir, const FileTimes& known, Files& files) {

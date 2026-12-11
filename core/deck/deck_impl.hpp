@@ -136,6 +136,8 @@ struct Tile {
   std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : agyHasView ? agyView.title : std::string(); }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
   std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
+  // its agy's standard error goes to this file, not its pane (seams.hpp PtySpawn::stderrFile; 2026-12-11)
+  std::string agyErrFile; double agyErrCheckedAt = 0; uint64_t agyErrRead = 0; bool agyRcRefused = false;
 };
 
 struct SpawnSpec {
@@ -272,6 +274,8 @@ struct Deck::Impl {
   void agyClaimTick();
   void agyTileTick();
   void agyWatch(Tile& t, const std::string& d);
+  void agyErrTick(Tile& t);                // its stderr file: the remote-control refusal noted once, the file emptied past its cap
+  void agyShowStderr(Tile& t);             // the file's tail into its pane (an agy that ended with an error)
   const agy::Status* agyLive(const Tile& t) const;
   void syncAgyUsage();
   void agyPollNow();

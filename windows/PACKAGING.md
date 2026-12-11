@@ -1,4 +1,4 @@
-# Claude Deck Native — packaging (`windows/package/`)
+# Flight Deck Native — packaging (`windows/package/`)
 
 So the native deck can be put on a PC and run as the deck **without a checkout**: one folder, one zip, a per-user
 installer that needs no admin, and a one-time import of the Electron deck's state. Written 2026-11-19 against HEAD
@@ -6,7 +6,7 @@ installer that needs no admin, and a one-time import of the Electron deck's stat
 
 | File | What |
 |---|---|
-| `package/make-package.ps1` | builds (or takes) the exe, assembles `package/out/ClaudeDeckNative-<version>/`, zips it, prints size + sha256 |
+| `package/make-package.ps1` | builds (or takes) the exe, assembles `package/out/FlightDeck-<version>/`, zips it, prints size + sha256 |
 | `package/install.ps1` | copies a package to a program folder, writes the Start-menu shortcut with the AppUserModelID, optional auto-start. Ships inside the package |
 | `package/uninstall.ps1` | removes exactly what `install.ps1` recorded. Ships inside the package |
 | `package/import-from-electron.ps1` | one-time copy of the Electron deck's state files into the native deck's folder. Ships inside the package |
@@ -32,12 +32,12 @@ read-only.
 
 ## What the package contains, and why
 
-`ClaudeDeckNative-0.1.0\` — 83 files, 9.6 MB unpacked; the zip is **4.2 MB** (2026-11-19, the working tree's build;
+`FlightDeck-0.1.0\` — 83 files, 9.6 MB unpacked; the zip is **4.2 MB** (2026-11-19, the working tree's build;
 9.18 MB / 3.99 MB with the build this file was first written against).
 
 | Path | Files | Bytes | Why it is there |
 |---|---|---|---|
-| `ClaudeDeckNative.exe` | 1 | 5,816,320 | the deck: static, GUI subsystem, no runtime |
+| `FlightDeck.exe` | 1 | 5,816,320 | the deck: static, GUI subsystem, no runtime |
 | `assets\fonts\**` | 25 | 2,999,243 | the seven bundled console fonts, `fonts.css`, `families.json` and each family's licence. Read by the exe from their files, and served to a browser desk (`/desk/assets/fonts/…`) |
 | `renderer\phone\*` | 7 | — | the phone page: `index.html`, `app.js`, `style.css`, `sw.js`, `manifest.webmanifest`, the two icons (the server serves any file below this folder, and fingerprints four of them) |
 | `renderer\index.html`, `style.css`, `js\*.js` (20), `desk\bridge.js` | 23 | — | the browser desk: exactly what `core/deck/server.cpp` `deskFileAllowed` lets through. `renderer\` is 614,607 bytes in all |
@@ -78,7 +78,7 @@ printed is of *that* zip.
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/package/make-package.ps1 [-Exe <path>] [-Version 0.1.0]
 ```
 
-- Without `-Exe` it runs `windows/build.ps1` first and takes `windows\build\ClaudeDeckNative.exe`. With `-Exe`
+- Without `-Exe` it runs `windows/build.ps1` first and takes `windows\build\FlightDeck.exe`. With `-Exe`
   nothing is compiled. **That no-`-Exe` path was not exercised tonight** (other workers had the tree's build folder);
   the tests passed a private build of HEAD (`git archive HEAD … | tar -x` into a scratch folder, `build.ps1` there —
   it built clean, 4,980,224 bytes, the same size as the tree's own exe).
@@ -87,22 +87,63 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/package/make-package
   `System.IO.Compression` if any is missing (font files are named like `FiraCode[wght].ttf`, and `Compress-Archive`
   has mishandled brackets before). Tonight it kept all 83.
 
+## The rename to Flight Deck (2026-12-09) and THE BRIDGE
+
+The exe is `FlightDeck.exe` (it was `ClaudeDeckNative.exe` until release 32), its shortcut "Flight Deck" ("Claude Deck Native"),
+the remote's "Flight Deck Remote", and a NEW install goes to `%LOCALAPPDATA%\Programs\FlightDeck`. The names are
+`DECK_EDITION_EXE` / `_SHORTCUT` / `_REMOTE_NAME` / `_PROGRAMS_DIR` in `core/deck/edition.hpp`; the names before are
+`DECK_EDITION_LEGACY_*` there (empty in the public edition, which was never named another way). Not renamed: the `CLAUDE_DECK_*`
+variables, `TERM_PROGRAM=claude-deck`, the `%APPDATA%` state folders, the AppUserModelIDs, the window classes / lock / window
+message, the releases repo, the release key. Where the names are found: `windows/edition.ps1` (`.LegacyExe` ...),
+`core/deck/onedeck.cpp` / `options.cpp` / `lib/onedeck.js` (the process is either name).
+
+**Every release ships the exe under BOTH names, the same bytes** - a deck on release 32 or older is installed as
+`...\Programs\ClaudeDeckNative\ClaudeDeckNative.exe` and its updater asks the latest release for an asset of that name, a line
+for that name in the signed `SHA256SUMS`, and a zip whose root holds that name with that hash, then swaps the file at ITS OWN path.
+`make-package.ps1` puts both names in the package (so in the zip's root) and writes the release folder
+`<OutDir>\release-<version>\` (`FlightDeck.exe`, `ClaudeDeckNative.exe`, the zip) and prints the exact `sign-release.ps1 -Files ...`
+line; `sign-release.ps1` refuses a set with one name but not the other (or two different hashes; `-NoBridge` only for a scratch
+release in a test). The old name stays until the owner says no deck on release 32 or older is left. A release with only the new
+name strands every old deck silently ("the latest release has no signed exe"); one with only the old name is refused by the new
+code with a note and changes nothing.
+
+**The updater** (`windows/src/update.hpp`) asks for its edition's name, may itself be running as the old file name, swaps the
+file at its own path whatever it is called, takes the zip root that holds either name, and never copies the OTHER name's exe into
+the install folder (a migrated install must not get a stale second exe back).
+
+**The migration** (`windows/src/rename.hpp`): at the first start of this code in an INSTALLED deck still named
+`ClaudeDeckNative.exe` (a manifest beside it, not a `--state-dir` / test deck, not the public edition, no other process of the
+install running) the exe is renamed in place to `FlightDeck.exe`, the manifest's shortcuts are rewritten (under the new name; a
+"Flight Deck.lnk" that points elsewhere - the Electron deck's - is never overwritten), and so are the manifest, the one-deck marker
+`active.json`, `relaunch.json` and an HKCU Run value; `ClaudeDeckNative.exe.old*` goes; then it starts itself under the new name
+(same arguments, `--wait-pid`) and exits. One `[rename] ...` line per step in `deck.log`; a failure puts everything back, logs one
+`[rename] FAILED` line and the deck runs on under the old name. The folder is not moved (`Programs\ClaudeDeckNative` stays).
+`install.ps1` over such an install does the same end state, in its folder. Tests: `windows/test/rename-migration.ps1` (scratch
+folders and a scratch HKCU key only; test hook `CLAUDE_DECK_TEST_RENAME=1` with a `--state-dir`, `CLAUDE_DECK_TEST_RUNKEY`),
+`windows/test/update-package.ps1` (four cases, below), `windows/package/test-package.ps1` step 3d.
+
+The Start-menu name "Flight Deck" is the NATIVE deck's (2026-12-11); the Electron deck's entry is "Flight Deck
+(electron)" (`main.js` `ensureShortcut` renames its own older "Flight Deck.lnk" / "Claude Deck.lnk" at its next start; the
+packaged installer's `shortcutName`). Until an older Electron deck has started once with that change, its "Flight Deck.lnk"
+is in the way: `ensureShortcut` here leaves a same-named shortcut that carries another app's AppUserModelID untouched, and the
+migration keeps "Claude Deck Native.lnk" (pointed at the new exe) when the new name is taken.
+
 ## Install / uninstall
 
 ```
 # from an unzipped package
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-AutoStart] [-Mode local|ask]
-powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\ClaudeDeckNative\uninstall.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\FlightDeck\uninstall.ps1"
 ```
 
 Per user, no admin, **no registry**. `install.ps1`:
 
-1. copies the package to `-Destination` (default `%LOCALAPPDATA%\Programs\ClaudeDeckNative`). It refuses a
+1. copies the package to `-Destination` (default `%LOCALAPPDATA%\Programs\FlightDeck`). It refuses a
    non-empty folder it did not make (no `install-manifest.json`) unless `-Force`. Run from a newer package it
    updates in place and removes files the older version had and the newer one does not — also while the deck is
-   RUNNING from there: the running exe is moved aside (`ClaudeDeckNative.exe.old`), the new one copied in, and the
+   RUNNING from there: the running exe is moved aside (`FlightDeck.exe.old`), the new one copied in, and the
    running deck offers the restart ("Requests", 5).
-2. writes `Claude Deck Native.lnk` in `-StartMenuDir` (default: the user's Start menu `Programs`) pointing **at the
+2. writes `Flight Deck.lnk` in `-StartMenuDir` (default: the user's Start menu `Programs`) pointing **at the
    exe**, with `System.AppUserModel.ID = demo.claude-deck-native`. Both strings are `notify.hpp`'s `kAppId` /
    `kShortcutName` (the test reads them out of the header and compares), which is what makes Windows show the
    deck's toasts. `-Mode local` (default) gives the shortcut `--local`: it is the deck of this PC, no question.
@@ -117,7 +158,7 @@ exe — a shortcut the user re-pointed stays), the listed files, the folders lef
 installer did not put there stays, and the folder with it (*tested*). **It never removes state**:
 `%APPDATA%\claude-deck-native` stays, and the script says so. Nothing of the Electron deck is touched by either.
 
-One thing to know: on a real run the exe itself makes sure `Claude Deck Native.lnk` exists in the *real* Start menu
+One thing to know: on a real run the exe itself makes sure `Flight Deck.lnk` exists in the *real* Start menu
 (`notify.hpp` `ensureShortcut`). When the installer's shortcut is already there and points at this exe, the exe
 keeps its arguments (`--local`) and only re-stamps the id. So an unzip-and-run without `install.ps1` also ends up
 with a Start-menu entry — one that `uninstall.ps1` knows nothing about (README.txt says to delete it by hand).
@@ -151,12 +192,18 @@ takes the exe alone, as before.
 `sign-release.ps1` made, before it is published: a temp install made stale, then checked file by file against the zip.
 With the release's own exe it is case B (the files alone, then "up to date"); with any other build it is case A (the
 exe too). First of all it refuses a zip that is not the one the signed list names and touches nothing.
+Since the rename it also runs the four update cases of the two names (`-From` must be a both-names release: `make-package.ps1`'s
+release folder, signed): (1) an old-name deck (`ClaudeDeckNative.exe`, installed) <- the both-names release: the file at its own
+path is the signed exe, no `FlightDeck.exe` appears beside it; (2) a new-name deck <- the release (the main flow above; no
+`ClaudeDeckNative.exe` appears); (3) a new-name deck <- a scratch release that has only the old name: refused with a note,
+nothing touched; (4) a bare exe under the old name <- the release: updated in place, keeps its name. Run it with the release's own
+exe (case B) and with any other build (case A).
 
 ## First run: `setup.ps1` - the accounts first, then the rest with Claude Code (v1, 2026-11-23)
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Setup        # install, then this
-powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\ClaudeDeckNative\setup.ps1" [-Report]
+powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\FlightDeck\setup.ps1" [-Report]
 ```
 
 Per user and **no admin**; it writes nothing outside the deck's state folder (`-StateDir`, default
@@ -225,7 +272,7 @@ installer set none up. What exists on the owner's box is a *keep-alive* (a sched
 set up 2026-09-11) that relaunches the Electron deck after a crash while its `running.json` is there.
 So `-AutoStart` is **off by default**, mirroring that.
 
-When asked for, it is a shortcut in the Startup folder whose target is `ClaudeDeckNative.exe --local` — the GUI exe
+When asked for, it is a shortcut in the Startup folder whose target is `FlightDeck.exe --local` — the GUI exe
 itself, never `cmd`, PowerShell or `wscript`, so no console can flash (*tested*: the target is read back and compared
 with the installed exe). A Startup-folder shortcut rather than a `Run` registry value, so that install and uninstall
 stay file-only and every destination can be pointed at a temp folder in a test. At sign-in the deck restores its
@@ -262,7 +309,7 @@ is the fallback, so "from inside the exe" passes too (the check had failed on ma
    the installed file's. The exe's log says `bundled fonts: 7 families from <installed>\assets\fonts`. Exit 0, port
    free, no child process, nothing written into the program folder, no shortcut made by the run.
 3c. **a running deck updated in place**: the installed exe running headless, a "newer" package (the same files, the
-   exe's time stamp moved) installed over it: exit 0, `ClaudeDeckNative.exe.old` there, the new exe in place and not
+   exe's time stamp moved) installed over it: exit 0, `FlightDeck.exe.old` there, the new exe in place and not
    locked, the deck still running, its meta offering the update, the manifest not listing the `.old`; the next
    start removes the `.old`, and the folder is the package and its manifest again.
 4. **the import** on synthetic files (below), including the native deck booting on the imported state.
@@ -347,7 +394,7 @@ and "Switching Electron off: what the shell still lacks". Nothing below makes th
 program and the state.
 
 1. Make the package (`make-package.ps1`), unzip it anywhere outside the repo.
-2. **Try it beside the Electron deck first, importing nothing**: run `ClaudeDeckNative.exe --local` from the unzipped
+2. **Try it beside the Electron deck first, importing nothing**: run `FlightDeck.exe --local` from the unzipped
    folder. It keeps its own state, its own toasts, its own Start-menu entry; it serves a phone only if you switch that on in ITS
    Settings (not on port 8788 while the Electron deck has it). Check paste, scroll-up, a real session, a toast.
 3. When you want it to be the deck: **close the Electron deck** (all windows; wait until no `electron` process is
@@ -355,10 +402,10 @@ program and the state.
 4. Install: `install.ps1` (add `-AutoStart` if you want it at sign-in).
 5. Import, once, with both decks closed (see what it would do first with `-DryRun`):
    ```
-   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\ClaudeDeckNative\import-from-electron.ps1" -Source "$env:APPDATA\claude-deck" -Destination "$env:APPDATA\claude-deck-native\local"
+   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\FlightDeck\import-from-electron.ps1" -Source "$env:APPDATA\claude-deck" -Destination "$env:APPDATA\claude-deck-native\local"
    ```
    If step 2 already made native state there it refuses; `-Force` replaces it after backing it up.
-6. Start "Claude Deck Native" from the Start menu. The sessions that were awake resume; the phone link is the one it
+6. Start "Flight Deck" from the Start menu. The sessions that were awake resume; the phone link is the one it
    was. Check every tile is there (point 1 above).
 7. Going back is starting the Electron deck again: its folder was only read. Do not run both on the same sessions.
 8. Yours to decide afterwards: pointing the keep-alive task at the native deck's `running.json`; a
@@ -371,7 +418,7 @@ program and the state.
 Each was a request when this file was written; this is what the exe does now (`windows/src`, checked by
 `windows/test/shell.ps1` `register` / `office` and step 3c of `test-package.ps1`).
 
-1. **`--register` / `--unregister`: done.** `ClaudeDeckNative.exe --register [--shortcut-dir <folder>]
+1. **`--register` / `--unregister`: done.** `FlightDeck.exe --register [--shortcut-dir <folder>]
    [--shortcut-args "--local"]` runs `notify.hpp` `ensureShortcut` with that folder (default: the user's Start menu
    `Programs`) and exits: "created", "updated" (it pointed at this exe: its arguments are kept unless
    `--shortcut-args` names new ones) or "stamped" (it points somewhere else: only the id is written) = exit 0, anything
@@ -394,11 +441,11 @@ Each was a request when this file was written; this is what the exe does now (`w
    runs only when it is handed nothing, which the app never does. Tested: a `renderer\` two folders above a copied
    exe is not served.
 5. **Updating a running deck: done ("rename-aside").** `install.ps1` no longer refuses while the deck runs from the
-   destination: it moves the running exe to `ClaudeDeckNative.exe.old`, copies the new one in under the real name
+   destination: it moves the running exe to `FlightDeck.exe.old`, copies the new one in under the real name
    (a font or page file the running deck holds open is left when it is byte-identical; any other failure puts the
    old exe back and stops), and says the deck will offer the restart. The running deck's update offer
    (`Lifecycle::fingerprint`: the size and time of the file at its own path) sees the new exe within half a minute:
-   "Deck update waiting: ClaudeDeckNative.exe". The exe deletes a stale `.old` at start, and again after
+   "Deck update waiting: FlightDeck.exe". The exe deletes a stale `.old` at start, and again after
    `--wait-pid` (the restart's own hand-over); `uninstall.ps1` removes one that is still there. *Tested* (step 3c):
    a deck running from the temp destination, the update installed over it, `.old` there, the offer in the running
    deck's meta, the next start removing `.old`.

@@ -1,4 +1,4 @@
-# Claude Deck — native port brief
+# Flight Deck — native port brief
 
 **This file is self-contained.** Hand it to a fresh Claude with no other context. It carries the
 architecture decision (2026-09-05), the seven features that must be designed in from the start, the
@@ -14,7 +14,7 @@ Repo: `C:\Users\demo\Documents\GitHub\claude-deck` — branch `main`, remote: th
 
 ---
 
-## 1. What Claude Deck is
+## 1. What Flight Deck is
 
 One window hosting every Claude Code session on the box. A collapsible sidebar lists sessions as tiles
 (account abbreviation, live status, usage bars, last assistant text); the selected tile's terminal fills
@@ -171,7 +171,7 @@ start.
 
 ### F5 — Drag a tile outside the window → a new deck window
 
-Dropping a tile outside the current window's bounds opens a **second Claude Deck window**, with its own
+Dropping a tile outside the current window's bounds opens a **second Flight Deck window**, with its own
 independent 2×2 quadrant layout, and places the tile there.
 
 Three things this breaks in the current app, all of which must be handled:

@@ -1,5 +1,5 @@
 // windows/host-test/serve_host.cpp — the native deck with NO window, serving: the rig the server's real tests run
-// against (windows/host-test/serve.ps1). It is the same LocalDeck ClaudeDeckNative.exe --local --serve <port>
+// against (windows/host-test/serve.ps1). It is the same LocalDeck FlightDeck.exe --local --serve <port>
 // runs — real pseudoconsoles, real sockets on 127.0.0.1 — pumped by a plain loop instead of a window's messages.
 //
 //   deck-serve-host.exe --state-dir <folder> --port <8811..8819> [--assets <repo root>] [--shell cmd.exe]

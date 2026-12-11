@@ -74,6 +74,10 @@ class Files {
   // through a temp file: flushed, then renamed over `path` (lib/statefile.js writeAtomic)
   virtual bool writeAtomic(const std::string& path, const std::string& text) = 0;
   virtual bool write(const std::string& path, const std::string& bytes) = 0;          // fs.writeFileSync
+  // fs.truncateSync(path, 0) on a file ANOTHER process may hold open for append (a Gemini tile's stderr file, 2026-12-11):
+  // the writer goes on from the new end. The default is write(path, ""); a shell whose write() opens the file for
+  // itself alone (Windows) overrides it.
+  virtual bool truncate(const std::string& path) { return write(path, std::string()); }
   // fs.renameSync: `from` becomes `to`, replacing a file already there; false when `from` is gone (the desk-open
   // inbox's "whoever renames first owns it"). The default is NOT atomic: a shell overrides it with a real rename.
   virtual bool rename(const std::string& from, const std::string& to) { if (!isFile(from) || !copy(from, to)) return false; return remove(from); }
@@ -91,6 +95,11 @@ struct PtySpawn {
   // (core/input/keys.hpp): each character outside ASCII as a key event of its own. For a program that takes its
   // characters from key-DOWN events alone and so loses what the console layer hands over as an Alt+numpad chord: agy.
   bool unicodeKeys = false;
+  // The child's STANDARD ERROR goes to this file (opened for append, made when missing), not to the terminal; stdin and
+  // stdout stay on it. "" = the terminal, as ever. For a program whose libraries log to stderr under a full-screen UI
+  // drawn on stdout: agy (2026-12-11: a refused remote-control link printed over a Gemini tile every few seconds).
+  // A host that cannot open the file starts the child without it.
+  std::string stderrFile;
 };
 class Pty {
  public:

@@ -15,7 +15,7 @@
 // The stack is taken without the unwinder: the main thread is suspended only for a GetThreadContext and a copy of its
 // stack's top (no lock is taken while it is suspended, so the watchdog cannot deadlock with it), resumed, and the
 // copy is then scanned for values that are return addresses (they point just behind a call instruction inside a
-// loaded module). A scan can list a stale frame; it never stops the deck. An offset in ClaudeDeckNative.exe is
+// loaded module). A scan can list a stale frame; it never stops the deck. An offset in FlightDeck.exe is
 // resolved with the link map of that build (windows/tools/stall-symbols.ps1).
 #pragma once
 #include <windows.h>

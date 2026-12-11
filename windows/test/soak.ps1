@@ -1,4 +1,4 @@
-# windows/test/soak.ps1 — the REMOTE exe's memory over time: ClaudeDeckNative.exe as a desk of the SOAK deck
+# windows/test/soak.ps1 — the REMOTE exe's memory over time: FlightDeck.exe as a desk of the SOAK deck
 # (windows/test/soak-deck.js: the real lib/phone.js server, twelve tiles in a 3 x 4 grid streaming like busy Claude
 # Code sessions, loopback, a made-up token; never the live deck, never a Claude session).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/soak.ps1 [-Minutes 30] [-Every 60] [-Rate 12]

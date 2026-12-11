@@ -141,6 +141,6 @@ if ($Only -ne 'old') {
   }
 }
 $left = @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue).Count
-"left behind: ClaudeDeckNative.exe $left"
+"left behind: FlightDeck.exe $left"
 if ($script:fail.Count) { "VERDICT: FAIL ($($script:pass) ok, $($script:fail.Count) failed) - " + ($script:fail -join '; '); exit 1 }
 "VERDICT: ok - $($script:pass) checks"

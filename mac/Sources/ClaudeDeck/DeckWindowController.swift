@@ -144,8 +144,9 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   }
 
   // ------------------------------------------------------------------ meta (70-meta.js applyMeta)
-  private func apply(meta m: JSONObject) {
-    let change = meta.apply(TestHooks.overlaid(m))               // (a driven run's faketile / fakeset fields; otherwise m itself)
+  private func apply(meta raw: JSONObject) {
+    let m = TestHooks.overlaid(raw)                              // (a driven run's made-up fields laid over it; otherwise raw itself)
+    let change = meta.apply(m)
     for id in change.removed { panes[id] = nil; attached.remove(id); lastSize[id] = nil; if zoomed == id { zoomed = nil } }
     if let sp = panel as? SpecialPromptPanel, meta.tile(sp.tileId).map({ $0.exited }) ?? true { closePanel() }   // its session went
     layout.prune(live: meta.tiles.map { $0.id })
@@ -158,7 +159,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     area.configureFont(family: meta.fontFamily, size: zoomed != nil ? CGFloat(meta.settings.double("zoomFontSize") ?? Double(meta.fontSize)) : meta.fontSize)
     relayout()
     LocalExtras.metaApplied(self)                              // M18: the trust-prompt size, the sidebar's side, the maximised window
-    askPane.setMeta(m)                                         // 49-asks.js paintAsks: the asks tile, the marks, the pane
+    askPane.setMeta(m)                                         // 49-asks.js paintAsks: the asks tile, the marks, the pane (the same meta the
+                                                               // model took: it used to get the one WITHOUT a driven run's made-up fields)
     if TestHooks.active { TestHooks.metaApplied() }
   }
 

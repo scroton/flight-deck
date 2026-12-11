@@ -110,6 +110,17 @@ int main() {
       for (auto& e : q) { if (e.kind == db::Inbox::PtyData) { if (exited) dataAfterExit = true; out += e.bytes; } if (e.kind == db::Inbox::PtyExit) { exited = true; code = e.code; } } }
     check("pty: the child saw the size it was spawned at (rows cols)", out.find("cols:40 100") != std::string::npos, out);
     check("pty: the exit code, after the last byte", exited && code == 7 && !dataAfterExit, std::to_string(code));
+    // stderr to a file, stdout on the pty (PtySpawn::stderrFile, 2026-12-11)
+    { core::PtySpawn es; es.file = "sh"; es.args = { "-c", "echo out-line-3; echo err-line-3 1>&2; exit 3" }; es.env = env.environment(); es.cwd = dir; es.stderrFile = dir + "/stderr-3.log";
+      std::string e2; auto ep = host.spawn(es, 3, &e2);
+      check("pty stderr file: spawned", ep != nullptr, e2);
+      std::string o2; bool x2 = false; uint32_t c2 = 99;
+      for (int i = 0; i < 100 && !x2; i++) { sleepMs(50); std::deque<db::Inbox::Event> q; inbox->take(q);
+        for (auto& e : q) { if (e.id != 3) continue; if (e.kind == db::Inbox::PtyData) o2 += e.bytes; if (e.kind == db::Inbox::PtyExit) { x2 = true; c2 = e.code; } } }
+      std::string inFile; files.read(es.stderrFile, inFile);
+      check("pty stderr file: the exit code still arrives", x2 && c2 == 3, std::to_string(c2));
+      check("pty stderr file: stdout reached the pty, stderr did not", o2.find("out-line-3") != std::string::npos && o2.find("err-line-3") == std::string::npos, o2);
+      check("pty stderr file: stderr is in the file", inFile.find("err-line-3") != std::string::npos, inFile); }
     check("pty: a missing program is an error, not a dead child", (spec.file = "no-such-program-xyz", host.spawn(spec, 2, &err) == nullptr) && err.find("File not found") == 0, err);
     spec.file = "/bin/cat"; spec.args.clear(); auto cat = host.spawn(spec, 3, &err);
     check("pty: cat", cat != nullptr, err);

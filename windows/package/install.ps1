@@ -1,11 +1,13 @@
-# install.ps1 - put the native Claude Deck on this PC for the signed-in user. No admin, no registry.
+# install.ps1 - put the native Flight Deck on this PC for the signed-in user. No admin, no registry.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-AutoStart] [-Mode local|ask]
 #       [-Destination <folder>] [-StartMenuDir <folder>] [-StartupDir <folder>] [-Source <package folder>]
 #       [-NoShortcut] [-Force] [-Setup [setup.ps1's own options]]
 # What it does, and nothing else:
 #   1. copies the package (the folder this script is in, or -Source) to -Destination
-#      (default %LOCALAPPDATA%\Programs\ClaudeDeckNative);
-#   2. writes "Claude Deck Native.lnk" in -StartMenuDir (default: your Start menu's Programs folder) pointing AT THE
+#       (default %LOCALAPPDATA%\Programs\FlightDeck; an install made before 2026-12-09 lives in ...\Programs\ClaudeDeckNative
+#       and is updated THERE, in place: its exe is renamed to FlightDeck.exe, its "Claude Deck Native" shortcuts become
+#       "Flight Deck" ones - the same end state the deck itself reaches at its first start, windows/src/rename.hpp);
+#   2. writes "Flight Deck.lnk" in -StartMenuDir (default: your Start menu's Programs folder) pointing AT THE
 #      EXE, carrying the AppUserModelID the deck's toasts are sent under (demo.claude-deck-native; windows/src/
 #      notify.hpp) - without that pair Windows shows no toast. -Mode local (default): it starts `--local`, the deck of
 #      this PC. -Mode ask: no argument, the exe asks once (this PC, or another deck's link);
@@ -18,7 +20,7 @@
 # It never touches the deck's state (%APPDATA%\claude-deck-native) or the Electron deck - only setup.ps1 writes
 # there, and only with -Setup. It starts nothing (setup.ps1 starts your Claude session only when you say so).
 # Run it again from a newer package to update. The deck may be RUNNING: Windows will not overwrite a running exe but
-# lets it be renamed, so the running one is moved aside (ClaudeDeckNative.exe.old) and the new one copied in under
+# lets it be renamed, so the running one is moved aside (FlightDeck.exe.old) and the new one copied in under
 # the real name; the running deck then offers the restart itself ("Deck update waiting", within half a minute) and
 # removes the .old at its next start. A font or page file the running deck holds open is left when it is unchanged.
 param(
@@ -38,7 +40,14 @@ $ErrorActionPreference = 'Stop'
 if (-not $Source) { $Source = $PSScriptRoot }
 $Source = (Resolve-Path -LiteralPath $Source).Path.TrimEnd('\')
 if (-not (Test-Path -LiteralPath (Join-Path $Source $DeckExeName))) { throw "no $DeckExeName in ${Source}: run this from an unzipped package (or pass -Source)" }
-if (-not $Destination) { $Destination = Join-Path $env:LOCALAPPDATA ('Programs\' + $DeckProgramsDir) }
+if (-not $Destination) {
+  $Destination = Join-Path $env:LOCALAPPDATA ('Programs\' + $DeckProgramsDir)
+  # an install made before the rename is updated where it is, not copied a second time under the new folder name
+  if ($DeckLegacyProgramsDir) {
+    $legacyDir = Join-Path $env:LOCALAPPDATA ('Programs\' + $DeckLegacyProgramsDir)
+    if (-not (Test-Path -LiteralPath (Join-Path $Destination 'install-manifest.json')) -and (Test-Path -LiteralPath (Join-Path $legacyDir 'install-manifest.json'))) { $Destination = $legacyDir }
+  }
+}
 if (-not $StartMenuDir) { $StartMenuDir = [Environment]::GetFolderPath('Programs') }
 if (-not $StartupDir) { $StartupDir = [Environment]::GetFolderPath('Startup') }
 $Destination = [IO.Path]::GetFullPath($Destination).TrimEnd('\')
@@ -56,6 +65,20 @@ if (Test-Path -LiteralPath $Destination) {
     throw "$Destination exists, is not empty and was not made by this installer (no install-manifest.json). Choose another -Destination, or -Force."
   }
 }
+# An install made before 2026-12-09 holds ClaudeDeckNative.exe: that file becomes FlightDeck.exe (a running one is RENAMED, which
+# Windows allows, and then moved aside below like any running exe), so the end state is the one the deck's own migration reaches;
+# nothing named like the old exe is left, and the package's copy of it (the zip ships both names) is not installed.
+$legacyExe = if ($DeckLegacyExeName) { Join-Path $Destination $DeckLegacyExeName } else { '' }
+$legacyRenamed = $false
+if ($legacyExe -and (Test-Path -LiteralPath $legacyExe)) {
+  if (Test-FileLocked $legacyExe) {
+    if ((Test-Path -LiteralPath $destExe) -and (Test-FileLocked $destExe)) { throw "both $DeckLegacyExeName and $DeckExeName are running from the destination: close the deck (all its windows), then run this again" }
+    if (Test-Path -LiteralPath $destExe) { Remove-Item -LiteralPath $destExe -Force }
+    try { [IO.File]::Move($legacyExe, $destExe); $legacyRenamed = $true }
+    catch { throw "the deck is running as $DeckLegacyExeName and could not be renamed: close it (all its windows), then run this again" }
+  } else { Remove-Item -LiteralPath $legacyExe -Force }
+  foreach ($o in @(Get-ChildItem -LiteralPath $Destination -Filter ($DeckLegacyExeName + '.old*') -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $o.FullName -Force -ErrorAction SilentlyContinue }
+}
 # The deck is running from the destination: its exe cannot be overwritten, but it can be moved aside.
 $aside = "$destExe.old"; $movedAside = $false
 if ((Test-Path -LiteralPath $Destination) -and (Test-FileLocked $destExe)) {
@@ -69,7 +92,7 @@ if ((Test-Path -LiteralPath $Destination) -and (Test-FileLocked $destExe)) {
 }
 
 # ---- 1. the files
-$files = @([IO.Directory]::GetFiles($Source, '*', 'AllDirectories') | ForEach-Object { $_.Substring($Source.Length + 1) } | Where-Object { $_ -ne 'install-manifest.json' })
+$files = @([IO.Directory]::GetFiles($Source, '*', 'AllDirectories') | ForEach-Object { $_.Substring($Source.Length + 1) } | Where-Object { $_ -ne 'install-manifest.json' -and (-not $DeckLegacyExeName -or $_ -ne $DeckLegacyExeName) })
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 try {
   foreach ($rel in $files) {
@@ -87,12 +110,13 @@ try {
 } catch {
   # the running deck's exe goes back under its own name: a half-made update must not leave no exe behind
   if ($movedAside) { try { if (Test-Path -LiteralPath $destExe) { Remove-Item -LiteralPath $destExe -Force }; [IO.File]::Move($aside, $destExe) } catch { } }
+  if ($legacyRenamed) { try { [IO.File]::Move($destExe, $legacyExe) } catch { } }
   throw
 }
 # an update: what the older version installed and this one no longer has goes
 if ($old -and $old.files) {
   foreach ($rel in $old.files) {
-    if ($files -notcontains $rel) { $p = Join-Path $Destination $rel; if (Test-Path -LiteralPath $p -PathType Leaf) { Remove-Item -LiteralPath $p -Force } }
+    if ($files -notcontains $rel -and -not ($DeckLegacyExeName -and $rel -eq $DeckLegacyExeName)) { $p = Join-Path $Destination $rel; if (Test-Path -LiteralPath $p -PathType Leaf) { Remove-Item -LiteralPath $p -Force } }
   }
 }
 
@@ -101,6 +125,20 @@ $arguments = ''
 if ($Mode -eq 'local') { $arguments = '--local' }
 $shortcuts = @()
 if ($old -and $old.shortcuts) { $shortcuts = @($old.shortcuts) }      # an update keeps removing what the first install made
+# an older install's shortcuts under the older name ("Claude Deck Native.lnk", in the Start menu and, with -AutoStart, in Startup):
+# each one that started the older exe becomes a "Flight Deck.lnk" beside it, with the same arguments, and the old one goes
+if ($DeckLegacyShortcutName) {
+  foreach ($s in @($shortcuts)) {
+    if (-not $s -or (Split-Path -Leaf $s) -ne $DeckLegacyShortcutName -or -not (Test-Path -LiteralPath $s -PathType Leaf)) { continue }
+    $t = $null; try { $t = Read-DeckShortcut $s } catch { }
+    if (-not $t -or -not ((Test-SamePath $t.Target $legacyExe) -or (Test-SamePath $t.Target $destExe))) { continue }
+    $nl = Join-Path (Split-Path -Parent $s) $DeckShortcutName
+    Write-DeckShortcut $nl $destExe $t.Arguments
+    Remove-Item -LiteralPath $s -Force
+    $shortcuts = @($shortcuts | Where-Object { $_ -ne $s })
+    if ($shortcuts -notcontains $nl) { $shortcuts += $nl }
+  }
+}
 function Add-Shortcut([string]$dir) {
   $lnk = Join-Path $dir $DeckShortcutName
   Write-DeckShortcut $lnk $destExe $arguments

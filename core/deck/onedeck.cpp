@@ -2,6 +2,7 @@
 #include "onedeck.hpp"
 #include "util.hpp"
 #include "rules.hpp"
+#include "edition.hpp"
 #include "../session/jsutil.hpp"
 #include <algorithm>
 #include <cmath>
@@ -112,7 +113,14 @@ std::vector<uint32_t> findDeckPids(const std::vector<Proc>& procs, const std::st
     if (p.pid == self) continue;
     if (!exe.empty()) { if (sameExe(p.path, exe)) out.push_back(p.pid); continue; }
     const std::string name = lowerName(p.name);
-    if (deck == "native") { if (name == "claudedecknative.exe" || name == "claudedecknative") out.push_back(p.pid); continue; }
+    if (deck == "native") {       // the edition's exe under its name and under the older one (an install not renamed yet: edition.hpp DECK_EDITION_LEGACY_EXE)
+      std::string a = lowerName(edition::kExeName), b = lowerName(edition::kLegacyExeName);
+      if (a.size() > 4 && a.compare(a.size() - 4, 4, ".exe") == 0) a.resize(a.size() - 4);
+      if (b.size() > 4 && b.compare(b.size() - 4, 4, ".exe") == 0) b.resize(b.size() - 4);
+      const bool hit = name == a + ".exe" || name == a || (!b.empty() && (name == b + ".exe" || name == b));
+      if (hit) out.push_back(p.pid);
+      continue;
+    }
     if (name != "electron.exe" && name != "electron") continue;
     if (lowerAscii(p.path).find("claude-deck") == std::string::npos) continue;
     auto parent = byPid.find(p.ppid);

@@ -38,6 +38,16 @@ struct Launch { std::string file; std::vector<std::string> args; EnvList env; };
 Launch launch(const std::string& exe, const std::string& conversationId, const EnvList& env, const json& settings, bool isWin, const std::string& tileId,
               const std::vector<std::string>& addDirs = {}, const std::string& model = std::string());
 
+// ---- agy's standard error, kept out of the pane (2026-12-11; lib/agy.js stderrTail). A Gemini tile's agy writes it to a
+// file of its own (PtySpawn::stderrFile). What an agy that ended with an error gets written into its pane: the file's
+// last 2000 bytes at most (then from the first whole line), trailing blank lines dropped, its last 15 lines, joined with
+// CR LF. "" = nothing to show.
+std::string stderrTail(const std::string& text);
+// the file shows Google's remote-control service refusing this agy's link (HTTP 429 RESOURCE_EXHAUSTED on the
+// webchannel): about ten links may be live on an account, and agy retries for ever
+bool stderrShowsRemoteControlRefused(const std::string& text);
+inline constexpr uint64_t kStderrFileCap = 1000000;   // bytes; past it the deck empties the file (agy appends on)
+
 // ---- a Gemini tile's own model (lib/agy.js MODELS / cleanModel / storedModel / modelName / planModel; 2026-12-06).
 // agy's ids carry the effort ("gemini-4-neon-high"), and such an id must never be passed with `--effort` as well (agy
 // then falls back to its default model): a Gemini tile keeps ONE field, its model, and the deck passes `--model` alone.

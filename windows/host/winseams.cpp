@@ -160,6 +160,7 @@ std::unique_ptr<core::Pty> WinPtyHost::spawn(const core::PtySpawn& spec, uint64_
   for (const std::string& a : spec.args) ps.args.push_back(widen(a));
   for (const auto& kv : spec.env) ps.env.push_back(widen(kv.first + "=" + kv.second));
   ps.cwd = widen(spec.cwd); ps.cols = spec.cols; ps.rows = spec.rows;
+  ps.stderrFile = widen(spec.stderrFile);
   Post post = post_;
   std::unique_ptr<ConPty> p = ConPty::spawn(ps,
     [post, token](const char* b, size_t n) { post(token, false, 0, b, n); },

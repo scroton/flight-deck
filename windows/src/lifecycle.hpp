@@ -150,7 +150,7 @@ class ShellLifecycle : public core::Lifecycle {
     if (test) { if (log) log(what + narrowUtf8(file) + (args.empty() ? "" : " " + narrowUtf8(args))); return true; }
     return (INT_PTR)ShellExecuteW(nullptr, L"open", file.c_str(), args.empty() ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL) > 32;
   }
-  // { "<the edition's exe, ClaudeDeckNative.exe>": "<size>:<last write time>" } — what main.js's mainFingerprint is for its files
+  // { "<the edition's exe, FlightDeck.exe>": "<size>:<last write time>" } — what main.js's mainFingerprint is for its files
   core::json fingerprint() override {
     const std::wstring exe = ownExePath();
     WIN32_FILE_ATTRIBUTE_DATA d;

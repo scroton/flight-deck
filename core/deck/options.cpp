@@ -8,7 +8,11 @@
 
 namespace deck { namespace core {
 
-bool shippingExeName(const std::string& exe) { return lowerAscii(baseName(exe)) == lowerAscii(edition::kExeName); }   // the edition's exe (core/deck/edition.hpp)
+// the edition's exe (core/deck/edition.hpp), or the name it had before - an install that has not been renamed yet runs as that
+bool shippingExeName(const std::string& exe) {
+  const std::string b = lowerAscii(baseName(exe));
+  return b == lowerAscii(edition::kExeName) || (edition::kLegacyExeName[0] && b == lowerAscii(edition::kLegacyExeName));
+}
 
 static bool hasArg(const std::vector<std::string>& args, const char* name) { for (const std::string& a : args) if (a == name) return true; return false; }
 

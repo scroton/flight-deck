@@ -1,4 +1,4 @@
-# windows/test/asks.ps1 — the ask pane IN THE APP: ClaudeDeckNative.exe as a desk of the FAKE deck of
+# windows/test/asks.ps1 — the ask pane IN THE APP: FlightDeck.exe as a desk of the FAKE deck of
 # windows/web-test (fake-deck.js: the real lib/phone.js PhoneServer with fake deps, loopback, a made-up token, two
 # sample ask pages). Never the live deck, never the scratch deck, never a Claude session.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/asks.ps1 -Name asks -Script windows/test/asks-walk.txt
@@ -35,7 +35,7 @@ $fake = $null
 if (-not $Scratch) { $fake = Start-Process -FilePath $node -ArgumentList ('"{0}" "{1}" "{2}" "{3}" {4} {5}' -f $fakeJs, $portFile, $calls, $fixtures, $Port, $Mode) -WindowStyle Hidden -PassThru `
   -RedirectStandardOutput (Join-Path $work 'fake.log') -RedirectStandardError (Join-Path $work 'fake.err.log') }
 # only what THIS run's exe made (its web folder is this run's state folder, <work>\web-cloud; a run without one uses
-# a temp folder named by its pid): another ClaudeDeckNative.exe may be in use on this box
+# a temp folder named by its pid): another FlightDeck.exe may be in use on this box
 function Count-WebViews([int]$id) { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$work*" -or $_.CommandLine -like "*ClaudeDeckNative-web\$id*" }).Count }
 $exePid = 0
 try {
@@ -71,5 +71,5 @@ Start-Sleep -Milliseconds 600
 $left = if ($exePid) { Count-WebViews $exePid } else { 0 }
 $exes = @(Get-Process -Id $exePid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq $DeckEdition.ExeBase }).Count
 $prof = @(Get-ChildItem (Join-Path $env:TEMP 'ClaudeDeckNative-web') -Directory -Filter "$exePid*" -ErrorAction SilentlyContinue).Count
-"left behind: ClaudeDeckNative.exe $exes, msedgewebview2.exe of its profile $left, profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
+"left behind: FlightDeck.exe $exes, msedgewebview2.exe of its profile $left, profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

@@ -1,4 +1,4 @@
-# Claude Deck — the macOS shell (`mac/`)
+# Flight Deck — the macOS shell (`mac/`)
 
 The Swift shell of docs/NATIVE-PORT.md §2: **AppKit + Metal + CoreText on the SAME C++ core the Windows shell
 runs** (`core/`: the deck itself, the terminal engine, the frame codec, the layout rules).

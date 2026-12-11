@@ -51,6 +51,7 @@ class WinFiles : public core::Files {
   bool copy(const std::string& from, const std::string& to) override;
   bool writeAtomic(const std::string& path, const std::string& text) override;
   bool write(const std::string& path, const std::string& bytes) override;
+  bool truncate(const std::string& path) override;
   bool rename(const std::string& from, const std::string& to) override;   // MoveFileExW, replacing: atomic on one volume
 };
 class WinClock : public core::Clock {

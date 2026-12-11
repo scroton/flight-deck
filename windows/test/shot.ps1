@@ -1,4 +1,4 @@
-# windows/test/shot.ps1 — one headless run of ClaudeDeckNative.exe against the SCRATCH deck (never the live one).
+# windows/test/shot.ps1 — one headless run of FlightDeck.exe against the SCRATCH deck (never the live one).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shot.ps1 -Name confirm -Do "zone tile-close; wait 200" [-Size 1400x900] [-Select "Power"] [-Place] [-After 2500]
 # Writes windows/test/out/n-<Name>.png (and n-<Name>.png.log.txt when the script logs). Nothing appears on screen:
 # --shot never shows a window. The link comes from the environment, so the token is never on a command line.

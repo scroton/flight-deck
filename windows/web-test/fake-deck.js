@@ -9,7 +9,7 @@
 // being made), a 2 x 2 grid, and a second server on port + 1 that STANDS IN for claude.ai: plain local pages, so a
 // test never loads the real site (windows/src/cloud.hpp maps https://claude.ai onto it for a test run only).
 // Loopback only, a made-up token, nothing outside the files named on the command line is written.
-// It is also a deck the APP itself can open as a desk (windows/test/asks.ps1: ClaudeDeckNative.exe --window-shot):
+// It is also a deck the APP itself can open as a desk (windows/test/asks.ps1: FlightDeck.exe --window-shot):
 // deskInit is answered by the real PhoneServer from `desk.open` below, the one tile has a terminal that prints a
 // line a second (so a picture shows the pane repainting), and every frame the app sends is in the calls file.
 const fs = require('fs');

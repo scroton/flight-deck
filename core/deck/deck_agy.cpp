@@ -110,11 +110,55 @@ void D::agyTileTick() {
     const std::string& dir = dirs.status;
     const std::string& convDir = dirs.conversations;
     if (t.pty) t.agyStatus = agy::readStatus(agy::statusFileFor(dir, t.s.id, t.agyConversation), t.agyStatus, *sm.files);
+    if (t.pty) agyErrTick(t);
     if (t.agyWaiting && t.agyStatus && t.agyStatus->at > t.agyWaitSince && t.agyStatus->agentState && !t.agyStatus->agentState->empty() && *t.agyStatus->agentState != "tool_use") t.agyWaiting = false;
     if (t.agyConversation.empty() || (!t.pty && t.agyHasView)) continue;
     t.agyView = agy::transcriptView(agy::transcriptPath(convDir, t.agyConversation), t.agyHasView ? &t.agyView : nullptr, *sm.files);
     t.agyHasView = true;
     t.agyOwnTitle = agy::ownTitle(agy::titlePath(convDir, t.agyConversation), &t.agyOwnTitle, *sm.files);   // the name it gave itself, if any
+  }
+}
+
+// A running Gemini tile's stderr file (seams.hpp PtySpawn::stderrFile), looked at once a minute: what is new in it is
+// read (its last 64 KB at most) for the remote-control refusal, which deck.log then says ONCE for this start; and a
+// file past its cap is emptied (an agy that is refused retries every few seconds for as long as it lives).
+void D::agyErrTick(Tile& t) {
+  if (t.agyErrFile.empty()) return;
+  const double at = now();
+  if (at - t.agyErrCheckedAt < 60000) return;
+  t.agyErrCheckedAt = at;
+  const FileStat st = sm.files->stat(t.agyErrFile);
+  if (!st.exists) return;
+  if (st.size < t.agyErrRead) t.agyErrRead = 0;                 // emptied by someone else
+  if (st.size > t.agyErrRead) {
+    if (!t.agyRcRefused && t.agyRc) {
+      const uint64_t from = st.size - t.agyErrRead > 65536 ? st.size - 65536 : t.agyErrRead;
+      std::string part;
+      if (sm.files->readFrom(t.agyErrFile, from, part, nullptr) && agy::stderrShowsRemoteControlRefused(part)) {
+        t.agyRcRefused = true;
+        logEvent("agy", "tile " + id8(t.s.id) + ": its remote-control link is refused (429 RESOURCE_EXHAUSTED: the account's limit of live links); agy keeps retrying, into " + t.agyErrFile);
+      }
+    }
+    t.agyErrRead = st.size;
+  }
+  if (st.size > agy::kStderrFileCap && sm.files->truncate(t.agyErrFile)) t.agyErrRead = 0;
+}
+// An agy that ended with an error: the tail of its stderr file is written into its pane, as its own output would be
+// (the replay and every viewer), before the exit is announced. Nothing when the file is empty.
+void D::agyShowStderr(Tile& t) {
+  if (t.agyErrFile.empty()) return;
+  const FileStat st = sm.files->stat(t.agyErrFile);
+  if (!st.exists || st.size == 0) return;
+  std::string text;
+  if (!sm.files->readFrom(t.agyErrFile, st.size > 8192 ? st.size - 8192 : 0, text, nullptr)) return;
+  const std::string tail = agy::stderrTail(text);
+  if (tail.empty()) return;
+  const std::string out = "\r\n[claude-deck] agy's error output (" + t.agyErrFile + "):\r\n" + tail + "\r\n";
+  t.replay.push(out);
+  const json frame = { { "t", "data" }, { "id", t.s.id }, { "d", out } };
+  for (size_t i = 0; i < clients.size(); i++) {
+    Client* c = clients[i].get();
+    if (c->attachedSet.count(t.s.id) || (c->remote && c->hasAttached && c->attached == t.s.id)) send(c->id, frame);
   }
 }
 

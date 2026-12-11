@@ -29,7 +29,7 @@
 namespace deck {
 
 // the native deck's own identity (main.js: 'demo.claude-deck' for the checkout, 'app.claude-deck' packaged); the
-// names are the edition's (core/deck/edition.hpp): demo.claude-deck-native / "Claude Deck Native.lnk" in this copy
+// names are the edition's (core/deck/edition.hpp): demo.claude-deck-native / "Flight Deck.lnk" in this copy
 static const wchar_t* const kAppId = L"" DECK_EDITION_APP_ID;
 static const wchar_t* const kShortcutName = L"" DECK_EDITION_SHORTCUT L".lnk";
 // A REMOTE window (this exe driving a deck on another PC) is its own app on the taskbar: its own group, its own pin,
@@ -148,11 +148,15 @@ inline std::wstring wideOf(const std::string& s) {
   std::wstring w((size_t)n, L'\0'); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n); return w;
 }
 
-// main.js ensureShortcut, for this exe: `Start Menu\Programs\Claude Deck Native.lnk` carries the AppUserModelID.
+// main.js ensureShortcut, for this exe: `Start Menu\Programs\Flight Deck.lnk` carries the AppUserModelID.
 //  - none there: made, pointing at this exe (its own icon), no arguments (the mode is remembered in config.json);
 //  - there and pointing at this exe: its arguments are KEPT (a flag the user put on it), the id stamped;
 //  - there and pointing somewhere else (the user's own launcher, another build): its target, arguments and icon
-//    are the user's — only the id is stamped, so the window still groups under the pinned icon.
+//    are the user's — only the id is stamped, so the window still groups under the pinned icon; EXCEPT one that already
+//    carries ANOTHER app's id: that one is left untouched ("other app's"). (An Electron deck from before 2026-12-11
+//    called its own entry "Flight Deck.lnk" too; since the user's ruling of that day "Flight Deck" is THIS deck's and the
+//    Electron deck's is "Flight Deck (electron)", which it renames its own to at its next start. Until it has, its
+//    file is in the way and is not overwritten.)
 // Returns what it did ("created", "updated", "stamped", or why not), for the log.
 // `dir`: the folder the shortcut lives in; empty = the user's Start menu `Programs` (the only place Windows looks
 // a toast's sender up). `--register --shortcut-dir <folder>` and every test name a folder; a test NEVER names none.
@@ -176,11 +180,18 @@ inline std::string ensureShortcut(const std::wstring& appId, const std::wstring&
   if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl)) || !sl) return "no IShellLink";
   IPersistFile* pf = nullptr; IPropertyStore* ps = nullptr; std::string did = "failed";
   if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf)) && pf) {
-    bool foreign = false;
+    bool foreign = false, otherApps = false;
     if (exists && SUCCEEDED(pf->Load(lnk.c_str(), STGM_READWRITE))) {
       wchar_t target[32768] = L""; sl->GetPath(target, 32768, nullptr, SLGP_RAWPATH);
       foreign = target[0] && CompareStringOrdinal(target, -1, self.c_str(), -1, TRUE) != CSTR_EQUAL;
+      IPropertyStore* ps0 = nullptr;
+      if (foreign && SUCCEEDED(sl->QueryInterface(IID_IPropertyStore, (void**)&ps0)) && ps0) {
+        PROPVARIANT pv0; PropVariantInit(&pv0);
+        if (SUCCEEDED(ps0->GetValue(kAppUserModelId, &pv0)) && pv0.vt == VT_LPWSTR && pv0.pwszVal && pv0.pwszVal[0] && appId != pv0.pwszVal) otherApps = true;
+        PropVariantClear(&pv0); ps0->Release();
+      }
     }
+    if (otherApps) { pf->Release(); sl->Release(); return "other app's"; }
     if (!foreign) {
       wchar_t dir[32768]; wcsncpy(dir, self.c_str(), 32767); dir[32767] = 0; { wchar_t* s = wcsrchr(dir, L'\\'); if (s) *s = 0; }
       sl->SetPath(self.c_str()); sl->SetWorkingDirectory(dir); sl->SetIconLocation(self.c_str(), 0);

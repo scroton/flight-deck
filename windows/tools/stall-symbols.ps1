@@ -2,10 +2,10 @@
 #
 # The stall logger (windows/host/stall.hpp) writes the main thread's stack as module+offset. A system DLL's frame
 # already carries the nearest exported name; a frame in the deck's own exe is an offset, because the exe that ships is
-# stripped. windows/build.ps1 keeps the SAME link with its symbols beside it, ClaudeDeckNative.sym.exe (never shipped;
+# stripped. windows/build.ps1 keeps the SAME link with its symbols beside it, FlightDeck.sym.exe (never shipped;
 # kept with each release): this reads its symbol table with nm and says which function each offset is in.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/tools/stall-symbols.ps1 -Sym <ClaudeDeckNative.sym.exe> -Line "<a [stall] line>"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/tools/stall-symbols.ps1 -Sym <FlightDeck.sym.exe> -Line "<a [stall] line>"
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/tools/stall-symbols.ps1 -Sym <...sym.exe> -Log <deck.log>      # every [stall] line of a log
 #
 # The sym.exe must be the one of the build that wrote the log (the release's tag names the commit). Reads only.
@@ -34,7 +34,7 @@ function Name-Of([UInt64]$rva) {
 }
 function Explain([string]$l) {
   $l
-  foreach ($m in [regex]::Matches($l, 'ClaudeDeckNative\+0x([0-9a-fA-F]+)')) { '    {0,-28} {1}' -f $m.Value, (Name-Of ([Convert]::ToUInt64($m.Groups[1].Value, 16))) }
+  foreach ($m in [regex]::Matches($l, '(?:FlightDeck|ClaudeDeckNative)\+0x([0-9a-fA-F]+)')) { '    {0,-28} {1}' -f $m.Value, (Name-Of ([Convert]::ToUInt64($m.Groups[1].Value, 16))) }
 }
 if ($Line) { Explain $Line }
 if ($Log) { Get-Content -LiteralPath $Log | Where-Object { $_ -match '\[stall\]' } | ForEach-Object { Explain $_; '' } }

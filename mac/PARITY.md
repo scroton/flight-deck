@@ -375,7 +375,7 @@ Of the 229 drafted feature rows, 95 carry a `Driven:` line (their package has a 
 |---|---|---|
 | The menu bar: app, Edit, View, Window with the standard roles (main.js createWindow, the Mac branch) | **drafted** | AppDelegate.menu; the deck's own Cmd keys stay OUT of the menu, as in main.js |
 | Cmd+W leaves the deck in the Dock with every pty alive; the Dock icon builds a fresh window | **drafted** | applicationShouldTerminateAfterLastWindowClosed = false, applicationShouldHandleReopen |
-| Cmd+Q asks while sessions run ("Quit Claude Deck?" / "n sessions will be stopped...") | **drafted** | counts every live process, not Claude tiles only |
+| Cmd+Q asks while sessions run ("Quit Flight Deck?" / "n sessions will be stopped...") | **drafted** | counts every live process, not Claude tiles only |
 | Option as Meta; Option+click forces a selection (xterm `macOptionIsMeta`, `macOptionClickForcesSelection`) | **drafted** | TerminalAreaView.keyDown step 5; no setting to turn it off |
 | Dock bounce on a toast (`app.dock.bounce('informational')`) | **drafted** | no badge: the Electron deck sets none |
 | The children's environment is the login shell's (tools/mac-make-app.sh starts Electron through `$SHELL -lc`) | **drafted** | MacEnv: `$SHELL -l -c "env -0"`, once |

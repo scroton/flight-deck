@@ -45,7 +45,7 @@ const out = { secretEnv: Agy.SECRET_ENV, defaults: Agy.DEFAULTS, claimMs: { befo
 // ---- settings
 out.settingsOf = [undefined, null, {}, 'text', [1, 2],
   { label: '  gemini-long-label ', stripEnv: ['OK_1', 'bad name', '', 'OK_1'], enabled: 0, remoteControl: 0 },
-  { remoteControl: false }, { fullScreen: false }, { fullScreen: 0 }, { enabled: false }, { enabled: null, remoteControl: 'no' }, { stripEnv: 'KEEP PATH' }, { stripEnv: ' A,B ,, C ' },
+  { remoteControl: false }, { remoteControl: true }, { remoteControl: 1 }, { fullScreen: false }, { fullScreen: 0 }, { enabled: false }, { enabled: null, remoteControl: 'no' }, { stripEnv: 'KEEP PATH' }, { stripEnv: ' A,B ,, C ' },
   { stripEnv: ',A' }, { stripEnv: '' }, { stripEnv: 42 }, { stripEnv: ['A', 1, null, true, 'a_b9', '9x', ' B '] }, { label: '' }, { label: 'x'.repeat(20) },
   { label: 'gé🙂mini' }, { label: 0 }, { label: '   ' }, { cwd: '  C:\\w  ' }, { cwd: 5 }, { cwd: null }, { extra: 1, label: 'g' },
 ].map(s => ({ in: J(s), out: Agy.settingsOf(s) }));
@@ -74,7 +74,7 @@ for (const env of envs) for (const names of [Agy.SECRET_ENV, ['KEEP', 'path'], [
   out.stripEnv.push({ env: entries(env), names, isWin, out: entries(Agy.stripEnv(env, names, isWin)) });
 const ID = '16979623-5684-41e8-9711-9f2d9ea8cc36';
 out.launch = [];
-for (const env of envs) for (const conversationId of [null, ID, ID.toUpperCase(), '--evil', '']) for (const settings of [{}, { remoteControl: false }, { fullScreen: false }, { remoteControl: false, fullScreen: false }, { stripEnv: 'KEEP PATH' }]) for (const tileId of ['', 'tile-123']) for (const isWin of [true, false]) {
+for (const env of envs) for (const conversationId of [null, ID, ID.toUpperCase(), '--evil', '']) for (const settings of [{}, { remoteControl: true }, { remoteControl: false }, { fullScreen: false }, { remoteControl: true, fullScreen: false }, { remoteControl: false, fullScreen: false }, { stripEnv: 'KEEP PATH' }]) for (const tileId of ['', 'tile-123']) for (const isWin of [true, false]) {
   const l = Agy.launch({ exe: 'C:\\L\\agy\\bin\\agy.exe', conversationId, env, settings, isWin, tileId });
   out.launch.push({ conversationId, env: entries(env), settings, tileId, isWin, out: { file: l.file, args: l.args, env: entries(l.env) } });
 }

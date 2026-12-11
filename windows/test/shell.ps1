@@ -370,7 +370,7 @@ if (Want 'agy') {
   # (2026-12-09, what each account sees is rules: the two strip boxes are rows of the rules table under the accounts)
   Check 'Settings > Providers: Gemini''s block; the two strip boxes are gone (their names are rows of the rules table), and Save sends no list - the table instead (enabled unticked here)' (
     $s1 -match 'NO ZONE: hozone edit set:set-claude-strip' -and $s1 -match 'NO ZONE: hozone edit set:set-agy-strip' -and $s1 -match '(?m)^  check set-agy-on 1' -and
-    $s1 -match 'settings payload .*"agy":\{"accounts":\[\{"exe":"","home":"","id":"gm","label":"gm"\}\],"cwd":"","enabled":false,"fullScreen":true,"listed":true,"remoteControl":true\}' -and $s1 -notmatch 'settings payload .*"claude":\{' -and
+    $s1 -match 'settings payload .*"agy":\{"accounts":\[\{"exe":"","home":"","id":"gm","label":"gm"\}\],"cwd":"","enabled":false,"fullScreen":true,"listed":true,"remoteControl":false\}' -and $s1 -notmatch 'settings payload .*"claude":\{' -and
     $s1 -match 'settings payload \{"accountLabels":\{"claude:claude":"","gemini:gm":""\},.*"accountRules":\[\{"kind":"variable","name":"SLACK_MCP_TOKEN","note":"","way":"hide","who":"provider gemini"\},')
   Check '+ add account: a new row picks its provider (a button, Claude first); a click makes it a Gemini row' ($s1 -notmatch 'NO ZONE: hozone set-btn acct-prov:2' -and $s1 -match '(?m)^  box acct-prov 2:claude ' -and $s2 -match '(?m)^  box acct-prov 2:gemini ')
   Check 'the new Gemini row and the first row''s new label go out inside settings.agy (a new row''s id from its label), every Gemini account a row, never as a Claude account' (
@@ -1089,7 +1089,7 @@ if (Want 'stall') {
   Check 'a 100 ms pause under the threshold: nothing is logged' ($dumps.Count -eq 3 -and $dumps[0] -eq 0)
   Check 'a 1.5 s stall: one stall seen, logged with how long and how many messages were handled since' ($dumps[1] -eq 1 -and $first.Count -ge 1 -and $first[0] -match 'has not answered for 0\.[4-9] s \(\d+ messages? handled since the ping\)')
   Check '...with the message it is in and what it said it was doing (its mark, with the detail)' ($first[0] -match 'in message 0x[0-9a-f]{4}' -and $first[0] -match "doing: .*a test's sleep on the main thread 1500")
-  Check '...and its stack: a frame of the exe as module+offset, and the sleep itself by its exported name' ($first[0] -match 'stack: .*ClaudeDeckNative\+0x[0-9a-f]+' -and $first[0] -match '(KERNELBASE|kernel32|ntdll)!\w*(Sleep|Delay)\w*\+0x')
+  Check '...and its stack: a frame of the exe as module+offset, and the sleep itself by its exported name' ($first[0] -match 'stack: .*(?:FlightDeck|ClaudeDeckNative)\+0x[0-9a-f]+' -and $first[0] -match '(KERNELBASE|kernel32|ntdll)!\w*(Sleep|Delay)\w*\+0x')
   Check 'when the main thread answers again that is logged, with how long the stall lasted' (@($lines | Where-Object { $_ -match 'answers again: the stall lasted 1\.[3-9] s' }).Count -ge 1)
   Check 'a long stall is logged again at 3 s, with its stack then' ($dumps[2] -eq 2 -and @($lines | Where-Object { $_ -match "still not answering after 3\.\d s .*a test's sleep on the main thread 3600.*stack: " }).Count -eq 1)
   Check 'the lines are in deck.log itself, each whole and stamped' ($file -match '(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[stall\] the main thread has not answered for ' -and ([regex]::Matches($file, '\[stall\]')).Count -eq @($lines | Select-Object -Unique).Count)
@@ -1100,7 +1100,7 @@ if (Want 'stall') {
   $symExe = $exe -replace '\.exe$', '.sym.exe'
   if ((Test-Path $symExe) -and $first.Count) {
     $named = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\tools\stall-symbols.ps1') -Sym $symExe -Line $first[0] 2>&1 | Out-String)
-    Check 'stall-symbols.ps1 names the exe''s frames from the build''s sym.exe: the script step that slept is among them' ($named -match 'ClaudeDeckNative\+0x[0-9a-f]+\s+\S+.*\+0x[0-9a-f]+' -and $named -match 'App::runStep\(')
+    Check 'stall-symbols.ps1 names the exe''s frames from the build''s sym.exe: the script step that slept is among them' ($named -match '(?:FlightDeck|ClaudeDeckNative)\+0x[0-9a-f]+\s+\S+.*\+0x[0-9a-f]+' -and $named -match 'App::runStep\(')
   } else { Check 'the build kept its symbols beside the exe (windows/build.ps1: <exe>.sym.exe)' $false }
 }
 
@@ -1852,7 +1852,7 @@ $left = @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue |
 $kids = @(); foreach ($id in $script:pids) { $kids += @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $id" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^(cmd|powershell|pwsh|conhost|OpenConsole|' + [regex]::Escape($DeckEdition.ExeBase) + '|msedgewebview2|claude)\.exe$') -and (Is-OurChild $_) }) }
 # (the relaunched deck is a child of the first one of the restart test: it must be gone too; claude.exe = the auditors test's stand-in)
 # (a child made AFTER its deck exited is not the deck's: Windows gave that id to another process - Keep-Proc's note)
-Check 'no ClaudeDeckNative.exe of this suite is left running' ($left.Count -eq 0)
+Check 'no FlightDeck.exe of this suite is left running' ($left.Count -eq 0)
 Check 'no shell, console host, web view or relaunched deck is left under any of them' ($kids.Count -eq 0)
 if ($left.Count -or $kids.Count) { ($left + $kids) | ForEach-Object { try { Stop-Process -Id $(if ($_.ProcessId) { $_.ProcessId } else { $_.Id }) -Force -ErrorAction SilentlyContinue } catch { } } }
 foreach ($d in $script:temps) { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }

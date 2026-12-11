@@ -416,6 +416,8 @@ if ($mode -eq 'as-you-go') {
   $text = [regex]::Replace($text, '(?s)<!-- BEGIN PERMISSION BLOCK -->.*?<!-- END PERMISSION BLOCK -->', '(No permission block: in "as you go" mode Claude asks you before each step.)')
 }
 $exe = Join-Path $ProgramDir $DeckEdition.Exe
+# an install not renamed yet (before 2026-12-09) still holds the older name
+if (-not (Test-Path -LiteralPath $exe) -and $DeckEdition.LegacyExe -and (Test-Path -LiteralPath (Join-Path $ProgramDir $DeckEdition.LegacyExe))) { $exe = Join-Path $ProgramDir $DeckEdition.LegacyExe }
 $ver = ''; if (Test-Path -LiteralPath $exe) { $ver = ('' + (Get-Item -LiteralPath $exe).VersionInfo.FileVersion).Trim() }
 $deck = "$($DeckEdition.Shortcut) for Windows $ver (start it: Start menu -> $($DeckEdition.Shortcut), or `"$exe`" --local)".Replace('  ', ' ')
 if ($accountList.Count) {

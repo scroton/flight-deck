@@ -11,7 +11,7 @@
 #include "../host/deckrules.hpp"
 #include "../host/localdeck.hpp"
 #include "../../core/deck/edition.hpp"
-// the edition's exe (core/deck/edition.hpp: ClaudeDeckNative.exe in this copy), and the same name in other letters
+// the edition's exe (core/deck/edition.hpp: FlightDeck.exe in this copy), and the same name in other letters
 static const std::wstring kApp = L"" DECK_EDITION_EXE;
 static std::wstring appOtherCase() { std::wstring s = kApp; for (size_t i = 0; i + 4 < s.size(); i++) s[i] = (wchar_t)towlower(s[i]); for (size_t i = s.size() - 3; i < s.size(); i++) s[i] = (wchar_t)towupper(s[i]); return s; }
 #include "../../core/deck/version.hpp"
@@ -159,6 +159,45 @@ static void testConPty() {
   }
   p2.reset();
 
+  // stderr to a FILE, stdin and stdout on the pseudoconsole (PtySpec::stderrFile, 2026-12-11: agy's log lines over its UI)
+  {
+    const std::wstring errFile = std::wstring(tmp) + L"deck-host-test-stderr-" + std::to_wstring(GetCurrentProcessId()) + L".log";
+    DeleteFileW(errFile.c_str());
+    std::string out3; bool exit3 = false; uint32_t code3 = 999;
+    PtySpec s3 = spec; s3.stderrFile = errFile; s3.args = { L"/d", L"/c", L"echo out-line-3& echo err-line-3 1>&2& exit 3" };
+    auto p3 = ConPty::spawn(s3, [&](const char* b, size_t n) { std::lock_guard<std::mutex> g(m); out3.append(b, n); },
+      [&](uint32_t c) { std::lock_guard<std::mutex> g(m); exit3 = true; code3 = c; }, &err);
+    check("conpty stderr file: the command starts", !!p3, err);
+    if (p3) {
+      const int64_t u3 = tickMs() + 15000;
+      for (;;) { { std::lock_guard<std::mutex> g(m); if (exit3) break; } if (tickMs() > u3) break; std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+      std::string file; { FILE* f = _wfopen(errFile.c_str(), L"rb"); if (f) { char buf[4096]; size_t k; while ((k = fread(buf, 1, sizeof buf, f)) > 0) file.append(buf, k); fclose(f); } }
+      std::lock_guard<std::mutex> g(m);
+      check("conpty stderr file: the exit code still arrives", exit3 && code3 == 3, "code " + std::to_string(code3));
+      check("conpty stderr file: stdout reached the terminal", out3.find("out-line-3") != std::string::npos);
+      check("conpty stderr file: stderr did NOT reach the terminal", out3.find("err-line-3") == std::string::npos);
+      check("conpty stderr file: stderr is in the file", file.find("err-line-3") != std::string::npos, file);
+    }
+    p3.reset();
+    // a second start appends (the deck empties the file itself, before each start)
+    PtySpec s4 = s3; s4.args = { L"/d", L"/c", L"echo err-line-4 1>&2" };
+    bool exit4 = false;
+    auto p4 = ConPty::spawn(s4, [&](const char*, size_t) {}, [&](uint32_t) { std::lock_guard<std::mutex> g(m); exit4 = true; }, &err);
+    if (p4) { const int64_t u4 = tickMs() + 15000; for (;;) { { std::lock_guard<std::mutex> g(m); if (exit4) break; } if (tickMs() > u4) break; std::this_thread::sleep_for(std::chrono::milliseconds(20)); } }
+    p4.reset();
+    std::string file; { FILE* f = _wfopen(errFile.c_str(), L"rb"); if (f) { char buf[4096]; size_t k; while ((k = fread(buf, 1, sizeof buf, f)) > 0) file.append(buf, k); fclose(f); } }
+    check("conpty stderr file: a second start appends to it", file.find("err-line-3") != std::string::npos && file.find("err-line-4") != std::string::npos, file);
+    // a file that cannot be opened (its folder does not exist): started all the same, stderr on the terminal
+    std::string out5; bool exit5 = false;
+    PtySpec s5 = s3; s5.stderrFile = std::wstring(tmp) + L"deck-host-test-no-such-folder\\x\\e.log"; s5.args = { L"/d", L"/c", L"echo err-line-5 1>&2" };
+    auto p5 = ConPty::spawn(s5, [&](const char* b, size_t n) { std::lock_guard<std::mutex> g(m); out5.append(b, n); }, [&](uint32_t) { std::lock_guard<std::mutex> g(m); exit5 = true; }, &err);
+    check("conpty stderr file: a file that cannot be opened does not stop the start", !!p5, err);
+    if (p5) { const int64_t u5 = tickMs() + 15000; for (;;) { { std::lock_guard<std::mutex> g(m); if (exit5) break; } if (tickMs() > u5) break; std::this_thread::sleep_for(std::chrono::milliseconds(20)); } }
+    { std::lock_guard<std::mutex> g(m); check("conpty stderr file: ...and its stderr is on the terminal then", out5.find("err-line-5") != std::string::npos); }
+    p5.reset();
+    DeleteFileW(errFile.c_str());
+  }
+
   PtySpec bad = spec; bad.file = L"no-such-program-deck.exe";
   auto p3 = ConPty::spawn(bad, [](const char*, size_t) {}, [](uint32_t) {}, &err);
   check("conpty: a missing program is 'File not found: '", !p3 && err.rfind("File not found: ", 0) == 0, err);
@@ -203,7 +242,7 @@ static void testRules(const std::string& fixtures) {
       EnvList parent; for (auto it = c["parent"].begin(); it != c["parent"].end(); ++it) parent.emplace_back(it.key(), it.value().get<std::string>());
       EnvList got;
       if (c["acct"].is_null()) got = baseEnv(parent);
-      else { Account a; a.id = c["acct"]["id"]; a.dir = c["acct"]["dir"]; a.isDefault = c["acct"]["isDefault"]; got = envFor(parent, a); }
+      else { Account a; a.id = c["acct"]["id"]; a.dir = c["acct"]["dir"]; a.standard = c["acct"]["isDefault"]; got = envFor(parent, a); }
       check("rules: spawn environment — " + c["name"].get<std::string>(), envObject(got) == c["out"], envObject(got).dump());
     }
     for (const json& c : meta["newTileSpec"]) {
@@ -238,7 +277,7 @@ static void testRules(const std::string& fixtures) {
   l = claudeLaunch(in);
   check("claude seam: a desk's model and first message ride last, and its kind is in the environment",
     l.args == std::vector<std::string>{ "--resume", in.sessionId, "--no-chrome", "--model", "claude-fable-5-2", in.prompt } && envObject(l.env)["CLAUDE_ONCALL_KIND"] == "security-desk");
-  Account dflt2; dflt2.id = "claude"; dflt2.dir = "C:\\Users\\fixture\\.claude"; dflt2.isDefault = true;
+  Account dflt2; dflt2.id = "claude"; dflt2.dir = "C:\\Users\\fixture\\.claude"; dflt2.standard = true;
   in = ClaudeLaunchInput(); in.parentEnv = { { "CLAUDE_CONFIG_DIR", "C:\\x" }, { "A", "1" } }; in.account = dflt2; in.claudeExe = "claude.exe"; in.freshUuid = "u";
   check("claude seam: the default account runs with no CLAUDE_CONFIG_DIR", !envObject(claudeLaunch(in).env).contains("CLAUDE_CONFIG_DIR"));
   check("claude seam: the command line node-pty would build", argsToCommandLine(L"C:\\Users\\a b\\claude.exe", { L"--resume", L"id", L"say \"hi\" now" }) == L"\"C:\\Users\\a b\\claude.exe\" --resume id \"say \\\"hi\\\" now\"");
@@ -256,9 +295,9 @@ static void testRules(const std::string& fixtures) {
     check("accounts: lookup by any alias", accountById(as, "claudev") == &as[0] && accountById(as, "nobody") == nullptr);
   }
   as = parseAccounts("", home);
-  check("accounts: no alias file -> the default account alone", as.size() == 1 && as[0].isDefault && as[0].id == "claude" && as[0].dir == home + "\\.claude");
+  check("accounts: no alias file -> the default account alone", as.size() == 1 && as[0].standard && as[0].id == "claude" && as[0].dir == home + "\\.claude");
   as = parseAccounts("alias cl='claude --dangerously'\n", home);
-  check("accounts: an alias of the default dir joins it", as.size() == 1 && as[0].isDefault && as[0].aliases.size() == 2);
+  check("accounts: an alias of the default dir joins it", as.size() == 1 && as[0].standard && as[0].aliases.size() == 2);
 
   // settings
   const json D = defaultSettings(home);

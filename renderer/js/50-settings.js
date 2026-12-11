@@ -333,7 +333,7 @@ function paintAgySettings(s) {
       <p class="hint">Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.</p>` : '';
   const gemini = s.agyFound ? `<div id="agy-settings"><h4>Gemini (agy)</h4>
       <label class="field check"><span>Offer Gemini sessions (their squares beside the accounts, and the palette)</span><input id="set-agy-on" type="checkbox"></label>
-      <label class="field check"><span>Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control)</span><input id="set-agy-rc" type="checkbox"></label>
+      <label class="field check"><span>Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; off unless ticked: Google allows about ten such links on an account)</span><input id="set-agy-rc" type="checkbox"></label>
       <label class="field check"><span>Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)</span><input id="set-agy-full" type="checkbox"></label>
       <label class="field"><span>Gemini session folder</span><input id="set-agy-cwd" type="text" spellcheck="false" placeholder="blank = ~/gemini if it exists, else your home folder"></label>
       ${ruled ? `<p class="hint">What is kept out of Gemini sessions is in Accounts, under "What each account sees": the rules "hidden from provider gemini". The deck starts agy without those variables, so a Gemini session never sees their values.</p>` : `<label class="field"><span>Kept out of Gemini sessions (removed from their environment)</span><input id="set-agy-strip" type="text" spellcheck="false"></label>
@@ -346,7 +346,7 @@ function paintAgySettings(s) {
   if (!s.agyFound) return;
   const a = s.agy || {};
   $('#set-agy-on').checked = a.enabled !== false;
-  $('#set-agy-rc').checked = a.remoteControl !== false;
+  $('#set-agy-rc').checked = a.remoteControl === true;
   $('#set-agy-full').checked = a.fullScreen !== false;
   $('#set-agy-cwd').value = a.cwd || '';
   if ($('#set-agy-strip')) $('#set-agy-strip').value = (Array.isArray(a.stripEnv) ? a.stripEnv : []).join(' ');

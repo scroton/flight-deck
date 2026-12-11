@@ -30,6 +30,7 @@ $script:fail = 0
 function Check([bool]$ok, [string]$what, [string]$detail = '') {
   if ($ok) { Write-Host "PASS  $what" } else { Write-Host "FAIL  $what$(if ($detail) { ': ' + $detail })"; $script:fail++ }
 }
+function Sha256Of([string]$p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }
 # a child PowerShell, its output as lines and its exit code in $script:code (its stderr must not stop THIS script)
 function Invoke-Child([string[]]$a) {
   $ErrorActionPreference = 'Continue'
@@ -51,7 +52,8 @@ function Real-State {
   }
   $lp = Join-Path $env:LOCALAPPDATA 'Programs'
   if (Test-Path -LiteralPath $lp) { foreach ($e in [IO.Directory]::GetFileSystemEntries($lp)) { $o += "programs|$e" } }
-  $o += "ClaudeDeckNative in Programs|$(Test-Path -LiteralPath (Join-Path $lp $DeckEdition.ProgramsDir))"
+  $o += "$($DeckEdition.ProgramsDir) in Programs|$(Test-Path -LiteralPath (Join-Path $lp $DeckEdition.ProgramsDir))"
+  if ($DeckEdition.LegacyProgramsDir) { $o += "$($DeckEdition.LegacyProgramsDir) in Programs|$(Test-Path -LiteralPath (Join-Path $lp $DeckEdition.LegacyProgramsDir))" }   # (the owner's own install: only looked at)
   $run = Get-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
   if ($run) { foreach ($n in $run.GetValueNames()) { $o += "run|$n|$($run.GetValue($n))".GetHashCode() } }
   $native = Join-Path $env:APPDATA $DeckEdition.StateDir
@@ -75,7 +77,7 @@ if (-not $stage -or -not $zip -or -not (Test-Path -LiteralPath $zip)) { Write-Ho
 Check ([bool]($made | Where-Object { $_ -match 'sha256 [0-9a-f]{64}$' })) 'it printed the zip''s sha256'
 $rel = @([IO.Directory]::GetFiles($stage, '*', 'AllDirectories') | ForEach-Object { $_.Substring($stage.Length + 1) })
 $top = @($rel | ForEach-Object { ($_ -split '\\')[0] } | Sort-Object -Unique)
-$allowedTop = $DeckEdition.Exe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'bin'
+$allowedTop = $DeckEdition.Exe, [string]$DeckEdition.LegacyExe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'bin'
 Check (-not @($top | Where-Object { $allowedTop -notcontains $_ }).Count) 'the top level holds only what PACKAGING.md lists' (($top | Where-Object { $allowedTop -notcontains $_ }) -join ', ')
 Check ((@($rel | Where-Object { $_ -like 'lib\*' } | Sort-Object) -join ',') -eq 'lib\layout.js,lib\trustprompt.js') 'lib\ is layout.js and trustprompt.js and nothing else'
 $nm = @($rel | Where-Object { $_ -like 'node_modules\*' } | Sort-Object)
@@ -109,7 +111,7 @@ Check ($script:code -eq 0) 'install.ps1 ran'
 $destExe = Join-Path $dest $DeckEdition.Exe
 if (-not (Test-Path -LiteralPath $destExe)) { Write-Host 'FAIL  the exe is not in the temp destination: stopping'; exit 1 }
 Check $true 'the exe is in the temp destination'
-Check (@([IO.Directory]::GetFiles($dest, '*', 'AllDirectories')).Count -eq $rel.Count + 1) 'every file of the package is installed, plus install-manifest.json'
+Check (@([IO.Directory]::GetFiles($dest, '*', 'AllDirectories')).Count -eq $rel.Count + $(if ($DeckEdition.LegacyExe) { 0 } else { 1 })) 'every file of the package is installed (but the older name''s copy of the exe: the zip ships both), plus install-manifest.json'
 . (Join-Path $PSScriptRoot 'ShortcutTools.ps1')
 # the id and the name the NOTIFIER uses, read from its source: the installer must agree with it
 $notify = Get-Content -LiteralPath (Join-Path $root 'windows\src\notify.hpp') -Raw
@@ -401,7 +403,51 @@ Check ($logU -match ('(?s)restart \{[^\n]*"update":null.*restart \{[^\n]*"update
 $shotV = Join-Path $Work 'update-next.png'
 $pV = Start-Process -FilePath $destExe -PassThru -Wait -ArgumentList "--local --state-dir `"$stateU`" --home `"$homeU`" --no-claude --shell cmd.exe --shot `"$shotV`" --after 400 --size 1000x700"
 Check ($pV.ExitCode -eq 0 -and -not (Test-Path -LiteralPath "$destExe.old")) 'the next start of the deck removed ClaudeDeckNative.exe.old'
-Check (@([IO.Directory]::GetFiles($dest, '*', 'AllDirectories')).Count -eq $rel.Count + 1) 'the program folder holds the package and its manifest again, nothing else'
+Check (@([IO.Directory]::GetFiles($dest, '*', 'AllDirectories')).Count -eq $rel.Count + $(if ($DeckEdition.LegacyExe) { 0 } else { 1 })) 'the program folder holds the package (but the older name''s exe) and its manifest again, nothing else'
+
+# ---- 3d. an install made BEFORE the rename (ClaudeDeckNative.exe, Programs\ClaudeDeckNative, "Claude Deck Native" shortcuts), in a scratch
+# LOCALAPPDATA: install.ps1 with no -Destination finds it and updates it in place under the new names; uninstall.ps1 removes either naming
+Write-Host '--- 3d. install.ps1 / uninstall.ps1 over an install made before 2026-12-09'
+if (-not $DeckEdition.LegacyExe) { Write-Host '  (this edition has no older name)' }
+else {
+  $legacy = [string]$DeckEdition.LegacyExe; $legacyLnk = $DeckEdition.LegacyShortcut + '.lnk'; $freshLnk = $DeckEdition.Shortcut + '.lnk'
+  function New-OldInstall([string]$to, [string]$startDir, [string]$startupDir) {
+    New-Item -ItemType Directory -Force -Path $to, $startDir, $startupDir | Out-Null
+    foreach ($f in $rel) { if ($f -eq $DeckEdition.Exe) { continue }; $t = Join-Path $to $f; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $t) | Out-Null; [IO.File]::Copy((Join-Path $stage $f), $t, $true) }
+    [IO.File]::WriteAllText("$to\$legacy.old", 'an earlier exe')
+    $a = Join-Path $startDir $legacyLnk; $b = Join-Path $startupDir $legacyLnk
+    Write-DeckShortcut $a (Join-Path $to $legacy) '--local'; Write-DeckShortcut $b (Join-Path $to $legacy) '--local'
+    $m = [ordered]@{ product = $DeckEdition.LegacyShortcut; version = '0.0.0'; installedAt = '2026-11-25T13:00:00.0000000-05:00'; destination = $to; exe = (Join-Path $to $legacy)
+      mode = 'local'; appUserModelId = $DeckAppId; shortcuts = @($a, $b); autoStart = $true; files = @($rel | Where-Object { $_ -ne $DeckEdition.Exe }) }
+    Set-Content -LiteralPath (Join-Path $to 'install-manifest.json') -Value ($m | ConvertTo-Json -Depth 5) -Encoding UTF8
+  }
+  $lad = Join-Path $Work 'localappdata'; $lStart = Join-Path $Work 'StartMenuL'; $lStartup = Join-Path $Work 'StartupL'
+  $ldest = Join-Path $lad ('Programs\' + $DeckEdition.LegacyProgramsDir)
+  New-OldInstall $ldest $lStart $lStartup
+  $realLad = $env:LOCALAPPDATA
+  try { $env:LOCALAPPDATA = $lad; $il = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-StartMenuDir', $lStart, '-StartupDir', $lStartup) } finally { $env:LOCALAPPDATA = $realLad }
+  $il | ForEach-Object { Write-Host "  $_" }
+  Check ($script:code -eq 0) '3d: install.ps1 (no -Destination) ran over the older install'
+  Check (-not (Test-Path -LiteralPath (Join-Path $lad ('Programs\' + $DeckEdition.ProgramsDir)))) '3d: it updated the older install in ITS folder: no second copy under the new folder name'
+  Check ((Test-Path -LiteralPath (Join-Path $ldest $DeckEdition.Exe)) -and -not (Test-Path -LiteralPath (Join-Path $ldest $legacy)) -and @(Get-ChildItem $ldest -Force | Where-Object { $_.Name -like "$legacy*" }).Count -eq 0) "3d: the exe there is $($DeckEdition.Exe) now; nothing named $legacy* is left (not the exe, not its .old)"
+  Check ((Sha256Of (Join-Path $ldest $DeckEdition.Exe)) -eq (Sha256Of (Join-Path $stage $DeckEdition.Exe))) '3d: it is the package''s exe'
+  foreach ($pair in @(@('Start-menu', $lStart), @('auto-start', $lStartup))) {
+    $nl = Join-Path $pair[1] $freshLnk
+    $ok = (Test-Path -LiteralPath $nl) -and -not (Test-Path -LiteralPath (Join-Path $pair[1] $legacyLnk))
+    if ($ok) { $s = Read-DeckShortcut $nl; $ok = (Test-SamePath $s.Target (Join-Path $ldest $DeckEdition.Exe)) -and ($s.Arguments -eq '--local') -and ($s.AppId -eq $DeckAppId) }
+    Check $ok "3d: the $($pair[0]) shortcut is `"$freshLnk`" now (the older-named one is gone), starts the new exe with --local, same AppUserModelID"
+  }
+  $ml = Get-Content -LiteralPath (Join-Path $ldest 'install-manifest.json') -Raw | ConvertFrom-Json
+  Check (([IO.Path]::GetFileName($ml.exe) -eq $DeckEdition.Exe) -and (@($ml.files) -contains $DeckEdition.Exe) -and (@($ml.files) -notcontains $legacy) -and (@($ml.shortcuts).Count -eq 2) -and [bool]$ml.autoStart) '3d: the manifest names the new exe, lists no older-named file, still knows both shortcuts and the auto-start'
+  Check (@([IO.Directory]::GetFiles($ldest, '*', 'AllDirectories')).Count -eq $rel.Count) '3d: every file of the package is there (but the older name''s exe), plus the manifest'
+  $ul = Invoke-Child @((Join-Path $ldest 'uninstall.ps1'))
+  Check ($script:code -eq 0 -and -not (Test-Path -LiteralPath $ldest) -and -not (Test-Path -LiteralPath (Join-Path $lStart $freshLnk)) -and -not (Test-Path -LiteralPath (Join-Path $lStartup $freshLnk))) '3d: uninstall.ps1 removes the updated install, its folder and both shortcuts' ($ul -join ' / ')
+  # and an install NOT updated (still ClaudeDeckNative.exe, shortcuts under the older name): uninstall removes that naming too
+  $ldest2 = Join-Path $Work 'Programs3\ClaudeDeckNativeOld'; $l2Start = Join-Path $Work 'StartMenuL2'; $l2Startup = Join-Path $Work 'StartupL2'
+  New-OldInstall $ldest2 $l2Start $l2Startup
+  $ul2 = Invoke-Child @((Join-Path $ldest2 'uninstall.ps1'))
+  Check ($script:code -eq 0 -and -not (Test-Path -LiteralPath $ldest2) -and -not (Test-Path -LiteralPath (Join-Path $l2Start $legacyLnk)) -and -not (Test-Path -LiteralPath (Join-Path $l2Startup $legacyLnk))) "3d: uninstall.ps1 of a not-yet-renamed install ($legacy, `"$($DeckEdition.LegacyShortcut)`" shortcuts) removes it all, .old included" ($ul2 -join ' / ')
+}
 
 # ---- 4. the import, on synthetic files only
 Write-Host '--- 4. import-from-electron.ps1 on synthetic state'

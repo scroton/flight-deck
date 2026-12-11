@@ -10,7 +10,7 @@
  "defaults": {
   "enabled": true,
   "label": "gm",
-  "remoteControl": true,
+  "remoteControl": false,
   "fullScreen": true,
   "cwd": "",
   "stripEnv": [
@@ -35,7 +35,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -55,7 +55,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -75,7 +75,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -95,7 +95,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -118,7 +118,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -148,7 +148,7 @@
    "out": {
     "enabled": true,
     "label": "gemini-l",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -182,29 +182,7 @@
   },
   {
    "in": {
-    "fullScreen": false
-   },
-   "out": {
-    "enabled": true,
-    "label": "gm",
-    "remoteControl": true,
-    "fullScreen": false,
-    "cwd": "",
-    "stripEnv": [
-     "SLACK_MCP_TOKEN",
-     "FLOOR_DB_URL",
-     "SSOT_DB_URL",
-     "GV_SHARED_SECRET",
-     "PLAN_PROD_WEBAPP_TOKEN",
-     "PLAN_PROD_WEBAPP_URL"
-    ],
-    "accounts": [],
-    "listed": false
-   }
-  },
-  {
-   "in": {
-    "fullScreen": 0
+    "remoteControl": true
    },
    "out": {
     "enabled": true,
@@ -226,12 +204,78 @@
   },
   {
    "in": {
+    "remoteControl": 1
+   },
+   "out": {
+    "enabled": true,
+    "label": "gm",
+    "remoteControl": false,
+    "fullScreen": true,
+    "cwd": "",
+    "stripEnv": [
+     "SLACK_MCP_TOKEN",
+     "FLOOR_DB_URL",
+     "SSOT_DB_URL",
+     "GV_SHARED_SECRET",
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "PLAN_PROD_WEBAPP_URL"
+    ],
+    "accounts": [],
+    "listed": false
+   }
+  },
+  {
+   "in": {
+    "fullScreen": false
+   },
+   "out": {
+    "enabled": true,
+    "label": "gm",
+    "remoteControl": false,
+    "fullScreen": false,
+    "cwd": "",
+    "stripEnv": [
+     "SLACK_MCP_TOKEN",
+     "FLOOR_DB_URL",
+     "SSOT_DB_URL",
+     "GV_SHARED_SECRET",
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "PLAN_PROD_WEBAPP_URL"
+    ],
+    "accounts": [],
+    "listed": false
+   }
+  },
+  {
+   "in": {
+    "fullScreen": 0
+   },
+   "out": {
+    "enabled": true,
+    "label": "gm",
+    "remoteControl": false,
+    "fullScreen": true,
+    "cwd": "",
+    "stripEnv": [
+     "SLACK_MCP_TOKEN",
+     "FLOOR_DB_URL",
+     "SSOT_DB_URL",
+     "GV_SHARED_SECRET",
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "PLAN_PROD_WEBAPP_URL"
+    ],
+    "accounts": [],
+    "listed": false
+   }
+  },
+  {
+   "in": {
     "enabled": false
    },
    "out": {
     "enabled": false,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -254,7 +298,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -276,7 +320,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -294,7 +338,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -313,7 +357,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -330,7 +374,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [],
@@ -345,7 +389,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -375,7 +419,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -396,7 +440,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -418,7 +462,7 @@
    "out": {
     "enabled": true,
     "label": "xxxxxxxx",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -440,7 +484,7 @@
    "out": {
     "enabled": true,
     "label": "gé🙂mini",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -462,7 +506,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -484,7 +528,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -506,7 +550,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "C:\\w",
     "stripEnv": [
@@ -528,7 +572,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "5",
     "stripEnv": [
@@ -550,7 +594,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -573,7 +617,7 @@
    "out": {
     "enabled": true,
     "label": "g",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -1597,7 +1641,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -1655,7 +1698,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -1717,7 +1759,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -1774,6 +1815,261 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -2098,6 +2394,247 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -2150,6 +2687,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -2212,6 +2750,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -2274,6 +2813,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -2591,7 +3131,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -2667,7 +3206,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -2743,7 +3281,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -2823,7 +3360,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -2903,7 +3439,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -2963,7 +3498,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -3027,7 +3561,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -3084,6 +3617,269 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -3420,6 +4216,259 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
      "--remote-control"
     ],
@@ -3472,6 +4521,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -3536,6 +4586,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -3600,6 +4651,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -3933,7 +4985,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4011,7 +5062,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4089,7 +5139,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4171,7 +5220,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4251,7 +5299,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4311,7 +5358,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4375,7 +5421,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -4432,6 +5477,269 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -4768,6 +6076,259 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
      "--remote-control"
     ],
@@ -4820,6 +6381,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -4884,6 +6446,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -4948,6 +6511,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -5281,7 +6845,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5359,7 +6922,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5437,7 +6999,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5519,7 +7080,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5597,7 +7157,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5655,7 +7214,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5717,7 +7275,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -5774,6 +7331,261 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -6098,6 +7910,247 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -6150,6 +8203,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -6212,6 +8266,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -6274,6 +8329,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -6591,7 +8647,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -6667,7 +8722,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -6743,7 +8797,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -6823,7 +8876,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -6901,7 +8953,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -6959,7 +9010,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -7021,7 +9071,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -7078,6 +9127,261 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -7402,6 +9706,247 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "PATH",
+      "p"
+     ],
+     [
+      "floor_db_url",
+      "y"
+     ],
+     [
+      "KEEP",
+      "k"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "PATH",
+     "p"
+    ],
+    [
+     "SLACK_MCP_TOKEN",
+     "x"
+    ],
+    [
+     "floor_db_url",
+     "y"
+    ],
+    [
+     "SSOT_DB_URL",
+     "z"
+    ],
+    [
+     "KEEP",
+     "k"
+    ],
+    [
+     "GV_SHARED_SECRET",
+     "s"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_TOKEN",
+     "t"
+    ],
+    [
+     "PLAN_PROD_WEBAPP_URL",
+     "u"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -7454,6 +9999,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -7516,6 +10062,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -7578,6 +10125,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -7895,7 +10443,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -7971,7 +10518,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8047,7 +10593,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8127,7 +10672,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8185,7 +10729,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8227,7 +10770,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8269,7 +10811,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8306,6 +10847,181 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -8526,6 +11242,167 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -8562,6 +11439,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -8604,6 +11482,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -8646,6 +11525,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -8859,7 +11739,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8899,7 +11778,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8943,7 +11821,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -8983,7 +11860,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9027,7 +11903,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9071,7 +11946,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9115,7 +11989,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9152,6 +12025,189 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -9384,6 +12440,179 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
      "--remote-control"
     ],
@@ -9420,6 +12649,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -9464,6 +12694,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -9508,6 +12739,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -9737,7 +12969,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9779,7 +13010,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9825,7 +13055,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9867,7 +13096,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9911,7 +13139,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9955,7 +13182,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -9999,7 +13225,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10036,6 +13261,189 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -10268,6 +13676,179 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
      "--remote-control"
     ],
@@ -10304,6 +13885,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -10348,6 +13930,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -10392,6 +13975,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -10621,7 +14205,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10663,7 +14246,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10709,7 +14291,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10751,7 +14332,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10793,7 +14373,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10835,7 +14414,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10877,7 +14455,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -10914,6 +14491,181 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -11134,6 +14886,167 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -11170,6 +15083,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -11212,6 +15126,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -11254,6 +15169,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -11467,7 +15383,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11507,7 +15422,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11551,7 +15465,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11591,7 +15504,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11633,7 +15545,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11675,7 +15586,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11717,7 +15627,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -11754,6 +15663,181 @@
     ]
    ],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -11974,6 +16058,167 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "old"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "Path",
+      "p"
+     ],
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ],
+     [
+      "A",
+      "1"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [
+    [
+     "Path",
+     "p"
+    ],
+    [
+     "DECK_TILE_ID",
+     "old"
+    ],
+    [
+     "A",
+     "1"
+    ]
+   ],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -12010,6 +16255,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -12052,6 +16298,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -12094,6 +16341,7 @@
     ]
    ],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -12307,7 +16555,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12347,7 +16594,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12391,7 +16637,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12431,7 +16676,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12460,7 +16704,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12476,7 +16719,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12492,7 +16734,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12513,6 +16754,87 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
      "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
@@ -12613,6 +16935,73 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": null,
+   "env": [],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -12623,6 +17012,7 @@
    "conversationId": null,
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -12639,6 +17029,7 @@
    "conversationId": null,
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -12660,6 +17051,7 @@
    "conversationId": null,
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -12758,7 +17150,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12776,7 +17167,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12794,7 +17184,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12817,7 +17206,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12840,7 +17228,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12858,7 +17245,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -12869,6 +17255,92 @@
    "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
    "env": [],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": true,
    "out": {
@@ -12891,7 +17363,9 @@
   {
    "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
    "env": [],
-   "settings": {},
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -13009,6 +17483,85 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41e8-9711-9f2d9ea8cc36"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
+   "env": [],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
      "--remote-control"
     ],
@@ -13019,6 +17572,7 @@
    "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -13037,6 +17591,7 @@
    "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13060,6 +17615,7 @@
    "conversationId": "16979623-5684-41e8-9711-9f2d9ea8cc36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13174,7 +17730,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13194,7 +17749,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13214,7 +17768,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13239,7 +17792,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41e8-9711-9f2d9ea8cc36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13262,7 +17814,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13280,7 +17831,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13291,6 +17841,92 @@
    "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
    "env": [],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36",
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": true,
    "out": {
@@ -13313,7 +17949,9 @@
   {
    "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
    "env": [],
-   "settings": {},
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -13431,6 +18069,85 @@
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
+     "16979623-5684-41E8-9711-9F2D9EA8CC36"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
+   "env": [],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
      "--remote-control"
     ],
@@ -13441,6 +18158,7 @@
    "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -13459,6 +18177,7 @@
    "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13482,6 +18201,7 @@
    "conversationId": "16979623-5684-41E8-9711-9F2D9EA8CC36",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13596,7 +18316,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13616,7 +18335,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13636,7 +18354,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13661,7 +18378,6 @@
     "args": [
      "--conversation",
      "16979623-5684-41E8-9711-9F2D9EA8CC36",
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13682,7 +18398,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13698,7 +18413,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13709,6 +18423,84 @@
    "conversationId": "--evil",
    "env": [],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": true,
    "out": {
@@ -13729,7 +18521,9 @@
   {
    "conversationId": "--evil",
    "env": [],
-   "settings": {},
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -13835,6 +18629,73 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "--evil",
+   "env": [],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -13845,6 +18706,7 @@
    "conversationId": "--evil",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -13861,6 +18723,7 @@
    "conversationId": "--evil",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13882,6 +18745,7 @@
    "conversationId": "--evil",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -13980,7 +18844,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -13998,7 +18861,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14016,7 +18878,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14039,7 +18900,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14060,7 +18920,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14076,7 +18935,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14087,6 +18945,84 @@
    "conversationId": "",
    "env": [],
    "settings": {},
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {},
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [
+     "--remote-control",
+     "--settings",
+     "{\"altScreenMode\":\"always\"}"
+    ],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": true,
    "out": {
@@ -14107,7 +19043,9 @@
   {
    "conversationId": "",
    "env": [],
-   "settings": {},
+   "settings": {
+    "remoteControl": true
+   },
    "tileId": "tile-123",
    "isWin": false,
    "out": {
@@ -14213,6 +19151,73 @@
    "isWin": true,
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": []
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "fullScreen": false
+   },
+   "tileId": "tile-123",
+   "isWin": false,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
+    "args": [],
+    "env": [
+     [
+      "DECK_TILE_ID",
+      "tile-123"
+     ]
+    ]
+   }
+  },
+  {
+   "conversationId": "",
+   "env": [],
+   "settings": {
+    "remoteControl": true,
+    "fullScreen": false
+   },
+   "tileId": "",
+   "isWin": true,
+   "out": {
+    "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
      "--remote-control"
     ],
@@ -14223,6 +19228,7 @@
    "conversationId": "",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "",
@@ -14239,6 +19245,7 @@
    "conversationId": "",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -14260,6 +19267,7 @@
    "conversationId": "",
    "env": [],
    "settings": {
+    "remoteControl": true,
     "fullScreen": false
    },
    "tileId": "tile-123",
@@ -14358,7 +19366,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14376,7 +19383,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14394,7 +19400,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -14417,7 +19422,6 @@
    "out": {
     "file": "C:\\L\\agy\\bin\\agy.exe",
     "args": [
-     "--remote-control",
      "--settings",
      "{\"altScreenMode\":\"always\"}"
     ],
@@ -18665,7 +23669,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18697,7 +23701,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18727,7 +23731,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18759,7 +23763,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18791,7 +23795,7 @@
     "agy": {
      "enabled": true,
      "label": "gx",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18823,7 +23827,7 @@
     "agy": {
      "enabled": true,
      "label": "gx",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18862,7 +23866,7 @@
     "agy": {
      "enabled": true,
      "label": "G M!",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18900,7 +23904,7 @@
     "agy": {
      "enabled": true,
      "label": "G M!",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18948,7 +23952,7 @@
     "agy": {
      "enabled": true,
      "label": "!!",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -18992,7 +23996,7 @@
     "agy": {
      "enabled": true,
      "label": "!!",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19046,7 +24050,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19079,7 +24083,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19118,7 +24122,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19138,7 +24142,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19170,7 +24174,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19197,7 +24201,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19230,7 +24234,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19262,7 +24266,7 @@
     "agy": {
      "enabled": true,
      "label": "gm",
-     "remoteControl": true,
+     "remoteControl": false,
      "fullScreen": true,
      "cwd": "",
      "stripEnv": [
@@ -19318,7 +24322,7 @@
    "out": {
     "enabled": false,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -19370,7 +24374,7 @@
    "out": {
     "enabled": true,
     "label": "gmx",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "D:\\c",
     "stripEnv": [
@@ -19421,7 +24425,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -19513,7 +24517,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -19564,7 +24568,7 @@
    "out": {
     "enabled": true,
     "label": "q",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -19611,7 +24615,7 @@
    "out": {
     "enabled": true,
     "label": "zz",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -19646,7 +24650,7 @@
    "out": {
     "enabled": true,
     "label": "gm",
-    "remoteControl": true,
+    "remoteControl": false,
     "fullScreen": true,
     "cwd": "",
     "stripEnv": [
@@ -21656,7 +26660,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}"
    ]
@@ -21668,7 +26671,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -21684,7 +26686,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -22078,7 +27079,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -22090,7 +27090,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -22104,7 +27103,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -22118,7 +27116,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",
@@ -22130,7 +27127,6 @@
    "args": [
     "--conversation",
     "16979623-5684-41e8-9711-9f2d9ea8cc36",
-    "--remote-control",
     "--settings",
     "{\"altScreenMode\":\"always\"}",
     "--add-dir",

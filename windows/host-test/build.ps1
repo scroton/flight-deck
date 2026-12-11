@@ -1,6 +1,6 @@
 # windows/host-test/build.ps1 — build and run the headless test of the native local deck (windows/host).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/host-test/build.ps1 [-NoRun] [-Only conpty|rules|seams|deck] [-Gui]
-# -Gui also links the same test as a GUI-subsystem exe (no console at all, as ClaudeDeckNative.exe is), runs it
+# -Gui also links the same test as a GUI-subsystem exe (no console at all, as FlightDeck.exe is), runs it
 # hidden with its output in a file, and prints that: the proof that a console-less parent hosts pseudoconsoles.
 # Needs the WinLibs MinGW-w64 g++ (winget install BrechtSanders.WinLibs.POSIX.UCRT). Objects are cached under
 # %TEMP%\deck-host-test-obj by time stamp (the JSON header is slow to compile). The exe is a console program:

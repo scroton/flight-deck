@@ -32,6 +32,7 @@
 #include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
 #include "../../core/deck/gemini_prompts.hpp"       // a Gemini tile's own Prepare for compaction / End session texts
 #include "update.hpp"
+#include "rename.hpp"                           // an installed deck named the older way is renamed in place at its first start (Flight Deck, 2026-12-09)
 #include "../../core/model/layout.hpp"
 #include "../../core/proto/frames.hpp"
 #include <dwmapi.h>
@@ -7378,16 +7379,20 @@ static void shellToastClick(const core::Toast& toast) {
 #include <commctrl.h>
 
 // "Rename-aside" updates (PACKAGING.md request 5): Windows will not overwrite a running exe but lets it be RENAMED,
-// so an installer moves the running one to `ClaudeDeckNative.exe.old` and copies the new one in under the real
+// so an installer moves the running one to `<the exe>.old` (FlightDeck.exe.old; ClaudeDeckNative.exe.old before 2026-12-09) and copies the new one in under the real
 // name; the running deck's update offer (lifecycle.hpp fingerprint: its file's size + time) then proposes the
 // restart. The leftover is removed here, at start (and again after --wait-pid: until the old process is gone the
 // file is still in use and the delete just fails).
 static bool& updateAppliedAtStart() { static bool b = false; return b; }
 // (.old2 .. .old9: update.hpp swapExe's names when another deck still runs an earlier .old; each goes once nothing runs it.)
+// Both names' leftovers: a deck renamed to FlightDeck.exe (rename.hpp) may find ClaudeDeckNative.exe.old* beside it that an
+// older updater or install.ps1 made, and nothing else removes them.
 static void removeStaleOld() {
-  for (int i = 1; i <= 9; i++) {
-    const std::wstring old = ownExePath() + L".old" + (i == 1 ? std::wstring() : std::to_wstring(i));
-    if (GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(old.c_str())) updateAppliedAtStart() = true;
+  std::vector<std::wstring> bases = { ownExePath() };
+  if (DECK_EDITION_LEGACY_EXE[0]) { const std::wstring me = ownExePath(); const size_t sl = me.find_last_of(L"\\/"); if (sl != std::wstring::npos) bases.push_back(me.substr(0, sl + 1) + L"" DECK_EDITION_LEGACY_EXE); }
+  for (const auto& b : bases) for (int i = 1; i <= 9; i++) {
+    const std::wstring old = b + L".old" + (i == 1 ? std::wstring() : std::to_wstring(i));
+    if (GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(old.c_str()) && b == bases[0]) updateAppliedAtStart() = true;
   }
 }
 
@@ -7468,6 +7473,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   if (argv) LocalFree(argv);
   removeStaleOld();
   if (o.registerMode) return registerMain(o);
+  // an INSTALLED deck still named ClaudeDeckNative.exe: renamed in place and started again under its new name (rename.hpp)
+  {
+    deck::rename::Ctx rc;
+    rc.stateDirGiven = !o.stateDir.empty(); rc.stateDir = rc.stateDirGiven ? o.stateDir : configDir(); rc.waitPid = o.waitPid;
+    rc.otherMode = !o.shot.empty() || !o.windowShot.empty() || !o.probe.empty() || !o.bench.empty();
+    wchar_t sb[2048] = {}; const DWORD sn = GetEnvironmentVariableW(L"CLAUDE_DECK_SHARED_DIR", sb, 2048);
+    if (sn && sn < 2048) rc.sharedDir.assign(sb, sn);
+    else if (rc.stateDirGiven) rc.sharedDir = o.stateDir + L"\\local\\onedeck-shared";
+    else { const std::wstring cd = configDir(); const size_t sl = cd.find_last_of(L"\\/"); rc.sharedDir = (sl == std::wstring::npos ? cd : cd.substr(0, sl)) + L"\\" DECK_EDITION_SHARED_DIR; }
+    if (deck::rename::migrate(rc) == deck::rename::Result::Migrated) return 0;
+  }
   // the link may also come from the environment, so a test never puts a token on a command line
   if (o.link.empty() && !o.local) { wchar_t buf[2048]; DWORD n = GetEnvironmentVariableW(L"CLAUDE_DECK_LINK", buf, 2048); if (n > 0 && n < 2048) o.link = buf; }
   App app;

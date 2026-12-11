@@ -1,4 +1,4 @@
-# windows/test/local.ps1 — one headless run of ClaudeDeckNative.exe in LOCAL mode (its own in-process deck).
+# windows/test/local.ps1 — one headless run of FlightDeck.exe in LOCAL mode (its own in-process deck).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/local.ps1 -Name l1 -Do "zone new-tile; wait 1500; text echo hi; key enter; wait 600; dump screen"
 #     [-StateDir <folder>] [-Keep] [-PersistShells] [-Shell cmd.exe] [-Size 1400x900] [-After 2600] [-Dpi 144]
 #     [-DefaultShell]  the deck's own default terminal (PowerShell -NoLogo, with the user's profile) instead of cmd.exe
