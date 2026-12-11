@@ -74,6 +74,16 @@ void testAgy(const std::string& fixtures) {
   const json f = loadFixture(fixtures, "agy");
   { json se = json::array(); for (const auto& n : agy::secretEnv()) se.push_back(n); check("agy: SECRET_ENV", se == f["secretEnv"], se.dump()); }
   check("agy: DEFAULTS", agy::defaults() == f["defaults"], agy::defaults().dump());
+  // a tile's own remote control (lib/agy.js planRemote / remoteOf; 2026-12-11)
+  { const std::optional<bool> none, on = true, off = false;
+    const agy::RemotePlan a = agy::planRemote(none, json(true)), b2 = agy::planRemote(on, json(true)), c2 = agy::planRemote(on, json()), d2 = agy::planRemote(off, json(false)), e2 = agy::planRemote(none, json());
+    check("agy planRemote: on from none changes; on from on does not; as Settings from on changes; off from off does not; none from none does not",
+      a.ok && a.own == on && a.changed && b2.ok && !b2.changed && c2.ok && !c2.own && c2.changed && d2.ok && d2.own == off && !d2.changed && e2.ok && !e2.changed);
+    check("agy planRemote: anything else is refused", !agy::planRemote(none, json("yes")).ok && !agy::planRemote(none, json(1)).ok
+      && agy::planRemote(none, json("yes")).error == "remote control is on, off, or as Settings (true, false or null)");
+    check("agy remoteOf: the tile's own value wins; none follows Settings; Settings absent is off",
+      agy::remoteOf(on, json{ { "remoteControl", false } }) && !agy::remoteOf(off, json{ { "remoteControl", true } }) && agy::remoteOf(none, json{ { "remoteControl", true } })
+      && !agy::remoteOf(none, json{ { "remoteControl", false } }) && !agy::remoteOf(none, json::object()) && !agy::remoteOf(none, json())); }
   // stderrTail: the same vectors as test/agy-unit.js (2026-12-11)
   { std::string twenty, want15; for (int k = 1; k <= 20; k++) { twenty += "L" + std::to_string(k) + "\n"; if (k >= 6) want15 += (k > 6 ? "\r\n" : "") + ("L" + std::to_string(k)); }
     check("agy stderrTail: empty", agy::stderrTail("").empty() && agy::stderrTail("\n\r\n\n").empty());

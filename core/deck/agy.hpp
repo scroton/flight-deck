@@ -38,6 +38,13 @@ struct Launch { std::string file; std::vector<std::string> args; EnvList env; };
 Launch launch(const std::string& exe, const std::string& conversationId, const EnvList& env, const json& settings, bool isWin, const std::string& tileId,
               const std::vector<std::string>& addDirs = {}, const std::string& model = std::string());
 
+// ---- a Gemini tile's OWN remote control (lib/agy.js planRemote / remoteOf; 2026-12-11, ask r34: "off by default,
+// and a per-tile switch"). A tile's own value is on, off, or none (= as Settings). planRemote: `value` is what is asked:
+// true, false, or null (as Settings); anything else is an error. remoteOf: what the tile's next start uses.
+struct RemotePlan { bool ok = false; std::string error; std::optional<bool> own; bool changed = false; };
+RemotePlan planRemote(const std::optional<bool>& own, const json& value);
+bool remoteOf(const std::optional<bool>& own, const json& settings);
+
 // ---- agy's standard error, kept out of the pane (2026-12-11; lib/agy.js stderrTail). A Gemini tile's agy writes it to a
 // file of its own (PtySpawn::stderrFile). What an agy that ended with an error gets written into its pane: the file's
 // last 2000 bytes at most (then from the first whole line), trailing blank lines dropped, its last 15 lines, joined with

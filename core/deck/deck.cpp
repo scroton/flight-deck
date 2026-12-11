@@ -138,7 +138,8 @@ void D::saveState(const json& extra) {
     if (t.s.kind == "cloud") o["cloudId"] = optJ(t.s.cloudId);
     if (t.s.kind == "agy") { o["conversationId"] = t.agyConversation.empty() ? json() : json(t.agyConversation);   // null = never prompted: starts afresh
       o["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);                                         // its Gemini account's id
-      if (t.agyHomeKnown) o["agyHome"] = t.agyHome; }                                                               // ...and that account's home folder
+      if (t.agyHomeKnown) o["agyHome"] = t.agyHome;                                                                 // ...and that account's home folder
+      if (t.agyRemote) o["remoteControl"] = *t.agyRemote; }                                                          // its own remote control (none = as Settings)
     if (!t.accountDir.empty()) o["accountDir"] = t.accountDir;                                                      // a Claude tile: its account's folder
     list.push_back(o);
   }
@@ -696,6 +697,8 @@ json D::collectMeta() {
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
+    // ...and its remote control: what its next start uses, and its own value (null = as Settings); 2026-12-11
+    if (t.s.kind == "agy") { t.meta["agyRemote"] = agy::remoteOf(t.agyRemote, js::get(settings, "agy")); t.meta["agyRemoteOwn"] = t.agyRemote ? json(*t.agyRemote) : json(); }
     if (t.accountGone) t.meta["accountGone"] = goneView(t);   // its account is not in Settings: { id, where }
     { const json hf = hiddenFeatures(t); if (!hf.empty()) t.meta["hiddenFeatures"] = hf; }   // the deck features an account rule hides from its account
     // the background tasks its agy started that are still open (their names: ["47"]); a restart would end them (2026-12-08)
@@ -753,6 +756,7 @@ json D::collectMeta() {
   if (!agyExePath.empty()) {
     meta["agyFound"] = true; meta["agyOption"] = agyOn();
     meta["agyLabel"] = js::get(agy::settingsOf(js::get(settings, "agy")), "label");
+    meta["agyRemoteControl"] = agy::remoteOf(std::nullopt, js::get(settings, "agy"));   // Settings' own value: a tile menu's "As in Settings (on|off)"
     meta["agyUsage"] = agyUsageView();
     meta["agyAccounts"] = agy::accountsView(js::get(settings, "agy"));   // Gemini accounts: [{ id, label }], one per row
   }
@@ -1004,6 +1008,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     tile->agyDirs.erase(std::remove_if(tile->agyDirs.begin(), tile->agyDirs.end(), [&](const std::string& d) { return ruleFolderHidden("gemini", js::str(ga["id"]), d); }), tile->agyDirs.end());
     const EnvList genv = ruleEnv("gemini", js::str(ga["id"]), providers::accountEnv("gemini", baseEnv(sm.env->environment()), ga, isWin));
     json gset = js::get(settings, "agy").is_object() ? settings["agy"] : json::object(); gset["stripEnv"] = json::array();
+    gset["remoteControl"] = agy::remoteOf(tile->agyRemote, gset);   // the tile's own switch wins over Settings (2026-12-11)
     const agy::Launch l = agy::launch(agyExe, tile->agyConversation, genv, gset, isWin, s.id, tile->agyDirs, s.model ? *s.model : std::string());
     ps.file = l.file; ps.args = l.args; ps.env = l.env;
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
@@ -1852,6 +1857,7 @@ void D::restore() {
         if (!std_.is_null()) { b.agyAccount = js::str(std_["id"]); agyUnsaved = true; logEvent("accounts", "tile " + id8(b.s.id) + ": it named no Gemini account (an earlier deck's built-in one): now \"" + b.agyAccount + "\", the same install"); }
       }
       { const std::string m = agy::storedModel(js::get(s, "model")); if (!m.empty()) b.s.model = m; }             // its own model
+      { const json& rc = js::get(s, "remoteControl"); if (rc.is_boolean()) b.agyRemote = rc.get<bool>(); }         // its own remote control
       // paused before the restart (2026-12-08: Pause covers Gemini tiles): as a Claude tile's, below
       pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));
       auditors.load(b.s.id, s);                                           // an auditor or a child (auditors.hpp), settled with the rest below

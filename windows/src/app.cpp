@@ -4602,6 +4602,29 @@ class App {
     ui::MenuItem mm = mi(pin.empty() ? L"Model" : L"Model: " + (name.empty() ? widen(pin) : name), nullptr); mm.sub = rows; out.push_back(mm);
     return out;
   }
+  // A Gemini tile's OWN remote control (35-groups.js agyRemoteMenuItems; 2026-12-11, ask r34: "off by default, and a
+  // per-tile switch"): on, off, or as Settings. The tile's meta says what its next start uses (agyRemote) and its own value
+  // (agyRemoteOwn, null = as Settings); the deck's meta says Settings' value (agyRemoteControl). It rides on `setTileModel`:
+  // the tile restarts at its next idle, its conversation resumed.
+  ui::MenuItem agyRemoteMenuItem(const json& t) {
+    const std::string id = str(t, "id");
+    auto none = orSay(id);
+    const bool on = t.contains("agyRemote") && t["agyRemote"].is_boolean() && t["agyRemote"].get<bool>();
+    const bool ownSet = t.contains("agyRemoteOwn") && t["agyRemoteOwn"].is_boolean();
+    const bool own = ownSet && t["agyRemoteOwn"].get<bool>();
+    const bool settingsOn = meta.value("agyRemoteControl", false);
+    const bool pending = t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();
+    auto setR = [this, id, none](const json& v) { call("setTileModel", json::array({ id, json{ { "remoteControl", v } } }), none); };
+    std::vector<ui::MenuItem> rows;
+    rows.push_back(mi(settingsOn ? L"As in Settings (on)" : L"As in Settings (off)", [setR] { setR(nullptr); }, !ownSet));
+    rows.push_back(mi(L"On for this tile", [setR] { setR(true); }, ownSet && own));
+    rows.push_back(mi(L"Off for this tile", [setR] { setR(false); }, ownSet && !own));
+    rows.push_back(sep());
+    rows.push_back(mi(pending ? L"restarts this tile when it goes idle (a change is waiting)" : L"restarts this tile at its next idle, its conversation resumed", [] {}, false, true));
+    rows.push_back(mi(L"Google allows about ten remote-control links on an account", [] {}, false, true));
+    ui::MenuItem rm = mi(std::wstring(on ? L"Remote control: on" : L"Remote control: off") + (ownSet ? L" (this tile)" : L""), nullptr); rm.sub = rows;
+    return rm;
+  }
   // Prepare for compaction's held prompts, in ONE place (35-groups.js prepCompactTexts; 2026-12-07: "it doesn't resume on its
   // own"): the skill, the /compact line, and - for every variant but park, which stays stopped - a carry-on that makes the session
   // pick its work up again. The tile menu and the Send-to-several panel both queue exactly these, each only after the deck took the one before.
@@ -4714,6 +4737,7 @@ class App {
     // start, never the account's settings. Right-click only; the deck's `setTileModel` does the rest (local and remote alike).
     if (kind == "claude" && meta.value("modelOption", false)) for (const ui::MenuItem& m : modelMenuItems(t)) items.push_back(m);
     if (kind == "agy" && !exited && meta.value("modelOption", false)) for (const ui::MenuItem& m : agyModelMenuItems(t, x, y)) items.push_back(m);
+    if (kind == "agy" && !exited) items.push_back(agyRemoteMenuItem(t));   // its own remote control: on / off / as Settings
     // its questions on an ask page, or its last answers read-only (49-asks.js askMenuItem): first in the menu, as F7 with it selected
     { const asks::MenuItem am = askPane.menuItem(t); if (am.has) { std::function<void()> go = am.run; items.insert(items.begin(), { mi(widen(am.label), [this, go] { askSync(); go(); }), sep() }); } }
     // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea.

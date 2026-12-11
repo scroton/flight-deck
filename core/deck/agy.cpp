@@ -189,6 +189,17 @@ Launch launch(const std::string& exe, const std::string& conversationId, const E
   return l;
 }
 
+RemotePlan planRemote(const std::optional<bool>& own, const json& value) {
+  RemotePlan p;
+  if (value.is_boolean()) p.own = value.get<bool>();
+  else if (!value.is_null()) { p.error = "remote control is on, off, or as Settings (true, false or null)"; return p; }
+  p.ok = true; p.changed = p.own != own;
+  return p;
+}
+bool remoteOf(const std::optional<bool>& own, const json& settings) {
+  return own ? *own : settingsOf(settings)["remoteControl"] == json(true);
+}
+
 std::string stderrTail(const std::string& text) {
   std::string s = text;
   if (s.size() > 2000) {

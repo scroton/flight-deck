@@ -94,6 +94,27 @@ enum GeminiTile {
     return TileMenuRow(pin.isEmpty ? "Model" : "Model: " + (name.isEmpty ? pin : name), tip: note, submenu: rows)
   }
 
+  /// agyRemoteMenuItems (35-groups.js; windows/src/app.cpp agyRemoteMenuItem; 2026-12-11, "off by default, and a per-tile switch"):
+  /// the tile's OWN remote control - on, off, or as Settings. The tile's meta says what its next start uses (`agyRemote`) and its
+  /// own value (`agyRemoteOwn`, null = as Settings); the deck's meta says Settings' value (`agyRemoteControl`). A change is
+  /// `setTileModel {remoteControl}`: the tile restarts at its next idle, its conversation resumed.
+  static func remoteRow(_ t: Tile, settingsOn: Bool, _ c: DeckWindowController) -> TileMenuRow {
+    let id = t.id, on = t.bool("agyRemote")
+    let own = t.raw["agyRemoteOwn"] as? Bool
+    let note = t.bool("modelPending") ? "restarts this tile when it goes idle (a change is waiting)" : "restarts this tile at its next idle, its conversation resumed"
+    func pick(_ v: Any) -> () -> Void {
+      { [weak c] in c?.conn.call("setTileModel", [id, ["remoteControl": v]]) { [weak c] in c?.report($0) } }
+    }
+    var rows: [TileMenuRow] = []
+    rows.append(TileMenuRow(settingsOn ? "As in Settings (on)" : "As in Settings (off)", checked: own == nil, tip: note, action: pick(NSNull())))
+    rows.append(TileMenuRow("On for this tile", checked: own == true, tip: note, action: pick(true)))
+    rows.append(TileMenuRow("Off for this tile", checked: own == false, tip: note, action: pick(false)))
+    rows.append(.separator)
+    rows.append(TileMenuRow(note, enabled: false))
+    rows.append(TileMenuRow("Google allows about ten remote-control links on an account", enabled: false))
+    return TileMenuRow((on ? "Remote control: on" : "Remote control: off") + (own == nil ? "" : " (this tile)"), tip: note, submenu: rows)
+  }
+
   // ------------------------------------------------------------------------------------------------ the face
   /// sidebar.cpp:1155-1168 statusText for a Gemini tile: exited / asleep / waiting for you / starting / its background tasks
   static func statusWords(_ t: Tile) -> String {
@@ -150,6 +171,10 @@ enum GeminiTile {
     TileMenu.register("agy-model", in: .model) { t, m, c in
       guard isAgy(t), !t.exited, m.bool("modelOption") else { return [] }               // `modelOption`: this deck takes setTileModel
       return [modelRow(t, c)]
+    }
+    TileMenu.register("agy-remote", in: .model) { t, m, c in
+      guard isAgy(t), !t.exited else { return [] }                                       // (not gated on modelOption, as the other shells)
+      return [remoteRow(t, settingsOn: m.bool("agyRemoteControl"), c)]
     }
     // the Special prompt form opens for a Gemini tile too (the built-in factory answers nil unless the tile is Claude)
     DeckPanels.register(.specialPrompt) { ctx in

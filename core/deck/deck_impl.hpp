@@ -136,6 +136,7 @@ struct Tile {
   std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : agyHasView ? agyView.title : std::string(); }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
   std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
+  std::optional<bool> agyRemote;           // its OWN remote control: on / off; none = as Settings (agy.hpp planRemote; 2026-12-11)
   // its agy's standard error goes to this file, not its pane (seams.hpp PtySpawn::stderrFile; 2026-12-11)
   std::string agyErrFile; double agyErrCheckedAt = 0; uint64_t agyErrRead = 0; bool agyRcRefused = false;
 };

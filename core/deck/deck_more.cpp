@@ -1313,13 +1313,25 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
   Tile* t = tileById(id);
   if (!t) { why = "no such tile"; return json(); }
   if (t->s.kind != "claude" && t->s.kind != "agy") { why = "only a Claude or a Gemini tile has a model"; return json(); }
-  const json p = t->s.kind == "agy" ? agy::planModel(t->s.model ? *t->s.model : std::string(), change)
-    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), change);
+  // a Gemini tile's own remote control rides with its model: `remoteControl` true / false / null (= as Settings), the same
+  // restart at its next idle (agy.hpp planRemote; 2026-12-11). The result names it only when the change did.
+  const bool rcAsked = change.is_object() && change.contains("remoteControl");
+  agy::RemotePlan rc;
+  if (rcAsked) {
+    if (t->s.kind != "agy") { why = "only a Gemini tile has remote control"; return json(); }
+    rc = agy::planRemote(t->agyRemote, change["remoteControl"]);
+    if (!rc.ok) { why = rc.error; return json(); }
+  }
+  json rest = change; if (rcAsked) rest.erase("remoteControl");
+  const json p = t->s.kind == "agy" ? agy::planModel(t->s.model ? *t->s.model : std::string(), rest)
+    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest);
   if (!js::truthy(js::get(p, "ok"))) { why = js::str(js::get(p, "error")); return json(); }
   const std::string m = js::str(js::get(p, "model")), e = js::str(js::get(p, "effort"));
-  if (!js::truthy(js::get(p, "changed"))) return { { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) }, { "applies", "no change" } };
+  auto withRc = [&](json r) { if (rcAsked) r["remoteControl"] = rc.own ? json(*rc.own) : json(); return r; };
+  if (!js::truthy(js::get(p, "changed")) && !(rcAsked && rc.changed)) return withRc({ { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) }, { "applies", "no change" } });
   if (m.empty()) t->s.model.reset(); else t->s.model = m;
   if (e.empty()) t->s.effort.reset(); else t->s.effort = e;
+  if (rcAsked) t->agyRemote = rc.own;
   saveState();
   std::string applies = "when this tile next starts";
   if (!t->s.asleep) {
@@ -1329,8 +1341,8 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
     tileModelTick();
   }
   pushMeta();
-  return { { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) },
-    { "applies", applies }, { "note", "takes effect after a restart of this tile; the first answer re-reads its context" } };
+  return withRc({ { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) },
+    { "applies", applies }, { "note", "takes effect after a restart of this tile; the first answer re-reads its context" } });
 }
 // the session's own request (bin/deck-tile-model): the tile named by its CLAUDE_DECK_TILE
 json D::applyTileModelRequest(const json& req) {

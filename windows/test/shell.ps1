@@ -1044,7 +1044,10 @@ if (Want 'modelmenu') {
     "faketile kind 'agy'; faketile model null; faketile effort null; faketile modelPin null; faketile effortPin null; faketile modelPending false; wait 300; " +
     "rzone tile sel; wait 150; shot shell-modelmenu-g1; dump ozones; menu Model; wait 150; shot shell-modelmenu-g2; dump ozones; menu Gemini 4 Neon (High); wait 300; " +
     "rzone tile sel; wait 150; menu Model; wait 150; menu Other; wait 200; shot shell-modelmenu-g3; text gemini-4-carbon-low; key enter; wait 400; " +
-    "faketile modelPin 'gemini-9-new-low'; faketile modelPending true; wait 300; dump tips; rzone tile sel; wait 150; shot shell-modelmenu-g4; dump ozones; menu Model; wait 150; shot shell-modelmenu-g5; dump ozones; key esc; wait 80; key esc; wait 80"
+    "faketile modelPin 'gemini-9-new-low'; faketile modelPending true; wait 300; dump tips; rzone tile sel; wait 150; shot shell-modelmenu-g4; dump ozones; menu Model; wait 150; shot shell-modelmenu-g5; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    # its own remote control (2026-12-11, the user's ask r34: "off by default, and a per-tile switch"): one row with a submenu
+    "faketile agyRemote false; faketile agyRemoteOwn null; faketile modelPending false; wait 300; rzone tile sel; wait 150; shot shell-modelmenu-r1; dump ozones; menu Remote control; wait 150; shot shell-modelmenu-r2; dump ozones; menu On for this tile; wait 300; " +
+    "faketile agyRemote true; faketile agyRemoteOwn true; wait 300; rzone tile sel; wait 150; shot shell-modelmenu-r3; dump ozones; menu Remote control; wait 150; shot shell-modelmenu-r4; dump ozones; key esc; wait 80; key esc; wait 80"
   $log = Run 'modelmenu' $do $st $hm
   $seg = { param($a, $b) $i = $log.IndexOf("n-shell-modelmenu-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-modelmenu-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
   $s0 = & $seg 'shell' 'a'; $a = & $seg 'a' 'b'; $b = & $seg 'b' 'c'; $c = & $seg 'c' 'pending'; $d = & $seg 'd' 'g1'
@@ -1055,7 +1058,8 @@ if (Want 'modelmenu') {
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
-  $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' ''
+  $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' 'r1'
+  $r1 = & $seg 'r1' 'r2'; $r2 = & $seg 'r2' 'r3'; $r3 = & $seg 'r3' 'r4'; $r4 = & $seg 'r4' ''
   Check 'a Gemini tile''s menu has Model as a submenu and no Effort' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -notmatch '(?m)^  Effort')
   Check 'its Model: agy''s default ticked, agy''s own ids by name (20), Other...' ($g2 -match "(?m)^  agy's default \[x\]" -and $g2 -match '(?m)^  Gemini 4 Neon \(High\) \[' -and $g2 -match '(?m)^  Gemini 4 Carbon \(Low\) \[' -and $g2 -match '(?m)^  Orchestrator \(Carbon\) \[' -and $g2 -match '(?m)^  Claude Sonnet 5\.5 \(High\) \[' -and $g2 -match '(?m)^  Other\S* \[' -and ([regex]::Matches($g2, '(?m)^  (Gemini 4|Orchestrator|Claude) [^\n]*\[')).Count -eq 20)
   Check 'a pick sends the id alone: setTileModel { model: gemini-4-neon-high }' ($log -match 'call setTileModel \["\S+",\{"model":"gemini-4-neon-high"\}\]')
@@ -1063,6 +1067,10 @@ if (Want 'modelmenu') {
   Check 'a pin the list does not have: the row reads Model: <id>, and Other: <id> (this tile) is ticked; the submenu says a change is waiting' ($g4 -match '(?m)^  Model: gemini-9-new-low \(sub\)' -and $g5 -match '(?m)^  Other: gemini-9-new-low \(this tile\)\S* \[x\]' -and $g5 -notmatch "(?m)^  agy's default \[x\]" -and $g5 -match 'restarts this tile when it goes idle')
   Check 'a Gemini tile whose model change waits for idle wears the tag ("restart pending"), as a Claude tile does' ($log -match "(?m)^tip tile \S+ 'effort'")
   Check 'no row was missing in the Gemini part' ($log -notmatch 'NO MENU ROW')
+  Check 'a Gemini tile''s menu has its own remote control: "Remote control: off", a submenu' ($r1 -match '(?m)^  Remote control: off \(sub\)')
+  Check '...As in Settings (off) ticked, On for this tile, Off for this tile, and when it applies' ($r2 -match '(?m)^  As in Settings \(off\) \[x\]' -and $r2 -match '(?m)^  On for this tile \[' -and $r2 -notmatch '(?m)^  On for this tile \[x\]' -and $r2 -match '(?m)^  Off for this tile \[' -and $r2 -match 'restarts this tile at its next idle')
+  Check '...a pick sends setTileModel { remoteControl: true }' ($log -match 'call setTileModel \["\S+",\{"remoteControl":true\}\]')
+  Check '...a tile with its own value reads "Remote control: on (this tile)", On for this tile ticked' ($r3 -match '(?m)^  Remote control: on \(this tile\) \(sub\)' -and $r4 -match '(?m)^  On for this tile \[x\]' -and $r4 -notmatch '(?m)^  As in Settings \(off\) \[x\]')
 }
 
 # ---------------------------------------------------------------- 20f. the stall logger (windows/host/stall.hpp; 2026-12-07:

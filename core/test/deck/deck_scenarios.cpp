@@ -2713,6 +2713,63 @@ static void testAgyPrompts() {
 
 // A Gemini tile's own model (2026-12-06; agy.hpp storedModel / planModel, lib/agy.js): agy's own id, `--model <id>` alone on
 // every start of that tile; a change waits for agy idle at its prompt, then the tile restarts with its conversation.
+// A Gemini tile's OWN remote control (2026-12-11, ask r34: "off by default, and a per-tile switch"): on, off, or as
+// Settings. It rides on setTileModel: kept at once, the tile restarted at its next idle, saved with the tile.
+static void testAgyRemoteTile() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);                 // Settings: remote control ON (the tile takes its conversation at its start)
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  agyBorn(r, AGY_A, r.clock.t + 1500);
+  r.advance(4100);
+  fake::Pty* p = r.ptys.last();
+  const std::string PROMPT = "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\r\n>\r\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\r\n? for shortcuts";
+  auto has = [](const PtySpawn& s) { return std::find(s.args.begin(), s.args.end(), "--remote-control") != s.args.end(); };
+  check("agy tile remote: Settings on - the tile starts with it; its meta says on, none of its own; the deck's meta says Settings is on",
+    has(r.ptys.spawned.back()) && r.tile(id)["agyRemote"] == true && r.tile(id)["agyRemoteOwn"].is_null() && r.fresh()["agyRemoteControl"] == true, r.tile(id).dump().substr(0, 400));
+  check("agy tile remote: tiles.json has no key for a tile with none of its own", !r.tilesFile()["tiles"][0].contains("remoteControl"));
+  agyStatus(r, AGY_A, id, json::object());             // busy
+  r.advance(3000);
+  const size_t n0 = r.ptys.spawned.size();
+  const json a = r.res(w, "setTileModel", { id, { { "remoteControl", false } } });
+  check("agy tile remote: off for this tile, mid-turn: kept, waits for its idle; the result names it", a["remoteControl"] == false && a["ok"] == true && str(a["applies"]) == "at the next idle (never mid-turn)"
+    && r.tile(id)["agyRemote"] == false && r.tile(id)["agyRemoteOwn"] == false && r.tile(id)["modelPending"] == true && r.ptys.spawned.size() == n0, a.dump());
+  check("agy tile remote: tiles.json keeps it", r.tilesFile()["tiles"][0]["remoteControl"] == false, r.tilesFile()["tiles"][0].dump());
+  r.clock.t += 10; agyStatus(r, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  r.feed(p, PROMPT);
+  r.advance(9000);
+  check("agy tile remote: idle at its prompt -> restarted with its conversation and WITHOUT --remote-control", r.ptys.spawned.size() == n0 + 1 && !has(r.ptys.spawned.back())
+    && std::find(r.ptys.spawned.back().args.begin(), r.ptys.spawned.back().args.end(), AGY_A) != r.ptys.spawned.back().args.end() && r.tile(id)["modelPending"] == false, js::toString(json(r.ptys.spawned.back().args)));
+  check("agy tile remote: the same again changes nothing", str(r.res(w, "setTileModel", { id, { { "remoteControl", false } } })["applies"]) == "no change" && r.tile(id)["modelPending"] == false);
+  check("agy tile remote: a result names remote control only when the change did", !r.res(w, "setTileModel", { id, { { "model", nullptr } } }).contains("remoteControl"));
+  check("agy tile remote: what is not on / off / as Settings is refused", str(r.call(w, "setTileModel", { id, { { "remoteControl", "yes" } } })["error"]) == "remote control is on, off, or as Settings (true, false or null)" && r.tile(id)["agyRemoteOwn"] == false);
+  // another tile follows Settings; unticking Settings turns ITS next start off, and leaves this tile's own value alone
+  const std::string other = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  check("agy tile remote: another Gemini tile still follows Settings (on)", has(r.ptys.spawned.back()) && r.tile(other)["agyRemote"] == true && r.tile(other)["agyRemoteOwn"].is_null());
+  r.res(w, "saveSettings", json::array({ { { "agy", { { "remoteControl", false } } } } }));
+  check("agy tile remote: Settings unticked - the deck's meta says off, the other tile's next start is off", r.fresh()["agyRemoteControl"] == false && r.tile(other)["agyRemote"] == false && r.tile(other)["agyRemoteOwn"].is_null());
+  // on for this tile while Settings is off
+  const json on = r.res(w, "setTileModel", { id, { { "remoteControl", true } } });
+  check("agy tile remote: on for this tile while Settings is off", on["remoteControl"] == true && r.tile(id)["agyRemote"] == true && r.tile(id)["agyRemoteOwn"] == true && r.tilesFile()["tiles"][0]["remoteControl"] == true, on.dump());
+  const json back = r.res(w, "setTileModel", { id, { { "remoteControl", nullptr } } });
+  check("agy tile remote: as Settings again: no own value, no key in tiles.json, Settings' value", back["remoteControl"].is_null() && r.tile(id)["agyRemoteOwn"].is_null() && r.tile(id)["agyRemote"] == false && !r.tilesFile()["tiles"][0].contains("remoteControl"), back.dump());
+  // a deck restart keeps a tile's own value: on for this tile, Settings off
+  r.res(w, "setTileModel", { id, { { "remoteControl", true } } });
+  r.deck->shutdown();
+  Rig b; b.opt.allowClaude = true; agyInstall(b, false); b.files.files = r.files.files; b.clock.t = r.clock.t + 60000;
+  b.make();
+  const ClientId w2 = b.deck->addWindow();
+  b.deck->start(); b.call(w2, "deskInit");
+  b.advance(8000);
+  bool ownOnSeen = false, otherOff = true; size_t withConv = 0;
+  for (const PtySpawn& s : b.ptys.spawned) { const bool mine = std::find(s.args.begin(), s.args.end(), AGY_A) != s.args.end(); if (mine) { withConv++; ownOnSeen = has(s); } else if (has(s)) otherOff = false; }
+  check("agy tile remote: after a deck restart the tile still has its own value (on, with Settings off), and the other tile follows Settings",
+    b.tile(id)["agyRemoteOwn"] == true && b.tile(id)["agyRemote"] == true && withConv == 1 && ownOnSeen && otherOff, b.tile(id).dump().substr(0, 200) + " spawns " + std::to_string(b.ptys.spawned.size()));
+  // only a Gemini tile has it
+  { Rig c; c.opt.allowClaude = true; const ClientId w3 = c.boot();
+    const std::string sh = c.shell(w3);
+    check("agy tile remote: a shell tile has neither", str(c.call(w3, "setTileModel", { sh, { { "remoteControl", true } } })["error"]) == "only a Claude or a Gemini tile has a model"); }
+}
+
 static void testAgyModel() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   const ClientId w = r.boot();
@@ -3492,5 +3549,5 @@ void testScenarios(const std::string& fx, const std::string&) {
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
-  scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
+  scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

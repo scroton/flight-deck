@@ -56,6 +56,20 @@ run m08-model-default 'log:call setTileModel ["f-agy",{"model":null}]' \
   --after 1200 \
   --do "fakeset modelOption true; $M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; menu agy's default; wait 400; dump calls"
 
+# its own remote control (2026-12-11): the row and its submenu, the call a pick sends, "(this tile)" for a tile with its own value
+run m08-remote-row "log:label='Remote control: off'" \
+  --after 1200 \
+  --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; dump zones"
+run m08-remote-rows "log:label='As in Settings (off)'" \
+  --after 1200 \
+  --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; dump zones"
+run m08-remote-pick 'log:call setTileModel ["f-agy",{"remoteControl":true}]' \
+  --after 1200 \
+  --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; menu On for this tile; wait 400; dump calls"
+run m08-remote-own "log:label='Remote control: on (this tile)'" \
+  --after 1200 \
+  --do "$M08_TILE; wait 600; sel Gemini one; faketile agyRemote true; faketile agyRemoteOwn true; wait 400; rzone tile sel; wait 300; dump zones"
+
 # the special prompt opens for a Gemini tile (the form is the Claude one's; its wordings are the core's)
 run m08-special-prompt "log:panel=SpecialPromptPanel" \
   --after 1200 \

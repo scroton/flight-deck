@@ -305,6 +305,7 @@ function openTileMenu(ev, id, how = {}) {
   // account's settings. Right-click only. The tick = what the tile runs now (t.model / t.effort from its transcript); "(this tile)" = pinned.
   if (t.kind === 'claude' && state.modelOption && typeof modelMenuItems === 'function') items.push(...modelMenuItems(t));
   if (t.kind === 'agy' && !t.exited && state.modelOption && typeof agyModelMenuItems === 'function') items.push(...agyModelMenuItems(t, ev));
+  if (t.kind === 'agy' && !t.exited && typeof agyRemoteMenuItems === 'function') items.push(agyRemoteMenuItems(t));
   // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea, so
   // they only appear on a 2×2 (on bigger grids you place with the key chord or a drag).
   const g = GRID();
@@ -391,6 +392,21 @@ function agyModelMenuItems(t, ev) {
   rows.push({ label: other ? `Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', checked: !!other, title: 'An id as `agy models` prints it, for a model this list does not have yet',
     run: () => promptInline(ev, 'model id (agy models)', v => { const id = String(v || '').trim(); if (id) pick(id); }, other ? t.modelPin : '') });
   return ['-', { label: t.modelPin ? `Model: ${(AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: rows, title: note }];
+}
+// 2026-12-11 (the user, ask r34: "off by default, and a per-tile switch"): one item, this tile's remote control (lib/agy.js planRemote). Same life cycle as the model: a restart at the next idle.
+const AGY_REMOTE_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn). Google allows about ten remote-control links on an account.';
+function agyRemoteMenuItems(t) {
+  const note = t.modelPending ? `${AGY_REMOTE_NOTE} A change is waiting for this tile to go idle.` : AGY_REMOTE_NOTE;
+  const own = t.agyRemoteOwn === true || t.agyRemoteOwn === false ? t.agyRemoteOwn : null;
+  // Settings' own value comes from the deck's meta (state.agyRemoteControl, 70-meta.js), whatever this tile's own value is
+  const bySettings = !!state.agyRemoteControl;
+  const pick = v => deck.setTileModel(t.id, { remoteControl: v }).catch(e => console.error('[agy remote]', e));
+  const rows = [
+    { label: `As in Settings (${bySettings ? 'on' : 'off'})`, checked: own === null, title: note, run: () => pick(null) },
+    { label: 'On for this tile', checked: own === true, title: note, run: () => pick(true) },
+    { label: 'Off for this tile', checked: own === false, title: note, run: () => pick(false) },
+  ];
+  return { label: `Remote control: ${t.agyRemote ? 'on' : 'off'}${own === null ? '' : ' (this tile)'}`, sub: rows, title: note };
 }
 function modelMenuItems(t) {
   const note = t.modelPending ? `${MODEL_NOTE}. A change is waiting for this tile to go idle.` : MODEL_NOTE;

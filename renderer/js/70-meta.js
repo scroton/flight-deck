@@ -124,6 +124,7 @@ function applyMeta(meta) {
   // Gemini (agy) tiles (main.js, lib/agy.js): only when agy is installed here; absent keys = no button, nothing else
   state.agyOption = !!meta.agyOption;
   state.agyLabel = meta.agyLabel || 'gm';
+  state.agyRemoteControl = meta.agyRemoteControl === true;   // 2026-12-11 (the user, ask r34): what Settings gives; the tile menu's "As in Settings (on|off)"
   state.agyUsage = meta.agyUsage || null;
   // Gemini accounts (other agy installs; lib/agy.js): [{ id, label }], the default install first; one entry = no moves
   state.agyAccounts = Array.isArray(meta.agyAccounts) ? meta.agyAccounts : [];
