@@ -1,4 +1,4 @@
-# windows/package/sign-release.ps1 - sign a release's files with the EDITION's release key (core/deck/edition.hpp
+﻿# windows/package/sign-release.ps1 - sign a release's files with the EDITION's release key (core/deck/edition.hpp
 # DECK_EDITION_RELEASE_KEY: the one key the exe's updater trusts, windows/src/update.hpp; KEYS at the repo root holds
 # its public part). For each file: <file>.asc (a detached, armored signature); for the set: SHA256SUMS (sha256sum's
 # format) and SHA256SUMS.asc, written beside the first file. Anyone can check them with gpg and KEYS.
@@ -8,7 +8,9 @@
 #   -Key     any other fingerprint (a test key)
 # The key has no passphrase: nothing is asked. It must be in this machine's GPG keyring (Git for Windows' gpg,
 # ~/.gnupg); the script stops if it is not. Nothing secret is printed or written.
-param([Parameter(Mandatory = $true)][string[]]$Files, [switch]$Public, [string]$Key = '')
+#   -NoBridge  sign a set that does not carry the exe under both names (a scratch release for a test only: the updater test's
+#            "a release that has only the old name" case); a real release never uses it
+param([Parameter(Mandatory = $true)][string[]]$Files, [switch]$Public, [string]$Key = '', [switch]$NoBridge)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $root 'windows\edition.ps1')
@@ -33,6 +35,22 @@ if ($LASTEXITCODE -ne 0) { throw "the release key $fpr is not in this machine's 
 # (`powershell -File` hands `-Files a,b` over as ONE string: split it)
 $full = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() } | ForEach-Object { (Resolve-Path $_.Trim()).Path })
 $dir = Split-Path $full[0] -Parent
+# THE BRIDGE (make-package.ps1): a release of this edition carries the exe under the edition's name AND under the name it had
+# before (decks of release 32 and older ask for that one by name), with one hash. A set that has one but not the other, or two
+# different ones, is refused: an incomplete release strands every older deck silently.
+$legacy = [string]$DeckEdition.LegacyExe
+if ($Public -and -not $DeckEdition.Public) { $legacy = '' }      # the public edition has no older name
+if ($legacy -and -not $NoBridge) {
+  $names = @($full | ForEach-Object { Split-Path $_ -Leaf })
+  $hasNew = $names -contains $DeckEdition.Exe; $hasOld = $names -contains $legacy
+  if ($hasNew -or $hasOld) {
+    if (-not ($hasNew -and $hasOld)) { throw "the release must ship the exe under both names ($($DeckEdition.Exe) and $legacy): one is missing (-NoBridge for a scratch test release)" }
+    $hn = (Get-FileHash ($full | Where-Object { (Split-Path $_ -Leaf) -eq $DeckEdition.Exe }) -Algorithm SHA256).Hash
+    $ho = (Get-FileHash ($full | Where-Object { (Split-Path $_ -Leaf) -eq $legacy }) -Algorithm SHA256).Hash
+    if ($hn -ne $ho) { throw "$($DeckEdition.Exe) and $legacy are not the same bytes" }
+    "bridge   $($DeckEdition.Exe) and ${legacy}: one hash"
+  }
+}
 $lines = @()
 foreach ($f in $full) {
   $asc = "$f.asc"; Remove-Item $asc -ErrorAction SilentlyContinue

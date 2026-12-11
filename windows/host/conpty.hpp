@@ -35,6 +35,11 @@ struct PtySpec {
   std::vector<std::wstring> env;        // "NAME=value" entries: the child's WHOLE environment, in this order
   std::wstring cwd;
   int cols = 120, rows = 30;            // main.js spawns every tile at 120 x 30
+  // "" = stderr is the terminal, as stdin and stdout are. A path: the child's hStdError is THIS FILE (opened for append,
+  // made when missing), the one handle it inherits (PROC_THREAD_ATTRIBUTE_HANDLE_LIST); stdin and stdout stay null in
+  // STARTUPINFO, which under a pseudoconsole means the console's own. A file that cannot be opened: started without it.
+  // (core/deck/seams.hpp PtySpawn::stderrFile, 2026-12-11.)
+  std::wstring stderrFile;
 };
 
 // node-pty's argsToCommandLine(file, args): quote an argument when it is empty or holds a space or a tab

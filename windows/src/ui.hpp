@@ -16,6 +16,62 @@
 
 namespace deck { namespace ui {
 
+// The order in which the sidebar's bottom-row icons LEAVE when the row is too narrow for them (they go into the "..."
+// menu, sidebar.cpp tools()). 2026-12-08: "an order of which icons to hide when the pane is made smaller; it
+// doesn't change its order in the pane, but it is the order in which they disappear". The row's own order is never
+// touched. This PC keeps the order as short words (config.json `toolHideOrder`); Settings -> Tiles has the list with
+// its up / down buttons. Listed here in the default order: the first goes first. Collapse, settings and "..." never go.
+struct ToolHideName { const char* id; const char* word; const wchar_t* label; };
+inline const std::vector<ToolHideName>& toolHideNames() {
+  static const std::vector<ToolHideName> v = { { "sendmany-btn", "send", L"Send to sessions" }, { "moveall-btn", "move", L"Move sessions" },
+    { "drive-btn", "drive", L"Who drives the size" }, { "restart-btn", "restart", L"Restart when quiet" }, { "groups-btn", "groups", L"Groups" },
+    { "msgs-btn", "messages", L"Messages" }, { "bars-btn", "bars", L"Usage bars" }, { "search-btn", "search", L"Search" } };
+  return v;
+}
+// every icon exactly once: the ones given first, in their order (unknown names and repeats dropped), then the rest in the default order
+inline std::vector<std::string> toolHideClean(const std::vector<std::string>& given) {
+  std::vector<std::string> out;
+  auto have = [&](const std::string& id) { for (const std::string& o : out) if (o == id) return true; return false; };
+  for (const std::string& g0 : given) {
+    std::string g; for (char c : g0) g += (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    for (const ToolHideName& n : toolHideNames()) {
+      const std::string id = n.id, bare = id.substr(0, id.size() - 4);   // "sendmany-btn" -> "sendmany"
+      if ((g == n.word || g == id || g == bare) && !have(id)) out.push_back(id);
+    }
+  }
+  for (const ToolHideName& n : toolHideNames()) if (!have(n.id)) out.push_back(n.id);
+  return out;
+}
+// "send, move drive;restart" -> the cleaned ids (words are split on anything that is not a letter or '-')
+inline std::vector<std::string> toolHideFromText(const std::string& text) {
+  std::vector<std::string> words; std::string w;
+  for (char c : text + " ") {
+    const bool in = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-';
+    if (in) w += c; else if (!w.empty()) { words.push_back(w); w.clear(); }
+  }
+  return toolHideClean(words);
+}
+inline std::vector<std::string> toolHideWords(const std::vector<std::string>& ids) {
+  std::vector<std::string> out;
+  for (const std::string& id : toolHideClean(ids)) for (const ToolHideName& n : toolHideNames()) if (id == n.id) out.push_back(n.word);
+  return out;
+}
+inline std::string toolHideText(const std::vector<std::string>& ids) {
+  std::string s; for (const std::string& w : toolHideWords(ids)) { if (!s.empty()) s += ", "; s += w; }
+  return s;
+}
+// one step up (-1) or down (+1) in the list; false = it is at that end already, or not an icon of the list
+inline bool toolHideMove(std::vector<std::string>& ids, const std::string& id, int by) {
+  ids = toolHideClean(ids);
+  for (size_t i = 0; i < ids.size(); i++) if (ids[i] == id) {
+    const long j = (long)i + (by < 0 ? -1 : 1);
+    if (j < 0 || j >= (long)ids.size()) return false;
+    std::swap(ids[i], ids[(size_t)j]);
+    return true;
+  }
+  return false;
+}
+
 using json = nlohmann::json;
 
 // ---- who drives the size: the two sets of words a deck may speak (core/PROTOCOL.md "Who drives the size")
@@ -103,6 +159,7 @@ struct State {
   bool asksFocus = false;               // the asks tile is the selection (49-asks.js)
   std::string asksPick;                 // the row picked in it (a session id, or __recent): .at-row.picked
   float toolsWidth = 0;                 // > 0: the tool row keeps this width (Settings widens the sidebar, the buttons stay put)
+  std::vector<std::string> toolHide;    // the order in which the tool row's icons leave for "..." (ids); empty = the default (toolHideClean)
   int elsewhereCount = -1, pastCount = -1;   // "Elsewhere [n]" / "Past [n]" (45-elsewhere.js badges); -1 = not asked yet
   // LOCAL mode with the Claude launch switched off (core/deck DeckOptions::allowClaude — the core/host side's
   // switch, read by the shell, never set by it): what that deck then refuses — starting a Claude session, moving
@@ -251,12 +308,13 @@ void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const Re
 
 // 61-sendmany.js (css #sendmany-menu, the move-all panel's look): send one thing to several sessions. The app fills
 // rows / accts / the labels (smRebuild) before each paint; the painter only draws them.
-struct SendManyRow { std::string id; std::wstring name, why; bool on = false; };   // why: the reason this tile cannot take the action ('' = it can)
+struct SendManyRow { std::string id; std::wstring name, why, busy; bool on = false; };   // why: the reason this tile cannot take the action ('' = it can); busy: what keeps it active (the restart strip's reason; '' = quiet)
 struct SendMany {
   bool open = false, asking = false, busy = false;
   std::string action = "compact"; std::map<std::string, std::string> sub;   // the chosen action; per action its sub-choice
   std::set<std::string> want;                       // ticked tile ids (a wish: a tile that cannot act shows unticked)
-  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label)
+  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label; "g:<id>" a Gemini account)
+  bool anyPaused = false;                         // a session here is paused: the Paused quick pick is offered
   std::wstring actionLabel, subLabel, sendLabel, status, question; bool hasSub = true, canSend = false;
   std::map<std::string, std::wstring> refused;      // tile id -> why it refused, after a send
   EditBox text;                                     // "A prompt of my own"
@@ -269,8 +327,14 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
 // 50-settings.js (index.html #settings): what the panel's controls hold, keyed by the page's element ids
 // One row of Settings > Accounts, for an account of ANY provider (core/deck/providers.hpp accountRows): kw is its
 // command (a Claude account's keywords; a Gemini account's own agy), dir its folder (config folder; home folder).
-// fixed: a provider's built-in account (Gemini's: the agy the deck found) - its label only, and no remove.
-struct SettingsAcct { EditBox kw, dir, label; std::string id, email, key; std::string provider = "claude"; bool fixed = false; };
+// fixed: only from a deck of an earlier build, whose Gemini had a built-in account (its label only, and no remove). No
+// provider has one now: every row can be removed and moved (2026-12-08).
+// labels: its own labels for the account rules ("company, test"); why: its "why" view is open (both under "What each
+// account sees").
+struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key; std::string provider = "claude"; bool fixed = false; bool why = false; };
+// One row of Settings > Accounts > What each account sees (core/deck/accountrules.hpp; 50-settings.js ruleRow): a thing
+// (kind + name; a feature's name is one of the deck's: `feature`), the way (hide = hidden from, keep = kept to), who, a note.
+struct SettingsRule { EditBox name, who, note; std::string kind = "variable", way = "hide", feature; };
 struct Settings {
   bool open = false; float scroll = 0, contentH = 0;
   bool newDriver = false;                        // the deck speaks the claim's words (newDriverWords): set-driver lists the four. Set BEFORE settingsFill
@@ -279,7 +343,11 @@ struct Settings {
   std::map<std::string, EditBox> edits;          // set-font …, b-name:<bar>, set-phone-url, set-phone-pages
   std::map<std::string, std::string> colors;     // <bar>:from / <bar>:to -> #rrggbb
   std::map<std::string, bool> folds;             // a <details> open (set-tb: Tiles -> Tile buttons). Not cleared by settingsFill: the page's element keeps its state between opens
+  std::vector<std::string> toolHide;             // Tiles -> "Narrow sidebar": the list as the panel shows it (ids; this PC's own, set when the panel opens)
   std::vector<std::unique_ptr<SettingsAcct>> accts;
+  std::vector<std::unique_ptr<SettingsRule>> rules;   // the account rules table, as typed
+  bool rulesSent = false;                        // getSettings sent `accountRules`: the table shows and is saved (a deck of an earlier build sends none)
+  json ruleFeatures, accountWhy, ruleOwn;        // the features a rule can hide [{ id, name }]; each account's "why" view as SAVED; what the deck removes for every session
   std::vector<std::string> fontNames; std::string fontSource = "select";   // 20-terminals.js setupFontControls
   std::vector<std::string> fontHistory;          // fonts used before on this machine (localStorage deck.fonthistory). Set BEFORE settingsFill
   bool providersSent = false;                    // getSettings sent `providers`: Settings > Providers shows (a deck of an earlier build sends none)
@@ -300,6 +368,9 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
 // The ask mark of a session (49-asks.js paintAskMark / askMarkInfo), for the pane's name: draws it at x, top and
 // answers its width; 0 = the session has no ask, or Settings hides the marks. draw = false only measures.
 float paneAskMark(Gfx& g, const json& meta, const State& st, const std::string& sessionId, float x, float top, bool draw);
+// The id a tile's ask pages carry (49-asks.js askIdOf): a Claude tile's session id, a Gemini tile's agy conversation id
+// (its ask.py gives the page that id), lower case; "" = none.
+std::string askIdOfTile(const json& t);
 
 // The picture that follows the pointer while a tile is dragged (the browser's drag image: the tile itself, see-through)
 void drawTileGhost(Gfx& g, const json& meta, const State& st, const std::string& tileId, float x, float y, float w);

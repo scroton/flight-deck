@@ -12,7 +12,7 @@ namespace deck { namespace core {
 namespace js = deck::session::js;
 
 static const double HOLD_WINDOW = 6 * 3600 * 1000.0;
-static const double SENT_KEEP = 10 * 60 * 1000.0;   // a clean send stays listed this long; failed / "typed?" until removed
+static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
 static const int DAY = 24 * 60;
 

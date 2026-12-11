@@ -50,6 +50,7 @@ struct Terminal::Impl {
   Params params;
   uint32_t collect = 0;
   uint32_t precedingJoinState = 0;
+  bool unicode11 = true;                    // xterm's unicode.activeVersion: '11' here by default (setUnicodeVersion), '6' = xterm.js's own default
   bool printRunOpen = false;      // the last parser action was a print (see print())
   Utf8Decoder utf8;
   std::vector<uint32_t> decoded;
@@ -249,7 +250,7 @@ struct Terminal::Impl {
         const char16_t ch = cs[code];
         if (ch) code = ch;
       }
-      const uint32_t currentInfo = charProperties(code, pjs);
+      const uint32_t currentInfo = charProperties(code, pjs, unicode11);
       int chWidth = (int)((currentInfo >> 1) & 3);
       const bool shouldJoin = (currentInfo & 1) != 0;
       const int oldWidth = shouldJoin ? (int)((pjs >> 1) & 3) : 0;
@@ -1447,6 +1448,8 @@ bool Terminal::altScreen() const { return d->buf == &d->alt; }
 bool Terminal::appCursorKeys() const { return d->appCursor; }
 bool Terminal::appKeypad() const { return d->appKeypad; }
 bool Terminal::bracketedPaste() const { return d->bracketedPaste; }
+void Terminal::setUnicodeVersion(int version) { d->unicode11 = version >= 11; }
+int Terminal::unicodeVersion() const { return d->unicode11 ? 11 : 6; }
 int Terminal::mouseMode() const { return d->mouseProtocol; }
 int Terminal::mouseEncoding() const { return d->mouseEncoding; }
 bool Terminal::sgrMouse() const { return d->mouseEncoding == 1006; }
@@ -1576,7 +1579,8 @@ std::string Terminal::debugState() const {
 //  * Same-size resize is a no-op (the browser Terminal's early return); headless xterm would reset the margins.
 //
 // Not implemented because the deck's xterm.js does not do them either
-//  * Unicode 11+/grapheme widths (emoji are 1 cell wide, as in the Electron deck — no unicode11 addon there),
+//  * Grapheme clustering (the unicode-graphemes addon: a ZWJ sequence is still one cell pair per emoji). Unicode 11
+//    WIDTHS are in since 2026-12-08 (setUnicodeVersion; the Electron deck still has none: no unicode11 addon there),
 //    XTVERSION (CSI > q: no reply), window ops (CSI t, incl. title stack), DECCOLM (?3), mouse encodings
 //    1005/1015, OSC 52 clipboard, OSC 7 / 133 / 9 and every other OSC without a core handler, sixel/DCS other
 //    than DECRQSS, kitty keyboard protocol (CSI u forms other than restore-cursor are ignored).

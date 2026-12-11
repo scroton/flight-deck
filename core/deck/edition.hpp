@@ -47,6 +47,12 @@
 #define DECK_EDITION_DESCRIPTION "scroDeck"
 // the install folder under %LOCALAPPDATA%\Programs, and the package's name (<this>-<version>)
 #define DECK_EDITION_PROGRAMS_DIR "scroDeck"
+// the names this edition had before (none: the public build was never named another way; windows/src/rename.hpp and the
+// updater's second exe name do nothing when these are empty)
+#define DECK_EDITION_LEGACY_EXE ""
+#define DECK_EDITION_LEGACY_SHORTCUT ""
+#define DECK_EDITION_LEGACY_REMOTE_NAME ""
+#define DECK_EDITION_LEGACY_PROGRAMS_DIR ""
 // the Mac app: its bundle (<this>.app, the menu bar name) and its bundle identifier (mac/tools/make-app.sh)
 #define DECK_EDITION_MAC_APP "scroDeck"
 #define DECK_EDITION_MAC_BUNDLE_ID "io.github.scroton.scrodeck"
@@ -72,6 +78,7 @@ constexpr const char* kAskDownloads[] = { "~/Downloads" };
 // the names above, as C++ (Windows takes the wide forms with L"" DECK_EDITION_...)
 constexpr const char* kProductName = DECK_EDITION_PRODUCT;
 constexpr const char* kExeName = DECK_EDITION_EXE;
+constexpr const char* kLegacyExeName = DECK_EDITION_LEGACY_EXE;       // "" = none
 constexpr const char* kStateDirName = DECK_EDITION_STATE_DIR;
 constexpr const char* kSharedDirName = DECK_EDITION_SHARED_DIR;
 constexpr const char* kReleasesRepo = DECK_EDITION_RELEASES_REPO;

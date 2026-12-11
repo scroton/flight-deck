@@ -97,6 +97,6 @@ try {
   if (-not $wasRunning -and -not $KeepDeck) { Start-Sleep -Milliseconds 800; (Launcher 'stop' 6>&1 | Out-String).Trim() }
 }
 $left = @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue).Count
-"left behind: ClaudeDeckNative.exe $left"
+"left behind: FlightDeck.exe $left"
 if ($script:fail.Count) { "VERDICT: FAIL ($($script:pass) ok, $($script:fail.Count) failed) - " + ($script:fail -join '; '); exit 1 }
 "VERDICT: ok - $($script:pass) checks"

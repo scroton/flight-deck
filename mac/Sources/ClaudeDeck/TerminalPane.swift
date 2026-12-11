@@ -7,19 +7,6 @@
 import Foundation
 import DeckCoreBridge
 
-struct TermSelection: Equatable {
-  /// anchor and head as (column, absolute line): line 0 = the oldest scrollback line
-  var ax = 0, ay = 0, bx = 0, by = 0
-  var ordered: (x0: Int, y0: Int, x1: Int, y1: Int) { (ay < by || (ay == by && ax <= bx)) ? (ax, ay, bx, by) : (bx, by, ax, ay) }
-  func contains(x: Int, line: Int) -> Bool {
-    let o = ordered
-    if line < o.y0 || line > o.y1 { return false }
-    if line == o.y0 && x < o.x0 { return false }
-    if line == o.y1 && x > o.x1 { return false }
-    return true
-  }
-}
-
 final class TerminalPane {
   let id: String
   let term: OpaquePointer                       // DBTerm*
@@ -27,7 +14,14 @@ final class TerminalPane {
   private(set) var state = DBTermState()
   /// lines scrolled up from the bottom (0 = following the output). Only the normal screen has scrollback.
   var scrollOffset = 0 { didSet { if scrollOffset != oldValue { markAllDirty() } } }
-  var selection: TermSelection? { didSet { if selection != oldValue { markAllDirty() } } }
+  // the selection is the ENGINE's (core/vt/selection.hpp, db_term_selection_*; audit package M03): this view only paints it
+  private(set) var selectionActive = false, selectionEmpty = true
+  var hasSelection: Bool { selectionActive && !selectionEmpty }
+  /// DEC 2026: since when the application has held the picture (0 = not held); `isHeld` = it is held now (1 s at most)
+  private(set) var syncSince: TimeInterval = 0
+  static let syncTimeout: TimeInterval = 1            // xterm 6 SYNCHRONIZED_OUTPUT_TIMEOUT_MS
+  var onHoldExpired: (() -> Void)?                    // the area draws once the second is up, whatever the application did
+  var isHeld: Bool { state.synchronized_output != 0 && syncSince != 0 && ProcessInfo.processInfo.systemUptime - syncSince < TerminalPane.syncTimeout }
   /// viewport rows the renderer must copy again (inclusive); nil = none
   private(set) var dirty: ClosedRange<Int>?
   var markedText = ""                           // an input method's composition, drawn at the cursor
@@ -57,7 +51,16 @@ final class TerminalPane {
   /// the absolute line shown on viewport row 0
   var topLine: Int { scrollback - scrollOffset }
 
-  private func refresh() { db_term_state(term, &state) }
+  private func refresh() { db_term_state(term, &state); syncBookkeeping() }
+  /// app.cpp feedPane: the pane's picture is held while the application is mid-frame (DEC 2026), one second at most
+  private func syncBookkeeping() {
+    if state.synchronized_output != 0 {
+      if syncSince == 0 {
+        syncSince = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.asyncAfter(deadline: .now() + TerminalPane.syncTimeout + 0.02) { [weak self] in self?.onHoldExpired?() }
+      }
+    } else { syncSince = 0 }
+  }
   func markAllDirty() { dirty = 0...max(0, rows - 1) }
   func markDirty(_ r: ClosedRange<Int>) { dirty = dirty.map { min($0.lowerBound, r.lowerBound)...max($0.upperBound, r.upperBound) } ?? r }
   func takeDirty() -> ClosedRange<Int>? { let d = dirty; dirty = nil; return d }
@@ -67,6 +70,7 @@ final class TerminalPane {
   func feed(_ bytes: UnsafePointer<CChar>, count: Int) -> [UInt8] {
     let before = scrollback
     db_term_feed(term, bytes, count)
+    if db_term_selection_take_changed(term) != 0 { selectionChanged() }     // the engine moved it with its text, or dropped it
     refresh()
     var a: Int32 = 0, b: Int32 = 0
     if db_term_take_damage(term, &a, &b) != 0 {
@@ -89,12 +93,13 @@ final class TerminalPane {
     refresh()
     scrollOffset = min(scrollOffset, scrollback)
     var a: Int32 = 0, b: Int32 = 0; _ = db_term_take_damage(term, &a, &b)
+    selectionChanged()                                  // db_term_resize drops a selection beyond the lines
     markAllDirty()
   }
   /// `reset` frame (a wake, a refresh, a move) and a redraw's local reset
   func reset() {
     db_term_reset(term); db_mouse_reset(mouse); refresh()
-    scrollOffset = 0; selection = nil; exitLine = nil
+    scrollOffset = 0; exitLine = nil; selectionChanged()
     markAllDirty()
   }
   func scroll(lines: Int) { scrollOffset = max(0, min(scrollback, scrollOffset + lines)) }
@@ -108,25 +113,26 @@ final class TerminalPane {
     let n = db_term_cell_cluster(term, Int32(topLine + row), Int32(col), &out, 16)
     return Array(out.prefix(Int(n)))
   }
+  /// the engine's copy text: the tidy copy (UTF-8, LF), the kept rows of a drag that reached past the screen
   var selectedText: String {
-    guard let s = selection else { return "" }
-    let o = s.ordered; var n = 0
-    guard let t = db_term_text(term, Int32(o.x0), Int32(o.y0), Int32(o.x1), Int32(o.y1), &n), n > 0 else { return "" }
+    var n = 0
+    guard let t = db_term_selection_text(term, &n), n > 0 else { return "" }
     return String(decoding: UnsafeRawBufferPointer(start: t, count: n), as: UTF8.self)
   }
-  /// xterm's word selection on a double click: the run of non-blank cells around the column
-  func selectWord(col: Int, line: Int) {
-    var cells = [DBCell](repeating: DBCell(), count: max(1, cols))
-    let n = Int(db_term_read_line(term, Int32(line), &cells, Int32(cells.count), nil))
-    guard col < n else { return }
-    func blank(_ i: Int) -> Bool { cells[i].ch == 0 || cells[i].ch == 32 }
-    if blank(col) { selection = TermSelection(ax: col, ay: line, bx: col, by: line); return }
-    var a = col, b = col
-    while a > 0 && !blank(a - 1) { a -= 1 }
-    while b + 1 < n && !blank(b + 1) { b += 1 }
-    selection = TermSelection(ax: a, ay: line, bx: b, by: line)
+  /// call after anything that may have changed the selection: re-read its state, repaint every row
+  func selectionChanged() {
+    var i = DBSelection()                              // VERIFY: the imported C struct's zero initialiser `DBSelection()` (as `DBTermState()` above)
+    db_term_selection_info(term, &i)
+    selectionActive = i.active != 0; selectionEmpty = i.empty != 0
+    markAllDirty()
   }
-  func selectLine(_ line: Int) { selection = TermSelection(ax: 0, ay: line, bx: max(0, cols - 1), by: line) }
+  func clearSelection() { db_term_selection_clear(term); selectionChanged() }
+  /// the selected cells [x0, x1) of one line (db_term_read_line's numbering), for painting
+  func selectionRun(absLine: Int) -> (x0: Int, x1: Int)? {
+    guard selectionActive else { return nil }
+    var r = DBSelRow()
+    return db_term_selection_rows(term, Int32(absLine), Int32(absLine), &r, 1) > 0 ? (Int(r.x0), Int(r.x1)) : nil
+  }
 }
 
 // ---------------------------------------------------------------------------------------------- keys

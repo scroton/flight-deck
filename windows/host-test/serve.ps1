@@ -1,16 +1,16 @@
 # windows/host-test/serve.ps1 — the native deck's SERVER, for real: sockets on 127.0.0.1, real pseudoconsoles, the
-# real phone page and browser desk in a headless Chromium, and a second ClaudeDeckNative.exe driving it as a desk.
+# real phone page and browser desk in a headless Chromium, and a second FlightDeck.exe driving it as a desk.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/host-test/serve.ps1 [-Skip browser,native,app] [-Keep] [-Exe <path>]
-#   -Exe: the ClaudeDeckNative.exe parts 4 and 5 run (default windows\build\ClaudeDeckNative.exe) — a privately
+#   -Exe: the FlightDeck.exe parts 4 and 5 run (default windows\build\FlightDeck.exe) — a privately
 #   linked one when the app's own tree is mid-change.
 # What it runs, in order (each prints PASS / FAIL lines):
 #   1. deck-serve-host.exe (serve_host.cpp: the LocalDeck with no window) on 127.0.0.1:8811, state in a temp folder
 #   2. serve-client.js   a Node phone and desk: pages, token + cookie, hello, a shell tile, typing, the one-desk rule,
 #                        a slow client and the 4 MB skip rule, the heartbeat dropping a silent socket
 #   3. serve-browser.js  the real phone page and the real browser desk, loaded from it          -> out/serve-*.png
-#   4. ClaudeDeckNative.exe in REMOTE mode (CLAUDE_DECK_LINK in the environment, --shot) as a desk: sidebar, pane,
+#   4. FlightDeck.exe in REMOTE mode (CLAUDE_DECK_LINK in the environment, --shot) as a desk: sidebar, pane,
 #      typing                                                                                    -> out/serve-native-desk.png
-#   5. ClaudeDeckNative.exe --local --serve 8812: the app itself serving (the switch windows/src/localtransport.hpp
+#   5. FlightDeck.exe --local --serve 8812: the app itself serving (the switch windows/src/localtransport.hpp
 #      reads), asked for its hello and a tile by a Node phone                                    -> out/serve-app-local.png
 # Rules it keeps: loopback only, ports 8811-8819 only; the token is read from the temp state's settings.json and
 # handed on in the environment, never printed or put on a command line; nothing appears on screen (the host is a
@@ -68,7 +68,7 @@ try {
   }
 
   if ($Skip -notcontains 'native') {
-    '--- 4. a second ClaudeDeckNative.exe, remote mode, as a desk'
+    '--- 4. a second FlightDeck.exe, remote mode, as a desk'
     $exe = if ($Exe) { $Exe } else { Join-Path $root ('windows\build\' + $DeckEdition.Exe) }
     $shot = Join-Path $out 'serve-native-desk.png'
     Remove-Item $shot, "$shot.log.txt", "$shot.error.txt" -ErrorAction SilentlyContinue
@@ -94,7 +94,7 @@ Start-Sleep -Milliseconds 300
 if (Listening 8811) { 'FAIL  8811 is still listening'; $fail++ } else { 'PASS  8811 is free again' }
 
 if ($Skip -notcontains 'app') {
-  '--- 5. ClaudeDeckNative.exe --local --serve 8812 (the app itself serving)'
+  '--- 5. FlightDeck.exe --local --serve 8812 (the app itself serving)'
   $exe = if ($Exe) { $Exe } else { Join-Path $root ('windows\build\' + $DeckEdition.Exe) }
   $work2 = Join-Path $env:TEMP ('cdn-serve-app-' + [guid]::NewGuid().ToString('N').Substring(0, 10)); New-Item -ItemType Directory -Force $work2 | Out-Null
   $shot = Join-Path $out 'serve-app-local.png'

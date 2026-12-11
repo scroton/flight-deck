@@ -12,6 +12,8 @@
 #include "core/deck/ws.hpp"
 #include "core/deck/edition.hpp"
 #include "core/third_party/nlohmann/json.hpp"
+#include "core/vt/selection.hpp"      // the selection tests compute their expected text through the core directly, too
+#include "core/input/shifttap.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -125,9 +127,15 @@ struct Net : deck::core::Net {
   std::vector<std::string> ipv4Addresses() override { return { "192.168.1.20" }; }
   std::string tailscaleServeStatus() override { return ""; }
 };
+struct Log : deck::core::Log { std::vector<std::string> lines; void line(const std::string& t) override { lines.push_back(t); } };
+struct Runner : deck::core::Runner {
+  std::vector<deck::core::RunSpec> specs; std::vector<std::function<void(const deck::core::RunResult&)>> done;
+  void run(const deck::core::RunSpec& spec, std::function<void(const deck::core::RunResult&)> d) override { specs.push_back(spec); done.push_back(std::move(d)); }
+};
 struct Host : DBHost {
-  Clock clockS; MemFiles filesS; Ptys ptysS; Procs procsS; Random randomS; Env envS; Listener listenerS; Net netS;
+  Clock clockS; MemFiles filesS; Ptys ptysS; Procs procsS; Random randomS; Env envS; Listener listenerS; Net netS; Log logS; Runner runnerS;
   Host() {
+    log = &logS; runner = &runnerS;
     filesS.clock = &clockS; ptysS.inbox = inbox; ptysS.alive = &procsS.alivePids;
     clock = &clockS; files = &filesS; ptys = &ptysS; procs = &procsS; random = &randomS; env = &envS; listener = &listenerS; net = &netS;
   }
@@ -170,7 +178,7 @@ struct ShellRec { std::vector<std::string> opened; std::vector<std::string> toas
 
 int main(int argc, char** argv) {
   const std::string testsDir = argc > 1 ? argv[1] : "mac/Tests";
-  check("abi version", db_abi_version() == 1);
+  check("abi version", db_abi_version() == 2);
   check("core version is the core's own", std::string(db_core_version()).find("native") != std::string::npos, db_core_version());
 
   // ============================================================== the deck on fake seams, as a Mac configures it
@@ -235,7 +243,7 @@ int main(int argc, char** argv) {
   DBLayout* lay = db_layout_create(2, 2);
   const int full[] = { 1, 2, 3, 4 };
   check("layout: place", db_layout_place(lay, id.c_str(), full, 4) == 1 && db_layout_count(lay) == 1);
-  db_conn_layout(conn, lay);
+  check("layout: a local window's layout is sent (1)", db_conn_layout(conn, lay) == 1);
   const char* ids[] = { id.c_str() };
   db_conn_shown(conn, ids, 1, 0);
   db_conn_window_state(conn, 1, 1);
@@ -452,9 +460,43 @@ int main(int argc, char** argv) {
     check("remote: a keystroke reaches the pty", pty->typed == before + "x", pty->typed); }
   check("remote: wheel — one SGR report is built, anything else refused", db_conn_wheel(rc, id.c_str(), "\x1b[<64;10;5M", 11) == 1 && db_conn_wheel(rc, id.c_str(), "\x1b[A", 3) == 0 && db_conn_wheel(rc, id.c_str(), "\x1b[<0;10;5M", 10) == 0);
   check("remote: R8 — mouse and focus reports are recognised as synthesised", db_frame_synthesised("\x1b[<0;1;1M\x1b[I", 12) == 1 && db_frame_synthesised("a", 1) == 0);
-  { wire.sentText.clear(); db_conn_layout(rc, lay); db_conn_leaving(rc, id.c_str(), 1); db_conn_detach(rc, nullptr);
-    check("remote: layout / leaving / detach-all frames", wire.sentText.size() == 3 && json::parse(wire.sentText[0], nullptr, false) == json{ { "t", "layout" }, { "layout", { { id, { 1, 2, 3, 4 } } } } }
-      && json::parse(wire.sentText[1], nullptr, false) == json{ { "t", "leaving" }, { "id", id }, { "on", true } } && json::parse(wire.sentText[2], nullptr, false) == json{ { "t", "detach" } }, wire.sentText.empty() ? "" : wire.sentText[0]); }
+  // ---- B2: the remote click frame (windows/src/app.cpp sendClickReport): one press + its release, two `click` frames
+  { DBTerm* ct = db_term_create(120, 30, 100);
+    const char* on = "\x1b[?1000h\x1b[?1006h"; db_term_feed(ct, on, std::strlen(on));
+    pumpRemote(); wire.sentText.clear(); const std::string typedBefore = pty->typed;     // (the wheel report sent above has arrived by now)
+    check("click: a remote's click is sent", db_conn_click(rc, id.c_str(), ct, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 1 && wire.sentText.size() == 2);
+    check("click: the frames are frames.hpp's: kind click, an SGR left press then its release, the cell 1-based",
+      wire.sentText.size() == 2 && json::parse(wire.sentText[0], nullptr, false) == json{ { "t", "input" }, { "id", id }, { "d", "\x1b[<0;11;3M" }, { "kind", "click" } }
+      && json::parse(wire.sentText[1], nullptr, false) == json{ { "t", "input" }, { "id", id }, { "d", "\x1b[<0;11;3m" }, { "kind", "click" } }, wire.sentText.empty() ? "" : wire.sentText[0]);
+    pumpRemote();
+    check("click: both reports reach the session's pty through the bridge's own server", pty->typed == typedBefore + "\x1b[<0;11;3M\x1b[<0;11;3m", pty->typed.substr(typedBefore.size()));
+    wire.sentText.clear();
+    check("click: Ctrl and Alt ride along in xterm's bits, Shift never", db_conn_click(rc, id.c_str(), ct, 0.0, 0.0, 8.0, 17.0, 1, 1, 1) == 1 && wire.sentText.size() == 2
+      && json::parse(wire.sentText[0], nullptr, false)["d"] == "\x1b[<24;1;1M", wire.sentText.empty() ? "" : wire.sentText[0]);
+    wire.sentText.clear();
+    check("click: a point outside the grid is clamped into it", db_conn_click(rc, id.c_str(), ct, 99999.0, 99999.0, 8.0, 17.0, 0, 0, 1) == 1 && json::parse(wire.sentText[0], nullptr, false)["d"] == "\x1b[<0;120;30M", wire.sentText.empty() ? "" : wire.sentText[0]);
+    wire.sentText.clear();
+    check("click: the deck's meta not saying so (deck_wants 0) sends nothing", db_conn_click(rc, id.c_str(), ct, 85.0, 40.0, 8.0, 17.0, 0, 0, 0) == 0 && wire.sentText.empty());
+    check("click: a LOCAL connection sends nothing", db_conn_click(conn, id.c_str(), ct, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 0 && wire.sentText.empty());
+    check("click: a NULL connection / terminal is refused", db_conn_click(nullptr, id.c_str(), ct, 1, 1, 8, 17, 0, 0, 1) == 0 && db_conn_click(rc, id.c_str(), nullptr, 1, 1, 8, 17, 0, 0, 1) == 0 && wire.sentText.empty());
+    DBTerm* off = db_term_create(120, 30, 100);
+    check("click: a terminal that does not track the mouse sends nothing", db_conn_click(rc, id.c_str(), off, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 0 && wire.sentText.empty());
+    const char* x10 = "\x1b[?9h"; db_term_feed(off, x10, std::strlen(x10));
+    check("click: X10 tracking (no release, no SGR) sends nothing", db_conn_click(rc, id.c_str(), off, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 0 && wire.sentText.empty());
+    const char* noSgr = "\x1b[?9l\x1b[?1000h"; db_term_feed(off, noSgr, std::strlen(noSgr));
+    check("click: tracking without SGR encoding sends nothing", db_conn_click(rc, id.c_str(), off, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 0 && wire.sentText.empty());
+    const char* any = "\x1b[?1000l\x1b[?1003h\x1b[?1006h"; db_term_feed(off, any, std::strlen(any));
+    check("click: any-motion tracking with SGR is a click too", db_conn_click(rc, id.c_str(), off, 85.0, 40.0, 8.0, 17.0, 0, 0, 1) == 1 && wire.sentText.size() == 2);
+    db_term_destroy(off); db_term_destroy(ct); }
+  // ---- B5: a remote keeps its layout and its walks to itself
+  { wire.sentText.clear();
+    check("remote: layout / leaving are dropped (0), nothing reaches the wire", db_conn_layout(rc, lay) == 0 && db_conn_leaving(rc, id.c_str(), 1) == 0 && db_conn_leaving(rc, id.c_str(), 0) == 0 && wire.sentText.empty(), wire.sentText.empty() ? "" : wire.sentText[0]);
+    db_conn_detach(rc, nullptr);
+    check("remote: detach-all still goes", wire.sentText.size() == 1 && json::parse(wire.sentText[0], nullptr, false) == json{ { "t", "detach" } }, wire.sentText.empty() ? "" : wire.sentText[0]);
+    check("remote: NULL arguments are refused with 0", db_conn_layout(rc, nullptr) == 0 && db_conn_layout(nullptr, lay) == 0 && db_conn_leaving(nullptr, id.c_str(), 1) == 0);
+    check("local: layout and leaving are sent as before (1)", db_conn_layout(conn, lay) == 1 && db_conn_leaving(conn, id.c_str(), 1) == 1 && db_conn_leaving(conn, id.c_str(), 0) == 1);
+    db_conn_call(conn, 77, "deskInit", "[{\"name\":\"probe\",\"kind\":\"native\"}]"); db_deck_pump(deck);
+    check("local: the deck took the layout (deskInit answers this window's layout)", win.result(77).is_object() && win.result(77)["layout"].is_object() && win.result(77)["layout"].contains(id), win.result(77).dump().substr(0, 400)); }
   pumpRemote();
   db_conn_close(rc);
   host.inbox->netClosed(wire.sock); db_deck_pump(deck);
@@ -575,6 +617,168 @@ int main(int argc, char** argv) {
     check("mouse: X10 bytes", n == 6 && std::string(b, 3) == "\x1b[M" && b[3] == 32 && b[4] == 43 && b[5] == 35);
     check("mouse: the wheel sums pixels into lines", db_mouse_wheel_lines(m, 100, 17, 0) == 5 && db_mouse_wheel_lines(m, 100, 17, 1) == 0);
     db_mouse_reset(m); db_mouse_destroy(m); }
+
+  // ============================================================== B1: the selection engine (core/vt/selection.hpp behind the C surface)
+  {
+    auto feedS = [](DBTerm* t, const std::string& b) { db_term_feed(t, b.data(), b.size()); };
+    auto selText = [](DBTerm* t) { size_t n = 0; const char* p = db_term_selection_text(t, &n); return std::string(p, n); };
+    auto rowsOf = [](DBTerm* t, int from, int to) { DBSelRow r[64]; const int n = db_term_selection_rows(t, from, to, r, 64); std::string s; for (int i = 0; i < n; i++) s += "(" + std::to_string(r[i].abs_line) + ":" + std::to_string(r[i].x0) + "-" + std::to_string(r[i].x1) + ")"; return s; };
+    // the same bytes through the core directly: what the engine's own functions say the copy is
+    auto coreCopy = [](const std::string& bytes, int cols, int rows, int x0, int y0, int x1, int y1) {
+      deck::vt::Terminal t(cols, rows, 100); t.feed(bytes.data(), bytes.size());
+      const std::u32string u = deck::vt::copyText32At(t, x0, y0, x1, y1, U"\n"); std::string o;
+      for (char32_t c : u) { if (c < 0x80) o.push_back((char)c); else o.push_back('?'); } return o; };
+
+    // -- a drag, one line and two
+    { DBTerm* t = db_term_create(40, 6, 100); const std::string bytes = "hello world foo\r\nsecond line here\r\n"; feedS(t, bytes);
+      check("selection: nothing selected at first", db_term_selection_text(t, nullptr)[0] == 0 && rowsOf(t, 0, 5).empty() && db_term_selection_take_changed(t) == 0);
+      check("selection: a press begins a drag", db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0) == 1);
+      check("selection: a press alone selects nothing (an empty selection)", selText(t).empty() && rowsOf(t, 0, 5).empty());
+      check("selection: the drag changed it", db_term_selection_drag(t, 5, 0, 0) == 1 && db_term_selection_drag(t, 5, 0, 0) == 0);
+      check("selection: the drag's text and rows", selText(t) == "hello" && rowsOf(t, 0, 5) == "(0:0-5)", selText(t) + " " + rowsOf(t, 0, 5));
+      check("selection: the release makes it a selection", db_term_selection_end(t) == DB_SEL_END_DONE && selText(t) == "hello");
+      DBSelection info; db_term_selection_info(t, &info);
+      check("selection: info — active, not empty, no spill, not dragging", info.active && !info.empty && info.ay == 0 && info.bx == 5 && info.spill == 0 && !info.dragging && info.abs_base == 0);
+      check("selection: take_changed said so, once", db_term_selection_take_changed(t) == 1 && db_term_selection_take_changed(t) == 0);
+      db_term_selection_begin(t, 6, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 6, 1, 0); db_term_selection_end(t);
+      check("selection: across two lines, as xterm copies it", selText(t) == "world foo\nsecond" && selText(t) == coreCopy(bytes, 40, 6, 6, 0, 6, 1) && rowsOf(t, 0, 5) == "(0:6-40)(1:0-6)", selText(t) + " " + rowsOf(t, 0, 5));
+      check("selection: only the rows asked for are returned", rowsOf(t, 1, 1) == "(1:0-6)" && rowsOf(t, 3, 5).empty());
+      db_term_selection_begin(t, 12, 1, DB_SEL_CHAR, 0); db_term_selection_drag(t, 3, 0, 0); db_term_selection_end(t);
+      check("selection: dragged backwards it is the same range", selText(t) == "lo world foo\nsecond line " && selText(t) == coreCopy(bytes, 40, 6, 3, 0, 12, 1), selText(t));
+      check("selection: a click (no movement) selects nothing and says so", db_term_selection_begin(t, 3, 0, DB_SEL_CHAR, 0) == 1 && db_term_selection_end(t) == DB_SEL_END_CLICK && selText(t).empty() && rowsOf(t, 0, 5).empty());
+      db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 5, 0, 0); db_term_selection_end(t);
+      check("selection: Shift+press extends the head and keeps the anchor", db_term_selection_begin(t, 11, 0, DB_SEL_CHAR, 1) == 1 && db_term_selection_end(t) == DB_SEL_END_DONE && selText(t) == "hello world", selText(t));
+      db_term_selection_clear(t);
+      check("selection: clear", selText(t).empty() && rowsOf(t, 0, 5).empty() && db_term_selection_take_changed(t) == 1);
+      check("selection: Shift+press with no selection starts a new one", db_term_selection_begin(t, 2, 0, DB_SEL_CHAR, 1) == 1 && (db_term_selection_drag(t, 4, 0, 0), db_term_selection_end(t)) == DB_SEL_END_DONE && selText(t) == "ll", selText(t));
+      db_term_selection_begin(t, 2, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 4, 5, 1);
+      check("selection: a drag past the bottom takes the head to that line's end, past the top to its start", db_term_selection_drag(t, 4, 0, -1) == 1 && rowsOf(t, 0, 0) == "(0:0-2)", rowsOf(t, 0, 0));
+      db_term_selection_end(t);
+      db_term_destroy(t); }
+
+    // -- a word, a line, a wrapped line
+    { DBTerm* t = db_term_create(20, 6, 100);
+      std::string bytes = "hello world (foo)\r\n"; const std::string long45 = "0123456789abcdefghij0123456789klmnopqrstuvwx"; bytes += long45 + "\r\nnext\r\n";
+      feedS(t, bytes);
+      check("selection: a double click selects the word, at once", db_term_selection_begin(t, 8, 0, DB_SEL_WORD, 0) == 0 && selText(t) == "world" && rowsOf(t, 0, 5) == "(0:6-11)", selText(t) + rowsOf(t, 0, 5));
+      check("selection: on a separator it takes the run of that separator", db_term_selection_begin(t, 5, 0, DB_SEL_WORD, 0) == 0 && selText(t) == " ", "[" + selText(t) + "]");
+      check("selection: brackets are separators; the word inside them", db_term_selection_begin(t, 13, 0, DB_SEL_WORD, 0) == 0 && selText(t) == "foo", selText(t));
+      check("selection: the word is the engine's (xterm's separators), as termview.hpp's selectWord", db_term_selection_begin(t, 0, 0, DB_SEL_WORD, 0) == 0 && selText(t) == "hello" && coreCopy(bytes, 20, 6, 0, 0, 5, 0) == "hello");
+      check("selection: a triple click selects the line", db_term_selection_begin(t, 3, 0, DB_SEL_LINE, 0) == 0 && selText(t) == "hello world (foo)" && rowsOf(t, 0, 5) == "(0:0-20)", selText(t));
+      check("selection: a wrapped line is ONE line (the tidy copy joins it, no newline)", db_term_selection_begin(t, 3, 2, DB_SEL_LINE, 0) == 0 && selText(t) == long45 && rowsOf(t, 0, 5) == "(1:0-20)(2:0-20)(3:0-20)" , selText(t) + " " + rowsOf(t, 0, 5));
+      check("selection: ... and the same through the core's own copy", selText(t) == coreCopy(bytes, 20, 6, 0, 1, 20, 3), coreCopy(bytes, 20, 6, 0, 1, 20, 3));
+      check("selection: a line, from the first of its wrapped rows, is the same line", db_term_selection_begin(t, 3, 1, DB_SEL_LINE, 0) == 0 && selText(t) == long45);
+      db_term_selection_begin(t, 3, 1, DB_SEL_CHAR, 0); db_term_selection_drag(t, 4, 4, 0); db_term_selection_end(t);
+      check("selection: a drag over a wrap and a hard line break", selText(t) == "3456789abcdefghij0123456789klmnopqrstuvwx\nnext", selText(t));
+      check("selection: and equals the core's own copy of that range", selText(t) == coreCopy(bytes, 20, 6, 3, 1, 4, 4), selText(t) + " | " + coreCopy(bytes, 20, 6, 3, 1, 4, 4));
+      db_term_destroy(t); }
+
+    // -- the tidy copy: padded rows on the alternate screen, and the same text on the normal buffer
+    { const std::string pad = std::string(18, ' ');
+      const std::string bytes = "\x1b[?1049h\x1b[1;1Hab" + pad + "\x1b[2;1Hcd" + pad + "\x1b[3;1Hef" + pad;
+      DBTerm* t = db_term_create(20, 5, 100); feedS(t, bytes);
+      db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 20, 2, 0); db_term_selection_end(t);
+      check("selection: on the alternate screen the copy drops an application's padding", selText(t) == "ab\ncd\nef", "[" + selText(t) + "]");
+      check("selection: ... and is the core's copyText32At", selText(t) == coreCopy(bytes, 20, 5, 0, 0, 20, 2), coreCopy(bytes, 20, 5, 0, 0, 20, 2));
+      DBSelection i; db_term_selection_info(t, &i); check("selection: info on the alt screen: lines are rows", i.ay == 0 && i.by == 2 && i.abs_base == 0);
+      db_term_destroy(t);
+      const std::string plain = "ab" + pad + "\r\ncd" + pad + "\r\nef" + pad + "\r\n";
+      t = db_term_create(20, 5, 100); feedS(t, plain);
+      db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 20, 2, 0); db_term_selection_end(t);
+      check("selection: on the normal buffer the copy is xterm's, as the core makes it (written spaces are text)", selText(t) == coreCopy(plain, 20, 5, 0, 0, 20, 2) && selText(t).find("ab ") == 0, "[" + selText(t) + "]");
+      db_term_destroy(t); }
+
+    // -- the selection follows its text (a full normal scrollback trims its top; an alt screen redraws shifted rows)
+    { DBTerm* t = db_term_create(20, 4, 10); DBTermState st;
+      for (int i = 0; i < 40; i++) { db_term_state(t, &st); if (st.scrollback >= 10) break; feedS(t, "fill" + std::to_string(i) + "\r\n"); }
+      feedS(t, "TARGET\r\n"); db_term_state(t, &st);
+      int line = -1; for (int y = 0; y < st.scrollback + st.rows; y++) if (lineText(t, y) == "TARGET") line = y;
+      check("follow: setup — the scrollback is full and TARGET is on a line", st.scrollback == 10 && line > 0, std::to_string(st.scrollback) + " " + std::to_string(line));
+      db_term_selection_begin(t, 2, line, DB_SEL_WORD, 0); db_term_selection_take_changed(t);
+      check("follow: TARGET is selected", selText(t) == "TARGET");
+      feedS(t, "x1\r\nx2\r\n"); DBSelection i; db_term_selection_info(t, &i);
+      check("follow: two more lines trim two from the top: the selection moved up two with its text", selText(t) == "TARGET" && i.ay == line - 2 && i.by == line - 2 && db_term_selection_take_changed(t) == 1, std::to_string(i.ay) + " vs " + std::to_string(line - 2));
+      check("follow: its rows are where the text is", rowsOf(t, 0, 20) == "(" + std::to_string(line - 2) + ":0-6)", rowsOf(t, 0, 20));
+      for (int k = 0; k < 20; k++) feedS(t, "y" + std::to_string(k) + "\r\n");
+      db_term_selection_info(t, &i);
+      check("follow: when its text is gone the selection is cleared, never a highlight over other text", !i.active && selText(t).empty() && rowsOf(t, 0, 40).empty() && db_term_selection_take_changed(t) == 1);
+      db_term_destroy(t); }
+    { const char* words[] = { "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf" };
+      auto draw = [&](DBTerm* t, int first) { std::string b; for (int r = 0; r < 6; r++) b += "\x1b[" + std::to_string(r + 1) + ";1H" + words[first + r] + "\x1b[K"; feedS(t, b); };
+      DBTerm* t = db_term_create(20, 6, 0); feedS(t, "\x1b[?1049h"); draw(t, 0);
+      db_term_selection_begin(t, 1, 3, DB_SEL_WORD, 0);
+      check("follow: alt screen — delta selected", selText(t) == "delta", selText(t));
+      draw(t, 1); DBSelection i; db_term_selection_info(t, &i);
+      check("follow: alt screen — the application redraws everything one row up: the selection moves with delta", selText(t) == "delta" && i.ay == 2 && rowsOf(t, 0, 5) == "(2:0-5)", rowsOf(t, 0, 5) + " " + std::to_string(i.ay));
+      feedS(t, "\x1b[3;1Hzzzzzz\x1b[K");
+      db_term_selection_info(t, &i);
+      check("follow: alt screen — rewritten in place, the selection is gone", !i.active && selText(t).empty());
+      db_term_destroy(t); }
+
+    // -- a drag on the alt screen while the application scrolls (DragSpill)
+    { const char* words[] = { "alpha", "bravo", "charlie", "delta", "echo" };
+      auto draw = [&](DBTerm* t, int first) { std::string b; for (int r = 0; r < 4; r++) b += "\x1b[" + std::to_string(r + 1) + ";1H" + words[first + r] + "\x1b[K"; feedS(t, b); };
+      DBTerm* t = db_term_create(20, 4, 0); feedS(t, "\x1b[?1049h"); draw(t, 0);
+      db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 7, 2, 0);
+      check("spill: while the anchor is on screen, as ever", selText(t) == "alpha\nbravo\ncharlie", selText(t));
+      draw(t, 1); DBSelection i; db_term_selection_info(t, &i);
+      check("spill: the anchor's row left through the top: its rows are kept, the highlight starts at the junction", i.spill == -1 && i.kept >= 1 && i.dragging == 1 && rowsOf(t, 0, 3) == "(0:0-20)(1:0-20)(2:0-7)", std::to_string(i.spill) + " " + rowsOf(t, 0, 3));
+      check("spill: the text is the kept rows + the screen's", selText(t) == "alpha\nbravo\ncharlie\ndelta", selText(t));
+      check("spill: the release holds it", db_term_selection_end(t) == DB_SEL_END_HELD && selText(t) == "alpha\nbravo\ncharlie\ndelta", selText(t));
+      db_term_selection_info(t, &i); check("spill: info says held", i.held == 1);
+      db_term_destroy(t);
+      t = db_term_create(20, 4, 0); feedS(t, "\x1b[?1049h"); draw(t, 0);
+      db_term_selection_begin(t, 0, 0, DB_SEL_CHAR, 0); db_term_selection_drag(t, 7, 2, 0); db_term_selection_take_changed(t);
+      feedS(t, "\x1b[1;1Hzzzzz");
+      check("cut: the anchor's row rewritten in place cuts the drag: nothing is highlighted over text that was not selected", rowsOf(t, 0, 3).empty() && db_term_selection_take_changed(t) == 1);
+      check("cut: the release says cut, and the text is the selection as it stood before the redraw", db_term_selection_end(t) == DB_SEL_END_CUT && selText(t) == "alpha\nbravo\ncharlie", selText(t));
+      db_term_selection_begin(t, 0, 0, DB_SEL_WORD, 0);
+      check("cut: a new press forgets the cut text", selText(t) != "alpha\nbravo\ncharlie");
+      db_term_destroy(t); }
+
+    // -- a resize and a reset
+    { DBTerm* t = db_term_create(20, 6, 0); feedS(t, "\x1b[?1049h\x1b[6;1Hlast row");
+      db_term_selection_begin(t, 1, 5, DB_SEL_WORD, 0); check("selection: a row at the bottom", selText(t) == "last");
+      db_term_resize(t, 20, 3); check("selection: a resize that cuts the row off clears the selection (termview.hpp resizeTerm)", selText(t).empty() && rowsOf(t, 0, 9).empty());
+      db_term_selection_begin(t, 1, 0, DB_SEL_WORD, 0); db_term_reset(t); check("selection: a reset clears it", selText(t).empty());
+      check("selection: NULL terminals are harmless", db_term_selection_begin(nullptr, 0, 0, 1, 0) == 0 && db_term_selection_end(nullptr) == DB_SEL_END_CLICK && db_term_selection_rows(nullptr, 0, 1, nullptr, 0) == 0);
+      db_term_destroy(t); }
+  }
+
+  // ============================================================== B3: a lone Shift tap (core/input/shifttap.hpp, by its vectors)
+  { std::ifstream f(testsDir + "/../../core/test/input/shifttap-vectors.json", std::ios::binary); std::stringstream ss; ss << f.rdbuf();
+    const json v = json::parse(ss.str(), nullptr, false);
+    check("shifttap: the vectors written by renderer/js/84-shifttap.js are there", v.is_object() && v["cases"].is_array() && v["cases"].size() >= 20, testsDir);
+    check("shifttap: the limit and the quiet moment are the vectors'", v.is_object() && db_shifttap_limit_ms() == v.value("limit", -1) && db_shifttap_settle_ms() == v.value("settle", -1));
+    int steps = 0;
+    if (v.is_object()) for (const json& c : v["cases"]) {
+      DBShiftTap* tap = db_shifttap_create(); int i = 0;
+      for (const json& st : c["steps"]) {
+        int flags = 0;
+        if (st.value("repeat", false)) flags |= DB_SHIFTTAP_REPEAT;
+        if (st.value("mods", false)) flags |= DB_SHIFTTAP_MODS;
+        if (st.value("both", false)) flags |= DB_SHIFTTAP_BOTH;
+        if (st.value("mouse", false)) flags |= DB_SHIFTTAP_MOUSE;
+        if (st.value("blocked", false)) flags |= DB_SHIFTTAP_BLOCKED;
+        const std::string op = st.value("op", std::string()); const double t = st.value("t", 0.0);
+        if (op == "down") db_shifttap_down(tap, t, flags);
+        else if (op == "cancel") db_shifttap_cancel(tap);
+        else if (op == "up") { double held = -1; const int got = db_shifttap_up(tap, t, flags, 0, &held); steps++;
+          check("shifttap: " + c.value("name", std::string()) + ": step " + std::to_string(i), (got == 1) == st.value("want", false), got ? "answered a tap" : "answered no tap"); }
+        i++;
+      }
+      db_shifttap_destroy(tap);
+    }
+    check("shifttap: every vector's release was replayed", steps >= 20, std::to_string(steps));
+    { DBShiftTap* tap = db_shifttap_create(); double held = 0; db_shifttap_down(tap, 100, 0);
+      check("shifttap: a caller's own limit, and the held time for the log", db_shifttap_up(tap, 190, 0, 50, &held) == 0 && held == 90);
+      db_shifttap_down(tap, 100, 0); check("shifttap: the default limit when none is given (300)", db_shifttap_up(tap, 400, 0, 0, nullptr) == 1);
+      check("shifttap: a second up is no tap (it was spent)", db_shifttap_up(tap, 410, 0, 0, nullptr) == 0);
+      db_shifttap_destroy(tap); db_shifttap_down(nullptr, 0, 0); db_shifttap_cancel(nullptr);
+      check("shifttap: NULL is harmless", db_shifttap_up(nullptr, 0, 0, 0, nullptr) == 0); } }
+
+  // ============================================================== B4 at the bridge: the host's Log and Runner reach the core
+  check("log: the deck's events reached the host's Log, stamped and tagged ('<time> [tag] text')", !host.logS.lines.empty() && host.logS.lines[0].find(" [") != std::string::npos, host.logS.lines.empty() ? "no line" : host.logS.lines[0]);
 
   // ============================================================== the Keychain item names (lib/platform.js, by vectors)
   { std::ifstream f(testsDir + "/keychain-names.json", std::ios::binary); std::stringstream ss; ss << f.rdbuf();

@@ -118,6 +118,11 @@ class PhoneHost {
   virtual void sync(const json& phoneSettings) = 0;     // syncPhone(): bring the server in line with the settings
   // what rides with every remote meta and the hello: { assets, build, pageKey }
   virtual json extras() = 0;
+  // The same in two halves, for a deck that looks at files beside its main thread (2026-12-08): extrasLook() gives a
+  // job that does extras()'s file calls and nothing else (any thread; null = this host has none: extras() it is), and
+  // extrasWith() makes extras()'s answer of what the job returned.
+  virtual std::function<json()> extrasLook() { return nullptr; }
+  virtual json extrasWith(const json& /*looked*/) { return extras(); }
   // ---- the heartbeat, as the desk slot needs it (lib/phone.js heard / probe / drop)
   // When a remote client was last heard from (a pong, any message), on the deck's clock; < 0 = not known.
   virtual double heardAt(ClientId /*client*/) { return -1; }

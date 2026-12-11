@@ -30,6 +30,9 @@ protocol TerminalAreaDelegate: AnyObject {
   func areaDrop(tileId: String, cells: [Int])
   func areaContextMenu(for id: String, event: NSEvent) -> NSMenu?
   func areaNote(_ text: String)
+  /// REMOTE (RemoteDesk.swift): a left click that selected nothing, over a pane; Cmd+V / a right click
+  func areaRemoteClick(_ id: String, px: Double, py: Double, cellW: Double, cellH: Double, ctrl: Bool, alt: Bool)
+  func areaPasteRemote(_ id: String)
 }
 
 struct PaneFrame { let pane: TerminalPane; let frame: CGRect; let title: String; let abbr: String; let busy: Bool; let attention: Bool }
@@ -42,9 +45,10 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   private var frames: [PaneFrame] = []
   private var placements: [String: PanePlacement] = [:]
   private var blink: Timer?
-  private var dragSelecting = false, clickCount = 0
   var optionIsMeta = true                                   // 20-terminals.js: macOptionIsMeta (+ Option-click forces selection)
   var layoutModel: GridLayout?                              // for the drop preview's hit zones
+  lazy var selection = SelectionController(area: self)      // M03: presses, drags, the drag-scroll repeat, copy on select (TerminalSelection.swift)
+  let scrollbar = ScrollbarController()                     // M03: the pane's scrollbar (Scrollbar.swift)
 
   override var isFlipped: Bool { true }                     // y grows down, like the layout's fractions and the grid
   override var acceptsFirstResponder: Bool { true }
@@ -75,7 +79,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   func fit(_ frame: CGRect) -> (cols: Int, rows: Int) {
     guard let r = renderer else { return (80, 24) }
     let s = scale
-    let w = (frame.width - Theme.panePadLeft - Theme.panePadRight) * s, h = (frame.height - Theme.paneNameBand - Theme.panePadBottom) * s
+    let w = (frame.width - Theme.panePadLeft - Theme.panePadRight - Scrollbar.gutter) * s, h = (frame.height - Theme.paneNameBand - Theme.panePadBottom) * s
     return (max(2, Int(w / r.cellSize.width)), max(1, Int(h / r.cellSize.height)))
   }
   /// The window decided what is on screen: these panes at these frames (points, this view's coordinates).
@@ -88,17 +92,20 @@ final class TerminalAreaView: NSView, NSTextInputClient {
       let pl = placements[pf.pane.id] ?? PanePlacement(pane: pf.pane)
       pl.gridOrigin = CGPoint(x: ((pf.frame.minX + Theme.panePadLeft) * s).rounded(), y: ((pf.frame.minY + Theme.paneNameBand) * s).rounded())
       pl.focused = pf.pane.id == selected && window?.firstResponder === self && window?.isKeyWindow == true
+      pf.pane.onHoldExpired = { [weak self] in self?.refresh() }      // M03: DEC 2026's one second is up
       keep[pf.pane.id] = pl; list.append(pl)
     }
     placements = keep
     renderer?.setPlacements(list)
     chrome.frames = f; chrome.selected = selected
     chrome.needsDisplay = true
+    CloudPanes.sync(self, f)                                // M17: the cloud panes' pages (CloudPane.swift), under the chrome
     refresh()
   }
   /// After a feed, a scroll, a selection: copy what changed and ask for a frame if anything did.
   func refresh() {
     if renderer?.update() == true { metal.needsDisplay = true }
+    if scrollbar.changed(frames) { chrome.needsDisplay = true }       // M03
   }
   func paneChanged(_ id: String) { refresh() }
   private func blinkTick() {
@@ -129,7 +136,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
 
   private func frame(at p: CGPoint) -> PaneFrame? { frames.first { $0.frame.contains(p) } }
   /// The cell under a point of this view, clamped into the pane's grid; and the point inside the grid in device pixels
-  private func cell(_ p: CGPoint, in pf: PaneFrame) -> (col: Int, row: Int, px: CGFloat, py: CGFloat) {
+  func cell(_ p: CGPoint, in pf: PaneFrame) -> (col: Int, row: Int, px: CGFloat, py: CGFloat) {
     guard let r = renderer else { return (0, 0, 0, 0) }
     let s = scale
     let px = (p.x - pf.frame.minX - Theme.panePadLeft) * s, py = (p.y - pf.frame.minY - Theme.paneNameBand) * s
@@ -179,7 +186,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     guard !bytes.isEmpty else { return }
     if let pl = placements[id] {
       if pl.pane.scrollOffset != 0 { pl.pane.scrollOffset = 0 }       // typing snaps to the bottom (xterm scrollOnUserInput)
-      if pl.pane.selection != nil { pl.pane.selection = nil }
+      if pl.pane.hasSelection { pl.pane.clearSelection() }
     }
     delegate?.areaSend(id, bytes, realKey: key)
     refresh()
@@ -233,10 +240,11 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     guard let id = delegate?.areaSelected(), let pl = placements[id] else { return }
     let text = pl.pane.selectedText
     if text.isEmpty { return }
-    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+    TerminalSelection.setClipboard(text)                      // M03: the test run's own pasteboard in a driven run
   }
   @objc func paste(_ sender: Any?) {
     guard let id = delegate?.areaSelected(), let pl = placements[id] else { return }
+    if delegate?.areaIsLocal != true { delegate?.areaPasteRemote(id); return }     // a remote: the held paste, a picture's path or file (RemoteDesk.paste)
     if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
       send(id, TerminalKeys.paste(text, bracketed: pl.pane.state.bracketed_paste != 0), key: true)
     } else if delegate?.areaIsLocal == true {
@@ -249,8 +257,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   }
   @objc override func selectAll(_ sender: Any?) {
     guard let id = delegate?.areaSelected(), let pl = placements[id] else { return }
-    let p = pl.pane
-    p.selection = TermSelection(ax: 0, ay: 0, bx: max(0, p.cols - 1), by: p.scrollback + p.rows - 1)
+    selection.selectAll(pl.pane)
     refresh()
   }
   // VERIFY: NSView does not declare copy(_:) / paste(_:), so these are plain @objc methods found by the responder
@@ -273,38 +280,44 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
     let p = convert(event.locationInWindow, from: nil)
-    guard let pf = frame(at: p) else { return }
+    guard let pf = frame(at: p) else { WalkAndFocus.emptyAreaClick(self, p); return }   // M04: a press on an empty part of the grid selects that slot
     delegate?.areaSelect(pf.pane.id)
     if p.y < pf.frame.minY + Theme.paneNameBand {            // the name band: click = redraw, double-click = zoom
       delegate?.areaPaneName(pf.pane.id, doubleClick: event.clickCount >= 2); return
     }
     let pane = pf.pane
+    if scrollbar.mouseDown(pf, at: p) { refresh(); return }               // M03: the scrollbar's gutter takes the press before the text does
     if appTracksMouse(pane, event) { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_DOWN); return }
-    let c = cell(p, in: pf), line = pane.topLine + c.row
-    clickCount = event.clickCount
-    if event.clickCount == 2 { pane.selectWord(col: c.col, line: line) }
-    else if event.clickCount >= 3 { pane.selectLine(line) }
-    else if event.modifierFlags.contains(.shift), var s = pane.selection { s.bx = c.col; s.by = line; pane.selection = s }
-    else { pane.selection = nil; dragSelecting = true; dragAnchor = (c.col, line) }
+    let c = cell(p, in: pf)
+    selection.press(pf, count: event.clickCount, shift: event.modifierFlags.contains(.shift), cell: c)    // M03: the engine's selection
+    // REMOTE: a plain left click may be the application's (sent on the release, if nothing was selected in between; windows app.cpp remoteClick)
+    remoteClick = nil
+    if delegate?.areaIsLocal != true, event.clickCount == 1, !event.modifierFlags.contains(.shift), let r = renderer {
+      remoteClick = (pane.id, Double(max(0, c.px)), Double(max(0, c.py)), Double(r.cellSize.width), Double(r.cellSize.height), event.modifierFlags.contains(.control), event.modifierFlags.contains(.option))
+    }
     refresh()
   }
-  private var dragAnchor = (col: 0, line: 0)
+  private var remoteClick: (id: String, px: Double, py: Double, cw: Double, ch: Double, ctrl: Bool, alt: Bool)?
   override func mouseDragged(with event: NSEvent) {
     let p = convert(event.locationInWindow, from: nil)
     guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }) else { return }
     let pane = pf.pane
+    if scrollbar.mouseDragged(pf, at: p) { refresh(); return }            // M03: a held thumb follows the pointer
     if appTracksMouse(pane, event) { if pane.state.mouse_mode >= 1002 { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_MOVE) }; return }
-    guard dragSelecting else { return }
-    let c = cell(p, in: pf)
-    // dragging above / below the grid scrolls the scrollback (xterm's drag scroll; the 50 ms repeat is not in this draft)
-    if p.y < pf.frame.minY + Theme.paneNameBand { pane.scroll(lines: 1) } else if p.y > pf.frame.maxY - Theme.panePadBottom { pane.scroll(lines: -1) }
-    pane.selection = TermSelection(ax: dragAnchor.col, ay: dragAnchor.line, bx: c.col, by: pane.topLine + c.row)
+    guard selection.isDragging(pane.id) else { return }
+    selection.drag(pf, point: p, cell: cell(p, in: pf))                   // M03: past the grid's edge the 50 ms tick scrolls (SelectionController)
     refresh()
   }
   override func mouseUp(with event: NSEvent) {
-    dragSelecting = false
+    if scrollbar.mouseUp() { remoteClick = nil; return }                   // M03
+    let rc = remoteClick; remoteClick = nil                               // M07: the press that may be a remote click
+    selection.release(event)                                              // M03: copy on select, a click, a cut drag
     guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }) else { return }
     if appTracksMouse(pf.pane, event) { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_UP) }
+    else if let rc = rc, rc.id == id, delegate?.areaIsLocal != true {
+      if pf.pane.selectionActive { return }                               // a drag selected something: not a click (M03's engine says so)
+      delegate?.areaRemoteClick(id, px: rc.px, py: rc.py, cellW: rc.cw, cellH: rc.ch, ctrl: rc.ctrl, alt: rc.alt)
+    }
   }
   /// Right click (20-terminals.js contextmenu): copy the selection, else paste — unless the application tracks the
   /// mouse (it gets the click and pastes by itself). A REMOTE always pastes (it sends no click report).
@@ -313,11 +326,11 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     guard let pf = frame(at: p) else { return }
     delegate?.areaSelect(pf.pane.id)
     if p.y < pf.frame.minY + Theme.paneNameBand {
-      if let menu = delegate?.areaContextMenu(for: pf.pane.id, event: event) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+      if let menu = delegate?.areaContextMenu(for: pf.pane.id, event: event) { TestHooks.pop(menu, with: event, for: self) }
       return
     }
     let pane = pf.pane
-    if pane.selection != nil { copy(nil); pane.selection = nil; refresh(); return }
+    if pane.hasSelection { copy(nil); pane.clearSelection(); refresh(); return }
     if appTracksMouse(pane, event) { report(pf, event, button: DB_BTN_RIGHT, action: DB_ACT_DOWN); return }
     paste(nil)
   }
@@ -364,7 +377,8 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   private func dropCells(_ sender: NSDraggingInfo) -> (id: String, cells: [Int])? {
     guard let id = sender.draggingPasteboard.string(forType: kTilePasteboardType), let l = layoutModel, bounds.width > 0, bounds.height > 0 else { return nil }
     let p = convert(sender.draggingLocation, from: nil)
-    let cells = l.dropTarget(px: Double(p.x / bounds.width), py: Double(p.y / bounds.height), moving: id)
+    let px = Double(p.x / bounds.width), py = Double(p.y / bounds.height)
+    let cells = (delegate as? DeckWindowController).map { WalkAndFocus.dropZone($0, id: id, px: px, py: py) } ?? l.dropTarget(px: px, py: py, moving: id)   // M04: with no layout the shown session is one full pane
     return cells.isEmpty ? nil : (id, cells)
   }
   // ------------------------------------------------------------------ files dragged in from Finder (20-terminals.js drop)
@@ -379,16 +393,25 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     return frame(at: convert(sender.draggingLocation, from: nil))
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+  /// REMOTE: files dropped on a pane: the paths mean nothing on the deck's machine, so the drop is taken to say so (windows app.cpp onDropFiles)
+  private func remoteFileDrop(_ sender: NSDraggingInfo) -> PaneFrame? {
+    guard delegate?.areaIsLocal != true, sender.draggingPasteboard.string(forType: kTilePasteboardType) == nil, !droppedFiles(sender).isEmpty else { return nil }
+    return frame(at: convert(sender.draggingLocation, from: nil))
+  }
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if remoteFileDrop(sender) != nil { return .copy }
     if let pf = fileDropPane(sender) { chrome.dropPreview = pf.frame; chrome.needsDisplay = true; return .copy }   // outline the pane
+    if WalkAndFocus.dropRefusedWhileZoomed(self) { chrome.dropPreview = nil; chrome.needsDisplay = true; return [] }   // M04: no drop while zoomed, and the note says why
     guard let d = dropCells(sender), let r = layoutModel?.rect(ofCells: d.cells) else { chrome.dropPreview = nil; chrome.needsDisplay = true; return [] }
     chrome.dropPreview = CGRect(x: r.minX * bounds.width, y: r.minY * bounds.height, width: r.width * bounds.width, height: r.height * bounds.height)
     chrome.needsDisplay = true
+    WalkAndFocus.dropPreview(self, cells: d.cells, id: d.id)   // M04: the zone label, the growing label, the leaving mark
     return .move
   }
-  override func draggingExited(_ sender: NSDraggingInfo?) { chrome.dropPreview = nil; chrome.needsDisplay = true }
+  override func draggingExited(_ sender: NSDraggingInfo?) { chrome.dropPreview = nil; chrome.needsDisplay = true; WalkAndFocus.dropPreviewEnd(self) }   // M04
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    chrome.dropPreview = nil; chrome.needsDisplay = true
+    chrome.dropPreview = nil; chrome.needsDisplay = true; WalkAndFocus.dropPreviewEnd(self)   // M04
+    if remoteFileDrop(sender) != nil { delegate?.areaNote("A dropped file is on this Mac, not the deck's: nothing was typed."); return true }
     if let pf = fileDropPane(sender), let pl = placements[pf.pane.id] {
       let text = droppedFiles(sender).map { TerminalKeys.quotePath($0) }.joined(separator: " ") + " "   // a trailing space: the next drop or key does not run into it
       delegate?.areaSelect(pf.pane.id)
@@ -415,30 +438,46 @@ final class PaneChromeView: NSView {
   var dropPreview: CGRect?
   var note: String?
   var leaving: Set<String> = []
+  // M06: the pane names' hover and tooltips (PaneNameFace in TileFacePieces.swift)
+  var hoverName: String?
+  var nameRects: [String: CGRect] = [:]
+  private let nameTips = PaneNameTips()
+  private var nameTracking: NSTrackingArea?
   var composition = "", compositionOrigin = CGPoint.zero, compositionFont = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), cellHeight: CGFloat = 17
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  // M06: it still hears the pointer move (a tracking area does not need a hit), for the name's hover plate and its tooltip
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let t = nameTracking { removeTrackingArea(t) }
+    let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)   // VERIFY: the owner gets mouseMoved although hitTest is nil
+    addTrackingArea(t); nameTracking = t
+  }
+  override func mouseMoved(with event: NSEvent) {
+    let p = convert(event.locationInWindow, from: nil)
+    let h = nameRects.first { $0.value.contains(p) }?.key
+    if h != hoverName { hoverName = h; needsDisplay = true }
+  }
+  override func mouseExited(with event: NSEvent) { if hoverName != nil { hoverName = nil; needsDisplay = true } }
 
   override func draw(_ dirtyRect: NSRect) {
+    var newRects: [String: CGRect] = [:]
     for pf in frames {
       let f = pf.frame
       // cell lines between panes, and the selected pane's border (25-layout.js applyLayout)
       (pf.pane.id == selected && frames.count > 1 ? Theme.tileActiveBorder : Theme.tileBorder).setStroke()
       let border = NSBezierPath(rect: f.insetBy(dx: 0.5, dy: 0.5)); border.lineWidth = 1; border.stroke()
-      if pf.attention { Theme.attention.setStroke(); let a = NSBezierPath(rect: f.insetBy(dx: 1, dy: 1)); a.lineWidth = 2; a.stroke() }
+      if pf.attention { PaneNameFace.attentionColor(for: self).setStroke(); let a = NSBezierPath(rect: f.insetBy(dx: 1, dy: 1)); a.lineWidth = 2; a.stroke() }   // M06: pulses while animations are on
       if leaving.contains(pf.pane.id) {                      // the walk's leaving mark: a dashed amber frame
         Theme.attention.setStroke(); let d = NSBezierPath(rect: f.insetBy(dx: 2, dy: 2)); d.lineWidth = 2; d.setLineDash([6, 4], count: 2, phase: 0); d.stroke()
       }
-      // the name band
-      var x = f.minX + Theme.panePadLeft
-      let y = f.minY + 3
-      let nameFont = NSFont.systemFont(ofSize: Theme.paneNameSize)
-      if !pf.abbr.isEmpty {
-        let a = NSAttributedString(string: pf.abbr, attributes: [.font: NSFont.systemFont(ofSize: Theme.paneNameSize, weight: .semibold), .foregroundColor: pf.busy ? Theme.green : Theme.fgDim])
-        a.draw(at: CGPoint(x: x, y: y)); x += a.size().width + 6
-      }
-      let t = NSAttributedString(string: pf.title, attributes: [.font: nameFont, .foregroundColor: Theme.fgDim])
-      t.draw(with: CGRect(x: x, y: y, width: max(0, f.maxX - x - Theme.panePadRight), height: Theme.paneNameSize * 1.3), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
+      // the name band: the abbreviation (provider colour; green while busy), the cloud mark, the title, the ask mark, the hover plate (M06: PaneNameFace)
+      newRects[pf.pane.id] = PaneNameFace.draw(pf, f, in: self)
+      Scrollbar.draw(pf)                                      // M03: down the pane's right edge, the thumb where the view is
+    }
+    if newRects != nameRects {                                // the tooltip rectangles follow the labels
+      nameRects = newRects; removeAllToolTips(); nameTips.chrome = self
+      for r in newRects.values { _ = addToolTip(r, owner: nameTips, userData: nil) }
     }
     if let d = dropPreview {                                  // F4: the preview frame, the rest shaded
       NSColor.black.withAlphaComponent(0.35).setFill(); bounds.fill(using: .sourceOver)
@@ -456,4 +495,34 @@ final class PaneChromeView: NSView {
       a.draw(at: CGPoint(x: box.minX + 10, y: box.minY + 6))
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------- the test driver's zones
+// Windows kinds: pane (the terminal body), pane-name (the name band; a click redraws, a double click zooms).
+extension TerminalAreaView: TestZoneProviding {
+  func testZones() -> [TestZone] {
+    var out: [TestZone] = []
+    for pf in frames {
+      let f = pf.frame
+      out.append(TestZone("pane-name", pf.pane.id, label: pf.title, frame: testFrame(CGRect(x: f.minX, y: f.minY, width: f.width, height: Theme.paneNameBand))))
+      out.append(TestZone("pane", pf.pane.id, label: pf.title, frame: testFrame(CGRect(x: f.minX, y: f.minY + Theme.paneNameBand, width: f.width, height: max(0, f.height - Theme.paneNameBand)))))
+    }
+    out += CloudPanes.zones(self)                           // M17: cloud-pane, cloud-hint, cloud-link, acct-menu
+    out += scrollbar.zones(frames, in: self)                // M03: kind `scrollbar`, id = the tile
+    return out
+  }
+  /// M03 (driver): the content-view point at the middle of a cell of the selected pane (rows and columns from 0), nil if it is not on screen
+  func testCellPoint(row: Int, col: Int) -> CGPoint? {
+    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), let r = renderer else { return nil }
+    let s = scale
+    let p = CGPoint(x: pf.frame.minX + Theme.panePadLeft + (CGFloat(col) + 0.5) * r.cellSize.width / s, y: pf.frame.minY + Theme.paneNameBand + (CGFloat(row) + 0.5) * r.cellSize.height / s)
+    let t = testFrame(CGRect(origin: p, size: .zero))
+    return t.origin
+  }
+  /// M03 (driver): a wheel of `lines` over the selected pane, positive = back into the scrollback (no NSEvent: a hand-made scroll event has no location)
+  func testWheel(lines: Int) -> Bool {
+    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }) else { return false }
+    pf.pane.scroll(lines: lines); refresh(); return true
+  }
+  func noteCopied() { selection.note("Copied", seconds: 0.9) }
 }

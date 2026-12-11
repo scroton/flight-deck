@@ -1,9 +1,11 @@
 # windows/edition.ps1 - the edition's names for the PowerShell scripts (build, package, tests): the #define lines of
 # core/deck/edition.hpp, read here so they are written in ONE place. Dot-source it:
 #     . (Join-Path $root 'windows\edition.ps1')          # $root = the repo's root
-# and use $DeckEdition.Exe ('ClaudeDeckNative.exe' in the owner's copy, 'scroDeck.exe' in the public one),
+# and use $DeckEdition.Exe ('FlightDeck.exe' in the owner's copy, 'scroDeck.exe' in the public one),
 # $DeckEdition.ExeBase (the process name), .Product, .The ("the Claude Deck" in a sentence), .StateDir, .SharedDir, .AppId, .RemoteAppId, .Shortcut,
-# .Description, .RemoteName, .ProgramsDir, .ReleasesRepo, .ReleaseKey, .Public.
+# .Description, .RemoteName, .ProgramsDir, .ReleasesRepo, .ReleaseKey, .Public, and the names the exe / shortcut / remote /
+# folder had before 2026-12-09: .LegacyExe, .LegacyExeBase, .LegacyShortcut, .LegacyRemoteName, .LegacyProgramsDir
+# ('' in the public edition, which was never named another way).
 # A packaged script (no source tree beside it) reads edition.json, which make-package.ps1 writes from this.
 function Get-DeckEdition([string]$From) {
   $here = if ($From) { $From } else { $PSScriptRoot }
@@ -21,6 +23,8 @@ function Get-DeckEdition([string]$From) {
     StateDir = $d['STATE_DIR']; SharedDir = $d['SHARED_DIR']; AppId = $d['APP_ID']; RemoteAppId = $d['REMOTE_APP_ID']
     Description = $d['DESCRIPTION']; Shortcut = $d['SHORTCUT']; RemoteName = $d['REMOTE_NAME']; ProgramsDir = $d['PROGRAMS_DIR']
     ReleasesRepo = $d['RELEASES_REPO']; ReleaseKey = $d['RELEASE_KEY']
+    LegacyExe = [string]$d['LEGACY_EXE']; LegacyExeBase = [IO.Path]::GetFileNameWithoutExtension([string]$d['LEGACY_EXE']); LegacyShortcut = [string]$d['LEGACY_SHORTCUT']
+    LegacyRemoteName = [string]$d['LEGACY_REMOTE_NAME']; LegacyProgramsDir = [string]$d['LEGACY_PROGRAMS_DIR']
   }
   foreach ($k in 'Product', 'Exe', 'StateDir', 'SharedDir', 'AppId', 'Shortcut', 'ProgramsDir', 'ReleasesRepo', 'ReleaseKey') { if (-not $h[$k]) { throw "edition: $k missing in $hpp" } }
   return $h

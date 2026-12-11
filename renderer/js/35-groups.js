@@ -237,14 +237,46 @@ function prepCompactSpecs(variant, busy) {
   const texts = prepCompactTexts(variant);
   return texts.map((text, i) => (busy && i === 0) ? { kind: 'typed', text: prepCompactBusyText(variant) } : { kind: 'next', text });
 }
+// A GEMINI (agy) tile has none of Claude Code's skills: it gets plain prompts of its own (34-geminiprompts.js; the user
+// 2026-12-09). Every one is held for its NEXT TURN, busy or not: the queue sends one at a time, each only when the
+// session is idle at its prompt, so the /compact line can never go in before the save turn has ended (typed into a
+// running turn, the save could start after it). What follows the first is the same as for Claude.
+const geminiHasPrompts = () => typeof GeminiPrompts !== 'undefined' && GeminiPrompts.has();
+function geminiPrepCompactSpecs(variant, busy) {
+  const first = geminiHasPrompts() && GeminiPrompts.PREP[variant];
+  if (!first) return [];
+  const rest = variant === 'park' ? [PREP_COMPACT_LINE] : [PREP_COMPACT_LINE, PREP_COMPACT_CARRY_ON];
+  return [first, ...rest].map(text => ({ kind: 'next', text }));
+}
+function geminiEndSessionSpecs(busy) {
+  return geminiHasPrompts() && GeminiPrompts.END ? [{ kind: 'next', text: GeminiPrompts.END }] : [];
+}
+const tileIsGemini = id => { const t = state.tiles.find(x => x.id === id); return !!t && t.kind === 'agy'; };
 function prepCompactQueue(id, variant, busy) {
-  return prepCompactSpecs(variant, !!busy).reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
+  const specs = tileIsGemini(id) ? geminiPrepCompactSpecs(variant, !!busy) : prepCompactSpecs(variant, !!busy);
+  return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
 function prepCompactItems(t) {
   return PREP_COMPACT_VARIANTS.map(([label, variant, title]) => ({ label, title, run: () => {
     const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
     prepCompactQueue(t.id, variant, cur.status === 'busy').catch(e => console.error('[prep-compact]', e));
   } }));
+}
+
+// End session (2026-12-08): the end-session skill (scroton/session-lifecycle-skills skills/end-session), sent the
+// way Prepare for compaction sends /prep-compact: ONE prompt, the slash command at the next turn when the session is
+// idle, the plain-words form entered at once (`typed`) when it is busy. Nothing follows it: the session closes itself
+// out and stops. One shared place: the tile menu and the Send-to-several panel (61-sendmany.js) both use endSessionQueue.
+const END_SESSION_TITLE = 'The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+function endSessionBusyText() {
+  return 'Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.';
+}
+function endSessionSpecs(busy) {
+  return [busy ? { kind: 'typed', text: endSessionBusyText() } : { kind: 'next', text: '/end-session' }];
+}
+function endSessionQueue(id, busy) {
+  const specs = tileIsGemini(id) ? geminiEndSessionSpecs(!!busy) : endSessionSpecs(!!busy);
+  return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
 
 function openTileMenu(ev, id, how = {}) {
@@ -255,7 +287,12 @@ function openTileMenu(ev, id, how = {}) {
   ];
   // the Special prompt (no longer a button on the strip, 2026-11-23)
   if ((t.kind === 'claude' || t.kind === 'agy') && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });
-  if (t.kind === 'claude' && !t.exited) items.push({ label: 'Prepare for compaction', sub: prepCompactItems(t) });
+  const lifeMenus = (t.kind === 'claude' || (t.kind === 'agy' && geminiHasPrompts())) && !t.exited;   // a Gemini tile too, with its own texts
+  if (lifeMenus) items.push({ label: 'Prepare for compaction', sub: prepCompactItems(t) });
+  if (lifeMenus) items.push({ label: 'End session', title: END_SESSION_TITLE, run: () => {
+    const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
+    endSessionQueue(t.id, cur.status === 'busy').catch(e => console.error('[end-session]', e));
+  } });
   // Prompts: Pause / Resume / Pause until restart (30-tiles.js pauseItems), then the auditors and their children
   // (30-tiles.js auditorItems; "Set as child of…" is a submenu of its own)
   const prompts = [...pauseItems(t).map(p => ({ label: p.label, sub: p.sub.map(s => ({ label: s.label, run: s.run, checked: !!s.checked })) })), ...auditorItems(t, ev).map(a => ({ label: a.label, run: a.run, sub: a.sub }))];
@@ -268,6 +305,7 @@ function openTileMenu(ev, id, how = {}) {
   // account's settings. Right-click only. The tick = what the tile runs now (t.model / t.effort from its transcript); "(this tile)" = pinned.
   if (t.kind === 'claude' && state.modelOption && typeof modelMenuItems === 'function') items.push(...modelMenuItems(t));
   if (t.kind === 'agy' && !t.exited && state.modelOption && typeof agyModelMenuItems === 'function') items.push(...agyModelMenuItems(t, ev));
+  if (t.kind === 'agy' && !t.exited && typeof agyRemoteMenuItems === 'function') items.push(agyRemoteMenuItems(t));
   // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea, so
   // they only appear on a 2×2 (on bigger grids you place with the key chord or a drag).
   const g = GRID();
@@ -280,7 +318,7 @@ function openTileMenu(ev, id, how = {}) {
   if (isPlaced(id)) items.push({ label: 'Remove from layout', run: () => unplaceTile(id) });
   items.push({ label: 'Open in a new window', run: () => openInNewWindow(id, ev.screenX, ev.screenY) });
   if (t.kind === 'cloud' && t.cloudUrl) items.push({ label: 'Open on claude.ai in the browser', run: () => openCloudOutside(t) });
-  if (t.kind === 'claude' || t.kind === 'cloud') {
+  if (t.kind === 'claude' || t.kind === 'cloud' || t.kind === 'agy') {   // a Gemini tile too (2026-12-09)
     items.push('-');
     for (const g of state.groups || []) items.push({ label: g, checked: t.group === g, run: () => deck.setGroup(id, t.group === g ? null : g) });
     if ((state.groups || []).length) items.push({ label: 'No group', checked: !t.group, dim: true, run: () => deck.setGroup(id, null) });
@@ -354,6 +392,21 @@ function agyModelMenuItems(t, ev) {
   rows.push({ label: other ? `Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', checked: !!other, title: 'An id as `agy models` prints it, for a model this list does not have yet',
     run: () => promptInline(ev, 'model id (agy models)', v => { const id = String(v || '').trim(); if (id) pick(id); }, other ? t.modelPin : '') });
   return ['-', { label: t.modelPin ? `Model: ${(AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: rows, title: note }];
+}
+// 2026-12-11 (the user, ask r34: "off by default, and a per-tile switch"): one item, this tile's remote control (lib/agy.js planRemote). Same life cycle as the model: a restart at the next idle.
+const AGY_REMOTE_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn). Google allows about ten remote-control links on an account.';
+function agyRemoteMenuItems(t) {
+  const note = t.modelPending ? `${AGY_REMOTE_NOTE} A change is waiting for this tile to go idle.` : AGY_REMOTE_NOTE;
+  const own = t.agyRemoteOwn === true || t.agyRemoteOwn === false ? t.agyRemoteOwn : null;
+  // Settings' own value comes from the deck's meta (state.agyRemoteControl, 70-meta.js), whatever this tile's own value is
+  const bySettings = !!state.agyRemoteControl;
+  const pick = v => deck.setTileModel(t.id, { remoteControl: v }).catch(e => console.error('[agy remote]', e));
+  const rows = [
+    { label: `As in Settings (${bySettings ? 'on' : 'off'})`, checked: own === null, title: note, run: () => pick(null) },
+    { label: 'On for this tile', checked: own === true, title: note, run: () => pick(true) },
+    { label: 'Off for this tile', checked: own === false, title: note, run: () => pick(false) },
+  ];
+  return { label: `Remote control: ${t.agyRemote ? 'on' : 'off'}${own === null ? '' : ' (this tile)'}`, sub: rows, title: note };
 }
 function modelMenuItems(t) {
   const note = t.modelPending ? `${MODEL_NOTE}. A change is waiting for this tile to go idle.` : MODEL_NOTE;

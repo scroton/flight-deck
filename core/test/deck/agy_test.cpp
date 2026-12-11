@@ -23,7 +23,18 @@ void load(fake::MemFiles& m, const json& store) {
   }
   if (store.contains("dirs")) for (const json& d : store["dirs"]) m.dirs.insert(fake::norm(d.get<std::string>()));
 }
-json viewJson(const agy::View& v) { return { { "size", v.size }, { "title", v.title }, { "lastText", v.lastText } }; }
+json viewJson(const agy::View& v) {
+  json tasks = json::array(); for (const agy::Task& t : v.tasks) tasks.push_back({ { "id", t.id }, { "at", t.at } });
+  return { { "size", v.size }, { "title", v.title }, { "lastText", v.lastText }, { "textAt", v.textAt }, { "last", v.last }, { "lastAt", v.lastAt },
+    { "prompt", v.hasPrompt ? json{ { "kind", v.promptKind }, { "at", v.promptAt } } : json() }, { "tasks", tasks } };
+}
+agy::View viewOf(const json& p) {
+  agy::View v; v.size = p["size"].get<double>(); v.title = p["title"].get<std::string>(); v.lastText = p["lastText"].get<std::string>();
+  v.textAt = p.value("textAt", 0.0); v.last = p.value("last", std::string()); v.lastAt = p.value("lastAt", 0.0);
+  if (p.contains("prompt") && p["prompt"].is_object()) { v.hasPrompt = true; v.promptKind = p["prompt"]["kind"].get<std::string>(); v.promptAt = p["prompt"]["at"].get<double>(); }
+  if (p.contains("tasks")) for (const json& t : p["tasks"]) v.tasks.push_back({ t["id"].get<std::string>(), t["at"].get<double>() });
+  return v;
+}
 json optS(const std::optional<std::string>& o) { return o ? json(*o) : json(); }
 json statusJson(const std::optional<agy::Status>& st) {
   if (!st) return json();
@@ -63,6 +74,25 @@ void testAgy(const std::string& fixtures) {
   const json f = loadFixture(fixtures, "agy");
   { json se = json::array(); for (const auto& n : agy::secretEnv()) se.push_back(n); check("agy: SECRET_ENV", se == f["secretEnv"], se.dump()); }
   check("agy: DEFAULTS", agy::defaults() == f["defaults"], agy::defaults().dump());
+  // a tile's own remote control (lib/agy.js planRemote / remoteOf; 2026-12-11)
+  { const std::optional<bool> none, on = true, off = false;
+    const agy::RemotePlan a = agy::planRemote(none, json(true)), b2 = agy::planRemote(on, json(true)), c2 = agy::planRemote(on, json()), d2 = agy::planRemote(off, json(false)), e2 = agy::planRemote(none, json());
+    check("agy planRemote: on from none changes; on from on does not; as Settings from on changes; off from off does not; none from none does not",
+      a.ok && a.own == on && a.changed && b2.ok && !b2.changed && c2.ok && !c2.own && c2.changed && d2.ok && d2.own == off && !d2.changed && e2.ok && !e2.changed);
+    check("agy planRemote: anything else is refused", !agy::planRemote(none, json("yes")).ok && !agy::planRemote(none, json(1)).ok
+      && agy::planRemote(none, json("yes")).error == "remote control is on, off, or as Settings (true, false or null)");
+    check("agy remoteOf: the tile's own value wins; none follows Settings; Settings absent is off",
+      agy::remoteOf(on, json{ { "remoteControl", false } }) && !agy::remoteOf(off, json{ { "remoteControl", true } }) && agy::remoteOf(none, json{ { "remoteControl", true } })
+      && !agy::remoteOf(none, json{ { "remoteControl", false } }) && !agy::remoteOf(none, json::object()) && !agy::remoteOf(none, json())); }
+  // stderrTail: the same vectors as test/agy-unit.js (2026-12-11)
+  { std::string twenty, want15; for (int k = 1; k <= 20; k++) { twenty += "L" + std::to_string(k) + "\n"; if (k >= 6) want15 += (k > 6 ? "\r\n" : "") + ("L" + std::to_string(k)); }
+    check("agy stderrTail: empty", agy::stderrTail("").empty() && agy::stderrTail("\n\r\n\n").empty());
+    check("agy stderrTail: one line", agy::stderrTail("a\n") == "a");
+    check("agy stderrTail: CR LF in, CR LF out, trailing blank lines dropped", agy::stderrTail("a\r\nb\r\n\r\n") == "a\r\nb");
+    check("agy stderrTail: the last 15 lines", agy::stderrTail(twenty) == want15, agy::stderrTail(twenty));
+    check("agy stderrTail: over 2000 bytes with no line end: the last 2000", agy::stderrTail(std::string(2500, 'x')) == std::string(2000, 'x'));
+    check("agy stderrTail: over 2000 bytes: from the first whole line", agy::stderrTail(std::string(1500, 'A') + "\n" + std::string(1500, 'B') + "\nC\n") == std::string(1500, 'B') + "\r\nC");
+    check("agy stderr: the remote-control refusal is recognised", agy::stderrShowsRemoteControlRefused("{\"error\":{\"code\":429,\"message\":\"x\",\"status\":\"RESOURCE_EXHAUSTED\"}}") && !agy::stderrShowsRemoteControlRefused("Read Loop (req 51): err=context canceled")); }
   check("agy: the claim windows", agy::CLAIM_BEFORE_MS == f["claimMs"]["before"].get<double>() && agy::CLAIM_AFTER_MS == f["claimMs"]["after"].get<double>() && agy::CLAIM_RC_MS == f["claimMs"]["rc"].get<double>());
   int i = 0;
   for (const json& c : f["settingsOf"]) { const json got = agy::settingsOf(c["in"]); check("agy settingsOf #" + std::to_string(i++) + " " + cut(c["in"]), got == c["out"], got.dump()); }
@@ -112,9 +142,19 @@ void testAgy(const std::string& fixtures) {
   for (const json& c : f["transcriptView"]) {
     fake::MemFiles m; load(m, c["store"]);
     agy::View prev; const bool hasPrev = !c["prev"].is_null();
-    if (hasPrev) { prev.size = c["prev"]["size"].get<double>(); prev.title = s(c["prev"]["title"]); prev.lastText = s(c["prev"]["lastText"]); }
+    if (hasPrev) prev = viewOf(c["prev"]);
     const json got = viewJson(agy::transcriptView(s(c["file"]), hasPrev ? &prev : nullptr, m));
     check("agy transcriptView #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 300));
+  }
+  check("agy titlePath", agy::titlePath(s(f["titlePath"]["conv"]), s(f["titlePath"]["id"])) == s(f["titlePath"]["out"]), agy::titlePath(s(f["titlePath"]["conv"]), s(f["titlePath"]["id"])));
+  i = 0;
+  for (const json& c : f["ownTitle"]) {
+    fake::MemFiles m; load(m, c["store"]);
+    agy::OwnTitle prev; const bool hasPrev = !c["prev"].is_null();
+    if (hasPrev) { prev.mtimeMs = c["prev"]["mtimeMs"].get<double>(); prev.size = c["prev"]["size"].get<double>(); prev.title = c["prev"]["title"].get<std::string>(); }
+    const agy::OwnTitle o = agy::ownTitle(s(c["file"]), hasPrev ? &prev : nullptr, m);
+    const json got = { { "mtimeMs", o.mtimeMs }, { "size", o.size }, { "title", o.title } };
+    check("agy ownTitle #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 300));
   }
   i = 0;
   for (const json& c : f["promptText"]) { const std::string got = agy::promptText(c["in"]); check("agy promptText #" + std::to_string(i++) + " " + cut(c["in"]), got == s(c["out"]), got); }
@@ -164,6 +204,17 @@ void testAgy(const std::string& fixtures) {
   i = 0;
   for (const json& c : f["promptVisible"]) check("agy promptVisible #" + std::to_string(i++) + " " + cut(c["recent"]), agy::promptVisible(s(c["recent"])) == c["out"].get<bool>());
   i = 0;
+  for (const json& c : f["taskName"]) check("agy taskName " + c["id"].dump(), agy::taskName(s(c["id"])) == s(c["out"]), agy::taskName(s(c["id"])));
+  i = 0;
+  for (const json& c : f["quiet"]) {
+    agy::View v; const bool has = c["view"].is_object(); if (has) v = viewOf(c["view"]);
+    const agy::Quiet q = agy::quiet(s(c["turn"]), has ? &v : nullptr, c["startedAt"].get<double>(), c["now"].get<double>(), c["screenBusy"].get<bool>());
+    const json got = { { "status", q.status }, { "tasks", q.tasks } };
+    check("agy quiet #" + std::to_string(i++), got == c["out"], got.dump() + " want " + c["out"].dump());
+  }
+  i = 0;
+  for (const json& c : f["busyVisible"]) check("agy busyVisible #" + std::to_string(i++), agy::busyVisible(s(c["recent"])) == c["out"].get<bool>(), cut(c["recent"]));
+  i = 0;
   for (const json& c : f["turnOf"]) {
     agy::Status st; if (c["live"].is_object() && c["live"]["state"].is_string()) st.state = c["live"]["state"].get<std::string>();
     const std::string got = agy::turnOf(c["running"].get<bool>(), c["waiting"].get<bool>(), c["live"].is_object() ? &st : nullptr);
@@ -205,8 +256,21 @@ void testAgy(const std::string& fixtures) {
     check("agy accountsView #" + std::to_string(i), agy::accountsView(st) == c["view"], agy::accountsView(st).dump());
     for (const json& o : c["of"]) { const std::string id = o["id"].is_string() ? o["id"].get<std::string>() : std::string(); const json a = agy::accountOf(st, id);
       check("agy accountOf #" + std::to_string(i) + " " + o["id"].dump(), a == o["out"], a.dump()); }
+    check("agy standardOf #" + std::to_string(i), agy::standardOf(st) == c["standard"], agy::standardOf(st).dump());
+    check("agy onlyAccount #" + std::to_string(i), agy::onlyAccount(st) == c["only"], agy::onlyAccount(st).dump());
     i++;
   }
+  for (const json& c : f["idFrom"]) { const std::string in = c["in"].is_string() ? c["in"].get<std::string>() : c["in"].is_null() ? std::string() : c["in"].dump();
+    check("agy idFrom " + c["in"].dump(), agy::idFrom(in) == s(c["out"]), agy::idFrom(in)); }
+  i = 0;
+  for (const json& c : f["listAll"]) {
+    const json got = agy::listAll(c["in"]);
+    check("agy listAll #" + std::to_string(i), got == c["out"], got.dump());
+    const json again = agy::listAll(got["agy"]);
+    check("agy listAll #" + std::to_string(i++) + " again: nothing added", again == c["again"] && again["added"].is_null(), again.dump());
+  }
+  i = 0;
+  for (const json& c : f["mergeSaved"]) { const json got = agy::mergeSaved(c["cur"], c["inc"]); check("agy mergeSaved #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
   for (const json& c : f["accountDirs"]) {
     fake::Env e; e.env.clear(); for (auto it = c["env"].begin(); it != c["env"].end(); ++it) e.env.emplace_back(it.key(), it.value().get<std::string>());

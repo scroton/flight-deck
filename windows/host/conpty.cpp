@@ -241,22 +241,40 @@ std::unique_ptr<ConPty> ConPty::spawn(const PtySpec& spec, DataFn onData, ExitFn
   STARTUPINFOEXW si; ZeroMemory(&si, sizeof(si));
   si.StartupInfo.cb = sizeof(STARTUPINFOEXW);
   si.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;            // three null handles: nothing of ours is inherited
+  // ...but for spec.stderrFile: that file, inheritable, is the child's standard error, and the ONE handle it inherits
+  // (the handle list; bInheritHandles is TRUE only then). stdin and stdout stay null = the pseudoconsole's own.
+  HANDLE hErr = INVALID_HANDLE_VALUE;
+  if (!spec.stderrFile.empty()) {
+    SECURITY_ATTRIBUTES sa; sa.nLength = sizeof(sa); sa.lpSecurityDescriptor = nullptr; sa.bInheritHandle = TRUE;
+    hErr = CreateFileW(spec.stderrFile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  }
+  const bool errToFile = hErr != INVALID_HANDLE_VALUE;
+  auto closeErr = [&] { if (errToFile) CloseHandle(hErr); };
+  HANDLE inheritList[1] = { hErr };
+  const DWORD attrCount = errToFile ? 2 : 1;
   SIZE_T attrSize = 0;
-  InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+  InitializeProcThreadAttributeList(nullptr, attrCount, 0, &attrSize);
   std::vector<BYTE> attrs(attrSize);
   si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)attrs.data();
-  if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &attrSize)) { auto r = failCode("InitializeProcThreadAttributeList failed"); closeAll(); return r; }
+  if (!InitializeProcThreadAttributeList(si.lpAttributeList, attrCount, 0, &attrSize)) { auto r = failCode("InitializeProcThreadAttributeList failed"); closeErr(); closeAll(); return r; }
   if (!UpdateProcThreadAttribute(si.lpAttributeList, 0, kAttrPseudoConsole, hpc, sizeof(HPCON_), nullptr, nullptr)) {
-    auto r = failCode("UpdateProcThreadAttribute failed"); DeleteProcThreadAttributeList(si.lpAttributeList); closeAll(); return r;
+    auto r = failCode("UpdateProcThreadAttribute failed"); DeleteProcThreadAttributeList(si.lpAttributeList); closeErr(); closeAll(); return r;
+  }
+  if (errToFile) {
+    if (!UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritList, sizeof(inheritList), nullptr, nullptr)) {
+      auto r = failCode("UpdateProcThreadAttribute (handle list) failed"); DeleteProcThreadAttributeList(si.lpAttributeList); closeErr(); closeAll(); return r;
+    }
+    si.StartupInfo.hStdError = hErr;
   }
 
   PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof(pi));
-  BOOL ok = CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE,
+  BOOL ok = CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, errToFile ? TRUE : FALSE,
     EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
     envBlock.empty() ? nullptr : (LPVOID)envBlock.data(),
     spec.cwd.empty() ? nullptr : spec.cwd.c_str(), &si.StartupInfo, &pi);
   DWORD createErr = GetLastError();
   DeleteProcThreadAttributeList(si.lpAttributeList);
+  closeErr();                                                 // the child has its own copy
   if (!ok) { SetLastError(createErr); auto r = failCode("Cannot create process"); closeAll(); return r; }
   CloseHandle(pi.hThread);
   // the pseudoconsole holds its own copies of these two ends now

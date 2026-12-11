@@ -367,13 +367,13 @@ std::string composeDone(const json& pages) {
 }
 
 // composePointer: the ONE line Done sends into a session, naming the answers file(s)
-std::string composePointer(const json& pages) {
+std::string composePointer(const json& pages, const std::string& reader) {
   std::vector<const json*> withFile;
   if (pages.is_array()) for (const json& p : pages) if (truthy(&p) && truthy(prop(&p, "id")) && truthy(prop(&p, "file"))) withFile.push_back(&p);
   if (withFile.empty()) return "";
   const size_t n = withFile.size();
   std::string out = "My answers are saved in " + (n == 1 ? std::string("a file") : std::to_string(n) + " files") + " - read " + (n == 1 ? "it" : "them")
-    + " with ask_page.py read <page id>. ";
+    + " with " + reader + ". ";
   for (size_t i = 0; i < n; i++) {
     const json* p = withFile[i];
     if (i) out += "; ";
@@ -514,6 +514,30 @@ json sessionIdOf(const RX& x) { const OJ* v = prop(x.state, "session_id"); retur
 json sessionNameOf(const RX& x) { const OJ* v = prop(x.state, "session_name"); return truthy(v) ? json(*v) : json("session"); }
 }  // namespace
 
+// The file half of a scan. It reads `plan` and `files` and nothing else, so it may run on any thread.
+// A session file that exists is in the answer (so it stays in the feed); `fresh` = it changed AND read whole with a
+// `rounds` array. One that changed but is mid-write, a folder, or not such a document keeps what the feed has of it.
+AskLook askLookAt(Files& files, const AskLookPlan& plan) {
+  AskLook look; look.seq = plan.seq;
+  for (const std::string& n : files.list(plan.dir)) {
+    if (!endsWith(n, ".json") || n == "deck.json" || n[0] == '.') continue;
+    const std::string f = joinP(plan.dir, n, plan.win);
+    const FileStat st = files.stat(f);
+    if (!st.exists) continue;
+    AskLook::File lf; lf.sid = n.substr(0, n.size() - 5); lf.mtimeMs = st.mtimeMs; lf.size = st.size;
+    const auto had = plan.known.find(lf.sid);
+    if (!(had != plan.known.end() && had->second.first == st.mtimeMs && had->second.second == st.size)) {
+      std::string text; OJ j;
+      if (!st.isDir && files.read(f, text) && parseJs(text, j)) {   // mid-write: the next scan reads it
+        const OJ* rs = prop(&j, "rounds");
+        if (rs && rs->is_array()) { lf.fresh = true; lf.data = std::move(j); }
+      }
+    }
+    look.files.push_back(std::move(lf));
+  }
+  return look;
+}
+
 struct AskFeed::Impl {
   AskDeps deps;
   std::vector<Sess> sessions;                  // this.sessions: in the order each session was first seen
@@ -608,27 +632,36 @@ struct AskFeed::Impl {
     return liveKnown ? &live : nullptr;
   }
 
-  void scan() {
-    Call call(this);
+  // The scan in two halves (2026-12-08): the look at the folder (a list, a stat of every session file, a read of each
+  // that changed: about 130 file calls with 126 files, every 4 s) touches nothing of the feed's, so the deck can run
+  // it beside its main thread; what it found is then applied here. scan() does both in place.
+  uint64_t scanSeq = 0;                        // every apply: a look taken before another apply is dropped (it is older)
+  std::shared_ptr<AskLookPlan> lookPlan() const {
+    std::shared_ptr<AskLookPlan> p = std::make_shared<AskLookPlan>();
+    p->dir = deps.stateDir; p->win = deps.win; p->seq = scanSeq;
+    for (const Sess& s : sessions) p->known[s.sid] = { s.mtimeMs, s.size };
+    return p;
+  }
+  bool applyLook(AskLook& look) {
+    if (look.seq != scanSeq) return false;
+    scanSeq++;
     std::set<std::string> seen;
-    for (const std::string& n : files().list(deps.stateDir)) {
-      if (!endsWith(n, ".json") || n == "deck.json" || n[0] == '.') continue;
-      const std::string f = joinP(deps.stateDir, n, deps.win);
-      const FileStat st = files().stat(f);
-      if (!st.exists) continue;
-      const std::string sid = n.substr(0, n.size() - 5);
-      seen.insert(sid);
+    for (AskLook::File& lf : look.files) {
+      seen.insert(lf.sid);
+      if (!lf.fresh) continue;
       Sess* had = nullptr;
-      for (Sess& s : sessions) if (s.sid == sid) had = &s;
-      if (had && had->mtimeMs == st.mtimeMs && had->size == st.size) continue;
-      std::string text; OJ j;
-      if (st.isDir || !files().read(f, text) || !parseJs(text, j)) continue;   // mid-write: the next scan reads it
-      const OJ* rs = prop(&j, "rounds");
-      if (!rs || !rs->is_array()) continue;
-      if (had) { had->mtimeMs = st.mtimeMs; had->size = st.size; had->data = std::move(j); }
-      else { Sess s; s.sid = sid; s.mtimeMs = st.mtimeMs; s.size = st.size; s.data = std::move(j); sessions.push_back(std::move(s)); }
+      for (Sess& s : sessions) if (s.sid == lf.sid) had = &s;
+      if (had) { had->mtimeMs = lf.mtimeMs; had->size = lf.size; had->data = std::move(lf.data); }
+      else { Sess s; s.sid = lf.sid; s.mtimeMs = lf.mtimeMs; s.size = lf.size; s.data = std::move(lf.data); sessions.push_back(std::move(s)); }
     }
     sessions.erase(std::remove_if(sessions.begin(), sessions.end(), [&](const Sess& s) { return !seen.count(s.sid); }), sessions.end());
+    return true;
+  }
+
+  void scan() { AskLook look = askLookAt(files(), *lookPlan()); scanWith(look); }
+  bool scanWith(AskLook& look) {
+    Call call(this);
+    if (!applyLook(look)) return false;
     if (!guest) prune();                       // a guest reads; the deck that serves the pages prunes, migrates and saves DRAFT copies
     // the signature: what a view shows of the asks (any text that changes when the JS's does)
     json parts = json::array();
@@ -645,6 +678,7 @@ struct AskFeed::Impl {
     for (const json& e : log) logSig.push_back(tpl(prop(&e, "id")) + tpl(prop(&e, "at")));
     const std::string next = dumpCompact(json::array({ parts, logSig }));
     if (next != sig) { sig = next; if (deps.onChange) deps.onChange(); }
+    return true;
   }
 
   // prune: drafts and sent marks of pages that no longer wait (answered, carried, gone) are dropped — a REPLACED
@@ -940,7 +974,8 @@ struct AskFeed::Impl {
         const json sessionId = sessionIdOf(x);
         const OJ* account = prop(x.state, "account");
         // ended: nobody left to read their answers (until it is resumed)
-        const bool ended = liveNow ? !(sessionId.is_string() && liveNow->count(sessionId.get_ref<const std::string&>())) : false;
+        // (a Gemini page's id may be typed in capitals; the live set holds a conversation id in lower case)
+        const bool ended = liveNow ? !(sessionId.is_string() && (liveNow->count(sessionId.get_ref<const std::string&>()) || liveNow->count(lowerAscii(sessionId.get<std::string>())))) : false;
         list.push_back({ x.sid, json{ { "sessionId", sessionId }, { "name", sessionNameOf(x) }, { "account", truthy(account) ? json(*account) : json("") },
           { "rounds", json::array() }, { "ended", ended } } });
         s = &list.back().second;
@@ -1052,6 +1087,8 @@ AskFeed::AskFeed(AskDeps deps) : d_(new Impl()) { d_->deps = std::move(deps); d_
 AskFeed::~AskFeed() { *d_->alive = false; }
 
 void AskFeed::scan() { d_->scan(); }
+std::shared_ptr<AskLookPlan> AskFeed::lookPlan() const { return d_->lookPlan(); }
+bool AskFeed::scanWith(AskLook& look) { return d_->scanWith(look); }
 json AskFeed::view() { return d_->view(); }
 json AskFeed::logView() { return d_->logView(); }
 const std::vector<std::string>& AskFeed::downloads() const { return d_->deps.downloads; }
@@ -1189,10 +1226,23 @@ void AskFeed::logDone(const std::string& pageId, const json& answers, const std:
 
 // writeDeckFile: deck.json, the deck's side of the skill's settings, plus a heartbeat
 bool AskFeed::guest() const { return d_->guest; }
+std::string AskFeed::deckFile() const { return joinP(d_->deps.stateDir, "deck.json", d_->deps.win); }
 json AskFeed::writeDeckFile() {
+  std::string text, out;
+  const bool have = d_->files().read(deckFile(), text);
+  json body = deckBeat(have, text, out);
+  if (out.empty()) return json();
+  d_->files().makeDirs(d_->deps.stateDir);
+  d_->files().writeAtomic(deckFile(), out);
+  return body;
+}
+// writeDeckFile without its file calls: `have` / `text` = deck.json as it was just read; `out` = what to write
+// ("" = this deck is a guest: nothing). The deck reads and writes beside its main thread and decides here.
+json AskFeed::deckBeat(bool have, const std::string& text, std::string& out) {
+  out.clear();
   { // the guard: a fresh heartbeat that is not ours
-    std::string text; json j; bool foreign = false;
-    if (d_->files().read(joinP(d_->deps.stateDir, "deck.json", d_->deps.win), text) && parseJs(text, j)) {
+    json j; bool foreign = false;
+    if (have && parseJs(text, j)) {
       const json* pid = prop(&j, "pid"); const json* at = prop(&j, "at");
       const bool mine = pid && pid->is_number() && pid->get<double>() == (double)d_->deps.pid;
       const double when = at && at->is_string() ? deck::session::js::dateParse(at->get<std::string>()) : std::nan("");
@@ -1219,8 +1269,7 @@ json AskFeed::writeDeckFile() {
   body["shows_pages"] = true;
   // a page pushed out by a newer one hands its drafts over (migrate): the skill's build need not refuse (exit 6)
   body["migrates_drafts"] = true;
-  d_->files().makeDirs(d_->deps.stateDir);
-  d_->files().writeAtomic(joinP(d_->deps.stateDir, "deck.json", d_->deps.win), dumpOne(body));
+  out = dumpOne(body);
   return json(body);
 }
 

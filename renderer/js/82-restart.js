@@ -102,6 +102,7 @@ function renderRestartStrip() {
   rsBtn('arm').hidden = armed || !restartWanted(r);
   rsBtn('later').hidden = armed;
   rsBtn('cancel').hidden = !armed;
+  rsBtn('pause').hidden = !(armed && rows.length);
   const now = rsBtn('now');
   now.hidden = !armed;
   const confirming = Date.now() < nowConfirmUntil && rows.length;
@@ -116,6 +117,8 @@ restartStrip.querySelector('.rs-actions').addEventListener('click', ev => {
   else if (act === 'arm') restartArm(restartWanted(restartInfo) ? 'update' : 'manual');
   else if (act === 'later') deck.updateLater();
   else if (act === 'cancel') restartCancel();
+  // "Pause these…" (2026-12-08): the send-many panel on Pause until restart with the listed sessions ticked; Send is his
+  else if (act === 'pause') { ev.stopPropagation(); if (typeof openSendMenu === 'function') openSendMenu({ action: 'pauseRestart', ids: ((restartInfo && restartInfo.blockers) || []).map(b => b.id) }); }
   else if (act === 'now') {
     const n = restartInfo && restartInfo.armed ? (restartInfo.blockers || []).length : 0;
     if (n && Date.now() >= nowConfirmUntil) { nowConfirmUntil = Date.now() + 4000; renderRestartStrip(); setTimeout(renderRestartStrip, 4100); return; }

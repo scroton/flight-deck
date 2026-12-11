@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace deck { namespace mac {
@@ -94,6 +95,29 @@ class MacPtyHost : public core::PtyHost {
   std::shared_ptr<db::Inbox> inbox_;
 };
 
+// ---- MacRunLog.cpp
+// core::Runner: one hidden program run to its end, its stdout captured (the Gemini quota poll's `agy usage --json`).
+// One worker thread per run; `done` goes to the inbox and so runs on the deck's thread. Destroying it kills what runs.
+class MacRunner : public core::Runner {
+ public:
+  explicit MacRunner(std::shared_ptr<db::Inbox> inbox);
+  ~MacRunner() override;
+  void run(const core::RunSpec& spec, std::function<void(const core::RunResult&)> done) override;
+  struct Impl;                                       // defined in MacRunLog.cpp only (its worker function takes it)
+ private:
+  std::unique_ptr<Impl> d;
+};
+// core::Log: each line appended to `path` (UTF-8, LF); past `cap` bytes the file becomes <path>.1 and a new one starts.
+class MacFileLog : public core::Log {
+ public:
+  explicit MacFileLog(std::string path, uint64_t cap = 1024 * 1024) : path_(std::move(path)), cap_(cap) {}
+  void line(const std::string& text) override;
+  const std::string& path() const { return path_; }
+ private:
+  std::string path_;
+  uint64_t cap_;
+};
+
 // ---- MacListener.cpp
 // One thread (started by listen, joined by stop) owns every socket: accepts, reads, flushes what send() queued.
 class MacListener : public core::Listener {
@@ -119,3 +143,7 @@ std::unique_ptr<core::Http> makeUrlSessionHttp(std::shared_ptr<db::Inbox> inbox)
 std::unique_ptr<core::Credentials> makeKeychainCredentials(core::Clock& clock);
 
 }}  // namespace deck::mac
+
+// the two newest classes are checked here too (Tests/build.ps1's probe compiles this header)
+static_assert(!std::is_abstract<deck::mac::MacRunner>::value && std::is_base_of<deck::core::Runner, deck::mac::MacRunner>::value, "Runner");
+static_assert(!std::is_abstract<deck::mac::MacFileLog>::value && std::is_base_of<deck::core::Log, deck::mac::MacFileLog>::value, "Log");

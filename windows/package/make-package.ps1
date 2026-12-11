@@ -1,11 +1,18 @@
 # windows/package/make-package.ps1 - assemble the native deck as a folder that runs without a checkout, and zip it.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/package/make-package.ps1 [-Exe <ClaudeDeckNative.exe>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/package/make-package.ps1 [-Exe <FlightDeck.exe>]
 #       [-Version 0.1.0] [-OutDir <folder>] [-IncludeUserswitch] [-NoZip]
-# Output: <OutDir>\ClaudeDeckNative-<version>\  and  <OutDir>\ClaudeDeckNative-<version>-win-x64.zip
+# Output: <OutDir>\FlightDeck-<version>\  and  <OutDir>\FlightDeck-<version>-win-x64.zip
+# and, with the zip, the RELEASE FOLDER <OutDir>\release-<version>\ holding exactly the files a release publishes and
+# sign-release.ps1 signs: FlightDeck.exe, ClaudeDeckNative.exe (the same bytes: THE BRIDGE, see below) and the zip.
 # (OutDir defaults to windows/package/out, which is git-ignored). Prints the size and the sha256 of the zip.
 #
+# THE BRIDGE (2026-12-09, the rename to Flight Deck): a deck on release 32 or older is installed as ClaudeDeckNative.exe and its
+# updater asks the release for an asset of that name and a zip whose root holds a file of that name, with the signed hash
+# (RENAME-MAP.md section 3). So the exe goes into the package, the zip's root and the release folder under BOTH names, one hash,
+# until the owner says no deck on release 32 or older is left (the edition's DECK_EDITION_LEGACY_EXE; the public edition has none).
+#
 # What goes in is EXACTLY what the exe reads beside itself (PACKAGING.md has the why of every line):
-#   ClaudeDeckNative.exe
+#   FlightDeck.exe, ClaudeDeckNative.exe   the same bytes twice (the bridge)
 #   assets\fonts\**                      the bundled console fonts (app.cpp loadBundledFonts: `assets\fonts` beside the
 #                                        exe) - also served to a browser desk (/desk/assets/fonts/...)
 #   renderer\phone\*                     the phone page, its icons, manifest and service worker (core/deck/server.cpp)
@@ -37,6 +44,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 . (Join-Path $Root 'windows\edition.ps1')   # the edition's names (core/deck/edition.hpp): the exe, the package's name, ...
 $exeName = $DeckEdition.Exe
+$legacyExeName = [string]$DeckEdition.LegacyExe       # '' = none (the public edition)
 
 if (-not $Exe) {
   Write-Host "building $exeName (windows/build.ps1)"
@@ -79,6 +87,7 @@ function Add-Tree([string]$fromDir, [string]$relDir, [string]$skip = '') {
 
 # ---- the exe
 Add-File $Exe $exeName
+if ($legacyExeName -and $legacyExeName -ne $exeName) { Add-File $Exe $legacyExeName }   # the bridge: the same file under the older name
 
 # ---- the fonts (files, licences, fonts.css and families.json: the desk page and the exe both read this folder)
 Add-Tree (Join-Path $Root 'assets\fonts') 'assets\fonts'
@@ -177,6 +186,8 @@ $($DeckEdition.Shortcut) $Version
 
 All Claude Code sessions in one window: the native (C++) $($DeckEdition.Product) for Windows 10 / 11, x64.
 One program, $exeName, and the files it reads beside itself. No runtime to install, no admin.
+$(if ($legacyExeName -and $legacyExeName -ne $exeName) { "$legacyExeName is the same program under the name it had until 2026-12-09: decks on release 32 or older update
+  themselves by that name. You can ignore it (install.ps1 does not install it)." })
 
 START IT
   As the deck of this PC (sessions run here):
@@ -236,7 +247,7 @@ LICENCES
 Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Value $readme -Encoding UTF8
 
 # ---- what must be there, and what must not
-$must = $exeName, 'edition.ps1', 'edition.json', 'renderer\phone\index.html', 'renderer\phone\app.js', 'renderer\phone\style.css', 'renderer\phone\sw.js',
+$must = $exeName, $(if ($legacyExeName) { $legacyExeName }), 'edition.ps1', 'edition.json', 'renderer\phone\index.html', 'renderer\phone\app.js', 'renderer\phone\style.css', 'renderer\phone\sw.js',
   'renderer\phone\manifest.webmanifest', 'renderer\phone\icon-192.png', 'renderer\phone\icon-512.png', 'renderer\index.html', 'renderer\style.css',
   'renderer\desk\bridge.js', 'renderer\js\90-boot.js', 'lib\layout.js', 'lib\trustprompt.js', 'assets\fonts\fonts.css', 'assets\fonts\families.json',
   'node_modules\@xterm\xterm\lib\xterm.js', 'node_modules\@xterm\xterm\css\xterm.css', 'node_modules\@xterm\addon-fit\lib\addon-fit.js'
@@ -273,4 +284,14 @@ if (-not $NoZip) {
   Write-Host ("zip      {0}" -f $z.FullName)
   Write-Host ("  {0:N0} bytes ({1:N1} MB), {2} files" -f $z.Length, ($z.Length / 1MB), $files.Count)
   Write-Host ("  sha256 {0}" -f (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower())
+  # the release folder: what is published and signed (sign-release.ps1 -Files ...): the exe under both names, and the zip
+  $rel = Join-Path $OutDir "release-$Version"
+  if (Test-Path -LiteralPath $rel) { Remove-Item -LiteralPath $rel -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $rel | Out-Null
+  $relFiles = @()
+  foreach ($n in @($exeName, $legacyExeName) | Where-Object { $_ }) { [IO.File]::Copy($Exe, (Join-Path $rel $n), $true); $relFiles += (Join-Path $rel $n) }
+  [IO.File]::Copy($zip, (Join-Path $rel (Split-Path -Leaf $zip)), $true); $relFiles += (Join-Path $rel (Split-Path -Leaf $zip))
+  Write-Host "release  $rel"
+  foreach ($f in $relFiles) { Write-Host ("  {0}  {1:N0} bytes" -f (Split-Path -Leaf $f), (Get-Item -LiteralPath $f).Length) }
+  Write-Host ("  sign:  sign-release.ps1 -Files " + (($relFiles | ForEach-Object { "'$_'" }) -join ','))
 }

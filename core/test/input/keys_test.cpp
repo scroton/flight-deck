@@ -158,6 +158,14 @@ int main() {
     pass += rows - bad; fail += bad;
     check("[js] every key x modifiers x platform was compared (2 x 37 x 16)", rows == 2 * (int)Key::Count_ * 16 && rows == 1184); }
 
+  // characters outside ASCII as win32-input-mode key events (for a console program that reads key-downs only: agy)
+  { const std::string k = "\x1b[0;0;10214;1;0;1_\x1b[0;0;10214;0;0;1_";   // U+27E6, down then up
+    check("unicode keys: ASCII goes through as it is, escapes and line ends included", unicodeAsKeyEvents("ab \x1b[200~x\r\n\x1b[201~") == "ab \x1b[200~x\r\n\x1b[201~" && unicodeAsKeyEvents("").empty());
+    check("unicode keys: a BMP character becomes its key-down and key-up (Vk 0, the character, repeat 1)", unicodeAsKeyEvents("\xE2\x9F\xA6") == k);
+    check("unicode keys: the link tag: each mark its own events, the id between them untouched", unicodeAsKeyEvents("\xE2\x9F\xA6\xE2\x87\x84 ab12cd\xE2\x9F\xA7") == k + "\x1b[0;0;8644;1;0;1_\x1b[0;0;8644;0;0;1_ ab12cd\x1b[0;0;10215;1;0;1_\x1b[0;0;10215;0;0;1_");
+    check("unicode keys: a two-byte character too (U+00E9)", unicodeAsKeyEvents("caf\xC3\xA9") == "caf\x1b[0;0;233;1;0;1_\x1b[0;0;233;0;0;1_");
+    check("unicode keys: a character outside the BMP is left as it is", unicodeAsKeyEvents("\xF0\x9F\xA4\x96") == "\xF0\x9F\xA4\x96");
+    check("unicode keys: bytes that are not whole UTF-8 are left as they are", unicodeAsKeyEvents("\xE2\x9F") == "\xE2\x9F" && unicodeAsKeyEvents("a\xA6" "b") == "a\xA6" "b" && unicodeAsKeyEvents("\xC3(") == "\xC3("); }
   printf("keys: %d passed, %d failed\n", pass, fail);
   return fail ? 1 : 0;
 }

@@ -79,6 +79,7 @@ void D::initParity() {
     // anywhere (its <config>/sessions/<pid>.json); any other session's page is marked "session ended"
     ad.liveSessions = [this](std::set<std::string>& out) {
       for (const auto& t : tiles) if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && !t->s.exited) out.insert(*t->s.sessionId);
+      for (const auto& t : tiles) if (t->s.kind == "agy" && !t->agyConversation.empty() && !t->s.exited) out.insert(lowerAscii(t->agyConversation));   // a Gemini tile's pages: its conversation id
       const session::LiveMap live = readLive();
       for (const auto& kv : live.entries()) if (kv.second.alive) out.insert(kv.first);
       return true;
@@ -89,8 +90,9 @@ void D::initParity() {
     asks->scan();
     if (!asks->guest()) sm.files->makeDirs(opt.askStateDir);
     // main.js also watches the folder (fs.watch, 150 ms); here the poll alone carries it: a new page shows up to 4 s later
-    setTimer(kAskScanMs, [this] { if (asks) asks->scan(); }, kAskScanMs);
-    setTimer(kAskBeatSeconds * 1000.0, [this] { if (!asks) return; const bool was = asks->guest(); asks->writeDeckFile(); if (asks->guest() != was) { asks->scan(); pushMeta(); } }, kAskBeatSeconds * 1000.0);
+    // (2026-12-08: both looks go beside the main thread when the shell has a quick worker, deck.cpp askScanTick / askBeatTick)
+    setTimer(kAskScanMs, [this] { askScanTick(); }, kAskScanMs);
+    setTimer(kAskBeatSeconds * 1000.0, [this] { askBeatTick(); }, kAskBeatSeconds * 1000.0);
   }
 
   // Cloud sessions' status (lib/cloud.js): each cloud tile's own session every 15 s, each account's live list every minute
@@ -129,8 +131,7 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
   json forText = json::array();
   for (const json& p : ours) { const json& lines = js::get(js::get(p, "answers"), "lines"); forText.push_back({ { "id", p["id"] }, { "lines", js::truthy(lines) ? lines : json::array() } }); }
   if (js::trim(composeDone(forText)).empty()) throw std::runtime_error("nothing answered yet");
-  Tile* tile = nullptr;
-  for (auto& t : tiles) if (t->s.kind == "claude" && t->s.sessionId && *t->s.sessionId == sessionId && !t->s.exited) { tile = t.get(); break; }
+  Tile* tile = askTileFor(sessionId); if (tile && tile->s.exited) tile = nullptr;   // a Claude tile, or a Gemini tile by its conversation id
   // Every Done hands over a FILE first: the answers file, exactly as the page's Done saves it in a browser, where
   // the skill's `wait` looks. A session in this deck then gets ONE line naming it; nothing long is typed.
   json files = json::array(); std::vector<std::string> ids;
@@ -155,7 +156,7 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
     if (r.found && js::get(r.round, "source") == "picker" && r.items.is_array())
       for (const json& it : r.items) pickerQs.push_back(js::truthy(js::get(it, "question")) ? js::toString(js::get(it, "question")) : std::string());
   }
-  const bool waiting = tile->s.lastStatus && *tile->s.lastStatus == "waiting";
+  const bool waiting = tile->s.kind == "agy" ? tile->agyWaiting : (tile->s.lastStatus && *tile->s.lastStatus == "waiting");
   const bool esc = !pickerQs.empty() && waiting && tile->pty && pickerOnScreen(tile->replay.all(), pickerQs);
   if (esc) tile->pty->write("\x1b");
   json forLine = json::array();
@@ -165,7 +166,8 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
   }
   const std::string tileId = tile->s.id;
   const json title = tileTitle(*tile).empty() ? json() : json(tileTitle(*tile));
-  const json item = held->add(tileId, { { "kind", "next" }, { "text", composePointer(forLine) } });
+  // (a Gemini session reads a page with its own script, the only one its lane allows: main.js GEMINI_ASK_READER)
+  const json item = held->add(tileId, { { "kind", "next" }, { "text", tile->s.kind == "agy" ? composePointer(forLine, "ask.py --session-id <your conversation id> read <page id>") : composePointer(forLine) } });
   asks->markSent(ids, { { "how", "file" }, { "file", files[0] }, { "tileId", tileId }, { "heldId", js::get(item, "id") } });
   for (const json& p : ours) asks->logDone(p["id"].get<std::string>(), p["answers"],
     esc ? "saved to a file, named in one line after Esc on its picker" : "saved to a file, named in one line", title);
@@ -188,8 +190,7 @@ void D::notifyNewAsks() {
   for (size_t k = 0; k < fresh.size() && k < 3; k++) {
     const json& s = js::get(fresh[k], "session"); const json& rounds = js::get(fresh[k], "rounds");
     const std::string sid = js::str(js::get(s, "sessionId"));
-    Tile* t = nullptr;
-    for (auto& x : tiles) if (x->s.kind == "claude" && x->s.sessionId && !x->s.sessionId->empty() && *x->s.sessionId == sid) { t = x.get(); break; }
+    Tile* t = askTileFor(sid);
     const std::string sAccount = js::truthy(js::get(s, "account")) ? js::toString(js::get(s, "account")) : std::string();
     const Account* acct = (t && t->s.account && !t->s.account->empty()) ? acctById(t->s.account) : accountById(accounts, sAccount);
     std::string who = t ? tileTitle(*t) : std::string();

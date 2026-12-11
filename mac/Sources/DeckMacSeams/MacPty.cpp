@@ -207,6 +207,13 @@ std::unique_ptr<core::Pty> MacPtyHost::spawn(const core::PtySpawn& spec, uint64_
     sigset_t none; sigemptyset(&none); sigprocmask(SIG_SETMASK, &none, nullptr);
     for (long fd = 3; fd < maxFd && fd < 4096; fd++) if (fd != errPipe[1]) ::close((int)fd);   // nothing of the deck's leaks in
     if (!spec.cwd.empty() && chdir(spec.cwd.c_str()) != 0) { const int e = errno; const ssize_t w = ::write(errPipe[1], &e, sizeof e); (void)w; _exit(127); }
+    // its standard error to a FILE, stdin and stdout stay the pty (core/deck/seams.hpp PtySpawn::stderrFile, 2026-12-11: agy's
+    // libraries log to stderr under its full-screen UI). open and dup2 are async-signal-safe; a file that cannot be opened:
+    // started with stderr on the pty, as before.
+    if (!spec.stderrFile.empty()) {
+      const int efd = ::open(spec.stderrFile.c_str(), O_WRONLY | O_APPEND | O_CREAT, 0600);
+      if (efd >= 0) { dup2(efd, 2); if (efd > 2) ::close(efd); }
+    }
     execve(file.c_str(), argv.data(), envp.data());
     const int e = errno; const ssize_t w = ::write(errPipe[1], &e, sizeof e); (void)w;
     _exit(127);

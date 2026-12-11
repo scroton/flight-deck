@@ -10,11 +10,12 @@ function applyUiSettings(s) {
   // Settings -> Tiles -> Tile buttons (30-tiles.js renderActions). Both callers hand the whole settings (the meta's, a
   // save's answer): none = a deck that predates the setting, and the strip as it was then
   state.settings.tileButtons = s.tileButtons || null;
-  const sig = JSON.stringify([s.effortStyle, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape]);
+  const sig = JSON.stringify([s.effortStyle, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape, s.shiftTapZoom]);
   if (sig === uiSig) return;
   uiSig = sig;
   state.settings.oneWindow = s.oneWindow !== false;
   state.settings.stepEscape = s.stepEscape !== false;
+  state.settings.shiftTapZoom = s.shiftTapZoom === true;   // 85-focus.js: a tap of Shift alone zooms
   document.body.classList.toggle('anim-on', s.animations !== false);   // gates the rainbow drift and the ultracode pulse
   state.settings.effortStyle = s.effortStyle || 'tag';
   state.settings.bars = s.bars || DEFAULT_BARS;
@@ -123,6 +124,7 @@ function applyMeta(meta) {
   // Gemini (agy) tiles (main.js, lib/agy.js): only when agy is installed here; absent keys = no button, nothing else
   state.agyOption = !!meta.agyOption;
   state.agyLabel = meta.agyLabel || 'gm';
+  state.agyRemoteControl = meta.agyRemoteControl === true;   // 2026-12-11 (the user, ask r34): what Settings gives; the tile menu's "As in Settings (on|off)"
   state.agyUsage = meta.agyUsage || null;
   // Gemini accounts (other agy installs; lib/agy.js): [{ id, label }], the default install first; one entry = no moves
   state.agyAccounts = Array.isArray(meta.agyAccounts) ? meta.agyAccounts : [];

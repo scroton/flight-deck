@@ -152,7 +152,14 @@ final class DeckConnection: NSObject, URLSessionWebSocketDelegate {
   /// The window closed (local: its tiles drop out of that layout and keep running) / leave the remote deck.
   func close() {
     closed = true
-    task?.cancel(with: .goingAway, reason: nil); task = nil
+    // REMOTE: the close handshake of windows/src/ws.hpp - close frame 1000, the deck's own close awaited (1.5 s at most)
+    // VERIFY: URLSessionWebSocketTask.cancel(with:) sends the close frame and `state` becomes .completed when the deck's close arrives
+    if let t = task {
+      t.cancel(with: .normalClosure, reason: nil)
+      let until = Date().addingTimeInterval(1.5)
+      while t.state != .completed && Date() < until { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+    }
+    task = nil
     session?.invalidateAndCancel(); session = nil
     if let c = conn { db_conn_close(c); conn = nil }
     failPending("closed")
@@ -187,6 +194,7 @@ final class DeckConnection: NSObject, URLSessionWebSocketDelegate {
   /// preload.js's invoke: answered once with the result or the deck's error message.
   func call(_ fn: String, _ args: [Any] = [], done: ((Result<Any?, DeckError>) -> Void)? = nil) {
     guard let c = conn else { done?(.failure(DeckError(message: "not connected"))); return }
+    if TestHooks.active { TestHooks.note("call \(fn) \(JSON.text(args))") }
     var rid: Int32 = 0
     if let done = done { rid = nextRid; nextRid = nextRid == Int32.max ? 1 : nextRid + 1; pending[rid] = done }
     db_conn_call(c, rid, fn, JSON.text(args))
@@ -194,11 +202,12 @@ final class DeckConnection: NSObject, URLSessionWebSocketDelegate {
   /// fire and forget (`rid` 0): userInput, nudge, screenProbeReply
   func fire(_ fn: String, _ args: [Any] = []) { call(fn, args, done: nil) }
 
-  func attach(_ id: String, sinceResize: Bool = false) { if let c = conn { db_conn_attach(c, id, sinceResize ? 1 : 0) } }
+  func attach(_ id: String, sinceResize: Bool = false) { if TestHooks.active { TestHooks.note("attach \(id)") }; if let c = conn { db_conn_attach(c, id, sinceResize ? 1 : 0) } }
   func detach(_ id: String) { if let c = conn { db_conn_detach(c, id) } }
   /// A REAL keystroke (or, in local mode, anything the terminal sends). R8 is the caller's: see TerminalPane.send.
   func input(_ id: String, _ bytes: [UInt8]) {
     guard let c = conn, !bytes.isEmpty else { return }
+    if TestHooks.active { TestHooks.noteInput(id, bytes) }
     bytes.withUnsafeBufferPointer { b in b.withMemoryRebound(to: CChar.self) { db_conn_input(c, id, $0.baseAddress, $0.count) } }
   }
   /// The one synthesised thing a remote may send (exactly one SGR wheel report); false = the codec refused it.
@@ -206,7 +215,7 @@ final class DeckConnection: NSObject, URLSessionWebSocketDelegate {
     guard let c = conn else { return false }
     return report.withUnsafeBufferPointer { b in b.withMemoryRebound(to: CChar.self) { db_conn_wheel(c, id, $0.baseAddress, $0.count) != 0 } }
   }
-  func resize(_ id: String, cols: Int, rows: Int) { if let c = conn { db_conn_resize(c, id, Int32(cols), Int32(rows)) } }
+  func resize(_ id: String, cols: Int, rows: Int) { if TestHooks.active { TestHooks.note("resize \(id) \(cols)x\(rows)") }; if let c = conn { db_conn_resize(c, id, Int32(cols), Int32(rows)) } }
   func shown(_ ids: [String], hidden: Bool) {
     guard let c = conn else { return }
     // an array of C strings for the call's duration
@@ -214,7 +223,18 @@ final class DeckConnection: NSObject, URLSessionWebSocketDelegate {
     db_conn_shown(c, &cs, Int32(cs.count), hidden ? 1 : 0)
     for p in cs { free(UnsafeMutablePointer(mutating: p)) }
   }
-  func layout(_ l: GridLayout) { if let c = conn { db_conn_layout(c, l.handle) } }
+  /// LOCAL: sent. REMOTE: the bridge sends nothing (db_conn_layout is 0 on a remote) and the layout is kept on this machine: `layoutKept` (RemoteDesk.persist)
+  func layout(_ l: GridLayout) { if let c = conn { db_conn_layout(c, l.handle) }; if !isLocal { layoutKept?(l) } }
+  var layoutKept: ((GridLayout) -> Void)?
+  /// REMOTE only (R8 narrowed for a click; windows app.cpp sendClickReport): one SGR press and its release, as two `click` frames, at the cell
+  /// under (x, y) - device pixels from the grid's top-left - cellW x cellH pixels a cell. true = sent; false = the bridge refused it (not a
+  /// mouse mode that reports a release with SGR, or `deckWants` false).
+  @discardableResult func click(_ id: String, term: OpaquePointer, x: Double, y: Double, cellW: Double, cellH: Double, ctrl: Bool, alt: Bool, deckWants: Bool) -> Bool {
+    guard !isLocal, let c = conn else { return false }
+    let sent = db_conn_click(c, id, term, x, y, cellW, cellH, ctrl ? 1 : 0, alt ? 1 : 0, deckWants ? 1 : 0) != 0
+    if TestHooks.active { TestHooks.note("click report \(id) \(Int(x)),\(Int(y)) ctrl=\(ctrl) alt=\(alt) \(sent ? "sent" : "refused")") }
+    return sent
+  }
   func leaving(_ id: String, on: Bool) { if let c = conn { db_conn_leaving(c, id, on ? 1 : 0) } }
 
   // LOCAL only (no-ops on a remote): the window's own facts, for hibernation's "on screen" and "the user is here"

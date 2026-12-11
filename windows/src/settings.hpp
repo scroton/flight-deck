@@ -36,6 +36,40 @@ std::wstring optLabel(const Settings& m, const std::string& key) {
   return o.empty() ? L"" : o[0].second;
 }
 bool boolOr(const json& o, const char* k, bool d) { const json& v = O(o, k); return v.is_boolean() ? v.get<bool>() : d; }
+// What each account sees (50-settings.js whyBox says the same words): the lines of one account's "why" view, from the
+// deck's accountWhy entry { hidden: [{ kind, name, rule, words, note, matches? }], shared } -> (text, dim)
+std::vector<std::pair<std::wstring, bool>> whyLines(const json& w, const json& own) {
+  std::vector<std::pair<std::wstring, bool>> out;
+  const json& hidden = O(w, "hidden");
+  if (!hidden.is_array() || hidden.empty()) out.push_back({ L"Nothing is hidden from it.", false });
+  else for (const json& h : hidden) {
+    std::string what = S(h, "name");
+    if (S(h, "kind") == "variable" && O(h, "matches").is_array()) {
+      const json& mt = O(h, "matches");
+      if (mt.empty()) what += " (not set on this PC now)";
+      else if (!(mt.size() == 1 && mt[0] == json(S(h, "name")))) { std::string l; for (const json& x : mt) if (x.is_string()) { if (!l.empty()) l += ", "; l += x.get<std::string>(); } what += " (here: " + l + ")"; }
+    }
+    std::string words = S(h, "words"); { const size_t c = words.find(": "); if (c != std::string::npos) words = words.substr(c + 2); }
+    const std::string rule = O(h, "rule").is_number_integer() ? std::to_string(O(h, "rule").get<int>()) : std::string("?");
+    out.push_back({ W("Hidden: " + S(h, "kind") + " " + what + " \xE2\x80\x94 rule " + rule + ", " + words + (S(h, "note").empty() ? std::string() : " \xE2\x80\x94 " + S(h, "note"))), false });
+  }
+  if (own.is_array() && !own.empty()) { std::string l; for (const json& x : own) if (x.is_string()) { if (!l.empty()) l += ", "; l += x.get<std::string>(); } out.push_back({ W("The deck's own (never passed to any session): " + l), true }); }
+  if (O(w, "shared").is_number_integer()) { const int n = O(w, "shared").get<int>(); out.push_back({ W("Everything else is shared: " + std::to_string(n) + (n == 1 ? " variable" : " variables") + " of this deck's environment reach it."), true }); }
+  return out;
+}
+// a selector as the table shows it: "provider:gemini" -> "provider gemini", "account:claude:vv" -> "account claude:vv"
+std::string ruleWhoText(const json& who) {
+  std::string out;
+  if (who.is_array()) for (const json& w : who) if (w.is_string()) {
+    std::string t = w.get<std::string>(); const size_t c = t.find(':'); if (c != std::string::npos) t[c] = ' ';
+    if (!out.empty()) out += ", "; out += t;
+  }
+  return out;
+}
+std::wstring featureName(const Settings& m, const std::string& id) {
+  if (m.ruleFeatures.is_array()) for (const json& f : m.ruleFeatures) if (S(f, "id") == id) return W(S(f, "name"));
+  return W(id);
+}
 // 50-settings.js TILE_BUTTONS: Settings -> Tiles -> Tile buttons, a row per button - the deck's name for it, what it shows
 // (the words, or the icon). Which are on by default and the label's rules are the core's (core/deck/rules.cpp
 // defaultTileButtons / cleanTileButtons, lib/tilebuttons.js); the strip reads the setting in sidebar.cpp actionButtons.
@@ -90,7 +124,7 @@ static void fillPhone(Settings& m, const json& ph) {
 
 // openSettings(): every control takes the deck's value (and its default where the deck has none)
 void settingsFill(Settings& m, const json& s) {
-  m.accts.clear(); m.checks.clear(); m.selects.clear(); m.edits.clear(); m.colors.clear(); m.status.clear(); m.scroll = 0;
+  m.accts.clear(); m.rules.clear(); m.checks.clear(); m.selects.clear(); m.edits.clear(); m.colors.clear(); m.status.clear(); m.scroll = 0;
   const json& aliases = O(s, "aliases");
   // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
   // 2026-12-07). A deck of an earlier build sends only its Claude rows (accountRows, below).
@@ -108,6 +142,28 @@ void settingsFill(Settings& m, const json& s) {
     a->id = S(r, "id"); a->email = S(r, "email"); a->key = a->email.empty() ? a->id : a->email;
     a->kw.set(W(kw)); a->dir.set(W(S(r, "dir"))); a->label.set(W(S(aliases, a->key.c_str())));
     m.accts.push_back(std::move(a));
+  }
+  // What each account sees (50-settings.js paintRules; the deck's accountRules / accountLabels / ruleFeatures /
+  // accountWhy / ruleOwn): the table as saved, each saved account's own labels. A deck of an earlier build sends none.
+  m.rulesSent = O(s, "accountRules").is_array();
+  m.ruleFeatures = O(s, "ruleFeatures"); m.accountWhy = O(s, "accountWhy"); m.ruleOwn = O(s, "ruleOwn");
+  if (m.rulesSent) {
+    for (auto& a : m.accts) {
+      if (a->id.empty()) continue;
+      const json& l = O(O(s, "accountLabels"), (a->provider + ":" + a->id).c_str());
+      std::string t; if (l.is_array()) for (const json& x : l) if (x.is_string()) { if (!t.empty()) t += ", "; t += x.get<std::string>(); }
+      a->labels.set(W(t));
+    }
+    const std::string firstFeature = m.ruleFeatures.is_array() && !m.ruleFeatures.empty() ? S(m.ruleFeatures[0], "id") : std::string("links");
+    for (const json& r : O(s, "accountRules")) {
+      std::unique_ptr<SettingsRule> x(new SettingsRule());
+      x->kind = S(r, "kind") == "folder" ? "folder" : S(r, "kind") == "feature" ? "feature" : "variable";
+      x->way = S(r, "way") == "keep" ? "keep" : "hide";
+      x->feature = x->kind == "feature" ? S(r, "name") : firstFeature;
+      if (x->kind != "feature") x->name.set(W(S(r, "name")));
+      x->who.set(W(ruleWhoText(O(r, "who")))); x->note.set(W(S(r, "note")));
+      m.rules.push_back(std::move(x));
+    }
   }
   auto E = [&](const char* k, const std::wstring& v) { m.edits[k].set(v); };
   E("set-font", numStr(O(s, "fontSize"), L"14")); E("set-zoomfont", numStr(O(s, "zoomFontSize"), L"0"));
@@ -127,7 +183,7 @@ void settingsFill(Settings& m, const json& s) {
   { const json tb = ::deck::core::cleanTileButtons(O(s, "tileButtons"));
     for (const auto& b : kTileButtonRows) { const json& cur = O(tb, b.id); m.checks[tbOn(b)] = boolOr(cur, "on", true); EditBox& e = m.edits[tbLabel(b)]; e.set(W(S(cur, "label"))); e.maxLen = kTileLabelMax; } }
   E("set-grid-rows", numStr(O(O(s, "grid"), "rows"), L"2")); E("set-grid-cols", numStr(O(O(s, "grid"), "cols"), L"2"));
-  m.checks["set-one-window"] = boolOr(s, "oneWindow", true); m.checks["set-step-esc"] = boolOr(s, "stepEscape", true);
+  m.checks["set-one-window"] = boolOr(s, "oneWindow", true); m.checks["set-step-esc"] = boolOr(s, "stepEscape", true); m.checks["set-shift-zoom"] = boolOr(s, "shiftTapZoom", false);
   const json& ak = O(s, "asks");
   m.checks["set-ask-pages"] = boolOr(ak, "usePages", true);
   E("set-ask-threshold", O(ak, "deckThreshold").is_number_integer() ? numStr(O(ak, "deckThreshold"), L"") : L"");
@@ -157,7 +213,7 @@ void settingsFill(Settings& m, const json& s) {
   m.agyFound = truthy(s, "agyFound");
   if (m.agyFound) {
     const json& a = O(s, "agy");
-    m.checks["set-agy-on"] = boolOr(a, "enabled", true); m.checks["set-agy-rc"] = boolOr(a, "remoteControl", true);
+    m.checks["set-agy-on"] = boolOr(a, "enabled", true); m.checks["set-agy-rc"] = boolOr(a, "remoteControl", false); m.checks["set-agy-full"] = boolOr(a, "fullScreen", true);
     E("set-agy-cwd", W(S(a, "cwd")));
     std::string strip; if (O(a, "stripEnv").is_array()) for (auto& n : O(a, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
     E("set-agy-strip", W(strip));
@@ -206,7 +262,7 @@ json settingsPayload(const Settings& m) {
     { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") },
     { "effortStyle", L("set-effort") }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "driver", L("set-driver") }, { "bars", bars },
     { "barLabels", { { "time", C("set-lbl-time") }, { "day", C("set-lbl-day") } } }, { "barLabelMode", L("set-lbl-mode") },
-    { "grid", { { "rows", V("set-grid-rows") }, { "cols", V("set-grid-cols") } } }, { "oneWindow", C("set-one-window") }, { "stepEscape", C("set-step-esc") },
+    { "grid", { { "rows", V("set-grid-rows") }, { "cols", V("set-grid-cols") } } }, { "oneWindow", C("set-one-window") }, { "stepEscape", C("set-step-esc") }, { "shiftTapZoom", C("set-shift-zoom") },
     { "asks", { { "deckThreshold", th.empty() ? json() : json(th) }, { "picker", L("set-ask-picker") }, { "usePages", C("set-ask-pages") }, { "background", C("set-ask-background") },
                 { "showTile", C("set-ask-tile") }, { "showMarks", C("set-ask-marks") }, { "closeOnDone", C("set-ask-close") } } },
     { "hibernate", { { "enabled", C("set-hib-enabled") }, { "idleMinutes", V("set-hib-idle") }, { "keepPinned", C("set-hib-pinned") } } },
@@ -219,18 +275,38 @@ json settingsPayload(const Settings& m) {
   // tileButtonsFromForm(): { <id>: { on, label } } for every row (the deck cleans the labels: control characters out, trimmed, 24)
   { json tb = json::object(); for (const auto& b : kTileButtonRows) tb[b.id] = { { "on", C(tbOn(b).c_str()) }, { "label", V(tbLabel(b)) } }; out["tileButtons"] = tb; }
   // agySettingsToSave: Gemini's block of Settings > Providers, only while it is shown (the deck's settingsOf cleans the
-  // values: the variables split on spaces and commas). Its label and its other accounts are rows of the Accounts
-  // table: core/deck/providers.hpp splitRows gives the built-in row's label and the rest as accounts (a new row's id
-  // is its label's letters and digits). The Claude rows go out by saveAccounts (app.cpp saveSettingsNow).
+  // values: the variables split on spaces and commas). Its accounts are rows of the Accounts table: core/deck/
+  // providers.hpp splitRows gives them (a new row's id is its label's letters and digits), every one a row like the
+  // others (`listed`: the list is whole). The Claude rows go out by saveAccounts (app.cpp saveSettingsNow).
+  // A deck of an EARLIER build still has a built-in Gemini account (its row is `fixed`): that deck gets what it knows,
+  // the built-in row's label and the other rows as accounts.
+  json rows = json::array(); bool legacy = false;
+  for (auto& a : m.accts) { if (a->fixed) legacy = true; rows.push_back({ { "provider", a->provider }, { "id", a->id.empty() ? json() : json(a->id) }, { "command", narrow(a->kw.text) }, { "dir", narrow(a->dir.text) }, { "label", narrow(a->label.text) } }); }
+  const json split = deck::core::providers::splitRows(rows, m.agyFound);
   if (m.agyFound) {
-    json rows = json::array();
-    for (auto& a : m.accts) rows.push_back({ { "provider", a->provider }, { "id", a->id.empty() ? json() : json(a->id) }, { "command", narrow(a->kw.text) }, { "dir", narrow(a->dir.text) }, { "label", narrow(a->label.text) } });
-    const json gem = deck::core::providers::splitRows(rows)["gemini"];
-    out["agy"] = { { "enabled", C("set-agy-on") }, { "remoteControl", C("set-agy-rc") }, { "cwd", V("set-agy-cwd") }, { "stripEnv", V("set-agy-strip") } };
-    if (gem.is_object()) { out["agy"]["accounts"] = gem["accounts"]; if (gem["label"].is_string() && !gem["label"].get<std::string>().empty()) out["agy"]["label"] = gem["label"]; }
+    out["agy"] = { { "enabled", C("set-agy-on") }, { "remoteControl", C("set-agy-rc") }, { "fullScreen", C("set-agy-full") }, { "cwd", V("set-agy-cwd") } };
+    if (!m.rulesSent) out["agy"]["stripEnv"] = V("set-agy-strip");   // (a deck with the rules table: its rows say it)
+    if (legacy) {
+      json others = json::array(); std::string label;
+      for (auto& a : m.accts) { if (a->provider != "gemini") continue; if (a->fixed) { const std::string l = narrow(a->label.text); const size_t x = l.find_first_not_of(" \t"), y = l.find_last_not_of(" \t"); label = x == std::string::npos ? std::string() : l.substr(x, y - x + 1); continue; }
+        others.push_back({ { "provider", "gemini" }, { "id", a->id.empty() ? json() : json(a->id) }, { "command", narrow(a->kw.text) }, { "dir", narrow(a->dir.text) }, { "label", narrow(a->label.text) } }); }
+      json list = json::array();
+      for (const json& g : deck::core::providers::splitRows(others, true)["gemini"]["accounts"]) if (!(g["exe"] == "" && g["home"] == "")) list.push_back(g);
+      out["agy"]["accounts"] = list; if (!label.empty()) out["agy"]["label"] = label;
+    } else if (split["gemini"].is_object()) { out["agy"]["accounts"] = split["gemini"]["accounts"]; out["agy"]["listed"] = true; }
   }
+  // the rows' places, for the squares and the table (the deck keeps them as settings.accountOrder)
+  out["accountOrder"] = split["order"];
   // claudeSettingsToSave: Claude's strip list, when the deck showed Settings > Providers
-  if (m.providersSent) out["claude"] = { { "stripEnv", V("set-claude-strip") } };
+  if (m.providersSent && !m.rulesSent) out["claude"] = { { "stripEnv", V("set-claude-strip") } };
+  // rulesToSave: the table as typed (the deck cleans it and drops a row with no name or nobody named), the labels by account
+  if (m.rulesSent) {
+    json rules = json::array();
+    for (auto& r : m.rules) rules.push_back({ { "kind", r->kind }, { "name", r->kind == "feature" ? r->feature : narrow(r->name.text) }, { "way", r->way }, { "who", narrow(r->who.text) }, { "note", narrow(r->note.text) } });
+    json labels = json::object();
+    for (auto& a : m.accts) if (!a->id.empty()) labels[a->provider + ":" + a->id] = narrow(a->labels.text);
+    out["accountRules"] = rules; out["accountLabels"] = labels;
+  }
   return out;
 }
 
@@ -416,7 +492,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   auto body = [&] {
     first = true;
     h3(L"Accounts");
-    hint(L"One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: the first row is the agy the deck found; add a row for another Google account's own agy install (its agy if it has its own, and its home folder). Every account gets its own new-session square. Sign in from the row's button; a Claude account's email appears after.");
+    hint(L"One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after.");
     { // #alias-rows: one grid for every row, so the columns line up. provider | command | folder | label | who | remove
       gap();
       float whoW = 60;
@@ -426,7 +502,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       }
       whoW = std::ceil(whoW);
       const float pw = 62;
-      const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
+      const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24 - 54), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
       auto cellText = [&](const std::wstring& t, float cx, float w, Align al) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), kDim, al, true); };
       for (size_t i = 0; i < m.accts.size(); i++) {
         SettingsAcct& a = *m.accts[i]; const std::string n = std::to_string(i);
@@ -448,12 +524,74 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
         else if (!a.id.empty()) smallBtn(("acct-login:" + n).c_str(), gem ? L"sign in" : L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
         else cellText(gem ? L"save, then sign in" : L"save, then log in", cx, whoW, Align::Right);
         cx += whoW + 6;
-        if (!a.fixed) smallBtn(("acct-rm:" + n).c_str(), L"\x00D7", cx, y, true, false);
+        // the row's place: the squares and this table follow the same order, yours (2026-12-08: nothing is first by rule)
+        { float ux = cx; if (!a.fixed) ux += smallBtn(("acct-rm:" + n).c_str(), L"\x00D7", cx, y, true, false) + 4; else ux += 22;
+          if (i > 0) smallBtn(("acct-up:" + n).c_str(), L"\x25B2", ux, y, false, false);
+          ux += 25;
+          if (i + 1 < m.accts.size()) smallBtn(("acct-down:" + n).c_str(), L"\x25BC", ux, y, false, false); }
         y += inH + (i + 1 < m.accts.size() ? 5 : 0);
       }
     }
     // a direct child of the scrolling column: with more settings than room it gives up its 19px for its text's 17
     gap(); y += 2; smallBtn("acct-add", L"+ add account", bx, y, false, false, 17); y += 17;
+    // What each account sees (index.html #rules-section, 50-settings.js paintRules; core/deck/accountrules.hpp; the user
+    // 2026-12-08: rules, not rank): each saved account with its labels and its "why" view, then the rules table -
+    // thing | name | way | who | note | remove. Only from a deck that sent the table.
+    if (m.rulesSent) {
+      subhead(L"What each account sees");
+      hint(L"Everything is shared unless a rule hides it. A rule hides a thing FROM the accounts it names, or keeps it TO them (every other account loses it); a hide always wins. Who: provider gemini, label test, account vv, or all; several with commas. Labels are your own words for an account; its provider is always one of them.");
+      auto cellText = [&](const std::wstring& t, float cx, float w, const Rgba& c) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), c, Align::Left, true); };
+      auto acctName = [&](const SettingsAcct& a) { std::wstring l = a.label.text; if (l.empty()) l = W(a.id); return std::wstring(a.provider == "gemini" ? L"Gemini " : L"Claude ") + l; };
+      gap();
+      float nameW = 60; for (auto& a : m.accts) if (!a->id.empty()) nameW = std::max(nameW, p.tw(acctName(*a), p.F(11)) + 6);
+      nameW = std::min(std::ceil(nameW), bw * 0.4f);
+      const float whyW = p.tw(L"why", p.F(11)) + 16;
+      for (size_t i = 0; i < m.accts.size(); i++) {
+        SettingsAcct& a = *m.accts[i]; if (a.id.empty()) continue;
+        const std::string n = std::to_string(i);
+        cellText(acctName(a), bx, nameW, kDim);
+        input("acct:" + n + ":labels", a.labels, RectF(bx + nameW + 6, y, std::max(40.f, bw - nameW - 6 - whyW - 6), inH), L"labels: company, test");
+        smallBtn(("acct-why:" + n).c_str(), L"why", bx + bw, y + (inH - 19) / 2, false, true);
+        keepBox("acct-labels", a.provider + ":" + a.id, RectF(bx, y, bw, inH));
+        y += inH + 5;
+        if (a.why) {
+          const float y0 = y;
+          for (auto& ln : whyLines(O(m.accountWhy, (a.provider + ":" + a.id).c_str()), m.ruleOwn)) {
+            const Rgba c = ln.second ? Rgba::hex(0x8c8c8c) : Rgba::hex(0xb4b4b4);
+            const float h = p.wrap(ln.first, bx + 12, y, bw - 12, hf, c, p.LN(11.5f), 0, false, false);
+            if (vis(RectF(bx + 12, y, bw - 12, h))) p.wrap(ln.first, bx + 12, y, bw - 12, hf, c, p.LN(11.5f), 0, false, true);
+            y += h + 1;
+          }
+          if (vis(RectF(bx, y0, 2, y - y0))) p.fill(RectF(bx, y0, 2, y - y0 - 1), Rgba::hex(0x3a3a3a));
+          keepBox("acct-why", a.provider + ":" + a.id, RectF(bx, y0, bw, y - y0));
+          y += 5;
+        }
+      }
+      // the table: one grid, so the columns line up
+      const float kW = 74, wW = 92, rmW = 20;
+      const float fr = std::max(0.f, bw - kW - wW - rmW - 5 * 6), nW = std::max(70.f, fr * 1.85f / 3.5f), whoW2 = std::max(70.f, fr * 1.1f / 3.5f), noteW = std::max(40.f, fr - nW - whoW2);
+      if (!m.rules.empty()) {
+        float cx = bx; const Rgba hc = Rgba::hex(0x8c8c8c);
+        cellText(L"thing", cx, kW, hc); cx += kW + 6; cellText(L"name", cx, nW, hc); cx += nW + 6 + wW + 6; cellText(L"who", cx, whoW2, hc); cx += whoW2 + 6; cellText(L"note", cx, noteW, hc);
+        y += inH;
+      }
+      for (size_t i = 0; i < m.rules.size(); i++) {
+        SettingsRule& r = *m.rules[i]; const std::string n = std::to_string(i);
+        float cx = bx; const float by = y + (inH - 19) / 2;
+        smallBtn(("rule-kind:" + n).c_str(), W(r.kind) + L" \x25BE", cx, by, false, false); cx += kW + 6;
+        if (r.kind == "feature") smallBtn(("rule-feat:" + n).c_str(), featureName(m, r.feature) + L" \x25BE", cx, by, false, false);
+        else input("rule:" + n + ":name", r.name, RectF(cx, y, nW, inH), r.kind == "folder" ? L"a folder" : L"NAME or *_PATTERN");
+        cx += nW + 6;
+        smallBtn(("rule-way:" + n).c_str(), r.way == "keep" ? L"kept to \x25BE" : L"hidden from \x25BE", cx, by, false, false); cx += wW + 6;
+        input("rule:" + n + ":who", r.who, RectF(cx, y, whoW2, inH), L"provider gemini"); cx += whoW2 + 6;
+        input("rule:" + n + ":note", r.note, RectF(cx, y, noteW, inH), L"note"); cx += noteW + 6;
+        smallBtn(("rule-rm:" + n).c_str(), L"\x00D7", cx, y, true, false);
+        keepBox("rule-row", n + ":" + r.kind + ":" + r.way + ":" + (r.kind == "feature" ? r.feature : narrow(r.name.text)), RectF(bx, y, bw, inH));
+        y += inH + 5;
+      }
+      y += 2; smallBtn("rule-add", L"+ add rule", bx, y, false, false, 17); y += 17;
+      hint(L"variable: left out of what a session of that account starts with (a name, or a pattern with *; never a value). folder: not handed to it by the deck. feature: that account's sessions are left out of it. Never hidden, whatever a pattern says: the variables that tell a session its account and its home folder, and the ones the deck sets itself. \"why\" shows the rules as saved.");
+    }
     // Settings > Providers (50-settings.js paintAgySettings): what each provider's sessions get. Claude: the variables
     // kept out of its sessions. Gemini (agy): the same, whether it is offered, its remote control, its session folder -
     // only while the deck found agy. A deck of an earlier build sends no `providers`: then only Gemini's block, if any.
@@ -461,23 +599,83 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       h3(L"Providers");
       if (m.providersSent) {
         subhead(L"Claude");
-        textField(L"Kept out of Claude sessions (removed from their environment)", "set-claude-strip", L"none");
-        hint(L"Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.");
+        // a deck with the rules table: what is kept out of a provider's sessions is rows of that table now
+        if (m.rulesSent) hint(L"What is kept out of Claude sessions is in Accounts, under \"What each account sees\": a rule \"hidden from provider claude\". None by default: Claude's own tools often need your variables.");
+        else {
+          textField(L"Kept out of Claude sessions (removed from their environment)", "set-claude-strip", L"none");
+          hint(L"Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.");
+        }
       }
       if (m.agyFound) {
         subhead(L"Gemini (agy)");
         checkField(L"Offer Gemini sessions (their squares beside the accounts, and the palette)", "set-agy-on");
-        checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; from the next start or refresh)", "set-agy-rc");
+        checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; off unless ticked: Google allows about ten such links on an account; from the next start or refresh)", "set-agy-rc");
+        checkField(L"Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)", "set-agy-full");
         textField(L"Gemini session folder", "set-agy-cwd", L"blank = ~/gemini if it exists, else your home folder");
-        textField(L"Kept out of Gemini sessions (removed from their environment)", "set-agy-strip");
-        hint(L"Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.");
-        hint(L"Gemini accounts are rows of the Accounts table: the first is the agy the deck found; each other row is another Google account's own agy install (its home folder, and its own agy if it has one). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install.");
+        if (m.rulesSent) hint(L"What is kept out of Gemini sessions is in Accounts, under \"What each account sees\": the rules \"hidden from provider gemini\". The deck starts agy without those variables, so a Gemini session never sees their values.");
+        else {
+          textField(L"Kept out of Gemini sessions (removed from their environment)", "set-agy-strip");
+          hint(L"Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.");
+        }
+        hint(L"Gemini accounts are rows of the Accounts table, one per Google account's own agy install (its home folder, and its own agy if it has one; both blank = the agy the deck found, in your own home). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install.");
         hint(L"A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps. Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs.");
       }
     }
     h3(L"Tiles");
     selectField(L"Effort level shown as", "set-effort");
     selectField(L"Sidebar on the", "set-side");
+    { // Narrow sidebar: the order in which the bottom icons hide (2026-12-08, his pick of the mockup). A folding
+      // section as Tile buttons is; one row per icon: its turn, its picture, its name, up and down. This PC's own
+      // (config.json toolHideOrder, ui.hpp toolHideNames): it is not in the payload the deck is sent.
+      gap();
+      const bool open = m.folds["set-toolhide"];
+      const std::wstring sum = std::wstring(open ? L"\x25BE" : L"\x25B8") + L" Narrow sidebar: order in which the bottom icons hide";
+      const float sh = lhF + 4;
+      if (vis(RectF(bx, y, bw, sh))) p.tb(sum, bx, y + 2 + p.baseIn(lhF, 12.5f), bw, ff, kFg, Align::Left, false);
+      if (draw) zoneIn("set-fold", "set-toolhide", RectF(bx, y, bw, sh));
+      keepBox("label", "set-toolhide", RectF(bx, y + 2, p.tw(sum, ff), lhF));
+      y += sh;
+      if (open) {
+        y += 4;
+        hint(L"When the sidebar is too narrow for its bottom row the clock goes, then these icons move into the \x2026 menu one at a time, from the top of this list. Their places in the row do not change. Kept on this PC; it shows in the row as you move them.");
+        gap();
+        const Font rf = p.F(12), nf = p.F(11);
+        const float rl = p.LN(12), rh = 21;
+        const std::vector<std::string> ids = toolHideClean(m.toolHide);
+        float nameW = 0;
+        for (const ToolHideName& n : toolHideNames()) nameW = std::max(nameW, p.tw(n.label, rf));
+        nameW = std::ceil(nameW);
+        const float cN = bx + 14, cI = cN + 22, cName = cI + 15 + 8, cUp = cName + nameW + 14;
+        for (size_t i = 0; i < ids.size(); i++) {
+          const wchar_t* label = L"";
+          for (const ToolHideName& n : toolHideNames()) if (ids[i] == n.id) label = n.label;
+          if (vis(RectF(bx, y, bw, rh))) {
+            const std::wstring num = std::to_wstring(i + 1);
+            p.tb(num, cN + 14 - p.tw(num, nf), y + (rh - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), 20, nf, kFaint, Align::Left, false);
+            p.toolIcon(ids[i], p.rnd(cI), p.rnd(y + (rh - 15) / 2), kDim, false);
+            p.tb(label, cName, y + (rh - rl) / 2 + p.baseIn(rl, 12), nameW + 2, rf, kFg, Align::Left, false);
+          }
+          // up, down: a button at the end of the list is drawn faint and is no zone
+          float xx = cUp;
+          for (int dir = -1; dir <= 1; dir += 2) {
+            const bool can = dir < 0 ? i > 0 : i + 1 < ids.size();
+            const std::wstring arrow = dir < 0 ? L"\x25B2" : L"\x25BC";
+            const std::string zid = std::string(dir < 0 ? "toolhide-up:" : "toolhide-down:") + ids[i];
+            if (can) xx += smallBtn(zid.c_str(), arrow, xx, y + (rh - 19) / 2, false, false) + 4;
+            else {
+              const float w = p.tw(arrow, p.F(11)) + 14 + 2; const RectF r(xx, y + (rh - 19) / 2, w, 19);
+              if (vis(r)) { p.border(r, Rgba::hex(0x222222)); p.tIn(arrow, r, p.F(11), Rgba::hex(0x3a3a3a)); }
+              xx += w + 4;
+            }
+          }
+          if ((i == 0 || i + 1 == ids.size()) && vis(RectF(xx, y, 80, rh)))
+            p.tb(i == 0 ? L"hides first" : L"hides last", xx + 4, y + (rh - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), 90, nf, kFaint, Align::Left, false);
+          keepBox("toolhide-row", ids[i], RectF(bx, y, bw, rh));
+          y += rh + (i + 1 < ids.size() ? 2 : 0);
+        }
+      }
+      y += 4;
+    }
     selectField(L"Pin sits on the", "set-pinside");
     selectField(L"Size is driven by", "set-driver");
     numField(L"Preview lines", { { "set-msg-normal", L"normal", nullptr }, { "set-msg-wide", L"wide", nullptr } });
@@ -544,6 +742,8 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"On: moving a session to another window removes it from the one it was in (growing into a neighbouring region never removes). Off: it can be on screen in several windows; the focused window drives its size.");
     checkField(L"Esc during an F11 / F12 walk returns to where you started", "set-step-esc");
     hint(L"Stepping with F11 / F12 (or Up / Down) is a preview until you click or type; the first Esc undoes the walk and reaches no session.");
+    checkField(L"A tap of Shift alone zooms, as the zoom key does", "set-shift-zoom");
+    hint(L"Press and let go of Shift by itself, within a third of a second. It does nothing while you type capitals, hold Shift with another key or the mouse, or are in a text box. It can still act on a Shift you press and release for nothing, and when another program takes a Shift shortcut for itself.");
     h3(L"Asks");
     hint(L"Claude sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.");
     subhead(L"How sessions in the deck ask you");

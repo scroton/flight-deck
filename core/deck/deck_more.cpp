@@ -71,11 +71,28 @@ double D::triggerRisenAt(const std::string& name) const {
 }
 // The inbox: a session (the deck-triggers skill) drops a file naming a trigger; the deck sets it and deletes
 // the file. Polled every 4 s (main.js also watches the folder; the poll is its own belt-and-braces).
+// The skill's script writes the file in place, so a look can come between the file's creation and its text. A file that
+// cannot be read, is empty, or opens a JSON object that does not parse is taken for one still being written: it is LEFT
+// for the next look, and removed only once it is TRIGGER_PARTIAL_MS old (a drop that is really malformed). Before
+// 2026-12-07 it was deleted at once, and the trigger was lost.
+// The poll: the folder is listed beside the main thread; only a file found there brings the drain here.
+void D::triggerInboxTick() {
+  if (triggerLookOut) return;
+  const std::shared_ptr<bool> any = std::make_shared<bool>(false);
+  Files* files = sm.files;
+  const std::string dir = joinPath(stateDir, "trigger-inbox");
+  const double asked = now();
+  triggerLookOut = lookBeside([files, dir, any] { *any = !files->list(dir).empty(); },
+    [this, any, asked](bool ran) { triggerLookOut = false; slowLookSaid("the trigger inbox", asked); if (ran && *any) drainTriggerInbox(); });
+  if (!triggerLookOut) drainTriggerInbox();
+}
 void D::drainTriggerInbox() {
   const std::string dir = joinPath(stateDir, "trigger-inbox");
+  const double at = now();
   for (const std::string& f : sm.files->list(dir)) {
     const std::string p = joinPath(dir, f);
     std::string raw;
+    bool whole = false;
     if (sm.files->read(p, raw)) {
       raw = js::trim(raw);
       json name; bool value = true; std::string by = "session"; bool ok = true;
@@ -84,8 +101,10 @@ void D::drainTriggerInbox() {
         if (j.is_discarded()) ok = false;
         else { name = js::get(j, "name"); if (j.is_object() && j.contains("value")) value = js::truthy(j["value"]); if (js::truthy(js::get(j, "by"))) by = js::toString(js::get(j, "by")); }
       } else name = raw;
+      whole = ok && !raw.empty();
       if (ok && js::truthy(name) && !cleanTriggerName(js::toString(name)).empty()) { try { triggerSet(js::toString(name), value, by); } catch (...) { /* malformed drop */ } }
     }
+    if (!whole) { const FileStat st = sm.files->stat(p); if (st.exists && at - st.mtimeMs < TRIGGER_PARTIAL_MS) continue; }
     sm.files->remove(p);
   }
 }
@@ -124,16 +143,16 @@ void D::initMore() {
 
   if (sm.http && sm.credentials && opt.usagePolling) {
     usage.reset(new UsagePoller(*sm.clock, *sm.files, sm.http, sm.credentials, joinPath(stateDir, "usage-cache.json")));
-    auto poll = [this] { if (usageLive()) usage->pollAll(accounts, false, [this] { pushMeta(); }); };
+    auto poll = [this] { if (usageLive()) usage->pollAll(accountsFor("usage"), false, [this] { pushMeta(); }); };   // (not an account whose usage a rule hides)
     setTimer(0, poll);
     setTimer(USAGE_TICK_MS, poll, USAGE_TICK_MS);
   }
   if (sm.lifecycle) bootPrint = sm.lifecycle->fingerprint();
   setTimer(0, [this] { drainTriggerInbox(); });                 // anything dropped while the deck was down
-  setTimer(TRIGGER_INBOX_MS, [this] { drainTriggerInbox(); }, TRIGGER_INBOX_MS);
+  setTimer(TRIGGER_INBOX_MS, [this] { triggerInboxTick(); }, TRIGGER_INBOX_MS);
   setTimer(HELD_TICK_MS, [this] { held->tick(); }, HELD_TICK_MS);
   setTimer(HIBERNATE_TICK_MS, [this] { hibernateTick(); }, HIBERNATE_TICK_MS);
-  setTimer(QUIET_TICK_MS, [this] { quietTick(); }, QUIET_TICK_MS);
+  setTimer(QUIET_TICK_MS, [this] { blockersFileTick(); quietTick(); }, QUIET_TICK_MS);
   setTimer(PAUSE_TICK_MS, [this] { pauseTick(); }, PAUSE_TICK_MS);
   setTimer(AUDITOR_TICK_MS, [this] { auditorTick(); }, AUDITOR_TICK_MS);
   setTimer(SHELL_HOST_TICK_MS, [this] { scanShellHosted(); }, SHELL_HOST_TICK_MS);
@@ -213,7 +232,20 @@ void D::hibernateTick() {
 // ---------------------------------------------------------------- restart when quiet (main.js quietState / quietTick / restartDeck / checkUpdate)
 std::vector<session::QuietView> D::quietViews(double at) {
   std::vector<session::QuietView> out;
-  for (auto& t : tiles) { t->s.running = !!t->pty; out.push_back(session::quietView(t->s, t->meta, t->tail.get(), at)); }
+  for (auto& t : tiles) {
+    t->s.running = !!t->pty;
+    session::QuietView v = session::quietView(t->s, t->meta, t->tail.get(), at);
+    // a Gemini tile counts like a Claude session (2026-12-08: a restart cut one mid-turn): its turn in flight, its
+    // permission question, its start, and each background task it started that is still open (agyQuiet)
+    if (t->s.kind == "agy" && t->pty) {
+      const agy::Quiet q = agyQuiet(*t, at);
+      v.status = q.status;
+      if (!(t->s.agyLast && (*t->s.agyLast == "busy" || *t->s.agyLast == "waiting"))) v.busySince = 0;   // a turn read off its transcript or screen: no start time
+      v.waitingFor = json();
+      for (const std::string& name : q.tasks) { session::BackgroundWork b; b.id = name; b.kind = "task"; b.label = name; v.background.push_back(b); }
+    }
+    out.push_back(v);
+  }
   return out;
 }
 json D::restartView(double at) {
@@ -228,6 +260,40 @@ bool D::setQuiet(bool on, const std::string& why) {
   if (on) quiet.arm(why, now()); else quiet.cancel();
   pushMeta();
   return quiet.armed;
+}
+// What a restart would cut, for a session OUTSIDE the deck (2026-12-08: at the release 27 restart the box's
+// deck-restart could not know a Gemini tile was mid-turn; ask r28 Q2 "Its own file, restart-blockers.json").
+// <state folder>/restart-blockers.json:
+//   { v: 1, at: <ISO time written>, everySeconds: 30, pid, armed,
+//     blockers: [{ id, title, reason }]      the restart strip's own rows ("mid-turn (3m)", "background task: 47", ...)
+//     paused:   [{ id, title, state: "pausing" | "paused", untilRestart }]
+//     shells:   <terminal tiles a restart brings back empty> }
+// Written when the rows change (a reason's counting numbers aside) and at least every 30 s, so a reader tells "nothing
+// in the way" from "the deck is not answering" by the time; beside the main thread where the shell has a worker. A
+// normal quit removes it: no file = no deck running (or a deck of an earlier build).
+void D::blockersFileTick() {
+  if (restarting || down || blockersOut) return;
+  const double at = now();
+  if (restoring(at)) return;
+  const std::vector<session::QuietView> views = quietViews(at);
+  const json rows = session::restartBlockers(views, at);
+  json paused = json::array();
+  for (auto& t : tiles) {
+    const json p = pauses.view(t->s.id);
+    if (!p.is_object() || !(p["state"] == "pausing" || p["state"] == "paused")) continue;
+    paused.push_back({ { "id", t->s.id }, { "title", js::truthy(js::get(t->meta, "title")) ? js::get(t->meta, "title") : json("untitled session") }, { "state", p["state"] }, { "untilRestart", p["untilRestart"] } });
+  }
+  // the key: the rows without their counting numbers ("mid-turn (3m)", "typed 12s ago" change every tick)
+  std::string key = paused.dump() + "|" + std::to_string(session::shellsLost(views)) + (quiet.armed ? "|armed" : "|");
+  for (const json& r : rows) { key += "|" + js::str(r["id"]) + ":"; for (char c : js::str(r["reason"])) if (!(c >= '0' && c <= '9')) key += c; }
+  if (key == blockersKey && at - blockersAt < 30000) return;
+  blockersKey = key; blockersAt = at;
+  const json out = { { "v", 1 }, { "at", isoTime(at) }, { "everySeconds", 30 }, { "pid", sm.env->pid() }, { "armed", quiet.armed },
+    { "blockers", rows }, { "paused", paused }, { "shells", session::shellsLost(views) } };
+  Files* files = sm.files; const std::string file = joinPath(stateDir, "restart-blockers.json"), text = out.dump(1);
+  const auto write = [files, file, text] { files->writeAtomic(file, text); };
+  blockersOut = lookBeside(write, [this](bool) { blockersOut = false; });
+  if (!blockersOut) write();
 }
 void D::quietTick() {
   if (!quiet.armed || restarting) return;
@@ -308,6 +374,54 @@ static json quickTitle(Files& files, const std::string& file) {
   }
   return json();
 }
+// ---------------------------------------------------------------- a branch Claude Code named by itself keeps the tile's name
+// (main.js keepBranchTitle / titleOfSession.) 2026-12-07: after an account move a tile "appears to lose it's
+// original name and receive the resume prompt as a name". Claude Code's account-switch dialog (new that week) carries
+// the session on as a BRANCH: a new session id, which the tile follows (followTiles), named "<the first prompt it
+// finds> (Branch)" by a custom-title record; the parent's own title was an ai-title and is not carried over. So:
+// while the tile's transcript is such a branch (TranscriptTail::namedAsBranch), the tile shows the name it had when it
+// followed there (followTiles keeps it), or, with none (a tile renamed before this was built; a restart in between),
+// the parent session's title, looked up once in whichever account holds that transcript. A /rename inside the branch
+// ends it (the custom-title no longer ends " (Branch)"); the tile's own name (userTitle) is above all of this.
+std::string D::titleOfSession(const std::string& sessionId, int depth) const {
+  for (const Account& a : accounts) {
+    const std::string f = findTranscript(a.dir, sessionId);
+    if (f.empty()) continue;
+    const json v = quickTitle(*sm.files, f);
+    if (!v.is_string() || v.get<std::string>().empty()) continue;
+    const std::string title = v.get<std::string>();
+    static const std::string end = " (Branch)";
+    if (depth < 4 && title.size() > end.size() && title.compare(title.size() - end.size(), end.size(), end) == 0) {
+      // the parent is such a branch itself (a session moved twice): its own parent's name
+      std::string head; json from; bool bad = false;
+      const size_t at = sm.files->readRange(f, 0, 65536, head) ? head.find("\"forkedFrom\":{") : std::string::npos;
+      const size_t close = at == std::string::npos ? at : head.find('}', at);
+      if (close != std::string::npos && stringAfter(head.substr(at, close - at + 1), "\"sessionId\":\"", false, from, bad) && from.is_string() && from.get<std::string>() != sessionId) {
+        const std::string up = titleOfSession(from.get<std::string>(), depth + 1);
+        if (!up.empty()) return up;
+      }
+    }
+    return title;
+  }
+  return std::string();
+}
+bool D::keepBranchTitle(Tile& t) {
+  session::TranscriptTail& tail = *t.tail;
+  if (!tail.namedAsBranch() || !t.s.sessionId) return false;
+  bool learned = false;
+  if (t.titleKept.empty() || t.titleKeptFor != *t.s.sessionId) {
+    const std::string& from = *tail.forkedFrom;
+    if (t.branchLooked == *t.s.sessionId) return false;      // looked: the parent has no name, so the branch's own stays
+    t.branchLooked = *t.s.sessionId;
+    const std::string found = titleOfSession(from, 0);
+    if (found.empty()) return false;
+    t.titleKept = found; t.titleKeptFor = *t.s.sessionId; learned = true;
+    logEvent("follow", "tile " + id8(t.s.id) + ": session " + *t.s.sessionId + " is a branch of " + from + " that Claude Code named by itself: the tile keeps the name \"" + found + "\"");
+  }
+  tail.setBranchBase(t.titleKept);
+  return learned;
+}
+
 static json quickCwd(Files& files, const std::string& file) {
   std::string head;
   if (!files.readRange(file, 0, 8192, head)) return json();
@@ -315,30 +429,41 @@ static json quickCwd(Files& files, const std::string& file) {
   return stringAfter(head, "\"cwd\":\"", false, v, bad) ? v : json();
 }
 
-json D::externalSessions() {
-  std::set<std::string> hosted;
-  for (const auto& t : tiles) if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+// THE FILE SIDE of the two listings, on whatever thread runs it: the shell's Worker when there is one. Every past
+// session's file is stat'ed and the newest 80 are opened three times each; the window asks for both lists by itself
+// (a badge's count: every 10 s and every 60 s), and on a busy disk that held the main thread for up to 84 s (the stall
+// logger on the office deck, 2026-12-07 15:43). These touch Files and ProcessList::alive only, and what they are handed.
+static std::vector<json> externalRows(Files& files, ProcessList& procs, const std::vector<Account>& accounts, const std::set<std::string>& hosted) {
   std::vector<json> out;
   for (const Account& a : accounts) {
     const std::string dir = joinPath(a.dir, "sessions");
-    for (const std::string& n : sm.files->list(dir)) {
+    for (const std::string& n : files.list(dir)) {
       if (n.size() < 5 || n.compare(n.size() - 5, 5, ".json") != 0) continue;
       std::string text;
-      if (!sm.files->read(joinPath(dir, n), text)) continue;
+      if (!files.read(joinPath(dir, n), text)) continue;
       const json j = json::parse(text, nullptr, false);
       if (!js::truthy(j) || !js::truthy(js::get(j, "sessionId")) || !js::truthy(js::get(j, "pid"))) continue;
       const std::string sid = js::toString(js::get(j, "sessionId"));
       if (hosted.count(sid)) continue;
-      if (!js::get(j, "pid").is_number() || !sm.procs->alive(js::get(j, "pid").get<double>())) continue;
+      if (!js::get(j, "pid").is_number() || !procs.alive(js::get(j, "pid").get<double>())) continue;
       if (js::truthy(js::get(j, "kind")) && js::get(j, "kind") != "interactive") continue;
-      const std::string f = findTranscript(a.dir, sid);
+      const std::string f = findTranscriptIn(files, a.dir, sid);
       const json& su = js::get(j, "statusUpdatedAt"); const json& up = js::get(j, "updatedAt");
       out.push_back({ { "sessionId", js::get(j, "sessionId") }, { "account", a.id }, { "label", a.label }, { "pid", js::get(j, "pid") },
         { "status", js::truthy(js::get(j, "status")) ? js::get(j, "status") : json("idle") }, { "statusUpdatedAt", js::truthy(su) ? su : (js::truthy(up) ? up : json(0)) },
         { "cwd", js::truthy(js::get(j, "cwd")) ? js::get(j, "cwd") : json() }, { "name", js::truthy(js::get(j, "name")) ? js::get(j, "name") : json() },
-        { "title", f.empty() ? json() : quickTitle(*sm.files, f) } });
+        { "title", f.empty() ? json() : quickTitle(files, f) } });
     }
   }
+  return out;
+}
+std::set<std::string> D::hostedSessionIds() const {
+  std::set<std::string> hosted;
+  for (const auto& t : tiles) if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+  return hosted;
+}
+json D::externalSessions() { return externalFinish(externalRows(*sm.files, *sm.procs, accountsFor("elsewhere"), hostedSessionIds())); }   // (not an account a rule hides them for)
+json D::externalFinish(std::vector<json> out) {
   // Cloud sessions of every account that no tile holds (lib/cloud.js lists them once a minute). Opening one here
   // touches nothing: it keeps running in the cloud, and the tile is its page.
   if (cloud && cloudLive()) {   // (the public build: only with its opt-in on; off, nothing was fetched to list)
@@ -354,23 +479,21 @@ json D::externalSessions() {
   std::stable_sort(out.begin(), out.end(), [](const json& x, const json& y) { return js::toNumber(js::get(y, "statusUpdatedAt")) < js::toNumber(js::get(x, "statusUpdatedAt")); });
   return out;
 }
-json D::pastSessions(size_t limit) {
-  std::set<std::string> hosted;
-  for (const auto& t : tiles) if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
-  const session::LiveMap live = readLive();
+static json pastRows(Files& files, ProcessList& procs, const std::vector<Account>& accounts, const std::set<std::string>& hosted, size_t limit) {
+  const session::LiveMap live = readLiveOf(files, procs, accounts);
   struct Row { json o; std::string file; double mtime; };
   std::vector<Row> out;
   for (const Account& a : accounts) {
     const std::string projects = joinPath(a.dir, "projects");
-    for (const std::string& slug : sm.files->list(projects)) {
+    for (const std::string& slug : files.list(projects)) {
       const std::string d = joinPath(projects, slug);
-      for (const std::string& f : sm.files->list(d)) {
+      for (const std::string& f : files.list(d)) {
         if (f.size() < 6 || f.compare(f.size() - 6, 6, ".jsonl") != 0) continue;
         const std::string sid = f.substr(0, f.size() - 6);
         if (hosted.count(sid)) continue;
         const session::LiveRecord* l = live.get(sid);
         if (l && l->alive) continue;
-        const FileStat st = sm.files->stat(joinPath(d, f));
+        const FileStat st = files.stat(joinPath(d, f));
         if (!st.exists || st.isDir) continue;
         if (st.size < 2000) continue;                       // never got a real message
         out.push_back({ { { "sessionId", sid }, { "account", a.id }, { "label", a.label }, { "mtime", st.mtimeMs }, { "size", st.size } }, joinPath(d, f), st.mtimeMs });
@@ -381,10 +504,50 @@ json D::pastSessions(size_t limit) {
   json top = json::array();
   for (size_t i = 0; i < out.size() && i < limit; i++) {
     json o = out[i].o;
-    o["title"] = quickTitle(*sm.files, out[i].file); o["cwd"] = quickCwd(*sm.files, out[i].file);
+    o["title"] = quickTitle(files, out[i].file); o["cwd"] = quickCwd(files, out[i].file);
     top.push_back(o);
   }
   return top;
+}
+json D::pastSessions(size_t limit) { return pastRows(*sm.files, *sm.procs, accountsFor("past"), hostedSessionIds(), limit); }
+
+// The same two for a caller that can wait (every `call`): the file side on the shell's Worker, the answer through the
+// pump. One of each is out at a time; a second asker while it is out gets the same answer (the list is seconds old at
+// most, as it was when two windows asked one after the other). With no Worker: as before, at once.
+void D::pastSessionsLater(std::function<void(const json&)> done) {
+  if (!sm.worker) { done(pastSessions()); return; }
+  pastListing.waiting.push_back(std::move(done));
+  if (pastListing.out) return;
+  pastListing.out = true;
+  const std::shared_ptr<json> res = std::make_shared<json>(json::array());
+  Files* files = sm.files; ProcessList* procs = sm.procs;
+  const std::vector<Account> accts = accountsFor("past"); const std::set<std::string> hosted = hostedSessionIds();
+  const std::shared_ptr<bool> alive = tailAlive;
+  sm.worker->run([res, files, procs, accts, hosted](const std::atomic<bool>&) { *res = pastRows(*files, *procs, accts, hosted, 80); },
+    [this, alive, res] {
+      if (!*alive || down) return;
+      pastListing.out = false;
+      std::vector<std::function<void(const json&)>> w; w.swap(pastListing.waiting);
+      for (auto& f : w) f(*res);
+    });
+}
+void D::externalSessionsLater(std::function<void(const json&)> done) {
+  if (!sm.worker) { done(externalSessions()); return; }
+  externalListing.waiting.push_back(std::move(done));
+  if (externalListing.out) return;
+  externalListing.out = true;
+  const std::shared_ptr<std::vector<json>> rows = std::make_shared<std::vector<json>>();
+  Files* files = sm.files; ProcessList* procs = sm.procs;
+  const std::vector<Account> accts = accountsFor("elsewhere"); const std::set<std::string> hosted = hostedSessionIds();
+  const std::shared_ptr<bool> alive = tailAlive;
+  sm.worker->run([rows, files, procs, accts, hosted](const std::atomic<bool>&) { *rows = externalRows(*files, *procs, accts, hosted); },
+    [this, alive, rows] {
+      if (!*alive || down) return;
+      externalListing.out = false;
+      const json list = externalFinish(std::move(*rows));
+      std::vector<std::function<void(const json&)>> w; w.swap(externalListing.waiting);
+      for (auto& f : w) f(list);
+    });
 }
 
 // main.js adoptSession: a Claude session running elsewhere is ended there and resumed in a tile here.
@@ -508,7 +671,11 @@ void D::moveTile(const std::string& id, const std::string& targetId, const json&
   // (userswitch refuses it); it starts afresh on the new account under the same id, as the plain spawn does
   bool conversation = false;
   for (const Account& a : accounts) if (!findTranscript(a.dir, *tile->s.sessionId).empty()) { conversation = true; break; }
-  killPty(*tile, [this, id, from, targetAcct, opts, ok, err, conversation] {
+  // a tile whose account is not in Settings any more: its conversation is in the folder it last ran in (accountDir),
+  // and the move reads it from there (spawnTile's move launch: SpawnSpec::moveDir)
+  const std::string goneDir = tile->accountGone && from && !acctById(from) ? tile->accountDir : std::string();
+  if (!goneDir.empty() && !findTranscript(goneDir, *tile->s.sessionId).empty()) conversation = true;
+  killPty(*tile, [this, id, from, targetAcct, opts, ok, err, conversation, goneDir] {
     Tile* t = tileById(id);
     if (!t) { ok(); return; }
     t->tail.reset();
@@ -516,7 +683,7 @@ void D::moveTile(const std::string& id, const std::string& targetId, const json&
     SpawnSpec sp = respawnSpec(*t, opts);
     sp.kind = "claude"; sp.account = targetAcct; sp.sessionId = t->s.sessionId; sp.cwd = t->s.cwd;
     t->diverged = nullptr;
-    if (conversation) { sp.moveFrom = from; sp.force = js::truthy(js::get(opts, "force")); t->movePendingFrom = from; t->movePendingTo = targetAcct; t->movePendingAt = now(); }
+    if (conversation) { sp.moveFrom = from; sp.moveDir = goneDir; sp.force = js::truthy(js::get(opts, "force")); t->movePendingFrom = from; t->movePendingTo = targetAcct; t->movePendingAt = now(); }
     else sp.moveFrom.reset();
     try { spawnTile(sp, t); ok(); } catch (const std::exception& e) { err(e.what()); }
   });
@@ -540,11 +707,28 @@ bool usageNotice(const std::string& textIn) {
 void D::moveAll(const std::string& fromId, const std::string& toId, bool continueIfUsage, const json& onlyIds, std::function<void(const json&)> ok, std::function<void(const std::string&)> /*err*/) {
   // the public build has no move-all and no "continue" after a usage notice (core/deck/edition.hpp): one tile at a time, by hand
   if (edition::kPublic) throw std::runtime_error("moving every session at once is not in this build: move each tile from its menu");
+  struct Target { std::string id, sessionId; bool usage; };
+  std::shared_ptr<std::vector<Target>> targets = std::make_shared<std::vector<Target>>();
+  // Two GEMINI accounts (main.js moveAll; 2026-12-09), named "g:<id>" as Send to several names them: every Gemini
+  // tile of the one moves to the other (moveTile -> moveAgyTile, one at a time). No "continue": a usage notice is Claude's.
+  const bool gemFrom = fromId.rfind("g:", 0) == 0, gemTo = toId.rfind("g:", 0) == 0;
+  std::string toAcct;
+  if (gemFrom || gemTo) {
+    if (!gemFrom || !gemTo) throw std::runtime_error("pick two accounts of the same provider");
+    const std::string gf = fromId.size() > 2 ? fromId.substr(2) : std::string("default"), gt = toId.substr(2);
+    if (agy::accountOf(js::get(settings, "agy"), gt).is_null()) throw std::runtime_error("unknown account");
+    if (gf == gt) throw std::runtime_error("same account");
+    for (const auto& t : tiles) {
+      if (t->s.kind != "agy" || (t->agyAccount.empty() ? std::string("default") : t->agyAccount) != gf) continue;
+      if (onlyIds.is_array() && std::find(onlyIds.begin(), onlyIds.end(), json(t->s.id)) == onlyIds.end()) continue;
+      targets->push_back({ t->s.id, std::string(), false });
+    }
+    toAcct = gt; continueIfUsage = false;
+  } else {
   const Account* from = accountById(accounts, fromId); const Account* to = accountById(accounts, toId);
   if (!from || !to) throw std::runtime_error("unknown account");
   if (from->id == to->id) throw std::runtime_error("same account");
-  struct Target { std::string id, sessionId; bool usage; };
-  std::shared_ptr<std::vector<Target>> targets = std::make_shared<std::vector<Target>>();
+  toAcct = to->id;
   for (const auto& t : tiles) {
     if (t->s.kind != "claude" || !t->s.sessionId || t->s.sessionId->empty() || !t->s.account || *t->s.account != from->id) continue;
     if (onlyIds.is_array() && std::find(onlyIds.begin(), onlyIds.end(), json(t->s.id)) == onlyIds.end()) continue;
@@ -552,7 +736,7 @@ void D::moveAll(const std::string& fromId, const std::string& toId, bool continu
     const session::TailFacts* f = t->tail ? &t->tail->facts() : nullptr;
     targets->push_back({ t->s.id, *t->s.sessionId, f && f->lastText && !f->lastText->empty() && usageNotice(*f->lastText) });
   }
-  const std::string toAcct = to->id;
+  }
   std::shared_ptr<json> errors = std::make_shared<json>(json::array());
   std::shared_ptr<std::function<void(size_t)>> step = std::make_shared<std::function<void(size_t)>>();
   std::weak_ptr<std::function<void(size_t)>> weak = step;
@@ -681,31 +865,34 @@ void D::typePrompt(const std::string& id, const std::string& text, bool esc) {
 }
 bool D::pauseTile(const std::string& id, bool untilRestart, std::string& why, const std::string& kindIn) {
   Tile* t = tileById(id);
-  if (!t || !pausable(*t)) { why = "only a running Claude session can be paused"; return false; }
-  sm.files->makeDirs(joinPath(stateDir, "pause"));
+  if (!t || !pausable(*t)) { why = "only a running Claude or Gemini session can be paused"; return false; }
+  sm.files->makeDirs(pauseDir());
   const std::string kind = pauseCleanKind(kindIn);
-  readTailNow(*t);                           // the text it ends on NOW is what "it has answered" is measured against
-  const bool hasText = t->tail && t->tail->facts().lastText;
-  const std::string file = pauseFileOf(*t->s.sessionId);   // kept with the pause (Resume names it); a /clear ends the pause
-  pauses.pause(id, now(), untilRestart, hasText, hasText ? *t->tail->facts().lastText : std::string(), file, *t->s.sessionId, kind);   // a /clear (a new session id) ends it
+  const bool gem = t->s.kind == "agy";       // a Gemini tile: its last answer is its transcript's (agyView), its wording its own
+  if (!gem) readTailNow(*t);                 // the text it ends on NOW is what "it has answered" is measured against
+  const bool hasText = gem ? t->agyHasView && !t->agyView.lastText.empty() : t->tail && t->tail->facts().lastText;
+  const std::string before = !hasText ? std::string() : gem ? t->agyView.lastText : *t->tail->facts().lastText;
+  const std::string file = pauseFileFor(*t);   // kept with the pause (Resume names it); a /clear ends the pause
+  sm.files->makeDirs(dirName(file));          // (a Gemini tile's is in its own folder: agyPauseDir)
+  pauses.pause(id, now(), untilRestart, hasText, before, file, pauseSidOf(*t), kind);   // a /clear (a new session id) ends it
   saveState(); pushMeta();
-  logEvent("pause", id8(id) + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
-  typePrompt(id, pauseFill(pausePromptText(kind), file, ""), true);
+  logEvent("pause", id8(id) + (gem ? " (gemini)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
+  typePrompt(id, pauseFill(gem ? pauseGeminiText(kind) : std::string(pausePromptText(kind)), file, ""), true);   // a Gemini tile: its own wording
   return true;
 }
 // a paused tile, or one that is not (2026-12-01: "allow the resume to be picked even if they haven't been paused")
 bool D::resumeTile(const std::string& id, std::string& why, const std::string& kind) {
   Tile* t = tileById(id);
-  if (!t || !resumable(*t)) { why = "only a Claude session can be resumed"; return false; }
+  if (!t || !resumable(*t)) { why = "only a Claude or Gemini session can be resumed"; return false; }
   const std::string file = pauses.fileOf(id);
   const bool was = pauses.canResume(id);
-  if (!pauses.resume(id, kind.empty() ? std::string() : pauseCleanKind(kind), now(), file.empty() ? pauseFileOf(*t->s.sessionId) : file, *t->s.sessionId)) { why = "a RESUME is going in already"; return false; }
-  logEvent("pause", id8(id) + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
+  if (!pauses.resume(id, kind.empty() ? std::string() : pauseCleanKind(kind), now(), file.empty() ? pauseFileFor(*t) : file, pauseSidOf(*t))) { why = "a RESUME is going in already"; return false; }
+  logEvent("pause", id8(id) + (t->s.kind == "agy" ? " (gemini)" : "") + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
   if (t->s.asleep) wakeTile(id, "resume");
   saveState(); pushMeta(); pauseTick();
   return true;
 }
-// every running Claude session not paused already (each its own Esc + prompt; the timers keep them apart)
+// every running Claude session and Gemini tile not paused already (each its own Esc + prompt; the timers keep them apart)
 int D::pauseAll(bool untilRestart, const std::string& kind) {
   std::vector<std::string> ids;
   for (auto& t : tiles) if (pausable(*t) && !pauses.canResume(t->s.id)) ids.push_back(t->s.id);
@@ -732,7 +919,11 @@ void D::pauseTick() {
   if (restarting) return;
   // a transcript whose history the worker is still reading says nothing yet: no pause is judged by half of one
   for (auto& t : tiles) if (tailUnread(*t)) return;
-  if (pauses.m.empty()) { bool any = false; for (auto& t : tiles) if (t->tail && t->tail->facts().lastPromptKind && *t->tail->facts().lastPromptKind == "pause") any = true; if (!any) return; }
+  if (pauses.m.empty()) {
+    bool any = false;
+    for (auto& t : tiles) if ((t->tail && t->tail->facts().lastPromptKind && *t->tail->facts().lastPromptKind == "pause") || (t->s.kind == "agy" && t->agyHasView && t->agyView.hasPrompt && t->agyView.promptKind == "pause")) any = true;
+    if (!any) return;
+  }
   // a Resume waiting for a session that is asleep (hibernated while paused): wake it, so the Resume can go
   if (!restoring(now())) {
     std::vector<std::string> wake;
@@ -749,20 +940,47 @@ void D::pauseTick() {
     if (t->tail && t->tail->facts().lastAssistantAt) { const double at = js::dateParse(*t->tail->facts().lastAssistantAt); v.lastAssistantAt = std::isnan(at) ? 0.0 : at; }
     if (t->tail && t->tail->facts().lastPromptKind) { v.hasPrompt = true; v.promptKind = *t->tail->facts().lastPromptKind; v.promptAt = t->tail->facts().lastPromptAt.value_or(0); }
     if (t->s.sessionId) v.sid = *t->s.sessionId;
+    // a Gemini tile (2026-12-08): its turn and open background tasks (agyQuiet), its transcript's last answer and newest
+    // prompt (agyView). It is "paused" only once it is idle with no task open (hold), and a RESUME goes in at its prompt.
+    if (t->s.kind == "agy") {
+      const agy::Quiet q = agyQuiet(*t, now());
+      const agy::Status* a = agyLive(*t);
+      const auto rec = pauses.m.find(t->s.id);
+      v.running = !!t->pty; v.status = q.status; v.statusAt = a ? a->at : 0;
+      // (a Wi-Fi pause leaves local tasks running: an open task does not hold that one at "pausing")
+      v.hold = q.status != "idle" || (!q.tasks.empty() && !(rec != pauses.m.end() && pauseCleanKind(rec->second.kind) == "wifi"));
+      v.ready = rec != pauses.m.end() && rec->second.want && q.status == "idle" && agy::promptVisible(t->replay.all());
+      v.hasText = t->agyHasView && !t->agyView.lastText.empty(); v.lastText = v.hasText ? t->agyView.lastText : std::string();
+      v.lastAssistantAt = t->agyHasView ? t->agyView.textAt : 0;
+      v.hasPrompt = t->agyHasView && t->agyView.hasPrompt; v.promptKind = v.hasPrompt ? t->agyView.promptKind : std::string(); v.promptAt = v.hasPrompt ? t->agyView.promptAt : 0;
+      v.sid = t->agyConversation;
+    }
     views.push_back(v);
   }
   bool changed = false;
   std::map<std::string, std::string> was; for (const auto& kv : pauses.m) was[kv.first] = kv.second.state;
+  // a Gemini tile about to finish its RESUME: agy has no rename of its own (a shell command does it), so when the
+  // resume is done and the pause file is still there, the deck gives it its .resumed name (main.js gemResuming)
+  std::map<std::string, std::string> gemResuming;
+  for (const auto& kv : pauses.m) { if (kv.second.state != "resuming") continue; Tile* t = tileById(kv.first); if (t && t->s.kind == "agy") gemResuming[kv.first] = kv.second.file.empty() ? pauseFileFor(*t) : kv.second.file; }
   const std::vector<std::string> resume = pauses.step(views, now(), [this](const std::string& id) { return restoreRefresh.settled(id); }, changed);
+  for (const auto& kv : gemResuming) {
+    // only a RESUME that is DONE: not a pause cleared by another prompt or a /clear (that session never resumed), and
+    // not while its turn still runs (an answer that only quotes the prompt's "not paused" ends the record early)
+    Tile* gt = tileById(kv.first);
+    if (pauses.m.count(kv.first) || std::find(pauses.cleared.begin(), pauses.cleared.end(), kv.first) != pauses.cleared.end() || !gt || agyQuiet(*gt, now()).status != "idle" || !sm.files->isFile(kv.second)) continue;
+    if (sm.files->rename(kv.second, kv.second + ".resumed")) logEvent("pause", id8(kv.first) + " (gemini): resumed with its pause file still there: renamed to .resumed");
+  }
   for (const std::string& id : pauses.seen) { logEvent("pause", id8(id) + ": a PAUSE prompt in its transcript (not typed by the deck): pausing"); was.erase(id); }
   for (const std::string& id : pauses.cleared) { logEvent("pause", id8(id) + ": another prompt after the pause, or a /clear (a new session id): no longer paused"); was.erase(id); }
   for (const std::string& id : resume) {
     Tile* t = tileById(id);
-    if (!t || !t->s.sessionId) continue;
-    const std::string file = pauses.fileOf(id);
+    const bool gem = t && t->s.kind == "agy";
+    if (!t || (!gem && !t->s.sessionId)) continue;
+    const std::string saved = pauses.fileOf(id), file = saved.empty() ? pauseFileFor(*t) : saved;
     const std::string kind = pauses.kindOf(id);
-    logEvent("pause", "resuming " + id8(id) + (kind != "deck" ? " (" + kind + ")" : "") + " (" + (file.empty() ? pauseFileOf(*t->s.sessionId) : file) + ")");
-    typePrompt(id, pauseFill(resumePromptText(kind), file.empty() ? pauseFileOf(*t->s.sessionId) : file, pauseLocalStamp(deckStartedAt, sm.clock->localOffsetMs(deckStartedAt))), false);
+    logEvent("pause", "resuming " + id8(id) + (gem ? " (gemini)" : "") + (kind != "deck" ? " (" + kind + ")" : "") + " (" + file + ")");
+    typePrompt(id, pauseFill(gem ? resumeGeminiText(kind) : std::string(resumePromptText(kind)), file, pauseLocalStamp(deckStartedAt, sm.clock->localOffsetMs(deckStartedAt))), false);
   }
   for (const auto& kv : was) {                    // pausing -> paused (its PAUSED line); resuming -> done; a closed tile
     auto it = pauses.m.find(kv.first);
@@ -783,7 +1001,7 @@ static std::optional<std::string> optTitle(const std::string& s) { return s.empt
 static std::string ownTitle(const Auditors& auditors, const Tile& t) {
   const Auditors::Kid* k = auditors.child(t.s.id);
   return k && k->hasPrev ? k->prevTitle : t.s.knownTitle && !t.s.knownTitle->empty() ? *t.s.knownTitle : (t.tail && t.tail->facts().title) ? *t.tail->facts().title
-    : (t.agyHasView && !t.agyView.title.empty()) ? t.agyView.title : std::string();
+    : t.agyTitle();
 }
 json D::makeAuditor(const std::string& id, const json& string, std::string& why) {
   Tile* t = tileById(id);
@@ -950,7 +1168,7 @@ void D::auditorTick() {
     v.ready = readyAfterStart(*t, live) && free;
     v.live = !!t->pty && l && l->alive && l->statusUpdatedAt > t->s.startedAt && free;   // up after its start, idle or not (an urgent file)
     // a Gemini tile: idle at its prompt by agy's statusLine and its screen; up = a status written since this start
-    if (t->s.kind == "agy") { const agy::Status* a = agyLive(*t); v.running = !!t->pty; v.asleep = false; v.paused = false; v.statusAt = a ? a->at : 0; v.ready = agyAtPrompt(*t) && free; v.live = !!a && free; }
+    if (t->s.kind == "agy") { const agy::Status* a = agyLive(*t); v.running = !!t->pty; v.asleep = false; v.statusAt = a ? a->at : 0; v.ready = agyAtPrompt(*t) && free; v.live = !!a && free; }
     views.push_back(v);
   }
   std::vector<std::string> wake;
@@ -1095,13 +1313,25 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
   Tile* t = tileById(id);
   if (!t) { why = "no such tile"; return json(); }
   if (t->s.kind != "claude" && t->s.kind != "agy") { why = "only a Claude or a Gemini tile has a model"; return json(); }
-  const json p = t->s.kind == "agy" ? agy::planModel(t->s.model ? *t->s.model : std::string(), change)
-    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), change);
+  // a Gemini tile's own remote control rides with its model: `remoteControl` true / false / null (= as Settings), the same
+  // restart at its next idle (agy.hpp planRemote; 2026-12-11). The result names it only when the change did.
+  const bool rcAsked = change.is_object() && change.contains("remoteControl");
+  agy::RemotePlan rc;
+  if (rcAsked) {
+    if (t->s.kind != "agy") { why = "only a Gemini tile has remote control"; return json(); }
+    rc = agy::planRemote(t->agyRemote, change["remoteControl"]);
+    if (!rc.ok) { why = rc.error; return json(); }
+  }
+  json rest = change; if (rcAsked) rest.erase("remoteControl");
+  const json p = t->s.kind == "agy" ? agy::planModel(t->s.model ? *t->s.model : std::string(), rest)
+    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest);
   if (!js::truthy(js::get(p, "ok"))) { why = js::str(js::get(p, "error")); return json(); }
   const std::string m = js::str(js::get(p, "model")), e = js::str(js::get(p, "effort"));
-  if (!js::truthy(js::get(p, "changed"))) return { { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) }, { "applies", "no change" } };
+  auto withRc = [&](json r) { if (rcAsked) r["remoteControl"] = rc.own ? json(*rc.own) : json(); return r; };
+  if (!js::truthy(js::get(p, "changed")) && !(rcAsked && rc.changed)) return withRc({ { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) }, { "applies", "no change" } });
   if (m.empty()) t->s.model.reset(); else t->s.model = m;
   if (e.empty()) t->s.effort.reset(); else t->s.effort = e;
+  if (rcAsked) t->agyRemote = rc.own;
   saveState();
   std::string applies = "when this tile next starts";
   if (!t->s.asleep) {
@@ -1111,8 +1341,8 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
     tileModelTick();
   }
   pushMeta();
-  return { { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) },
-    { "applies", applies }, { "note", "takes effect after a restart of this tile; the first answer re-reads its context" } };
+  return withRc({ { "ok", true }, { "model", optJ(m.empty() ? std::nullopt : std::optional<std::string>(m)) }, { "effort", optJ(e.empty() ? std::nullopt : std::optional<std::string>(e)) },
+    { "applies", applies }, { "note", "takes effect after a restart of this tile; the first answer re-reads its context" } });
 }
 // the session's own request (bin/deck-tile-model): the tile named by its CLAUDE_DECK_TILE
 json D::applyTileModelRequest(const json& req) {
@@ -1150,7 +1380,19 @@ void D::startLinksInbox() {
   if (down) return;
   linksInbox.reset(new LinksInbox(*sm.files, *sm.clock, joinPath(stateDir, kLinksDir), [this](const json& raw) { return handleLinkRequest(raw); }));
   linksInbox->start();
-  setTimer(kLinksPollMs, [this] { if (linksInbox) linksInbox->drain(); }, kLinksPollMs);
+  setTimer(kLinksPollMs, [this] { linksInboxTick(); }, kLinksPollMs);
+}
+// The inbox is empty nearly always: its folder is listed beside the main thread, and only a request found there
+// brings a drain here (which lists again, takes each request by renaming it, and answers).
+void D::linksInboxTick() {
+  if (!linksInbox || linksLookOut) return;
+  const std::shared_ptr<bool> any = std::make_shared<bool>(false);
+  Files* files = sm.files;
+  const std::string dir = linksInbox->dir();
+  const double asked = now();
+  linksLookOut = lookBeside([files, dir, any] { for (const std::string& n : files->list(dir)) if (linkRequestName(n, nullptr)) { *any = true; break; } },
+    [this, any, asked](bool ran) { linksLookOut = false; slowLookSaid("the links inbox", asked); if (ran && *any && linksInbox) linksInbox->drain(); });
+  if (!linksLookOut) linksInbox->drain();
 }
 // what a session is told about a tile (links.hpp "a party"); the key is only for checking a request
 json D::linkParty(const Tile& t, const session::LiveMap& live) {
@@ -1159,18 +1401,22 @@ json D::linkParty(const Tile& t, const session::LiveMap& live) {
   if (title.empty() && t.s.knownTitle) title = *t.s.knownTitle;
   if (title.empty() && l && js::truthy(l->name)) title = js::toString(l->name);
   return { { "id", t.s.id }, { "kind", t.s.kind }, { "title", title.empty() ? json() : json(title) }, { "account", t.s.account ? json(*t.s.account) : json() },
-    { "cwd", t.s.cwd.empty() ? json() : json(t.s.cwd) }, { "sessionId", t.s.sessionId ? json(*t.s.sessionId) : json() },
+    { "cwd", t.s.cwd.empty() ? json() : json(t.s.cwd) },
+    { "sessionId", t.s.sessionId ? json(*t.s.sessionId) : (t.s.kind == "agy" && !t.agyConversation.empty() ? json(t.agyConversation) : json()) },   // a Gemini tile: its agy conversation
     { "name", l && js::truthy(l->name) ? l->name : json() }, { "messaging", l ? l->messaging : false }, { "key", t.linkKey.empty() ? json() : json(t.linkKey) } };
 }
 void D::queueLink(const std::string& target, const std::string& text, const std::string& link, const std::string& what) {
   Deliveries::Item it; it.kind = "link"; it.target = target; it.text = text; it.name = link; it.fromName = what;
   deliveries.add(it, false, now());
 }
-static bool linkable(const Tile* t) { return t && t->s.kind == "claude" && t->s.sessionId && !t->s.exited; }
+// a Claude session, or a running Gemini (agy) tile (2026-12-08; its conversation id may not exist yet)
+static bool linkable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId) || (t->s.kind == "agy" && t->pty)); }
 json D::connectTiles(const std::string& aId, const std::string& bId, const json& purpose, const std::string& byIn, std::string& why) {
   Tile* a = tileById(aId); Tile* b = tileById(bId);
-  if (!linkable(a) || !linkable(b)) { why = "only two Claude sessions can be connected"; return json(); }
+  if (!linkable(a) || !linkable(b)) { why = "only two running Claude or Gemini sessions can be connected"; return json(); }
   if (a == b) { why = "a session cannot be connected to itself"; return json(); }
+  // an account rule hides links from one of the two accounts (deck_rules.cpp): said with the rule, whoever asked
+  for (const Tile* t : { a, b }) { const std::string no = featureRefusal(*t, "links"); if (!no.empty()) { why = "links are hidden from " + id8(t->s.id) + ": " + no; return json(); } }
   const session::LiveMap live = readLive();
   const json pa = linkParty(*a, live), pb = linkParty(*b, live);
   const std::string by = byIn != "user" && (byIn == a->s.id || byIn == b->s.id) ? byIn : std::string("user");
@@ -1216,7 +1462,7 @@ void D::endLinksOf(const std::string& id) {
 json D::handleLinkRequest(const json& raw) {
   const session::LiveMap live = readLive();
   json parties = json::array();
-  for (const auto& t : tiles) if (t->s.kind == "claude") parties.push_back(linkParty(*t, live));
+  for (const auto& t : tiles) if (t->s.kind == "claude" || t->s.kind == "agy") parties.push_back(linkParty(*t, live));
   const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now());
   if (!js::truthy(js::get(c, "ok"))) return c;
   const std::string op = js::str(c["op"]), fromId = js::str(c["from"]["id"]);

@@ -62,6 +62,8 @@ class Server : public PhoneHost {
   json status(const json& phoneSettings) override;
   void sync(const json& phoneSettings) override;
   json extras() override;
+  std::function<json()> extrasLook() override;
+  json extrasWith(const json& looked) override;
   double heardAt(ClientId client) override;
   bool ping(ClientId client) override;
   void drop(ClientId client) override;

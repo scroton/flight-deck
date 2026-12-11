@@ -24,7 +24,7 @@
 namespace deck { namespace core {
 
 // ------------------------------------------------------------------------------------------ shipping defaults
-// Windows: is this process file the app itself — ClaudeDeckNative.exe, any case, in any folder (a path or a bare
+// Windows: is this process file the app itself — FlightDeck.exe (or the ClaudeDeckNative.exe it was called before), any case, in any folder (a path or a bare
 // name; '\' or '/'). Anything else (a test exe, a tool that links the host, "") is not.
 bool shippingExeName(const std::string& exe);
 

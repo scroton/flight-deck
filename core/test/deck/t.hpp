@@ -57,6 +57,7 @@ void testTuiMode(const std::string& fixtures);                                  
 void testCloud(const std::string& fixtures);                                    // cloud_test.cpp     (lib/cloud.js)
 void testAgy(const std::string& fixtures);                                      // agy_test.cpp       (lib/agy.js, lib/agyusage.js)
 void testProviders(const std::string& fixtures);                                // providers_test.cpp (lib/providers.js)
+void testAccountRules(const std::string& fixtures);                             // accountrules_test.cpp (lib/accountrules.js)
 void testRemoteRules(const std::string& fixtures);                              // remoterule_test.cpp: lib/remoterule.js, lib/driverrule.js, and the deck under them
 void testParity(const std::string& fixtures);                                   // deck_parity_test.cpp: those four as the deck uses them
 void testAskCards(const std::string& fixtures);                                 // askcards_test.cpp: core/deck/askcards (the native ask cards: page.html's logic)

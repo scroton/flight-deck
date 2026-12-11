@@ -32,7 +32,7 @@ struct AskLocations { std::string stateDir; std::vector<std::string> downloads; 
 AskLocations askLocations(Files& files, Env& env);
 bool askIdOk(const std::string& id);                                   // ID_RE.test(id)
 std::string composeDone(const json& pages);                            // composeDone: [{ id, lines }]
-std::string composePointer(const json& pages);                         // composePointer: [{ id, file, answered, total, later }]
+std::string composePointer(const json& pages, const std::string& reader = "ask_page.py read <page id>");   // reader: how THIS session reads a page                         // composePointer: [{ id, file, answered, total, later }]
 bool pickerOnScreen(const std::string& recent, const std::vector<std::string>& questions);
 // newAskRows(seen, view): `seen` null on the first call (the JS's Set, here an array of ids).
 // -> { "seen": [ids, in order], "fresh": [{ "session": s, "rounds": [rows] }] }
@@ -57,6 +57,18 @@ struct AskDeps {
 };
 struct AskRound { bool found = false; std::string sid; json state; json round; json items; int answered = 0, later = 0; bool waiting = false; };
 
+// A scan's look at the state folder, apart from the feed (2026-12-08): a list, a stat of every session file and a read
+// of each that changed. With 126 files that is about 130 file calls every 4 s; on a busy disk they stopped the deck's
+// main thread for 23.6 s. AskFeed::lookPlan() says what the feed has; askLookAt() does the file calls and touches
+// nothing else (any thread); AskFeed::scanWith() applies what it found and does the rest of a scan.
+struct AskLookPlan { std::string dir; bool win = false; uint64_t seq = 0; std::map<std::string, std::pair<double, uint64_t>> known; };   // sid -> (mtimeMs, size)
+struct AskLook {
+  struct File { std::string sid; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; nlohmann::ordered_json data; };
+  uint64_t seq = 0;
+  std::vector<File> files;
+};
+AskLook askLookAt(Files& files, const AskLookPlan& plan);
+
 class AskFeed {
  public:
   explicit AskFeed(AskDeps deps);          // loadDrafts() as the JS constructor does
@@ -64,6 +76,8 @@ class AskFeed {
   AskFeed(const AskFeed&) = delete;
   AskFeed& operator=(const AskFeed&) = delete;
   void scan();                             // scan() incl. prune / logRead / migrate / the signature + onChange
+  std::shared_ptr<AskLookPlan> lookPlan() const;   // scan() = scanWith(askLookAt(files, *lookPlan()))
+  bool scanWith(AskLook& look);            // false = a scan came between the plan and this: the look is dropped, nothing done
   json view();                             // meta.asks
   json logView();                          // meta.askLog
   json draft(const std::string& pageId);   // the state, or null
@@ -81,6 +95,10 @@ class AskFeed {
   // written, null is returned, and scan() stops pruning / migrating / logging (it writes nothing into the shared
   // folders). It becomes the writer again at the first call that finds the other heartbeat 90 s stale or gone.
   json writeDeckFile();                    // returns the body, or null when this deck is a guest
+  // The same without its file calls (2026-12-08: the read and the flushed write stopped the main thread on a busy
+  // disk): deckFile() is read by the caller, deckBeat decides (guest or not) and gives the text to write ("" = none).
+  std::string deckFile() const;
+  json deckBeat(bool have, const std::string& text, std::string& out);
   bool guest() const;                      // as the last writeDeckFile() found it (false before the first)
   void removeDeckFile();                   // only when its pid is ours
   void flushDrafts();                      // write ask-drafts.json now if a save is pending (the deck calls it at shutdown)

@@ -127,6 +127,7 @@ struct CellInstance {
   var pad: UInt32 = 0
 }
 private let kFlagColorGlyph: UInt32 = 1, kFlagUnderline: UInt32 = 2, kFlagStrike: UInt32 = 4, kFlagBar: UInt32 = 8, kFlagUnderCursor: UInt32 = 16, kFlagOutline: UInt32 = 32, kFlagDouble: UInt32 = 64
+private let kFlagBlock: UInt32 = BlockGlyphs.instanceFlag      // M03: a block element, drawn as a shape (the code point is in `pad`)
 
 /// One pane's place in a window: which terminal, where its grid starts (device pixels), and its slice of the buffer.
 final class PanePlacement {
@@ -197,6 +198,7 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
     for pl in placements {
       let pane = pl.pane
       if pl.atlasGeneration != atlas.generation { pl.atlasGeneration = atlas.generation; pane.markAllDirty() }
+      if pane.isHeld { continue }                          // M03: DEC 2026 - the application is mid-frame: this pane keeps its picture (its damage waits), 1 s at most
       if let d = pane.takeDirty() {
         changed = true
         if rowScratch.count < pane.cols { rowScratch = [DBCell](repeating: DBCell(), count: pane.cols) }
@@ -219,6 +221,7 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
     let cw = Float(atlas.cellW), ch = Float(atlas.cellH)
     let y = Float(pl.gridOrigin.y) + Float(row) * ch
     let line = pane.topLine + row
+    let sel = pane.selectionRun(absLine: line)            // M03: the engine's selection (db_term_selection_rows)
     for col in 0..<cols {
       var inst = CellInstance()
       inst.originX = Float(pl.gridOrigin.x) + Float(col) * cw; inst.originY = y
@@ -232,13 +235,15 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
         if flags & DB_BOLD != 0, c.fg & 0xFF000000 == DB_COLOR_PALETTE, (c.fg & 0xFF) < 8 { fg = Theme.palette(Int(c.fg & 0xFF) + 8) }
         if flags & DB_INVERSE != 0 { swap(&fg, &bg) }
         if flags & DB_DIM != 0 { fg = TerminalRenderer.blend(fg, bg, 0.5) }
-        if let s = pane.selection, s.contains(x: col, line: line) { bg = Theme.termSelection }
+        if let s = sel, col >= s.x0, col < s.x1 { bg = Theme.termSelection }
         inst.fg = fg; inst.bg = bg
         if c.width == 0 {
           inst.sizeW = 0                                             // the right half of a wide character: its left half's quad covers it
         } else {
           if c.width == 2 { inst.sizeW = cw * 2 }
-          if c.ch != 0 && c.ch != 32 && flags & DB_INVISIBLE == 0 {
+          if BlockGlyphs.isBlock(c.ch) && flags & DB_INVISIBLE == 0 {
+            inst.flags |= kFlagBlock; inst.pad = c.ch        // M03: U+2580-259F are shapes edge to edge, never the font's glyph (BlockGlyphs)
+          } else if c.ch != 0 && c.ch != 32 && flags & DB_INVISIBLE == 0 {
             let scalars: [UInt32] = c.cluster != 0 ? pane.cluster(row: row, col: col) : [c.ch]
             var text = ""; for u in scalars { if let s = Unicode.Scalar(u) { text.unicodeScalars.append(s) } }
             let slot = atlas.slot(text, bold: flags & DB_BOLD != 0, italic: flags & DB_ITALIC != 0, wide: c.width == 2)
@@ -274,6 +279,7 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
       else if st.cursor_shape == 2 { inst.flags = kFlagUnderCursor; inst.bg = under.bg; inst.fg = under.fg; inst.uvX = under.uvX; inst.uvY = under.uvY }
       else if st.cursor_shape == 3 { inst.flags = kFlagBar; inst.bg = under.bg; inst.fg = under.fg; inst.uvX = under.uvX; inst.uvY = under.uvY }
       else { inst.uvX = under.uvX; inst.uvY = under.uvY; inst.flags = under.flags & kFlagColorGlyph }      // block: the glyph in the accent colour
+      if under.flags & kFlagBlock != 0, inst.flags & (kFlagOutline | kFlagUnderCursor | kFlagBar) != 0 { inst.flags |= kFlagBlock; inst.pad = under.pad }   // M03: a block under a thin cursor stays a block
       if under.sizeW > cw { inst.sizeW = under.sizeW }
     }
     let old = out[pl.cursorIndex]
@@ -290,10 +296,18 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
   /// One pass, one draw call. No CoreText, no allocation, no terminal read: the buffer already holds the picture.
   func draw(in view: MTKView) {
-    guard let pipeline = pipeline, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+    guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
           let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+    encodeFrame(enc, viewport: view.drawableSize)
+    enc.endEncoding()
+    cmd.present(drawable)
+    cmd.commit()
+  }
+  /// the pass's one draw call (draw(in:) and the test driver's snapshot share it, so a picture is the pipeline's own)
+  private func encodeFrame(_ enc: MTLRenderCommandEncoder, viewport: CGSize) {
+    guard let pipeline = pipeline else { return }
     if let buf = instances, instanceCount > 0, let tex = atlas.texture {
-      var uniforms = (Float(view.drawableSize.width), Float(view.drawableSize.height), Float(atlas.cellW), Float(atlas.cellH), Float(tex.width), Float(tex.height), Float(0), Float(0))
+      var uniforms = (Float(viewport.width), Float(viewport.height), Float(atlas.cellW), Float(atlas.cellH), Float(tex.width), Float(tex.height), Float(0), Float(0))
       enc.setRenderPipelineState(pipeline)
       enc.setVertexBuffer(buf, offset: 0, index: 0)
       enc.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
@@ -302,10 +316,48 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
       if let s = sampler { enc.setFragmentSamplerState(s, index: 0) }
       enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instanceCount)
     }
-    enc.endEncoding()
-    cmd.present(drawable)
-    cmd.commit()
   }
+
+  /// TEST DRIVER ONLY: the frame the view would show, rendered into a texture of its own and read back as
+  /// tightly packed BGRA (premultiplied; row 0 on top). A CAMetalLayer is not in AppKit's `cacheDisplay`, and a
+  /// drawable's texture cannot be read once presented, so the same pass is run against an offscreen target.
+  func testSnapshot(width: Int, height: Int) -> [UInt8]? {
+    guard width > 0, height > 0 else { return nil }
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    d.usage = [.renderTarget, .shaderRead]
+    // VERIFY: .shared textures are allowed on Apple silicon macOS 13+ (the runner is arm64); the #else branch is the Intel path
+    #if arch(arm64)
+    d.storageMode = .shared                                   // Apple silicon: CPU-readable as it is
+    #else
+    d.storageMode = .managed                                  // Intel: needs the blit below
+    #endif
+    guard let tex = device.makeTexture(descriptor: d) else { return nil }
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = tex
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].clearColor = MTLClearColor(red: 12 / 255, green: 12 / 255, blue: 12 / 255, alpha: 1)     // as the view's
+    pass.colorAttachments[0].storeAction = .store
+    guard let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+    encodeFrame(enc, viewport: CGSize(width: width, height: height))
+    enc.endEncoding()
+    #if !arch(arm64)
+    if let blit = cmd.makeBlitCommandEncoder() { blit.synchronize(resource: tex); blit.endEncoding() }
+    #endif
+    cmd.commit(); cmd.waitUntilCompleted()
+    if cmd.status != .completed { return nil }
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    tex.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+    return bytes
+  }
+
+  /// TEST DRIVER ONLY: one cell's instance as the renderer last wrote it (`dump cell`): flags, `pad` (a block's code point), size, colours
+  func testCell(paneId: String, row: Int, col: Int) -> (flags: UInt32, pad: UInt32, w: Float, h: Float, fg: UInt32, bg: UInt32)? {
+    guard let buf = instances, let pl = placements.first(where: { $0.pane.id == paneId }), row >= 0, row < pl.pane.rows, col >= 0, col < pl.pane.cols else { return nil }
+    let p = buf.contents().bindMemory(to: CellInstance.self, capacity: max(1, instanceCount))
+    let i = p[pl.base + row * pl.pane.cols + col]
+    return (i.flags, i.pad, i.sizeW, i.sizeH, i.fg, i.bg)
+  }
+  static let blockFlag = kFlagBlock
 
   // Metal Shading Language, built at launch (makeLibrary(source:)). A quad per instance from its instance id; the
   // fragment mixes the cell's background and foreground by the atlas's coverage, or takes an emoji's own colours.
@@ -314,8 +366,10 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   using namespace metal;
   struct Instance { packed_float2 origin; packed_float2 size; packed_float2 uv; uint fg; uint bg; uint flags; uint pad; };
   struct Uniforms { float2 viewport; float2 cell; float2 atlas; float2 pad; };
-  struct V { float4 position [[position]]; float2 uv; float2 local; float3 fg; float3 bg; uint flags [[flat]]; float2 size; };
+  struct V { float4 position [[position]]; float2 uv; float2 local; float3 fg; float3 bg; uint flags [[flat]]; float2 size; uint block [[flat]]; };
   static float3 rgb(uint c) { return float3(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u)) / 255.0; }
+  \(BlockGlyphs.msl)
+  // VERIFY: the block shapes' pixel maths (BlockGlyphs.msl): MSL round() rounds half away from zero like std::round; in.local sits at pixel centres; compare `dump block` with a shot
   vertex V cell_vertex(uint vid [[vertex_id]], uint iid [[instance_id]], const device Instance* instances [[buffer(0)]], constant Uniforms& u [[buffer(1)]]) {
     Instance i = instances[iid];
     float2 corner = float2(float(vid & 1u), float((vid >> 1) & 1u));
@@ -324,14 +378,15 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
     V o;
     o.position = float4(px.x / u.viewport.x * 2.0 - 1.0, 1.0 - px.y / u.viewport.y * 2.0, 0.0, 1.0);
     o.uv = (float2(i.uv) + corner * size) / u.atlas;
-    o.local = corner * size; o.size = size;
+    o.local = corner * size; o.size = size; o.block = i.pad;
     o.fg = rgb(i.fg); o.bg = rgb(i.bg); o.flags = i.flags;
     return o;
   }
-  fragment float4 cell_fragment(V in, texture2d<float> atlas [[texture(0)]], sampler s [[sampler(0)]], constant Uniforms& u [[buffer(1)]]) {
+  fragment float4 cell_fragment(V in [[stage_in]], texture2d<float> atlas [[texture(0)]], sampler s [[sampler(0)]], constant Uniforms& u [[buffer(1)]]) {
     float4 t = atlas.sample(s, in.uv);
     float3 c = (in.flags & 1u) != 0u ? in.bg * (1.0 - t.a) + t.rgb      // a colour glyph: premultiplied, its own colours
                                     : mix(in.bg, in.fg, t.a);            // coverage
+    if ((in.flags & 128u) != 0u) c = mix(in.bg, in.fg, block_cover(in.block, in.local, in.size));       // a block element: a shape, edge to edge (BlockGlyphs)
     float line = max(1.0, floor(u.cell.y / 14.0));
     if ((in.flags & 2u) != 0u && in.local.y >= u.cell.y - 2.0 * line && in.local.y < u.cell.y - line) c = in.fg;         // underline
     if ((in.flags & 64u) != 0u && in.local.y >= u.cell.y - 4.0 * line && in.local.y < u.cell.y - 3.0 * line) c = in.fg;  // the second line of a double underline

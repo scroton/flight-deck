@@ -1,5 +1,5 @@
 'use strict';
-// windows/host-test/serve-app.js — a Node phone against ClaudeDeckNative.exe --local --serve <port> (step 5 of
+// windows/host-test/serve-app.js — a Node phone against FlightDeck.exe --local --serve <port> (step 5 of
 // serve.ps1): the app's own in-process deck, with its window, serving at the same time. Loopback only.
 const path = require('path');
 const WebSocket = require(path.join(__dirname, '..', '..', 'node_modules', 'ws'));

@@ -1,4 +1,4 @@
-# windows/build.ps1 — build ClaudeDeckNative.exe: one static file, GUI subsystem (no console window, ever).
+# windows/build.ps1 — build FlightDeck.exe (until 2026-12-09: ClaudeDeckNative.exe; a copy under that name is left beside it): one static file, GUI subsystem (no console window, ever).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1 [-Debug]
 # Needs the WinLibs MinGW-w64 g++ (winget install BrechtSanders.WinLibs.POSIX.UCRT). Objects are cached under
 # windows/build/obj by source time stamp, because one translation unit with the JSON header takes a while.
@@ -80,7 +80,7 @@ if (-not (Test-Path $stub)) {
 
 Write-Host 'link'
 # The exe that ships is stripped. The same link WITH its symbols is kept beside it as <exe>.sym.exe (never shipped;
-# kept with each release): the stall logger writes the main thread's stack as ClaudeDeckNative+0x..., and
+# kept with each release): the stall logger writes the main thread's stack as FlightDeck+0x... (ClaudeDeckNative+0x... in a build of release 32 or older), and
 # windows/tools/stall-symbols.ps1 names those from the sym.exe. Stripping moves no code: the offsets are the same.
 $strip = Join-Path $bin 'strip.exe'
 $keepSyms = (-not $Debug) -and (Test-Path $strip)
@@ -96,3 +96,10 @@ if ($keepSyms) {
 }
 $f = Get-Item $out
 Write-Host ("built {0} ({1:N0} bytes)" -f $f.FullName, $f.Length)
+# the same bytes under the name the exe had until 2026-12-09, so a recipe or a script that still says ClaudeDeckNative.exe finds a build
+# (every release ships both names; windows/package/make-package.ps1). Not for an edition that never had another name.
+if ($DeckEdition.LegacyExe -and $DeckEdition.LegacyExe -ne $DeckEdition.Exe) {
+  $legacyOut = Join-Path (Split-Path -Parent $out) $DeckEdition.LegacyExe
+  Copy-Item -LiteralPath $out -Destination $legacyOut -Force
+  Write-Host ("  and a copy as {0}" -f $legacyOut)
+}

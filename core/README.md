@@ -1,4 +1,4 @@
-# Claude Deck — native core (`core/`)
+# Flight Deck — native core (`core/`)
 
 This directory is the start of the native port's **shared C++ core** (docs/NATIVE-PORT.md §2, §4, R11).
 It is being written *before* the R11 restructure, so it lives alongside the Electron tree as new files and

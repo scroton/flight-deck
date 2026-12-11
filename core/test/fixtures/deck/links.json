@@ -6220,7 +6220,7 @@
    "may": true,
    "out": {
     "ok": false,
-    "error": "no other Claude tile in this deck has the title or session id \"6666666\""
+    "error": "no other Claude or Gemini tile in this deck has the title or session id \"6666666\""
    }
   },
   {
@@ -6315,7 +6315,7 @@
    "may": true,
    "out": {
     "ok": false,
-    "error": "no other Claude tile in this deck has the title or session id \"Deck checks\""
+    "error": "no other Claude or Gemini tile in this deck has the title or session id \"Deck checks\""
    }
   },
   {
@@ -6328,8 +6328,21 @@
    },
    "may": true,
    "out": {
-    "ok": false,
-    "error": "no other Claude tile in this deck has the title or session id \"Gemini été\""
+    "ok": true,
+    "op": "connect",
+    "from": {
+     "id": "cccccccc-0003",
+     "kind": "claude",
+     "title": "Other account",
+     "account": "demo",
+     "cwd": "D:\\work",
+     "sessionId": "33333333-cccc-4ccc-8ccc-cccccccccccc",
+     "name": "demo-7f",
+     "messaging": true,
+     "key": "k-c"
+    },
+    "to": "dddddddd-0004",
+    "why": "w"
    }
   },
   {
@@ -6357,6 +6370,64 @@
     },
     "to": "bbbbbbbb-0002",
     "why": "line break"
+   }
+  },
+  {
+   "req": {
+    "tile": "dddddddd-0004",
+    "key": "k-g",
+    "op": "connect",
+    "to": "Deck checks",
+    "why": "post it in #production-logs"
+   },
+   "may": true,
+   "out": {
+    "ok": true,
+    "op": "connect",
+    "from": {
+     "id": "dddddddd-0004",
+     "kind": "agy",
+     "title": "Gemini été",
+     "account": "vv",
+     "sessionId": null,
+     "name": null,
+     "key": "k-g"
+    },
+    "to": "bbbbbbbb-0002",
+    "why": "post it in #production-logs"
+   }
+  },
+  {
+   "req": {
+    "tile": "dddddddd-0004",
+    "key": "k-g",
+    "op": "list"
+   },
+   "may": true,
+   "out": {
+    "ok": true,
+    "op": "list",
+    "from": {
+     "id": "dddddddd-0004",
+     "kind": "agy",
+     "title": "Gemini été",
+     "account": "vv",
+     "sessionId": null,
+     "name": null,
+     "key": "k-g"
+    }
+   }
+  },
+  {
+   "req": {
+    "tile": "dddddddd-0004",
+    "key": "k-a",
+    "op": "list"
+   },
+   "may": true,
+   "out": {
+    "ok": false,
+    "error": "the deck does not know this session as one of its tiles (run deck-link from inside a deck tile, started by this deck)"
    }
   },
   {

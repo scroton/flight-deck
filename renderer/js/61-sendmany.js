@@ -4,12 +4,12 @@
 // ---------------------------------------------------------------- send one thing to several sessions (feat/send-many)
 // 2026-12-07: "some method (like the mass switching) to send the prompts to multiple sessions (compact, pause, resume,
 // any others that make sense for multiple at once)". The panel sits beside the move-all one (60-move.js) and only LOOPS over
-// the per-tile calls the tile's own menu makes (35-groups.js prepCompactItems, 30-tiles.js pauseItems, the Special prompt):
+// the per-tile calls the tile's own menu makes (35-groups.js prepCompactItems and End session, 30-tiles.js pauseItems, the Special prompt):
 // each ticked tile gets its own call, so a RESUME names that tile's own pause file (the deck fills it in per tile).
 // Make auditor / children, Connect, models and moves are not here on purpose.
 const sendMenu = $('#sendmany-menu');
 const SM_ACTIONS = [
-  ['compact', 'Prepare for compaction'], ['pause', 'Pause'], ['pauseRestart', 'Pause until restart'],
+  ['compact', 'Prepare for compaction'], ['end', 'End session'], ['pause', 'Pause'], ['pauseRestart', 'Pause until restart'],
   ['resume', 'Resume'], ['prompt', 'A prompt of my own'],
 ];
 const sm = { action: 'compact', sub: {}, want: new Set(), result: null, busy: false };
@@ -26,7 +26,7 @@ const smActionLabel = () => SM_ACTIONS.find(a => a[0] === sm.action)[1];
 // what is sent, in words ("Prepare for compaction (Park)")
 function smWhat() {
   const s = smSubs(sm.action).find(x => x[0] === smSub());
-  return sm.action === 'prompt' ? 'your prompt' : `${smActionLabel()}: ${s ? s[1] : ''}`;
+  return sm.action === 'prompt' ? 'your prompt' : s ? `${smActionLabel()}: ${s[1]}` : smActionLabel();   // End session has no sub-choice
 }
 // Can this tile take the chosen action? The SAME conditions as its right-click menu; '' = yes, else the reason.
 function smWhy(t) {
@@ -35,20 +35,34 @@ function smWhy(t) {
     if (t.kind !== 'claude' && t.kind !== 'agy') return 'not a Claude or Gemini session';
     return t.exited ? 'the session has exited' : '';
   }
-  if (t.kind !== 'claude') return 'not a Claude session';
+  const pauseAct = sm.action === 'pause' || sm.action === 'pauseRestart' || sm.action === 'resume';   // these reach a Gemini tile too (2026-12-08)
+  // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09; 35-groups.js geminiHasPrompts)
+  const gemAct = pauseAct || ((sm.action === 'compact' || sm.action === 'end') && typeof geminiHasPrompts === 'function' && geminiHasPrompts());
+  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy')) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
   if (t.exited) return 'the session has exited';
-  if (sm.action === 'compact') return '';
+  if (sm.action === 'compact' || sm.action === 'end') return '';
   const items = pauseItems(t);                       // 30-tiles.js: the rows its menu would show
   const label = sm.action === 'resume' ? 'Resume' : sm.action === 'pause' ? 'Pause' : 'Pause until restart';
   if (items.some(i => i.label === label)) return '';
   if (sm.action === 'resume') return 'already resuming';
   return t.status === 'asleep' || t.status === 'off' ? 'asleep or off' : 'already paused';
 }
-const smName = t => `${t.kind === 'agy' ? (state.agyLabel || 'Gemini') : acctLabel(t.account)}  ${t.title || 'New session'}`;
-const smTiles = () => state.tiles.filter(t => t.kind === 'claude' || t.kind === 'agy');
+// What keeps a session active (2026-12-08: "some indication of which are considered active"): the restart strip's
+// own rows (meta.restart.blockers, sent armed or not; 82-restart.js restartInfo). '' = quiet.
+function smBusy(id) {
+  const rows = ((typeof restartInfo !== 'undefined' && restartInfo && restartInfo.blockers) || []).filter(b => b.id === id);
+  return rows.length ? rows[0].reason + (rows.length > 1 ? `  +${rows.length - 1} more` : '') : '';
+}
+const smName = t => `${t.kind === 'agy' ? (agyAccountLabel(t) || 'Gemini') : acctLabel(t.account)}  ${t.title || 'New session'}`;
+const smPaused = t => !!(t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && t.pause.by !== 'resume');
+// (not a tile whose account a rule hides "Send to several" from: meta hiddenFeatures, lib/accountrules.js)
+const smHidden = t => Array.isArray(t.hiddenFeatures) && t.hiddenFeatures.includes('send');
+const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy') && !smHidden(t));
 const smTicked = () => smTiles().filter(t => sm.want.has(t.id) && !smWhy(t));
-function openSendMenu() {
-  sm.want = new Set(state.tiles.filter(t => t.kind === 'claude' && !t.exited).map(t => t.id));   // every running Claude session
+// `pre` (the restart strip's "Pause these…"): { action, ids } - that action chosen, exactly those sessions ticked
+function openSendMenu(pre) {
+  sm.want = new Set(smTiles().filter(t => !t.exited).map(t => t.id));   // every running Claude session and Gemini tile (one the action cannot reach is dimmed)
+  if (pre && pre.action && Array.isArray(pre.ids)) { sm.action = pre.action; sm.want = new Set(pre.ids); }
   sm.result = null; sm.busy = false;
   $('#sm-text').value = ''; $('#sm-typed').checked = false;
   $('#sm-confirm').textContent = '';
@@ -66,8 +80,15 @@ function renderSendMenu() {
   const quick = (label, fn, cls) => { const b = document.createElement('button'); b.className = 'mode-btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', ev => { ev.stopPropagation(); fn(); smPaint(); }); q.appendChild(b); };
   quick('All', () => { sm.want = new Set(smTiles().filter(t => !smWhy(t)).map(t => t.id)); }, 'sm-all');
   quick('None', () => { sm.want = new Set(); }, 'sm-none');
+  quick('Busy', () => { sm.want = new Set(smTiles().filter(t => smBusy(t.id) && !smWhy(t)).map(t => t.id)); }, 'sm-busy');   // the ones the restart strip would wait on
+  // Paused (2026-12-08: "an option for 'paused' and maybe an option to resume"): the paused sessions, and the one
+  // thing there is to send them - the action becomes Resume
+  if (smTiles().some(smPaused)) quick('Paused', () => { sm.action = 'resume'; const sel = $('#sm-action'); if (sel) sel.value = 'resume'; sm.want = new Set(smTiles().filter(t => smPaused(t) && !smWhy(t)).map(t => t.id)); }, 'sm-paused');
+  // one per account that has a session here, of either provider (the same day: "can we also add gm to this")
   const accts = [...new Set(smTiles().filter(t => t.kind === 'claude').map(t => t.account))];
   for (const a of accts) quick(acctLabel(a), () => { sm.want = new Set(smTiles().filter(t => t.kind === 'claude' && t.account === a && !smWhy(t)).map(t => t.id)); }, 'sm-acct');
+  const gems = [...new Set(smTiles().filter(t => t.kind === 'agy').map(t => t.agyAccount || ''))];
+  for (const g of gems) quick(agyAccountLabel({ agyAccount: g }) || 'Gemini', () => { sm.want = new Set(smTiles().filter(t => t.kind === 'agy' && (t.agyAccount || '') === g && !smWhy(t)).map(t => t.id)); }, 'sm-acct sm-gem');
   smPaint();
 }
 // the part that changes with the action or a tick: the sub-choice select, the text box, the rows, the button
@@ -88,6 +109,8 @@ function smPaint() {
     cb.addEventListener('change', () => { if (cb.checked) sm.want.add(t.id); else sm.want.delete(t.id); smPaint(); });
     const body = document.createElement('div'); body.className = 'pk-body';
     const title = document.createElement('div'); title.className = 'pk-title'; title.textContent = smName(t); body.appendChild(title);
+    const bz = smBusy(t.id);
+    if (bz) { const u = document.createElement('div'); u.className = 'pk-busy'; u.textContent = bz; u.title = bz; body.appendChild(u); }
     const r = sm.result && sm.result.refused.find(x => x.id === t.id);
     if (r) { const u = document.createElement('div'); u.className = 'pk-usage'; u.textContent = `refused: ${r.why}`; body.appendChild(u); }
     row.append(cb, body); box.appendChild(row);
@@ -102,6 +125,7 @@ function smSendOne(t, sub, text) {
   if (sm.action === 'compact') {
     return prepCompactQueue(t.id, sub, t.status === 'busy');   // 35-groups.js: the two or three held prompts, in order (a busy tile's first as `typed`)
   }
+  if (sm.action === 'end') return endSessionQueue(t.id, t.status === 'busy');   // 35-groups.js: one prompt (a busy tile's as `typed`, in plain words)
   if (sm.action === 'prompt') return deck.holdAdd(t.id, { kind: $('#sm-typed').checked ? 'typed' : 'next', text });
   const item = pauseItems(t).find(i => i.label === (sm.action === 'resume' ? 'Resume' : sm.action === 'pause' ? 'Pause' : 'Pause until restart'));
   const s = item && item.sub.find((x, i) => (sm.action === 'resume' ? PAUSE_KINDS : sm.action === 'pause' ? PAUSE_KINDS : PAUSE_RESTARTS)[i].kind === sub);
@@ -135,6 +159,6 @@ $('#sm-send').addEventListener('click', ev => {
   no.addEventListener('click', ev2 => { ev2.stopPropagation(); box.textContent = ''; });
   box.append(q, yes, no);
 });
-$('#sendmany-btn').addEventListener('click', ev => { ev.stopPropagation(); if (sendMenu.hidden) openSendMenu(); else sendMenu.hidden = true; });
+$('#sendmany-btn').addEventListener('click', ev => { ev.stopPropagation(); if (sendMenu.hidden) openSendMenu(null); else sendMenu.hidden = true; });
 document.addEventListener('click', ev => { if (!ev.target.closest('#sendmany-menu, #sendmany-btn')) sendMenu.hidden = true; });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !sendMenu.hidden) { ev.preventDefault(); sendMenu.hidden = true; } });

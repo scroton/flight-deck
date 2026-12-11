@@ -62,7 +62,7 @@ function buildCloudPane(id, t, wrap) {
   wv.setAttribute('allowpopups', '');      // sign-in popups; main.js lets only sign-in pages open as one
   wv.setAttribute('src', t.cloudUrl);
   // a click in the page is a click in the pane: it selects the tile, as a click in a terminal does
-  wv.addEventListener('focus', () => { if (state.active !== id) activate(id); });
+  wv.addEventListener('focus', () => { if (state.active !== id) activate(id); else if (typeof asksBlur === 'function' && !(typeof askOpen === 'function' && askOpen())) asksBlur(); });
   // the first visit in an account's partition lands on claude.ai's sign-in page: say which login it wants
   const hint = document.createElement('div'); hint.className = 'cloud-hint'; hint.hidden = true;
   const onNav = ev => {

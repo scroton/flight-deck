@@ -1,6 +1,6 @@
 # windows/test/remote-view.ps1 — what a REMOTE draws and selects, checked: the exe as a desk of the FAKE deck
 # (windows/web-test/fake-deck.js through asks.ps1: loopback, a made-up token, never the live deck, no Claude session).
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/remote-view.ps1 [-Only size,select,scroll,narrowbar]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/remote-view.ps1 [-Only size,select,scroll,narrowbar,auxwin,heldpaste]
 #   size    a tile another kind of screen sizes (sizeBy) is drawn at the pty's size, mirror or not; none sent
 #           (windows/test/size-pty.txt; the home remote's "wrapped line far right", 2026-11-23)
 #   select  a drag on the alternate screen goes on while the application scrolls by redrawing: the anchor follows,
@@ -19,6 +19,12 @@
 #           generations, every terminal within its 10,000 lines of scroll-back (the home remote, 2026-11-24)
 #   reconnect  the socket given up (the 60 s watchdog, forced: `ws silence`) and made again: ws.log's lines say why it closed, which client
 #           and compression it came back with, how long it was down, and the tile count once the deck's state is back (windows/test/ws-reconnect.txt)
+#   auxwin  the windows beside the first are remembered on this machine (config.json `remoteWindows`): kept across a
+#           quit, back at the next start with their layout, forgotten when closed by hand (kept when the first window
+#           follows within 2 minutes), not opened when their sessions are gone (2026-12-08; the scripts are made here)
+#   heldpaste  a remote nobody has been at for 30 minutes asks before it pastes more than one line: Enter pastes, Esc
+#           or another key drops it, a second paste meanwhile is dropped; one line, or a paste a few seconds after
+#           somebody came back, goes in as ever (2026-12-08; the script is made here)
 # Needs node; lib/phone.js needs `ws` (a checkout's node_modules, or NODE_PATH). Exit 1 when a check fails.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
@@ -251,6 +257,116 @@ if (Want 'reconnect') {
   Check ($i -eq 'crs') 'in that order, nothing repeated' $i
   Check ((Lines $r '^ws connections 1 ').Count -eq 2) 'one connection before and after (no leaked socket)'
   Check $r.clean 'nothing left behind'
+}
+
+if (Want 'heldpaste') {
+  '== heldpaste: a remote nobody has been at asks before it pastes more than one line'
+  # `idle 45` = as if nothing had been pressed in this exe's windows for 45 minutes, the next input beginning now.
+  $steps = @(
+    'wait 900; tap f6; wait 300; click 700 400; wait 300; feed \e[?2004h; wait 100;',
+    'clip one line only; tap ctrl+V; wait 300;',
+    'clip first\r\nsecond\r\nthird; tap ctrl+V; wait 300;',
+    'idle 45; clip alpha\r\nbeta\r\ngamma; tap ctrl+V; wait 300; shot rv-heldpaste-asked;',
+    'clip \r\n; tap ctrl+V; wait 200;',
+    'key enter; wait 300;',
+    'idle 45; clip one\r\ntwo; rclick 700 400; wait 300; key esc; wait 300;',
+    'idle 45; clip uno\r\ndos; tap shift+ins; wait 200; key right; wait 300;',
+    'idle 45; clip single line after quiet; tap ctrl+V; wait 300;',
+    'idle 45; click 700 400; wait 3300; clip later\r\npaste; tap ctrl+V; wait 300')
+  $script = Join-Path $PSScriptRoot 'out\held-paste.txt'
+  [IO.File]::WriteAllText($script, ($steps -join "`r`n") + "`r`n")
+  $r = Run-Script 'rv-heldpaste' 'out\held-paste.txt'
+  $raw = ($r.log -join "`n")
+  $inputs = @($r.log | Where-Object { $_ -match '^input t1 ' })
+  (Lines $r '^(paste: |input t1 |idle: )') | ForEach-Object { "    | $_" }
+  Check $r.exit0 'the run ended cleanly'
+  Check (@($inputs | Where-Object { $_ -match '^input t1 \\e\[200~one line only\\e\[201~$' }).Count -eq 1) 'somebody is here, one line: pasted at once'
+  Check (@($inputs | Where-Object { $_ -match '^input t1 \\e\[200~first\\x0dsecond\\x0dthird\\e\[201~$' }).Count -eq 1) 'somebody is here, three lines: pasted at once, as ever'
+  $held = Lines $r '^paste: held - \d+ lines \(\d+ characters\) for "Bug queue" after 45 minutes without a key or a click here; Enter pastes, Esc drops$'
+  Check ($held.Count -eq 3) 'nobody for 45 minutes, then more than one line by Ctrl+V, a right click, Shift+Insert: held each time, and said' "$($held.Count)"
+  Check ($held.Count -ge 1 -and $held[0] -match 'held - 3 lines \(18 characters\)') 'the line says how much, never what'
+  Check ($raw -notmatch 'paste: held[^\n]*(alpha|one|uno)') 'no word of the text in the log line'
+  Check ((Lines $r '^paste: another paste while one waits for its answer: dropped$').Count -eq 1) 'a second paste while it waits (a macro''s own newline) is dropped'
+  $i1 = [array]::IndexOf($r.log, 'paste: the held paste went in (Enter)'); $i2 = -1; for ($k = 0; $k -lt $r.log.Count; $k++) { if ($r.log[$k] -match '^input t1 \\e\[200~alpha\\x0dbeta\\x0dgamma\\e\[201~$') { $i2 = $k } }
+  Check ($i1 -ge 0 -and $i2 -gt $i1 -and @($inputs | Where-Object { $_ -match 'alpha' }).Count -eq 1) 'Enter: the held paste goes in then, once, bracketed' "$i1 $i2"
+  Check (@($inputs | Where-Object { $_ -match '^input t1 \\x0d$' }).Count -eq 0) '... and that Enter is the answer: no Enter reaches the session'
+  Check ((Lines $r '^paste: the held paste was dropped \(Esc\)$').Count -eq 1 -and @($inputs | Where-Object { $_ -match 'one\\x0dtwo' }).Count -eq 0 -and @($inputs | Where-Object { $_ -match '^input t1 \\e$' }).Count -eq 0) 'Esc drops it: nothing pasted, and the Esc goes nowhere'
+  Check ((Lines $r '^paste: the held paste was dropped \(another key\)$').Count -eq 1 -and @($inputs | Where-Object { $_ -match 'uno' }).Count -eq 0 -and @($inputs | Where-Object { $_ -match '^input t1 \\e\[C$|^input t1 \\eOC$' }).Count -eq 1) 'another key drops it too, and that key is typed as usual'
+  Check (@($inputs | Where-Object { $_ -match '^input t1 \\e\[200~single line after quiet\\e\[201~$' }).Count -eq 1) 'one line after 45 quiet minutes: never asked'
+  Check (@($inputs | Where-Object { $_ -match '^input t1 \\e\[200~later\\x0dpaste\\e\[201~$' }).Count -eq 1) 'somebody came back, and pasted 3 seconds later: not asked'
+  Check $r.clean 'nothing left behind'
+}
+
+if (Want 'auxwin') {
+  '== auxwin: a remote''s other windows are remembered on this machine and come back at the next start'
+  # The exe as a desk of the fake deck, six runs over ONE state folder (asks.ps1 -State: config.json is kept and saved).
+  $auxSt = Join-Path $env:TEMP ("cdn-auxwin-" + [guid]::NewGuid().ToString('N').Substring(0, 10))
+  $auxDo = "$auxSt-steps"
+  New-Item -ItemType Directory -Force $auxSt, $auxDo | Out-Null
+  $auxKey = '127.0.0.1:8796'
+  function Run-Aux([string]$name, [string]$steps) {
+    $f = Join-Path $auxDo "$name.txt"; [IO.File]::WriteAllText($f, $steps)
+    $o = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'asks.ps1') -Name $name -Script $f -NoAsks -Shot -State $auxSt 2>&1 | ForEach-Object { "$_" }
+    $log = Join-Path $root "windows\test\out\n-$name.png.log.txt"
+    $lines = if (Test-Path $log) { @(Get-Content $log -Encoding UTF8) } else { @() }
+    @{ out = $o; log = $lines; exit0 = [bool]($o | Where-Object { $_ -match '^exit 0 ' }); clean = [bool]($o | Where-Object { $_ -match '\(clean\)$' }) }
+  }
+  # what config.json holds for this deck: the windows' layouts, and the first window's own layout
+  function Aux-Kept {
+    $c = Get-Content (Join-Path $auxSt 'config.json') -Raw | ConvertFrom-Json
+    $w = @(if ($c.PSObject.Properties['remoteWindows'] -and $c.remoteWindows.PSObject.Properties[$auxKey]) { $c.remoteWindows.$auxKey })   # (@(): PS 5.1 hands back a one-window list as the window itself)
+    $own = if ($c.PSObject.Properties['layouts'] -and $c.layouts.PSObject.Properties[$auxKey]) { ($c.layouts.$auxKey | ConvertTo-Json -Compress -Depth 5) } else { '-' }
+    @{ windows = $w; layouts = @($w | ForEach-Object { $_.layout | ConvertTo-Json -Compress -Depth 5 }); own = $own }
+  }
+  $open = 'wait 900; click 700 400; wait 300; tap alt+1; wait 500; dump layout; rzone tile sel; wait 200; menu Open in a new window; wait 1500; dump windows'
+
+  $r = Run-Aux 'rv-aux-open' $open
+  (Lines $r '^(window opened|remote windows kept|own layout kept|window w|windows \d)') | ForEach-Object { "    | $_" }
+  Check $r.exit0 'opened: the run ended cleanly'
+  Check ((Lines $r '^layout \{"t1":\[').Count -ge 1) 'the tile was placed in the first window'
+  Check ((Lines $r '^window opened \(remote, shared socket\): holding t1, 2 remote windows').Count -eq 1) 'the tile goes to a second window'
+  Check ((Lines $r '^remote windows kept \[\{"bounds":\{.*\},"layout":\{"t1":\[[\d,]+\]\},"selected":"t1"\}\]$').Count -ge 1) 'the second window is written down at once: its place, its layout, its selected tile'
+  $k = Aux-Kept
+  Check ($k.windows.Count -eq 1 -and $k.layouts[0] -match '^\{"t1":\[[\d,]+\]\}$') 'after the quit config.json still has it (every window going at once forgets nothing)' "$($k.layouts -join ' ')"
+  Check ($k.own -notmatch 't1') 'the first window''s own kept layout no longer has the tile' $k.own
+  Check $r.clean 'nothing left behind'
+
+  $r = Run-Aux 'rv-aux-back' 'wait 1500; dump windows'
+  (Lines $r '^(window restored|window not restored|remote windows kept|own layout restored|window w|windows \d|share: window)') | ForEach-Object { "    | $_" }
+  Check $r.exit0 'next start: the run ended cleanly'
+  Check ((Lines $r '^window restored \(remote\): layout \{"t1":\[[\d,]+\]\}, 2 remote windows$').Count -eq 1) 'the second window comes back with its layout'
+  Check ((Lines $r '^windows 2 ').Count -eq 1) 'two windows'
+  Check ((Lines $r '^window w\d+ inited 1 \S+ selected t1 layout \{"t1":\[[\d,]+\]\} shown \[t1\]').Count -eq 1) 'it shows the tile, selected'
+  Check ((Lines $r '^window w\d+ primary inited 1 \S+ selected \S* layout \{\} shown \[\]').Count -eq 1) 'the first window neither holds nor shows it (as before the quit)'
+  Check ((Lines $r '^share: window 1 joined the shared socket').Count -eq 1) 'it joined the first window''s socket (one desk for the deck)'
+  $k = Aux-Kept
+  Check ($k.windows.Count -eq 1) 'and it is still remembered after this quit' "$($k.windows.Count)"
+
+  $r = Run-Aux 'rv-aux-closed' 'wait 1500; win 1 close; wait 800; dump windows'
+  (Lines $r '^(window restored|remote windows kept|windows \d)') | ForEach-Object { "    | $_" }
+  Check $r.exit0 'closed by hand: the run ended cleanly'
+  Check ((Lines $r '^remote windows kept \[\]$').Count -eq 1) 'a window closed by hand is taken out of the record'
+  $k = Aux-Kept
+  Check ($k.windows.Count -eq 0) 'config.json has no window for this deck' "$($k.windows.Count)"
+
+  $r = Run-Aux 'rv-aux-none' 'wait 1500; dump windows'
+  Check ($r.exit0 -and (Lines $r '^windows 1 ').Count -eq 1 -and (Lines $r '^window restored').Count -eq 0) 'the start after that: one window, none restored'
+
+  $r = Run-Aux 'rv-aux-lately' ($open + '; win 1 close; wait 600; dump windows; close')
+  (Lines $r '^(window opened|remote windows kept|windows \d)') | ForEach-Object { "    | $_" }
+  $k = Aux-Kept
+  Check ((Lines $r '^windows 1 ').Count -ge 1 -and $k.windows.Count -eq 1 -and $k.layouts[0] -match '^\{"t1":\[[\d,]+\]\}$') 'closed by hand, then the first window closed within 2 minutes: kept (a remote closed window by window was quit)' "$($k.layouts -join ' ')"
+
+  # its session gone: the record's tile renamed to one the deck does not have
+  $cfgFile = Join-Path $auxSt 'config.json'
+  [IO.File]::WriteAllText($cfgFile, ([IO.File]::ReadAllText($cfgFile) -replace '"t1"', '"gone-1"'))
+  $r = Run-Aux 'rv-aux-gone' 'wait 1500; dump windows'
+  (Lines $r '^(window restored|window not restored|remote windows kept|windows \d)') | ForEach-Object { "    | $_" }
+  Check ($r.exit0 -and (Lines $r '^window not restored \(remote\): none of its sessions is there any more').Count -eq 1 -and (Lines $r '^windows 1 ').Count -eq 1) 'a window whose sessions are all gone is not opened'
+  $k = Aux-Kept
+  Check ($k.windows.Count -eq 0) 'and is dropped from the record' "$($k.windows.Count)"
+  Check $r.clean 'nothing left behind'
+  Remove-Item -Recurse -Force $auxSt, $auxDo -ErrorAction SilentlyContinue
 }
 
 if (Want 'memory') {

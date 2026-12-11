@@ -16,8 +16,10 @@ import WebKit
 
 enum DeckPanelKind {
   case palette, settings, elsewhere, past, moveAll, asks, specialPrompt, cloud
+  case sendMany     // M11: SendMany.swift
   var title: String {
     switch self {
+    case .sendMany: return "Send to several sessions"   // M11
     case .palette: return "The palette"; case .settings: return "Settings"; case .elsewhere: return "Elsewhere"; case .past: return "Past sessions"
     case .moveAll: return "Move every session"; case .asks: return "The ask pane"; case .specialPrompt: return "Special prompts"; case .cloud: return "Cloud sessions"
     }
@@ -39,23 +41,19 @@ protocol DeckPanel: AnyObject {
   func handleKey(_ event: NSEvent) -> Bool
 }
 
+/// panel kind -> how to make it. Registered once at start-up (Registries.bootstrap), a package adds its kind there.
+/// A kind with no factory (or a factory that answers nil) is "not in the Mac shell yet": the window says so in a note.
+/// NOT STARTED (mac/PARITY.md has the rows), so unregistered today:
+///   .elsewhere      45-elsewhere.js: `externalSessions` -> rows -> `adoptSession`
+///   .past           47-past.js: `pastSessions` -> filter -> `adoptSession`
+///   .moveAll        60-move.js: `moveAll(from, to, continueIfUsage, onlyIds)`
+///   (.asks is not a panel: the ask pane is over the terminal area - AskPane.swift; showPanel(.asks) opens it)
+///   .cloud          48-cloud.js: WebPanel per cloud pane, one WKWebsiteDataStore per account
 enum DeckPanels {
-  static func make(_ kind: DeckPanelKind, context: DeckPanelContext) -> DeckPanel? {
-    switch kind {
-    case .palette: return PalettePanel(context: context)
-    case .specialPrompt:                                      // 30-tiles.js renderHoldForm, for the selected Claude session
-      guard let id = context.selected, let t = context.meta.tile(id), t.kind == "claude", !t.exited else { return nil }
-      return SpecialPromptPanel(context: context, tile: t)
-    case .settings: return SettingsPanel(context: context)    // 50-settings.js (Settings.swift)
-    // NOT STARTED — each returns nil and the window says so in a note (mac/PARITY.md has the rows):
-    //   .elsewhere      45-elsewhere.js: `externalSessions` -> rows -> `adoptSession`
-    //   .past           47-past.js: `pastSessions` -> filter -> `adoptSession`
-    //   .moveAll        60-move.js: `moveAll(from, to, continueIfUsage, onlyIds)`
-    //   (.asks is not a panel: the ask pane is over the terminal area - AskPane.swift; showPanel(.asks) opens it)
-    //   .cloud          48-cloud.js: WebPanel per cloud pane, one WKWebsiteDataStore per account
-    default: return nil
-    }
-  }
+  typealias Factory = (DeckPanelContext) -> DeckPanel?
+  private static var factories: [DeckPanelKind: Factory] = [:]
+  static func register(_ kind: DeckPanelKind, _ factory: @escaping Factory) { factories[kind] = factory }
+  static func make(_ kind: DeckPanelKind, context: DeckPanelContext) -> DeckPanel? { factories[kind]?(context) }
 }
 
 // ---------------------------------------------------------------------------------------------- the palette (worked)
@@ -104,6 +102,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     }
     row("New", "New terminal") { [weak c] in c?.sidebarNewTerminal() }
     for a in meta.accounts { row("New", "New \(a.label) session") { [weak c] in c?.sidebarNewSession(account: a.id) } }
+    Providers.paletteRows(meta: meta, selected: ctx.selected, controller: c, row: row)   // M08: New Gemini session, Open in <Gemini account>, a Gemini tile's Pause / auditors
     if let id = ctx.selected, let t = meta.tile(id) {
       row("This session", "Rename") { [weak c] in c?.beginRename(id) }
       row("This session", t.pinned ? "Unpin" : "Pin") { conn.call("pin", [id, !t.pinned]) }
@@ -121,12 +120,13 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
           }
         }
       }
+      if !t.isShell { for r in Connect.paletteRows(t, meta, c) { row("This session", r.title, r.hint, r.run) } }   // M15: Connect with …, Disconnect …
       row("This session", "Fill the window") { [weak c] in c?.sidebarPlace(id) }
       row("This session", "Open in a new window") { [weak c] in c?.owner?.openWindow(holding: id, at: nil) }
     }
     if let wc = c {                                           // the ask pane's entries (88-palette.js)
       let am = wc.asks
-      let curSid = ctx.selected.flatMap { am.tile($0) }.map { $0.str("kind") == "claude" ? $0.str("sessionId") : "" } ?? ""
+      let curSid = ctx.selected.flatMap { am.tile($0) }.map { AskIds.of($0) } ?? ""
       if !am.asks.isEmpty { row("Asks", "Answer every session's questions (\(am.asks.count) waiting)", "the asks tile") { [weak c] in c?.openAsks("all") } }
       if am.session(curSid) != nil { row("Asks", "Answer this session's questions", AskModel.asksKey) { [weak c] in c?.openAsks(curSid) } }
       for s in am.asks where s.str("sessionId") != curSid {
@@ -137,6 +137,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     }
     let help = meta.raw.obj("platform").obj("keyHelp")       // the deck's own key names, when the meta carries them
     row("Deck", "Settings", help.str("settings").isEmpty ? "Cmd+," : help.str("settings")) { [weak c] in c?.showPanel(.settings) }
+    for r in FirstRun.paletteRows(conn: conn, controller: c) { row("Deck", r.title, r.hint, r.run) }   // M21: Connect to another deck…, Use this PC, the remembered deck
     row("Deck", "Elsewhere…") { [weak c] in c?.showPanel(.elsewhere) }
     row("Deck", "Past sessions…") { [weak c] in c?.showPanel(.past) }
     if !Edition.isPublic { row("Deck", "Move every session…") { [weak c] in c?.showPanel(.moveAll) } }   // the public build has no move-all
@@ -145,10 +146,13 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     for d in Pause.deckRows(meta.tiles) { row("Deck", d.title, d.hint) { conn.call(d.fn, d.args) { [weak c] in c?.callDone($0) } } }
     row("Deck", "Restart the deck when quiet") { conn.call("restartWhenQuiet", [true, "manual"]) }
     row("Deck", "Refresh usage") { conn.call("refreshUsage", []) }
+    let cos = TerminalSelection.paletteEntry(local: conn.isLocal)          // M03: the copy-on-select switch (88-palette.js)
+    row("Deck", cos.title, cos.hint) { [weak c] in cos.run(c) }
+    PaletteExtras.rows(meta: meta, selected: ctx.selected, controller: c, row: row)   // M16: browser / Open in / Close, Send to several, Search, restart, window rows (PaletteExtras.swift)
   }
   private func filter(_ q: String) {
     let needle = q.lowercased().trimmingCharacters(in: .whitespaces)
-    rows = needle.isEmpty ? all : all.filter { ($0.title + " " + $0.hint + " " + $0.section).lowercased().contains(needle) }
+    rows = needle.isEmpty ? all : all.filter { PaletteExtras.matches(needle, $0.title, $0.hint, $0.section) }   // M16: every word must be there (88-palette.js renderPalette)
     table.reloadData()
     if !rows.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
   }
@@ -218,5 +222,20 @@ final class WebPanel: NSObject, WKNavigationDelegate {
     let ok = allowedHosts.contains { host == $0 || host.hasSuffix("." + $0) }
     if !ok, navigationAction.navigationType == .linkActivated, let u = navigationAction.request.url { NSWorkspace.shared.open(u) }    // a link out: the default browser
     decisionHandler(ok ? .allow : .cancel)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- the test driver's zones
+// Windows: `edit palette` (the box) and `panel`; the rows are this shell's own kind, `palette-row` (id = its index).
+// NSTableView tracks the mouse in a loop, so a row is run through its closure, never a synthetic click.
+extension PalettePanel: TestZoneProviding {
+  func testZones() -> [TestZone] {
+    var out = [TestZone("panel", "palette", frame: view.testFrame(view.bounds)), TestZone("edit", "palette", label: field.stringValue, frame: field.testFrame(field.bounds))]
+    for (i, r) in rows.enumerated() {
+      out.append(TestZone("palette-row", String(i), label: r.title, arg: r.section, frame: table.testFrame(table.rect(ofRow: i).intersection(table.visibleRect)), activate: { [weak self] in
+        self?.table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false); self?.runSelected()
+      }))
+    }
+    return out
   }
 }

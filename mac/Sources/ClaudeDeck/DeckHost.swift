@@ -23,6 +23,7 @@ protocol DeckShell: AnyObject {
 final class DeckHost {
   struct Options {
     var stateDir = ""                 // "" = dms_default_state_dir()
+    var home = ""                     // "" = the host's own home; the test driver's --home (accounts are looked for under it)
     var assetRoot = ""                // the folder holding renderer/, lib/, assets/ ("" = the app bundle's Resources when it has them)
     var servePort: Int32 = 0
     var allowClaude = false           // THE SWITCH: decided by AppDelegate.shippingAllowClaude (never on in a test run)
@@ -30,6 +31,7 @@ final class DeckHost {
     var allowAccountEdit = false      // Settings -> Accounts may write the alias file: the real app on its own folder (AppDelegate.shippingOwnerSwitches)
     var asks = false
     var usagePolling = false          // the owner's to allow: nothing in the app turns it on
+    var cloudPolling = false, allowCloudCreate = false, driverClaim = false      // M18: as usagePolling (LocalExtras.configure)
     var test = false                  // a test run: loopback ports 8811-8819 only, no network looked at, no login shell
   }
 
@@ -46,15 +48,16 @@ final class DeckHost {
     self.shell = shell
     var mo = DMSOptions()
     mo.login_environment = options.test ? 0 : 1
-    mo.http_and_credentials = options.usagePolling ? 1 : 0
+    mo.http_and_credentials = options.usagePolling || options.cloudPolling ? 1 : 0
     mo.server = 1
     if options.test { mo.test_port_low = 8811; mo.test_port_high = 8819 }
-    host = dms_host_create(&mo)
+    let state = options.stateDir.isEmpty ? String(cString: dms_default_state_dir()) : options.stateDir
+    stateDir = state
+    // the deck's own log, <state dir>/deck.log as the Windows shell (the seam copies the path while it is made)
+    host = (state + "/deck.log").withCString { (cLog: UnsafePointer<CChar>) -> OpaquePointer? in mo.log_path = cLog; return dms_host_create(&mo) }
 
     var o = DBOptions()
     db_options_init(&o)
-    let state = options.stateDir.isEmpty ? String(cString: dms_default_state_dir()) : options.stateDir
-    stateDir = state
     let assets = options.assetRoot.isEmpty ? (Bundle.main.resourcePath ?? "") : options.assetRoot
     let resources = Bundle.main.resourcePath ?? ""
     o.allow_claude = options.allowClaude ? 1 : 0
@@ -62,6 +65,7 @@ final class DeckHost {
     o.allow_account_edit = options.allowAccountEdit ? 1 : 0
     o.asks = options.asks ? 1 : 0
     o.usage_polling = options.usagePolling ? 1 : 0
+    o.cloud_polling = options.cloudPolling ? 1 : 0; o.allow_cloud_create = options.allowCloudCreate ? 1 : 0; if options.driverClaim { o.driver_claim = 1 }   // M18
     o.serve_port = options.servePort
 
     var cb = DBShellCallbacks()
@@ -99,8 +103,10 @@ final class DeckHost {
     let made: OpaquePointer? = state.withCString { cState in
       assets.withCString { cAssets in
         resources.withCString { cRes in
-          o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes
-          return db_deck_create(&o, host, &cb, &err, err.count)
+          options.home.withCString { cHome in
+            o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes; o.home = cHome
+            return db_deck_create(&o, host, &cb, &err, err.count)
+          }
         }
       }
     }
@@ -136,7 +142,7 @@ final class DeckHost {
   /// says something is due (never more than 2 s: the meta tick).
   func pump() {
     guard let d = deck else { return }
-    db_deck_pump(d)
+    StallWatch.scope("deck pump") { db_deck_pump(d) }      // M18: what the stall logger says it was doing
     let due = max(1, Int(db_deck_next_due_ms(d)))
     timer?.schedule(deadline: .now() + .milliseconds(due), leeway: .milliseconds(min(50, due / 4)))
   }

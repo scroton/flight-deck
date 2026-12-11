@@ -1,4 +1,4 @@
-# windows/test/cloud.ps1 — the cloud panes IN THE APP: ClaudeDeckNative.exe as a desk of the FAKE deck of
+# windows/test/cloud.ps1 — the cloud panes IN THE APP: FlightDeck.exe as a desk of the FAKE deck of
 # windows/web-test in its `cloud` mode (the real lib/phone.js; four cloud tiles, a 2 x 2 grid) with a LOCAL page
 # standing in for claude.ai (the fake deck's second server, port + 1). The real claude.ai is never loaded, no
 # cloud session is ever made, no browser is ever opened: a test run maps https://claude.ai onto the stand-in
@@ -69,6 +69,6 @@ $exes = @(Get-Process -Id $exePid -ErrorAction SilentlyContinue | Where-Object {
 $prof = @(Get-ChildItem (Join-Path $env:TEMP 'ClaudeDeckNative-web') -Directory -Filter "$exePid*" -ErrorAction SilentlyContinue).Count
 $cloudDir = Join-Path $state 'web-cloud'
 "the cloud profile folder ${cloudDir}: $(if (Test-Path $cloudDir) { 'there (it holds the sign-ins), ' + @(Get-ChildItem $cloudDir -Recurse -File -ErrorAction SilentlyContinue).Count + ' files' } else { 'not made' })"
-"left behind: ClaudeDeckNative.exe $exes, msedgewebview2.exe of this run $left, private profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
+"left behind: FlightDeck.exe $exes, msedgewebview2.exe of this run $left, private profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 if (Test-Path $work) { "the temp folder $work could not be removed  <-- FAIL" }

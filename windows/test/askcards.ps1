@@ -1,4 +1,4 @@
-# windows/test/askcards.ps1 — the NATIVE ask pane (windows/src/askcards.hpp) in the app, as a REMOTE: ClaudeDeckNative.exe
+# windows/test/askcards.ps1 — the NATIVE ask pane (windows/src/askcards.hpp) in the app, as a REMOTE: FlightDeck.exe
 # as a desk of the FAKE deck of windows/web-test (asks.ps1: the real lib/phone.js server with fake deps, loopback, a
 # made-up token, two sample ask pages), walked by windows/test/asks-native.txt with real clicks through the window's
 # own handler (`ask nclick`) and typing (`text`). Checks: the pages came over HTTP with the deck's cookie and never a

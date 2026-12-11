@@ -390,6 +390,7 @@ int main(int argc, char** argv) {
   testCloud(fx);
   testAgy(fx);
   testProviders(fx);
+  testAccountRules(fx);
   testScenarios(fx, repo);
   testServer(fx, repo);
   testParity(fx);

@@ -6,3 +6,5 @@ windows/web-test/out/
 *.exe
 *.o
 *.obj
+# the Mac test driver's pictures and logs (mac/tools/ci-run.sh)
+mac/test-out/

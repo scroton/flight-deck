@@ -71,7 +71,7 @@ struct AskModel {
   }
   func session(_ sid: String) -> JSONObject? { sid.isEmpty ? nil : asks.first { $0.str("sessionId") == sid } }
   func tile(_ id: String) -> JSONObject? { tiles.first { $0.str("id") == id } }
-  func tileOf(_ sid: String) -> JSONObject? { sid.isEmpty ? nil : tiles.first { $0.str("kind") == "claude" && $0.str("sessionId") == sid } }
+  func tileOf(_ sid: String) -> JSONObject? { sid.isEmpty ? nil : tiles.first { AskIds.of($0) == sid } }   // M08: a Gemini tile's ask id is its conversation id
   func openCount(_ s: JSONObject) -> Int { AskModel.rounds(s).reduce(0) { $0 + max(0, ($1.int("total") ?? 0) - ($1.int("answered") ?? 0)) } }
   /// the deck's drafted counts (the page's own, in progress, reach the deck with askDraft and come back in the meta)
   func drafted(_ s: JSONObject) -> Int { AskModel.rounds(s).reduce(0) { $0 + (AskModel.truthy($1["sent"]) ? 0 : ($1.int("drafted") ?? 0)) } }
@@ -79,7 +79,7 @@ struct AskModel {
   func lastLog(_ sid: String) -> JSONObject? { askLog.first { $0.str("sessionId") == sid } }
   static func tileTitle(_ t: JSONObject) -> String {          // 30-tiles.js tileTitle
     let ti = t.str("title"); if !ti.isEmpty { return ti }
-    switch t.str("kind") { case "cloud": return "New cloud session"; case "shell": return "Shell"; default: return "New session" }
+    switch t.str("kind") { case "cloud": return "New cloud session"; case "shell": return "Shell"; case "agy": return "Gemini"; default: return "New session" }
   }
   func name(_ s: JSONObject) -> String {
     if let t = tileOf(s.str("sessionId")) { return AskModel.tileTitle(t) }
@@ -106,7 +106,7 @@ struct AskModel {
   var tileMarks: [String: Mark] {
     guard showMarks else { return [:] }
     var out: [String: Mark] = [:]
-    for t in tiles where t.str("kind") == "claude" { if let m = mark(t.str("sessionId")) { out[t.str("id")] = m } }
+    for t in tiles where AskIds.has(t) { if let m = mark(AskIds.of(t)) { out[t.str("id")] = m } }   // M08: Claude and Gemini tiles
     return out
   }
   /// a time the meta gives as ms or as an ISO string
@@ -246,8 +246,8 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   func asksZoom() -> Bool { if isOpen { closePane(); return true }; return false }
   /// a session's own: its waiting ask; once that is answered, its last answers read-only, until it asks again
   @discardableResult func openFor(tileId: String?) -> Bool {
-    guard let id = tileId, let t = model.tile(id), t.str("kind") == "claude" else { return false }
-    let sid = t.str("sessionId")
+    guard let id = tileId, let t = model.tile(id), AskIds.has(t) else { return false }
+    let sid = AskIds.of(t)                                  // M08: a Gemini tile's is its conversation id
     if model.session(sid) != nil { openPane(sid); return true }
     if let last = model.lastLog(sid) { openPane("log:" + last.str("id")); return true }
     return false
@@ -266,8 +266,8 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   }
   /// a session tile's right-click (35-groups.js askMenuItem): its questions, or its last answers
   func menuItem(tileId: String) -> (label: String, run: () -> Void)? {
-    guard let t = model.tile(tileId), t.str("kind") == "claude" else { return nil }
-    let sid = t.str("sessionId"), key = AskModel.asksKey
+    guard let t = model.tile(tileId), AskIds.has(t) else { return nil }
+    let sid = AskIds.of(t), key = AskModel.asksKey
     if let s = model.session(sid) {
       let n = model.openCount(s)
       return ("Answer its question\(n == 1 ? "" : "s") (\(n))  \(key)", { [weak self] in self?.host?.askActivate(tileId); self?.openPane(sid) })

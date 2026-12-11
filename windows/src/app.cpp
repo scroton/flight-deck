@@ -30,7 +30,9 @@
 #include "../../core/deck/version.hpp"
 #include "../../core/deck/hash.hpp"
 #include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
+#include "../../core/deck/gemini_prompts.hpp"       // a Gemini tile's own Prepare for compaction / End session texts
 #include "update.hpp"
+#include "rename.hpp"                           // an installed deck named the older way is renamed in place at its first start (Flight Deck, 2026-12-09)
 #include "../../core/model/layout.hpp"
 #include "../../core/proto/frames.hpp"
 #include <dwmapi.h>
@@ -58,6 +60,7 @@ static const UINT WM_SHELLTASK = WM_APP + 4;        // to the hub: run what was 
 // ONE source: core/deck/version.hpp (windows/res/app.rc reads the same header for the exe's version resource)
 static const char* const kDeckVersion = deck::core::kNativeDeckVersion;
 static const UINT_PTR TIMER_TIP = 8;
+static const UINT_PTR TIMER_SHIFTTAP = 111;        // a tap of Shift waits out its quiet moment before it acts (shiftTapUp / shiftTapFire)
 static const UINT_PTR TIMER_BOUNDS = 106;           // local mode: the window's place, told to the deck a moment after it stopped changing
 static const UINT_PTR TIMER_ASKWARM = 105;          // the ask pane's web view, made ahead of an open: the pointer has rested on the asks tile (asks.hpp ASK_WARM_HOVER_MS)
 static const UINT_PTR TIMER_CTXHOVER = 110;         // a menu row with a submenu rests under the pointer: its panel opens (ctxArm / ctxHoverFire)
@@ -202,13 +205,31 @@ struct Shell {
   std::string remoteShownKey;
   void remoteForget() { remoteAttached.clear(); remoteReplayTo.clear(); remoteShown.clear(); remoteShownKey.clear(); }
   int nextRid = 0;                              // a call's rid, unique across the windows (a shared socket's replies are routed by it)
+  // REMOTE: the windows beside the first are remembered on this machine (App::keepRemoteWindows, config.json
+  // `remoteWindows`) and opened again after the first deskInit of a run (App::restoreRemoteWindows).
+  std::string remoteRestoredFor;                // the deck (host:port) whose remembered windows were opened in this run
+  bool remoteKeeping = false;                   // every window is going at once, or they are being made: the record stays as it is
+  std::vector<std::pair<ULONGLONG, nlohmann::json>> remoteClosed;   // the windows closed by hand, and when (GetTickCount64)
+  // A hand at this machine: the last key, mouse button or wheel in any window of this process (never the pointer
+  // moving: a bumped mouse moves). Input comes in runs; a run ends after 5 s of nothing. For App::pasteText: a REMOTE
+  // nobody has been at for a while asks before it pastes more than one line.
+  ULONGLONG startedAt = GetTickCount64();
+  ULONGLONG handAt = 0;                         // the last one (0 = none yet in this run of the exe)
+  ULONGLONG handRunAt = 0;                      // when the current run of input began
+  ULONGLONG handQuietMs = 0;                    // how long nothing had been pressed before that run began
+  void hand() {
+    const ULONGLONG now = GetTickCount64();
+    if (!handAt || now - handAt > 5000) { handQuietMs = now - (handAt ? handAt : startedAt); handRunAt = now; }
+    handAt = now;
+  }
 };
 static Shell& shell() { static Shell s; return s; }
 // (defined after App)
 static App* shellOpenWindow(App& from, const std::string& tileId, bool at, int sx, int sy);
+static App* shellNewWindow(App& from, const nlohmann::json& place, bool remote = false);
 static void shellRestoreWindows(App& first);
 static void shellQuit(App* asking);
-static void shellCloseOthers(App* keep);
+static void shellCloseOthers(App* keep, bool leaving = false);
 static void shellToastClick(const core::Toast& toast);
 
 // ---------------------------------------------------------------- the app (one window)
@@ -283,6 +304,8 @@ class App {
   std::string zoom;
   L::Cells emptySlot;
   std::set<int> chordPressed; std::set<UINT> chordHeld;
+  input::ShiftTap shiftTap;             // a tap of Shift alone = the zoom key (Settings > Layout; shiftTapFlags)
+  bool shiftTapWaiting = false; int64_t shiftTapHeldMs = 0;   // a tap that passed, waiting out its quiet moment (TIMER_SHIFTTAP)
   std::set<std::string> attached;       // ids the socket carries (bridge.js)
   std::string shownKey;                 // the last `shown` message, so it is sent on change only
   std::map<std::string, std::pair<int, int>> sentSize;
@@ -359,6 +382,8 @@ class App {
     if (meta.contains("accounts") && meta["accounts"].is_array()) for (const auto& ac : meta["accounts"]) if (ac.is_object() && str(ac, "id") == a) return str(ac, "abbr");
     return "";
   }
+  // the pane name's account word (20-terminals.js paintPaneNames): a Gemini pane wears its Gemini account's label
+  std::string paneAbbr(const json& t) const { return str(t, "kind") == "agy" ? agyAccountLabel(str(t, "agyAccount")) : acctAbbr(t); }
   // 20-terminals.js mirrorOf: the size somebody else owns, or none
   bool mirrorOf(const std::string& id, int& cols, int& rows) const {
     const json* t = tile(id); if (!t) return false;
@@ -831,7 +856,9 @@ class App {
       if (!toLocal && to && to->host != L"127.0.0.1") { logLine("BLOCKED switch: a test connects to 127.0.0.1 only"); return; }
       logLine(std::string("switch deck -> ") + (toLocal ? "local" : "remote " + narrow(to ? to->host : link.host) + ":" + std::to_string(to ? to->port : link.port)));
     }
-    shellCloseOthers(this);                             // another deck: this window alone goes there (a remote has one window)
+    shellCloseOthers(this);                             // another deck: this window alone goes there (the other windows stay remembered for the deck they were on)
+    shell().remoteRestoredFor.clear(); shell().remoteClosed.clear();   // ... and that deck's come back when this window is on it again
+    dropHeldPaste("another deck");
     stopTransport(false);                               // a switch, not a quit: the process lives on
     KillTimer(hwnd, TIMER_DESKINIT);
     { MSG m; while (PeekMessageW(&m, hwnd, WM_WS, WM_LOCALDECK, PM_REMOVE)) if (m.message == WM_WS) delete (std::string*)m.lParam; }
@@ -924,6 +951,7 @@ class App {
       // (a reconnect in the middle of a script must not end the run: the script does)
       if (primary && (headless() || !opt.windowShot.empty()) && !scriptStarted) SetTimer(hwnd, TIMER_SHOT, opt.after, nullptr);
       if (primary && autoUpdateHere()) SetTimer(hwnd, TIMER_UPDATE, 30000, nullptr);
+      if (!localMode && primary && shell().remoteOwner == this) restoreRemoteWindows();   // REMOTE: this machine's other windows come back
       if (wsStatePending && !localMode) {
         wsStatePending = false;
         const size_t nt = tileIds().size();
@@ -1539,13 +1567,84 @@ class App {
   void persistLayout() {
     if (!inited || probing() || meta.value("restoring", false) || stepSnap.on) return;
     if (localMode) { send(proto::layout(layout)); return; }
-    if (!primary) return;                               // (a remote's other windows: their layouts are not kept)
+    if (!primary) { keepRemoteWindows(); return; }      // (a remote's other windows: kept with their places, below)
     json o = json::object(); for (const auto& kv : layout) o[kv.first] = kv.second;
     if (testRun()) logLine("own layout kept (not sent) " + o.dump());
     if (opt.noSave || opt.bench.empty() == false) return;
     if (!cfg.j.contains("layouts") || !cfg.j["layouts"].is_object()) cfg.j["layouts"] = json::object();
     if (cfg.j["layouts"].value(layoutKey(), json()) == o) return;
     cfg.j["layouts"][layoutKey()] = o; cfg.save();
+  }
+  // ---- REMOTE: the windows beside the first one, remembered (2026-12-08; the user: "build the aux window save and
+  // restore for the remote"). Until then only the first window's place (`window`) and layout (`layouts`) were kept,
+  // and a remote that was closed or updated came back as one window.
+  // config.json `remoteWindows[<host:port>] = [ { bounds: { x, y, width, height, maximized }, layout: { tileId:
+  // [cells] }, selected } ]`, in the order the windows were made. Written whenever one of them changes (its layout,
+  // its place, one opened, one closed BY HAND, which is then forgotten: main.js `closed`); left as it is when every
+  // window goes at once (the first window closed, a quit, a switch to another deck, Windows shutting down). A window
+  // with nothing in its cells is not kept (R13, as the local deck's). Any window may ask; the record is the process's.
+  // `leaving` (the first window's own close): the windows closed by hand in the 2 minutes before it are kept too -
+  // somebody closing a remote window by window is quitting it, not giving its windows up (main.js `closed`, 11bf1ab).
+  json keptPlace() const {
+    if (!fullscreen || !hwnd || testRun()) return boundsJson();
+    const RECT& r = beforeFullscreen.rcNormalPosition;   // full screen: where it goes back to
+    return json{ { "x", (int)r.left }, { "y", (int)r.top }, { "width", (int)(r.right - r.left) }, { "height", (int)(r.bottom - r.top) }, { "maximized", beforeFullscreen.showCmd == SW_SHOWMAXIMIZED } };
+  }
+  json keptRecord() const {
+    json lay = json::object();
+    if (inited) { for (const auto& kv : layout) lay[kv.first] = kv.second; } else if (keptLayout.is_object()) lay = keptLayout;   // (not inited: the socket is down, its layout is waiting for it)
+    if (lay.empty()) return json();
+    return json{ { "bounds", keptPlace() }, { "layout", lay }, { "selected", inited ? st.selected : keptSelected } };
+  }
+  void keepRemoteWindows(bool leaving = false) {
+    Shell& s = shell(); App* o = s.remoteOwner;
+    if (localMode || !o || s.remoteKeeping || opt.noSave || !opt.bench.empty() || probing()) return;
+    const std::string key = o->layoutKey();
+    if (s.remoteRestoredFor != key) return;             // before this deck's remembered windows were opened: nothing writes over them
+    json list = json::array();
+    for (App* a : remoteWindows()) if (a != o) { const json rec = a->keptRecord(); if (rec.is_object()) list.push_back(rec); }
+    if (leaving) for (const auto& c : s.remoteClosed) if (GetTickCount64() - c.first <= 120000) list.push_back(c.second);
+    if (!cfg.j.contains("remoteWindows") || !cfg.j["remoteWindows"].is_object()) cfg.j["remoteWindows"] = json::object();
+    json& all = cfg.j["remoteWindows"];
+    if (all.value(key, json::array()) == list) { if (all.empty()) cfg.j.erase("remoteWindows"); return; }
+    if (list.empty()) all.erase(key); else all[key] = list;
+    if (all.empty()) cfg.j.erase("remoteWindows");
+    cfg.save();
+    if (testRun()) logLine("remote windows kept " + list.dump());
+  }
+  // The first window, once its deskInit has answered: the windows remembered for THIS deck come back, each with its
+  // place and its layout. Once per deck per run: after a reconnect the windows there are come back by themselves
+  // (rejoinRemote). A session that is gone is dropped from its window, and a window left with none is not opened.
+  void restoreRemoteWindows() {
+    Shell& s = shell();
+    const std::string key = layoutKey();
+    if (s.remoteRestoredFor == key) return;
+    s.remoteRestoredFor = key;
+    if (probing() || !opt.bench.empty()) return;
+    const json saved = cfg.j.contains("remoteWindows") && cfg.j["remoteWindows"].is_object() ? cfg.j["remoteWindows"].value(key, json()) : json();
+    if (!saved.is_array() || saved.empty()) return;
+    int made = 0;
+    s.remoteKeeping = true;                             // (half of them made is not "all there is")
+    for (const auto& w : saved) {
+      if (!w.is_object()) continue;
+      json lay = json::object();
+      if (w.contains("layout") && w["layout"].is_object()) for (auto it = w["layout"].begin(); it != w["layout"].end(); ++it) if (tile(it.key())) lay[it.key()] = it.value();
+      if (lay.empty()) { if (testRun()) logLine("window not restored (remote): none of its sessions is there any more " + (w.contains("layout") ? w["layout"].dump() : std::string("{}"))); continue; }
+      App* a = shellNewWindow(*this, w.contains("bounds") && w["bounds"].is_object() ? w["bounds"] : json::object(), true);
+      if (!a) break;
+      a->joinRemote(lay, w.contains("selected") && w["selected"].is_string() ? w["selected"].get<std::string>() : std::string());
+      made++;
+      if (testRun()) logLine("window restored (remote): layout " + lay.dump() + ", " + std::to_string(remoteWindows().size()) + " remote windows");
+    }
+    s.remoteKeeping = false;
+    // A tile this window would show only because it was the last one selected (nothing placed here) is in one of
+    // those windows: let go here, as it was when that window was opened (shellOpenWindow).
+    if (made && !st.selected.empty() && !isPlaced(st.selected)) {
+      bool held = false; for (App* a : remoteWindows()) if (a != this && a->isPlaced(st.selected)) held = true;
+      if (held) { st.selected.clear(); auto ids = L::placedIds(layout); if (!ids.empty()) activate(ids[0], true); applyLayout(); }
+    }
+    keepRemoteWindows();                                // what came back is what is kept
+    if (made && hwnd && !testRun()) SetForegroundWindow(hwnd);
   }
   void readLayoutMap(const json& o, bool onlyLive) {
     layout.clear();
@@ -1564,8 +1663,17 @@ class App {
   // normal terminal"): over a full-screen Claude Code session their own terminal lets the application select and copy
   // on release; a remote sends no mouse reports (R8), so the selection is ours - and it is copied the moment it is
   // made. On by default; config.json `copyOnSelect` (the palette toggles it). Ctrl+C and right-click are unchanged.
-  // The local deck keeps the Electron deck's behaviour (select, then Ctrl+C or right-click).
-  bool copyOnSelectOn() const { return !localMode && cfg.j.value("copyOnSelect", true); }
+  // THE LOCAL DECK TOO, for every tile that is not a Claude session - a terminal tile, a Gemini tile (2026-12-08,
+  // the office deck: "select to copy doesn't work in a gemini pane"; the Electron deck has done it since 2026-12-03,
+  // 20-terminals.js copyOnSelectKind: copying took a Ctrl+C, and a Ctrl+C too many ends a Gemini session). A Claude tile
+  // is left as it was: Claude Code's full-screen TUI selects and copies on release itself. The same switch.
+  bool copyOnSelectSet() const { return cfg.j.value("copyOnSelect", true); }
+  bool copyOnSelectOn(const TermView& v) const {
+    if (!copyOnSelectSet()) return false;
+    if (!localMode) return true;
+    for (const auto& kv : terms) if (kv.second.get() == &v) { const json* t = tile(kv.first); return t && str(*t, "kind") != "claude"; }
+    return false;
+  }
   // The end of a drag on the alt screen (the release, or the system taking the mouse away: `copy` false). True = it
   // was one of DragSpill's and is handled here: it kept rows (its text is held: termview.hpp heldText) or it was cut
   // (what was selected before the redraw is copied, and the note says so). False = the usual release.
@@ -1587,7 +1695,7 @@ class App {
     return true;
   }
   void copyOnSelect(TermView& v) {
-    if (!copyOnSelectOn() || !v.sel.active) return;
+    if (!copyOnSelectOn(v) || !v.sel.active) return;
     const std::wstring s = v.selectionText();
     if (s.empty()) return;
     setClipboard(s); v.copiedAt = GetTickCount64();
@@ -1631,6 +1739,10 @@ class App {
     return true;
   }
 
+  // A press on a session's pane (any part of it, any button, a file dropped on it): that session is the selection,
+  // even when it already was - so the asks tile no longer is - and the keys are its own. (2026-12-09: whatever
+  // shows as selected is what the next key acts on; the audit's rule: whatever takes the keyboard takes the highlight.)
+  void paneTaken(const std::string& id) { if (st.selected != id) activate(id, true); else askPane.asksBlur(); st.focusInTerminal = true; }
   // activate (20-terminals.js): select; adopt = a selection may place the tile (double-click, F11/F12)
   void activate(const std::string& id, bool adopt) {
     std::string prev = st.selected;
@@ -1710,7 +1822,7 @@ class App {
       return;
     }
     if (isPlaced(id)) zoom = id; else return;
-    applyLayout();
+    activate(id, false);                                // 25-layout.js zoomTo: the zoomed pane is the selection and has the keys (applyLayout is in there)
   }
   // 80-sidebar.js stepTile: previous / next tile in sidebar order, wrapping; shown, not committed
   void stepTile(int delta) {
@@ -1888,7 +2000,7 @@ class App {
       if (!byUser && st.selected != id) { if (hwnd && !cloudPanes.isCloud(st.selected)) SetFocus(hwnd); return; }
       if (byUser) { stepPreviewCommit(); closeCtxMenu(); closePull(); closeMoveMenu(); closeSendMany(); }
       windowFocused = true;
-      if (st.selected != id && tile(id)) activate(id, true);
+      if (st.selected != id && tile(id)) activate(id, true); else if (byUser && !askPane.isOpen()) askPane.asksBlur();   // (a click in the selected session's page)
       st.focusInTerminal = true; invalidate();
     };
     d.changed = [this] { invalidate(); };
@@ -2091,13 +2203,13 @@ class App {
     const int growPhase = growingId != id ? -1 : st.animOn ? (int)(std::fmod(st.animMs, 800.0) / 200) : 4;
     const Selection& s = v.sel;
     char b[420];
-    snprintf(b, sizeof b, "%g,%g,%g,%g|%d%d%d%d%d%d|%g,%g|%d,%d,%d,%d,%d|%d:%d,%d,%d,%d|%d|%zu|%d|", pr.x, pr.y, pr.w, pr.h, inGrid, id == st.selected, zoom == id,
+    snprintf(b, sizeof b, "%g,%g,%g,%g|%d%d%d%d%d%d|%g,%g|%d,%d,%d,%d,%d|%d:%d,%d,%d,%d|%d|%zu|%d|", pr.x, pr.y, pr.w, pr.h, inGrid, id == st.selected && !st.asksFocus, (zoom == id) + 2 * (int)st.pickOk.count(id),
       st.hoverPart == "pane-name" && st.hover == id, flashing, (int)underPreview.count(id), v.fontSize, paneNameSize(), v.term.cols(), v.term.rows(), v.term.scrollbackSize(), v.scrollOff,
       v.term.altScreen(), s.active, s.ax, s.ay, s.bx, s.by, growPhase, paneMetaSig, v.customBox);
     std::string o = b; o += narrow(monoFamily); o += '|';
     o += cloudPanes.sig(id); o += (st.hoverPart == "cloud-link" && st.hover == id) ? "h|" : "|";
     if (t) {
-      o += tileTitle(*t); o += '\x1'; o += acctAbbr(*t); o += '\x1'; o += str(*t, "status"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
+      o += tileTitle(*t); o += '\x1'; o += paneAbbr(*t); o += '\x1'; o += str(*t, "status"); o += str(*t, "agyState"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
       // (the attention frame pulses with the animation clock, desk-attn-pulse: its colour is part of what the pane is
       // drawn from, so a pane under attention is drawn again as the colour moves; no other pane is)
       if (t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>()) { o += "\x1!"; o += std::to_string(rgbKey(attnColor())); } else o += "\x1.";
@@ -2347,8 +2459,9 @@ class App {
     // the pane's name: top-left, console font one size smaller (20-terminals.js paintPaneNames)
     const json* t = tile(id);
     if (t) {
-      std::wstring abbr = widen(acctAbbr(*t)), title = widen(tileTitle(*t));
-      bool busy = str(*t, "status") == "busy";
+      std::wstring abbr = widen(paneAbbr(*t)), title = widen(tileTitle(*t));
+      const bool gem = str(*t, "kind") == "agy";
+      bool busy = str(*t, "status") == "busy" || str(*t, "agyState") == "busy";
       bool attn = t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>();
       Font f; f.family = monoFamily; f.size = pn;
       if (growingId == id) {                              // css .term.growing .pane-name: bold, stepping up to the console size and back
@@ -2363,7 +2476,7 @@ class App {
       float wt = gfx.textWidth(title, f), wz = gfx.textWidth(zoomTag, f);
       float maxW = pr.w * 0.7f;
       // the session's ask mark rides after its name (49-asks.js askMarkInfo; css .pane-name .pane-ask: 6px to the left)
-      const std::string sid = str(*t, "kind") == "claude" ? str(*t, "sessionId") : "";
+      const std::string sid = ui::askIdOfTile(*t);        // a Claude tile's pages, or a Gemini tile's (by its conversation id)
       const float wm = sid.empty() ? 0 : ui::paneAskMark(gfx, meta, st, sid, 0, 0, false);
       float w = std::min(maxW, 8 + wa + wt + wz + (wm ? 6 + wm : 0) + 7), h = std::round(pn * 1.2f) + 3;
       RectF lr(pr.x + 1, pr.y + 1, w, h);
@@ -2373,7 +2486,8 @@ class App {
       Rgba col = (flashName == id && GetTickCount64() < flashUntil) ? Rgba::hex(0x3ecf5a) : attn ? Rgba::hex(0xf0b429) : hover ? Rgba::hex(0xececec) : Rgba::hex(0xd4d4d4);
       float x = lr.x + 8;
       RectF tr(x, lr.y + 1, w - 15, h - 3);
-      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : Rgba::hex(0x9a9a9a), Align::Left, false);
+      // css .pane-name .abbr.agy / .abbr.claude: the provider's colour, as on its tile (2026-12-09)
+      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : gem ? Rgba::hex(0x8ab4f8) : Rgba::hex(0xc39a86), Align::Left, false);
       if (cloudy) ui::drawCloudMark(gfx, std::round(tr.x + (abbr.empty() ? 0 : gfx.textWidth(abbr, fb)) + 3), std::round(lr.y + (h - pn) / 2), pn, busy ? Rgba::hex(0x3ecf5a) : Rgba::hex(0x8fb8e8));
       tr.x += wa; tr.w -= wa;
       gfx.text(title, RectF(tr.x, tr.y, std::max(0.f, tr.w - wz), tr.h), f, col);
@@ -2387,7 +2501,11 @@ class App {
   void paintPaneFrame(const std::string& id, const RectF& pr, bool inGrid) {
     const json* t = tile(id);
     if (t && t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>()) gfx.stroke(pr, attnColor(), 2);
-    if (inGrid && !underPreview.count(id)) gfx.stroke(pr, Rgba::hex(id == st.selected ? 0x8a8a8a : 0x1e1e1e), 1);
+    // (the selected pane's lighter lines: not while the asks tile is the selection - css body.asks-focus; what shows as
+    // selected is what the zoom key acts on)
+    if (inGrid && !underPreview.count(id)) gfx.stroke(pr, Rgba::hex(id == st.selected && !st.asksFocus ? 0x8a8a8a : 0x1e1e1e), 1);
+    // connect-picking: the pane of a tile that can be picked is lit like its tile (css .term.pick-ok)
+    if (st.pickOk.count(id)) gfx.stroke(RectF(pr.x + 1, pr.y + 1, pr.w - 2, pr.h - 2), Rgba::hex(0x6fcf7a), 2);
   }
   // bridge.js `say`: the banner while the deck is away, or refused
   void drawNotice() {
@@ -2525,6 +2643,14 @@ class App {
   static std::vector<std::string> wordsOf(const std::string& s) { std::vector<std::string> out; std::istringstream is(lowerA(s)); std::string w; while (is >> w) out.push_back(w); return out; }
   std::string shellName() const { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "terminal" : s; }
   std::string agyLabel() const { const std::string l = str(meta, "agyLabel"); return l.empty() ? std::string("gm") : l; }   // meta agyLabel: the gm square's words
+  // a Gemini account's label (meta agyAccounts; sidebar.cpp agyAccountLabel says the same): a deck of an earlier build
+  // names its built-in account "" / "default"; a tile whose account is not in Settings shows the id it carries
+  std::string agyAccountLabel(const std::string& id) const {
+    const std::string want = id.empty() ? std::string("default") : id;
+    if (meta.contains("agyAccounts") && meta["agyAccounts"].is_array()) for (const auto& a : meta["agyAccounts"]) if (a.is_object() && str(a, "id") == want && !str(a, "label").empty()) return str(a, "label");
+    if (!id.empty() && id != "default") return id;
+    return agyLabel();
+  }
   std::string acctLabelOf(const std::string& id) const {
     if (meta.contains("accounts") && meta["accounts"].is_array()) for (const auto& a : meta["accounts"]) if (a.is_object() && str(a, "id") == id) return str(a, "label");
     return id;
@@ -2559,6 +2685,11 @@ class App {
     if (curp) {
       const json cur = *curp; const std::string cid = st.selected, ckind = str(cur, "kind");
       if (ckind == "claude") for (const auto& a : accounts) if (str(a, "id") != str(cur, "account")) { const std::string aid = str(a, "id"); items.push_back(pi("this session", widen("Open in " + str(a, "label")), L"confirm on the tile", [this, cid, aid] { st.confirm[cid] = { "move", aid, -1 }; invalidate(); })); }
+      // a Gemini tile: its other Gemini accounts, as its strip's own button (sidebar.cpp; 88-palette.js; 2026-12-09)
+      if (ckind == "agy" && !(cur.contains("exited") && cur["exited"].is_boolean() && cur["exited"].get<bool>()) && meta.contains("agyAccounts") && meta["agyAccounts"].is_array()) {
+        const std::string mine = str(cur, "agyAccount").empty() ? std::string("default") : str(cur, "agyAccount");
+        for (const auto& a : meta["agyAccounts"]) if (a.is_object() && str(a, "id") != mine) { const std::string aid = str(a, "id"); items.push_back(pi("this session", widen("Open in " + str(a, "label")), L"confirm on the tile", [this, cid, aid] { st.confirm[cid] = { "move", aid, -1 }; invalidate(); })); }
+      }
       if (ckind == "cloud") {
         if (!str(cur, "cloudId").empty()) items.push_back(pi("this session", L"Reload the cloud session's page", L"", [this, cid, none] { redrawCloud(cid); call("refreshTile", json::array({ cid }), none); }));
         if (!str(cur, "cloudUrl").empty()) items.push_back(pi("this session", L"Open the cloud session in the browser", L"", [this, cid] { const json* t = tile(cid); if (t) openCloudOutside(*t); }));
@@ -2580,8 +2711,8 @@ class App {
     // the ask pane (88-palette.js, the four `asks` entries)
     const json askList = meta.contains("asks") && meta["asks"].is_array() ? meta["asks"] : json::array();
     if (!askList.empty()) items.push_back(pi("asks", widen("Answer every session's questions (" + std::to_string(askList.size()) + " waiting)"), L"the asks tile", [this] { openAsks("all"); }));
-    const std::string curSid = curp ? str(*curp, "sessionId") : "";
-    if (curp && str(*curp, "kind") == "claude" && askPane.hasAsk(curSid)) items.push_back(pi("asks", L"Answer this session's questions", widen(keyHelp("asks", "F7")), [this, curSid] { openAsks(curSid); }));
+    const std::string curSid = curp ? askPane.pageSid(asks::AskPane::askIdOf(*curp)) : "";   // a Claude tile's, or a Gemini tile's
+    if (curp && !curSid.empty() && askPane.hasAsk(curSid)) items.push_back(pi("asks", L"Answer this session's questions", widen(keyHelp("asks", "F7")), [this, curSid] { openAsks(curSid); }));
     for (const auto& a : askList) {
       const std::string sid = str(a, "sessionId");
       if (curp && sid == curSid) continue;
@@ -2595,7 +2726,7 @@ class App {
     // one row per reason (pauseKindRows; 2026-12-01); "Resume every session" reaches the ones not paused too
     { bool canPause = false, canResumeAny = false; int paused = 0;
       for (const auto& t : tiles) {
-        if (str(t, "kind") != "claude" || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
+        if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
         const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
         const std::string ps = p.is_object() ? str(p, "state") : std::string(), status = str(t, "status");
         const bool want = p.is_object() && p.contains("want") && p["want"].is_boolean() && p["want"].get<bool>();
@@ -2621,9 +2752,12 @@ class App {
     } else {
       items.push_back(pi("deck", L"Connect to another deck\x2026", L"paste its link", [this] { askDeckLink(); }));
       items.push_back(pi("deck", L"Use this PC (local preview)", L"terminal tiles only; leaves this deck", [this] { switchDeck(true, nullptr); }));
-      // this PC's own choice (config.json), not the deck's settings
-      if (copyOnSelectOn()) items.push_back(pi("deck", L"Copy on select: turn off", L"on: a selection is copied as you make it (this PC)", [this] { cfg.j["copyOnSelect"] = false; if (!opt.noSave) cfg.save(); note("Copy on select is off: Ctrl+C or right-click copies", 2500); }));
-      else items.push_back(pi("deck", L"Copy on select: turn on", L"off: Ctrl+C or right-click copies (this PC)", [this] { cfg.j["copyOnSelect"] = true; if (!opt.noSave) cfg.save(); note("Copy on select is on", 2000); }));
+    }
+    // copy on select: this PC's own choice (config.json), not the deck's settings. A remote: every pane. The local
+    // deck: the tiles that are not Claude sessions (88-palette.js says the same of the desktop app).
+    { const wchar_t* where = localMode ? L"terminal and Gemini tiles" : L"this PC";
+      if (copyOnSelectSet()) items.push_back(pi("deck", L"Copy on select: turn off", std::wstring(L"on: a selection is copied as you make it (") + where + L")", [this] { cfg.j["copyOnSelect"] = false; if (!opt.noSave) cfg.save(); note("Copy on select is off: Ctrl+C or right-click copies", 2500); }));
+      else items.push_back(pi("deck", L"Copy on select: turn on", std::wstring(L"off: Ctrl+C or right-click copies (") + where + L")", [this] { cfg.j["copyOnSelect"] = true; if (!opt.noSave) cfg.save(); note("Copy on select is on", 2000); }));
     }
     // the exe's own update (update.hpp): from the public releases repo, only what the project's release key signed
     if (updateReady()) items.push_back(pi("deck", L"Restart to finish the update", L"the new version is in place; this starts it", [this] { restartForUpdate(); }));
@@ -2825,6 +2959,27 @@ class App {
   // ---- move every session (60-move.js): the button left of the gear
   std::vector<std::string> accountIds() const { std::vector<std::string> out; if (meta.contains("accounts") && meta["accounts"].is_array()) for (const auto& a : meta["accounts"]) if (a.is_object()) out.push_back(str(a, "id")); return out; }
   std::vector<std::string> claudeTilesOf(const std::string& acct) const { std::vector<std::string> out; if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && str(t, "kind") == "claude" && str(t, "account") == acct) out.push_back(str(t, "id")); return out; }
+  // Gemini accounts join the two lists when there are two or more (60-move.js moveAccts; 2026-12-09): their ids go
+  // as "g:<id>", and "as" lists only the accounts of the provider picked on top
+  static bool moveGem(const std::string& id) { return id.rfind("g:", 0) == 0; }
+  std::vector<std::string> moveIds() const {
+    std::vector<std::string> out = accountIds();
+    if (meta.contains("agyAccounts") && meta["agyAccounts"].is_array() && meta["agyAccounts"].size() > 1) for (const auto& a : meta["agyAccounts"]) if (a.is_object()) out.push_back("g:" + str(a, "id"));
+    return out;
+  }
+  std::vector<std::string> moveTilesOf(const std::string& acct) const {
+    if (!moveGem(acct)) return claudeTilesOf(acct);
+    std::vector<std::string> out; const std::string want = acct.substr(2);
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && str(t, "kind") == "agy" && (str(t, "agyAccount").empty() ? std::string("default") : str(t, "agyAccount")) == want) out.push_back(str(t, "id"));
+    return out;
+  }
+  std::string moveLabelOf(const std::string& id) const { return moveGem(id) ? agyAccountLabel(id.substr(2)) : acctLabelOf(id); }
+  void moveToFor(const std::string& from) {              // "as": kept when it is of the same provider, else the first other account of it
+    if (!mv.to.empty() && moveGem(mv.to) == moveGem(from) && mv.to != from) return;
+    mv.to.clear();
+    for (const auto& id : moveIds()) if (moveGem(id) == moveGem(from) && id != from) { mv.to = id; break; }
+    if (mv.to.empty()) mv.to = from;
+  }
   void openMoveMenu() {
     const std::vector<std::string> ids = accountIds();
     // default: the account with the most open tiles -> the first other account
@@ -2847,25 +3002,27 @@ class App {
   void toggleMoveAll() { if (mv.open) closeMoveMenu(); else openMoveMenu(); }
   void moveSelect(const std::string& which, const RectF& r) {
     std::vector<ui::MenuItem> items;
-    for (const auto& id : accountIds()) {
+    for (const auto& id : moveIds()) {
       const bool from = which == "from";
-      std::wstring label = widen(acctLabelOf(id)) + (from ? L" (" + std::to_wstring(claudeTilesOf(id).size()) + L")" : L"");
-      items.push_back(mi(label, [this, id, from] { if (from) { if (mv.from != id) mv.picked.clear(); mv.from = id; } else mv.to = id; invalidate(); }, (from ? mv.from : mv.to) == id));
+      if (!from && moveGem(id) != moveGem(mv.from)) continue;
+      std::wstring label = widen(moveLabelOf(id)) + (from ? L" (" + std::to_wstring(moveTilesOf(id).size()) + L")" : L"");
+      items.push_back(mi(label, [this, id, from] { if (from) { if (mv.from != id) mv.picked.clear(); mv.from = id; moveToFor(id); } else mv.to = id; invalidate(); }, (from ? mv.from : mv.to) == id));
     }
     showCtxMenu(r.x, r.b(), items, "select");
   }
   void moveGo() {
-    std::vector<std::string> all = claudeTilesOf(mv.from), only;
+    std::vector<std::string> all = moveTilesOf(mv.from), only;
     if (mv.advanced) for (const auto& id : all) { auto it = mv.picked.find(id); if (it == mv.picked.end() || it->second) only.push_back(id); }
     const size_t n = mv.advanced ? only.size() : all.size();
     mv.asking = false;
     if (mv.from == mv.to) { mv.status = L"Pick two different accounts."; return; }
-    if (!n) { mv.status = mv.advanced ? L"No sessions ticked." : widen("No " + acctLabelOf(mv.from) + " sessions are open here."); return; }
-    mv.question = widen("Move " + std::to_string(n) + " " + acctLabelOf(mv.from) + " session" + (n == 1 ? "" : "s") + " to " + acctLabelOf(mv.to) + "? Busy ones lose the turn in progress. ");
+    if (moveGem(mv.from) != moveGem(mv.to)) { mv.status = L"Pick two accounts of the same provider."; return; }
+    if (!n) { mv.status = mv.advanced ? L"No sessions ticked." : widen("No " + moveLabelOf(mv.from) + " sessions are open here."); return; }
+    mv.question = widen("Move " + std::to_string(n) + " " + moveLabelOf(mv.from) + " session" + (n == 1 ? "" : "s") + " to " + moveLabelOf(mv.to) + "? Busy ones lose the turn in progress. ");
     mv.asking = true; mv.status.clear();
   }
   void moveYes() {
-    std::vector<std::string> all = claudeTilesOf(mv.from), only;
+    std::vector<std::string> all = moveTilesOf(mv.from), only;
     if (mv.advanced) for (const auto& id : all) { auto it = mv.picked.find(id); if (it == mv.picked.end() || it->second) only.push_back(id); }
     const bool cont = mv.cont;
     mv.asking = false; mv.status = L"Moving\x2026";
@@ -2881,7 +3038,7 @@ class App {
   }
 
   // ---- send one thing to several sessions (61-sendmany.js; 2026-12-07)
-  // The panel only LOOPS over the per-tile calls the tile's own menu makes (Prepare for compaction: two holdAdd; Pause /
+  // The panel only LOOPS over the per-tile calls the tile's own menu makes (Prepare for compaction: two holdAdd; End session: one; Pause /
   // Pause until restart / Resume: pauseItems' calls; a prompt of his own: one holdAdd), each tile with its own call.
   struct SmSub { std::string value; std::wstring label; };
   std::vector<SmSub> smSubs(const std::string& a) {
@@ -2894,7 +3051,7 @@ class App {
     return o;
   }
   static std::wstring smActionName(const std::string& a) {
-    return a == "compact" ? L"Prepare for compaction" : a == "pause" ? L"Pause" : a == "pauseRestart" ? L"Pause until restart" : a == "resume" ? L"Resume" : L"A prompt of my own";
+    return a == "compact" ? L"Prepare for compaction" : a == "end" ? L"End session" : a == "pause" ? L"Pause" : a == "pauseRestart" ? L"Pause until restart" : a == "resume" ? L"Resume" : L"A prompt of my own";
   }
   std::string smSubValue() {
     const std::vector<SmSub> l = smSubs(sm.action); auto it = sm.sub.find(sm.action);
@@ -2906,9 +3063,12 @@ class App {
     const std::string kind = str(t, "kind"), a = sm.action;
     const bool exited = t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>();
     if (a == "prompt") { if (kind != "claude" && kind != "agy") return L"not a Claude or Gemini session"; return exited ? L"the session has exited" : L""; }
-    if (kind != "claude") return L"not a Claude session";
+    const bool pauseAct = a == "pause" || a == "pauseRestart" || a == "resume";   // these reach a Gemini tile too (2026-12-08)
+    // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09; geminiHasPrompts)
+    const bool gemAct = pauseAct || ((a == "compact" || a == "end") && geminiHasPrompts());
+    if (kind != "claude" && !(gemAct && kind == "agy")) return gemAct ? L"not a Claude or Gemini session" : L"not a Claude session";
     if (exited) return L"the session has exited";
-    if (a == "compact") return L"";
+    if (a == "compact" || a == "end") return L"";
     const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
     for (const PauseItem& p : pauseItems(t)) if (p.label == label) return L"";
     if (a == "resume") return L"already resuming";
@@ -2916,16 +3076,25 @@ class App {
     return s == "asleep" || s == "off" ? L"asleep or off" : L"already paused";
   }
   void smRebuild() {
-    sm.rows.clear(); sm.accts.clear();
+    sm.rows.clear(); sm.accts.clear(); sm.anyPaused = false;
     int n = 0;
+    // what keeps each session active (2026-12-08: "some indication of which are considered active"): the restart
+    // strip's own rows, meta.restart.blockers, which the deck sends armed or not
+    std::map<std::string, std::vector<std::string>> busyOf;
+    { const json r = meta.contains("restart") ? meta["restart"] : json(); if (r.is_object() && r.contains("blockers") && r["blockers"].is_array()) for (const auto& b : r["blockers"]) if (b.is_object()) busyOf[str(b, "id")].push_back(str(b, "reason")); }
     if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) {
       if (!t.is_object()) continue;
       const std::string kind = str(t, "kind"); if (kind != "claude" && kind != "agy") continue;
+      if (featureHidden(t, "send")) continue;   // an account rule hides "Send to several" from its account (meta hiddenFeatures)
       ui::SendManyRow r; r.id = str(t, "id");
-      r.name = (kind == "agy" ? widen(agyLabel()) : widen(acctLabelOf(str(t, "account")))) + L"  " + (str(t, "title").empty() ? std::wstring(L"New session") : widen(str(t, "title")));
+      r.name = (kind == "agy" ? widen(agyAccountLabel(str(t, "agyAccount"))) : widen(acctLabelOf(str(t, "account")))) + L"  " + (str(t, "title").empty() ? std::wstring(L"New session") : widen(str(t, "title")));
       r.why = smWhy(t); r.on = r.why.empty() && sm.want.count(r.id) > 0; if (r.on) n++;
+      { auto b = busyOf.find(r.id); if (b != busyOf.end() && !b->second.empty()) r.busy = widen(b->second[0]) + (b->second.size() > 1 ? L"  +" + std::to_wstring(b->second.size() - 1) + L" more" : std::wstring()); }
       sm.rows.push_back(r);
-      if (kind == "claude") { const std::string a = str(t, "account"); bool have = false; for (auto& x : sm.accts) if (x.first == a) have = true; if (!have) sm.accts.push_back({ a, widen(acctLabelOf(a)) }); }
+      // one quick pick per account that has a session here, of either provider ("g:<id>": a Gemini account; 2026-12-08: "can we also add gm to this")
+      { const std::string a = kind == "claude" ? str(t, "account") : "g:" + str(t, "agyAccount"); bool have = false; for (auto& x : sm.accts) if (x.first == a) have = true;
+        if (!have) sm.accts.push_back({ a, kind == "claude" ? widen(acctLabelOf(a)) : widen(agyAccountLabel(str(t, "agyAccount"))) }); }
+      { const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json(); const std::string ps = p.is_object() ? str(p, "state") : std::string(); if ((ps == "pausing" || ps == "paused") && str(p, "by") != "resume") sm.anyPaused = true; }
     }
     sm.actionLabel = smActionName(sm.action);
     const std::vector<SmSub> subs = smSubs(sm.action); sm.hasSub = !subs.empty(); sm.subLabel.clear();
@@ -2936,24 +3105,44 @@ class App {
   void openSendMany() {
     closeMoveMenu();
     sm.want.clear();
-    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && str(t, "kind") == "claude" && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && (str(t, "kind") == "claude" || str(t, "kind") == "agy") && !featureHidden(t, "send") && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session and Gemini tile (one the action cannot reach is dimmed)   // every running Claude session
     sm.status.clear(); sm.question.clear(); sm.asking = sm.busy = false; sm.refused.clear(); sm.text.set(L""); sm.typed = false; sm.pickScroll = 0;
     sm.open = true; smRebuild(); invalidate();
   }
   void closeSendMany() { if (sm.open) { sm.open = false; if (st.focusEdit == &sm.text) focusEdit(nullptr); invalidate(); } }
   void toggleSendMany() { if (sm.open) closeSendMany(); else openSendMany(); }
+  // The restart strip's "Pause these…" (2026-12-08: "some interface in the [restart strip] to send prompts to
+  // them to pause"): the panel opens on Pause until restart with exactly the sessions the strip lists ticked (one that
+  // cannot take it is dimmed with its reason, as ever). Nothing is sent here: Send and its Yes are his.
+  void pauseBlockers() {
+    openSendMany();
+    sm.action = "pauseRestart"; sm.want.clear();
+    const json r = meta.contains("restart") ? meta["restart"] : json();
+    if (r.is_object() && r.contains("blockers") && r["blockers"].is_array()) for (const auto& b : r["blockers"]) if (b.is_object()) sm.want.insert(str(b, "id"));
+    smRebuild(); invalidate();
+  }
   void smQuick(const std::string& id) {
+    // Paused (2026-12-08: "an option for 'paused' and maybe an option to resume"): the paused sessions, and the one
+    // thing there is to send them - the action becomes Resume
+    if (id == "paused") sm.action = "resume";
     smRebuild(); sm.want.clear();
     for (const auto& r : sm.rows) {
       if (!r.why.empty() || id == "none") continue;
-      if (id.rfind("acct:", 0) == 0) { const json* t = tile(r.id); if (!(t && str(*t, "kind") == "claude" && str(*t, "account") == id.substr(5))) continue; }
+      if (id == "busy" && r.busy.empty()) continue;      // Busy: the ones the restart strip would wait on
+      if (id == "paused") { const json* t = tile(r.id); const json p = t && t->contains("pause") && (*t)["pause"].is_object() ? (*t)["pause"] : json(); const std::string ps = p.is_object() ? str(p, "state") : std::string();
+        if (!((ps == "pausing" || ps == "paused") && str(p, "by") != "resume")) continue; }
+      if (id.rfind("acct:", 0) == 0) {
+        const json* t = tile(r.id); const std::string a = id.substr(5);
+        const bool mine = t && (a.rfind("g:", 0) == 0 ? str(*t, "kind") == "agy" && str(*t, "agyAccount") == a.substr(2) : str(*t, "kind") == "claude" && str(*t, "account") == a);
+        if (!mine) continue;
+      }
       sm.want.insert(r.id);
     }
     invalidate();
   }
   void smSelect(const std::string& which, const RectF& r) {
     std::vector<ui::MenuItem> items;
-    if (which == "action") for (const char* a : { "compact", "pause", "pauseRestart", "resume", "prompt" }) {
+    if (which == "action") for (const char* a : { "compact", "end", "pause", "pauseRestart", "resume", "prompt" }) {
       const std::string act = a;
       items.push_back(mi(smActionName(act), [this, act] { sm.action = act; sm.status.clear(); sm.asking = false; sm.refused.clear(); invalidate(); }, sm.action == act));
     } else for (const SmSub& s : smSubs(sm.action)) {
@@ -2968,7 +3157,7 @@ class App {
     sm.asking = false; sm.refused.clear();
     if (!n) return;
     if (sm.action == "prompt" && trim(sm.text.text).empty()) { sm.status = L"Type the prompt first."; return; }
-    sm.question = L"Send " + (sm.action == "prompt" ? std::wstring(L"your prompt") : smActionName(sm.action) + L": " + sm.subLabel) + L" to " + std::to_wstring(n) + L" session" + (n == 1 ? L"" : L"s") + L"? ";
+    sm.question = L"Send " + (sm.action == "prompt" ? std::wstring(L"your prompt") : sm.hasSub ? smActionName(sm.action) + L": " + sm.subLabel : smActionName(sm.action)) + L" to " + std::to_wstring(n) + L" session" + (n == 1 ? L"" : L"s") + L"? ";
     sm.asking = true; sm.status.clear();
   }
   struct SmRun { int ok = 0, left = 0, n = 0; std::map<std::string, std::wstring> refused; };
@@ -2986,6 +3175,7 @@ class App {
     if (!tp) { smDone(run, id, false, L"the session is gone"); return; }
     const std::string a = sm.action;
     if (a == "compact") { prepCompactQueue(id, sub, fin); return; }   // the tile menu's own queue (two prompts for park, three otherwise)
+    if (a == "end") { endSessionQueue(id, fin); return; }             // the tile menu's own row (one prompt)
     if (a == "prompt") { call("holdAdd", json::array({ id, json{ { "kind", sm.typed ? "typed" : "next" }, { "text", text } } }), fin); return; }
     const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
     for (const PauseItem& p : pauseItems(*tp)) if (p.label == label) for (const PauseSub& s : p.sub) {
@@ -3352,7 +3542,7 @@ class App {
       smRebuild();
       int n = 0; for (auto& r : sm.rows) if (r.on) n++;
       o << "sendmany " << rc(sm.box) << " action " << sm.action << " sub " << smSubValue() << " ticked " << n << " canSend " << sm.canSend << " send '" << narrow(sm.sendLabel) << "' status '" << narrow(sm.status) << "' asking " << sm.asking << " '" << narrow(sm.question) << "'\n";
-      for (auto& r : sm.rows) { o << "  row " << r.id << " " << (r.on ? "on" : "off") << " '" << narrow(r.name) << "'"; if (!r.why.empty()) o << " why '" << narrow(r.why) << "'"; auto rf = sm.refused.find(r.id); if (rf != sm.refused.end()) o << " refused '" << narrow(rf->second) << "'"; o << "\n"; }
+      for (auto& r : sm.rows) { o << "  row " << r.id << " " << (r.on ? "on" : "off") << " '" << narrow(r.name) << "'"; if (!r.why.empty()) o << " why '" << narrow(r.why) << "'"; if (!r.busy.empty()) o << " busy '" << narrow(r.busy) << "'"; auto rf = sm.refused.find(r.id); if (rf != sm.refused.end()) o << " refused '" << narrow(rf->second) << "'"; o << "\n"; }
       for (auto& z : sm.zones) o << "  " << z.kind << " " << z.id << " " << rc(z.rect) << "\n";
     }
     settingsDump(o);
@@ -3393,6 +3583,7 @@ class App {
       sset.newDriver = ui::newDriverWords(meta);        // "Size is driven by": the four names, or the three of a deck from before the claim
       sset.fontHistory = fontHistory(); sset.bundledFonts = !gfx.privateFamilies.empty();
       ui::settingsFill(sset, s);
+      sset.toolHide = st.toolHide;                      // this PC's own, not the deck's (Tiles -> Narrow sidebar)
       sset.open = true; invalidate();
     });
     invalidate();
@@ -3400,13 +3591,21 @@ class App {
   void closeSettings() {
     closeColorPick(false);                              // the popup goes with the panel
     for (auto& kv : sset.edits) if (st.focusEdit == &kv.second) st.focusEdit = nullptr;
-    for (auto& a : sset.accts) if (st.focusEdit == &a->kw || st.focusEdit == &a->dir || st.focusEdit == &a->label) st.focusEdit = nullptr;
+    if (settingsRowEdit(st.focusEdit)) st.focusEdit = nullptr;
     sset.open = false;
+    loadToolHide();                                     // a hide order moved in the panel and not saved is forgotten
     if (widthBeforeSettings >= 0) { st.sidebarWidth = widthBeforeSettings; widthBeforeSettings = -1; st.toolsWidth = 0; }
     KillTimer(hwnd, 101);
     applyLayout();
   }
   void toggleSettings() { if (sset.open || widthBeforeSettings >= 0) closeSettings(); else openSettings(); }
+  // is this box one of a row's - an account row's (its labels too) or an account rule's?
+  bool settingsRowEdit(const EditBox* e) const {
+    if (!e) return false;
+    for (auto& a : sset.accts) if (e == &a->kw || e == &a->dir || e == &a->label || e == &a->labels) return true;
+    for (auto& r : sset.rules) if (e == &r->name || e == &r->who || e == &r->note) return true;
+    return false;
+  }
   EditBox* settingsEdit(const std::string& id) {
     if (!sset.open || id.rfind("set:", 0) != 0) return nullptr;
     const std::string key = id.substr(4);
@@ -3414,7 +3613,13 @@ class App {
       const size_t c = key.find(':', 5); const size_t i = (size_t)atoi(key.c_str() + 5);
       if (c == std::string::npos || i >= sset.accts.size()) return nullptr;
       const std::string f = key.substr(c + 1);
-      return f == "kw" ? &sset.accts[i]->kw : f == "dir" ? &sset.accts[i]->dir : &sset.accts[i]->label;
+      return f == "kw" ? &sset.accts[i]->kw : f == "dir" ? &sset.accts[i]->dir : f == "labels" ? &sset.accts[i]->labels : &sset.accts[i]->label;
+    }
+    if (key.rfind("rule:", 0) == 0) {   // an account rule's boxes: rule:<n>:name | who | note
+      const size_t c = key.find(':', 5); const size_t i = (size_t)atoi(key.c_str() + 5);
+      if (c == std::string::npos || i >= sset.rules.size()) return nullptr;
+      const std::string f = key.substr(c + 1);
+      return f == "name" ? &sset.rules[i]->name : f == "who" ? &sset.rules[i]->who : &sset.rules[i]->note;
     }
     auto it = sset.edits.find(key);
     return it == sset.edits.end() ? nullptr : &it->second;
@@ -3433,7 +3638,7 @@ class App {
     if (!sset.open || vk != VK_ESCAPE) return false;
     bool mine = false;
     for (auto& kv : sset.edits) if (e == &kv.second) mine = true;
-    for (auto& a : sset.accts) if (e == &a->kw || e == &a->dir || e == &a->label) mine = true;
+    if (settingsRowEdit(e)) mine = true;
     if (mine) closeSettings();
     return mine;
   }
@@ -3513,7 +3718,23 @@ class App {
     cpick.open = false; cpick.drag = 0; invalidate();
   }
   static std::vector<std::string> splitKw(const std::string& s) { std::vector<std::string> out; std::string cur; for (char c : s) { if (c == ' ' || c == ',' || c == '\t') { if (!cur.empty()) out.push_back(cur); cur.clear(); } else cur.push_back(c); } if (!cur.empty()) out.push_back(cur); return out; }
+  // The one part of the panel that is this PC's and not the deck's: the order in which the tool row's icons leave
+  // (ui.hpp toolHideNames; config.json toolHideOrder, as words). The panel's up / down buttons move the list and the
+  // row follows at once (a preview: the row keeps its narrow width while Settings is open); Save keeps it, closing
+  // the panel without Save puts back what is kept.
+  void loadToolHide() {
+    std::vector<std::string> words;
+    if (cfg.j.contains("toolHideOrder") && cfg.j["toolHideOrder"].is_array()) for (const auto& w : cfg.j["toolHideOrder"]) if (w.is_string()) words.push_back(w.get<std::string>());
+    st.toolHide = ui::toolHideClean(words);
+  }
+  void saveToolHide() {
+    st.toolHide = ui::toolHideClean(sset.toolHide);
+    cfg.j["toolHideOrder"] = ui::toolHideWords(st.toolHide);
+    if (!opt.noSave) cfg.save();
+    if (testRun()) logLine("tool hide order kept: " + ui::toolHideText(st.toolHide));
+  }
   void saveSettingsNow() {
+    saveToolHide();
     // 1. accounts -> the alias file (keywords + folders), then what main resolved; 2. labels, keyed by email when
     // known, else by the account's keyword; 3. everything else
     struct RowIn { std::string keywords, dir, label, key; };
@@ -3531,10 +3752,13 @@ class App {
         if (resolved.is_array()) for (const auto& a : resolved) {
           bool hit = false;
           if (a.is_object() && a.contains("keywords") && a["keywords"].is_array()) for (const auto& k : a["keywords"]) if (k.is_string() && std::find(kws.begin(), kws.end(), k.get<std::string>()) != kws.end()) hit = true;
-          if (hit) { key = !str(a, "email").empty() ? str(a, "email") : str(a, "id"); break; }
+          if (hit) { key = !str(a, "email").empty() ? str(a, "email") : str(a, "id");
+            // the row's own label too ("id:<id>"): two rows can sign in as the same person, and each keeps its own
+            if (!str(a, "id").empty() && !r.label.empty()) aliases["id:" + str(a, "id")] = r.label;
+            break; }
         }
         if (key.empty()) key = !r.key.empty() ? r.key : kws.empty() ? "" : kws[0];
-        if (!key.empty() && !r.label.empty()) aliases[key] = r.label;
+        if (!key.empty() && !r.label.empty() && !aliases.contains(key)) aliases[key] = r.label;   // (the first row of a sign-in names it, for a deck of an earlier build)
       }
       json payload = ui::settingsPayload(sset); payload["aliases"] = aliases;
       call("saveSettings", json::array({ payload }), [this](bool ok2, const json& saved) {
@@ -3559,7 +3783,7 @@ class App {
   bool settingsClick(const ui::Hit& h, float, float, int) {
     if (!sset.open) return false;
     const std::string& k = h.kind;
-    auto blurAccts = [this] { for (auto& a : sset.accts) if (st.focusEdit == &a->kw || st.focusEdit == &a->dir || st.focusEdit == &a->label) st.focusEdit = nullptr; };
+    auto blurAccts = [this] { if (settingsRowEdit(st.focusEdit)) st.focusEdit = nullptr; };
     if (k == "set-check") { sset.checks[h.id] = !sset.checks[h.id]; invalidate(); return true; }
     if (k == "set-fold") { sset.folds[h.id] = !sset.folds[h.id]; invalidate(); return true; }   // a <details> summary: open / shut (Tiles -> Tile buttons)
     if (k == "set-select") {
@@ -3577,8 +3801,30 @@ class App {
     if (k == "set-btn") {
       if (h.id == "save") saveSettingsNow();
       else if (h.id == "cancel") closeSettings();
+      else if (h.id.rfind("toolhide-up:", 0) == 0 || h.id.rfind("toolhide-down:", 0) == 0) {   // Tiles -> Narrow sidebar: one step; the row shows it at once
+        const bool up = h.id.rfind("toolhide-up:", 0) == 0;
+        if (ui::toolHideMove(sset.toolHide, h.id.substr(up ? 12 : 14), up ? -1 : 1)) st.toolHide = sset.toolHide;
+        if (testRun()) logLine("tool hide order: " + ui::toolHideText(sset.toolHide));
+      }
       else if (h.id == "acct-add") sset.accts.push_back(std::unique_ptr<ui::SettingsAcct>(new ui::SettingsAcct()));
+      // What each account sees (settings.hpp; 50-settings.js ruleRow): an account's "why" view, and the rules table's rows
+      else if (h.id.rfind("acct-why:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 9); if (i < sset.accts.size()) sset.accts[i]->why = !sset.accts[i]->why; }
+      else if (h.id == "rule-add") { std::unique_ptr<ui::SettingsRule> r(new ui::SettingsRule()); r->feature = sset.ruleFeatures.is_array() && !sset.ruleFeatures.empty() ? str(sset.ruleFeatures[0], "id") : std::string("links"); sset.rules.push_back(std::move(r)); }
+      else if (h.id.rfind("rule-rm:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 8); blurAccts(); if (i < sset.rules.size()) sset.rules.erase(sset.rules.begin() + i); }
+      else if (h.id.rfind("rule-kind:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 10); blurAccts();   // variable -> folder -> feature
+        if (i < sset.rules.size()) { std::string& k = sset.rules[i]->kind; k = k == "variable" ? "folder" : k == "folder" ? "feature" : "variable"; } }
+      else if (h.id.rfind("rule-way:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 9); if (i < sset.rules.size()) sset.rules[i]->way = sset.rules[i]->way == "keep" ? "hide" : "keep"; }
+      else if (h.id.rfind("rule-feat:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 10);   // the next of the deck's features
+        if (i < sset.rules.size() && sset.ruleFeatures.is_array() && !sset.ruleFeatures.empty()) {
+          size_t at = 0; for (size_t k = 0; k < sset.ruleFeatures.size(); k++) if (str(sset.ruleFeatures[k], "id") == sset.rules[i]->feature) at = k + 1;
+          sset.rules[i]->feature = str(sset.ruleFeatures[at % sset.ruleFeatures.size()], "id"); } }
       else if (h.id.rfind("acct-rm:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 8); blurAccts(); if (i < sset.accts.size()) sset.accts.erase(sset.accts.begin() + i); }
+      // the row's place (the squares follow the table's order)
+      else if (h.id.rfind("acct-up:", 0) == 0 || h.id.rfind("acct-down:", 0) == 0) {
+        const bool up = h.id.rfind("acct-up:", 0) == 0; const size_t i = (size_t)atoi(h.id.c_str() + (up ? 8 : 10)); blurAccts();
+        if (up ? (i > 0 && i < sset.accts.size()) : (i + 1 < sset.accts.size())) std::swap(sset.accts[i], sset.accts[up ? i - 1 : i + 1]);
+        if (testRun()) { std::string o; for (auto& a : sset.accts) o += (o.empty() ? "" : " ") + a->provider + ":" + (a->id.empty() ? std::string("(new)") : a->id); logLine("account order: " + o); }
+      }
       // sign in: a new session on that account - the program's own sign-in runs in the tile (a Gemini account: its agy install)
       else if (h.id.rfind("acct-login:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.accts.size()) {
         const std::string aid = sset.accts[i]->id; const bool gem = sset.accts[i]->provider == "gemini"; closeSettings();
@@ -3665,7 +3911,7 @@ class App {
   }
   // The exe's own log for what is not the deck's (the self-update's steps): a LOCAL deck's <state>\local\deck.log (the
   // deck's event log, opened per line), a remote's ws.log beside config.json. A test's log gets the line too.
-  void appLog(const std::string& line) {
+  void appLog(const std::string& line, const char* tag = "update") {
     if (testRun()) logLine(line);
     std::wstring f;
     if (localMode) f = (opt.stateDir.empty() ? configDir() : opt.stateDir) + L"\\local\\deck.log";
@@ -3673,7 +3919,7 @@ class App {
     if (f.empty()) return;
     SHCreateDirectoryExW(nullptr, f.substr(0, f.find_last_of(L"\\/")).c_str(), nullptr);   // a first start: the folder is not there yet
     SYSTEMTIME t; GetLocalTime(&t); char ts[32]; snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    host::WinFileLog(narrow(f)).line(std::string(ts) + "[update] " + (line.compare(0, 8, "update: ") == 0 ? line.substr(8) : line));
+    host::WinFileLog(narrow(f)).line(std::string(ts) + "[" + tag + "] " + (line.compare(0, 8, "update: ") == 0 ? line.substr(8) : line));
   }
   void restartForUpdate() {
     Shell& s = shell();
@@ -3817,7 +4063,67 @@ class App {
       return;
     }
     if (pastePicturePath(id, t)) return;
+    pasteText(id, t);
+  }
+  // ---- A paste into a session from a REMOTE nobody has been at (2026-12-08). A prompt written the night
+  // before for the home PC's own session went into the office deck's On-call Desk at 12:42 the next day, from the home
+  // remote, with nobody at that PC: a remote left open types whatever is pasted there into a live session on the
+  // deck's PC, by a right click, Ctrl+V, Shift+Insert or a mouse macro. So: when the first thing in more than
+  // kUnattendedMs (the user: "unattended to 30 minutes") is a paste of more than one line, it is HELD and the pane asks.
+  // Enter pastes it; Esc, any other key, another deck or 60 s drops it. "First thing" = within 3 s of the start of a
+  // run of input (Shell::hand): somebody who clicks the window, reads and then pastes is not asked. A paste while
+  // one is held is dropped (the macro's own second paste, a newline). LOCAL never asks: its clipboard is the deck's PC's.
+  static constexpr ULONGLONG kUnattendedMs = 30ull * 60 * 1000, kHeldPasteMs = 60000;
+  struct HeldPaste { std::string id; std::wstring text; ULONGLONG until = 0; bool on() const { return until != 0; } } heldPaste;
+  static size_t pasteLines(const std::wstring& t) {
+    size_t ends = 0;
+    for (size_t i = 0; i < t.size(); i++) if (t[i] == L'\r' || t[i] == L'\n') { if (t[i] == L'\r' && i + 1 < t.size() && t[i + 1] == L'\n') i++; if (i + 1 < t.size()) ends++; }
+    return t.empty() ? 0 : ends + 1;
+  }
+  void pasteText(const std::string& id, const std::wstring& t) {
+    auto it = terms.find(id); if (it == terms.end() || t.empty()) return;
+    Shell& s = shell(); const ULONGLONG now = GetTickCount64();
+    if (!localMode && opt.bench.empty() && !probing()) {
+      if (heldPaste.on() && now >= heldPaste.until) dropHeldPaste("60 s without an answer");
+      if (heldPaste.on() && now < heldPaste.until) { wsNote("paste: another paste while one waits for its answer: dropped"); return; }
+      const size_t lines = pasteLines(t);
+      if (lines > 1 && s.handQuietMs >= kUnattendedMs && s.handRunAt && now - s.handRunAt <= 3000) {
+        heldPaste = { id, t, now + kHeldPasteMs };
+        const json* tl = tile(id); const std::string title = tl ? tileTitle(*tl) : id;
+        const ULONGLONG mins = s.handQuietMs / 60000;
+        const std::string quiet = mins >= 120 ? std::to_string(mins / 60) + " hours" : std::to_string(mins) + " minutes";
+        wsNote("paste: held - " + std::to_string(lines) + " lines (" + std::to_string(t.size()) + " characters) for \"" + title + "\" after " + quiet + " without a key or a click here; Enter pastes, Esc drops");
+        paneNoteText = "Paste " + std::to_string(lines) + " lines into " + title + "? Nobody has used this window for " + quiet + ". Enter pastes it, Esc drops it.";
+        paneNoteUntil = now + kHeldPasteMs; invalidate();
+        return;
+      }
+    }
     sendInput(id, pasteBytes(narrow(t), it->second->term.bracketedPaste()));
+  }
+  void dropHeldPaste(const char* why) {
+    if (!heldPaste.on()) return;
+    heldPaste = HeldPaste();
+    wsNote(std::string("paste: the held paste was dropped (") + why + ")");
+    note("Not pasted.", 2000);
+  }
+  // a key while a paste is held. true = the key was the answer and goes nowhere else
+  bool heldPasteKey(UINT vk) {
+    if (!heldPaste.on()) return false;
+    if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) return false;
+    if (GetTickCount64() >= heldPaste.until) { dropHeldPaste("60 s without an answer"); return false; }
+    // a paste key is not an answer: the new paste is dropped where it is made (pasteText) and this one goes on waiting
+    // (a macro's Ctrl+V of its text, then Ctrl+V of a newline: neither reaches the session)
+    { const Mods pm = mods(); if (((vk == 'V') && pm.ctrl && !pm.alt) || (vk == VK_INSERT && pm.shift && !pm.ctrl && !pm.alt)) return false; }
+    if (vk == VK_RETURN) {
+      const HeldPaste h = heldPaste; heldPaste = HeldPaste();
+      paneNoteText.clear(); paneNoteUntil = 0;
+      auto it = terms.find(h.id);
+      if (it != terms.end()) { wsNote("paste: the held paste went in (Enter)"); sendInput(h.id, pasteBytes(narrow(h.text), it->second->term.bracketedPaste())); }
+      invalidate();
+      return true;
+    }
+    dropHeldPaste(vk == VK_ESCAPE ? "Esc" : "another key");
+    return vk == VK_ESCAPE;
   }
   // a deck call failed: say so in the session's own pane, in red (30-tiles.js `report`)
   void report(const std::string& id, const json& err) {
@@ -3835,7 +4141,7 @@ class App {
     if (e) { st.focusInTerminal = false; blinkReset(); }
     invalidate();
   }
-  void focusTerminal() { focusEdit(nullptr); st.focusInTerminal = !st.selected.empty(); invalidate(); }
+  void focusTerminal() { focusEdit(nullptr); st.focusInTerminal = !st.selected.empty(); if (st.focusInTerminal && !askPane.isOpen()) askPane.asksBlur(); invalidate(); }   // (the keys go to the session: the asks tile is no longer the selection)
   EditBox* editFor(const std::string& id) {
     if (id == "rename") return &renameEdit;
     if (id == "search") return &searchEdit;
@@ -4061,7 +4367,8 @@ class App {
   struct PauseItem { std::wstring label, palette, hint; std::vector<PauseSub> sub; };
   std::vector<PauseItem> pauseItems(const json& t) {
     std::vector<PauseItem> out;
-    if (str(t, "kind") != "claude" || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
+    // a Claude session, or a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is "shell" while it runs)
+    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
     const std::string id = str(t, "id"), status = str(t, "status");
     const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
     const std::string ps = p.is_object() ? str(p, "state") : std::string(), by = p.is_object() ? str(p, "by") : std::string();
@@ -4124,7 +4431,8 @@ class App {
     if (t.contains("auditorMail") && t["auditorMail"].is_array()) for (const auto& m : t["auditorMail"]) if (str(m, "state") == "hold") { const std::string mid = str(m, "id"); out.push_back({ L"Send " + widen(str(m, "name")) + L" from " + widen(str(m, "from")), widen(str(m, "firstLine")), [this, mid, none] { call("auditorSend", json::array({ mid }), none); } }); }
     return out;
   }
-  // Connected sessions (30-tiles.js linkItems; core/deck/links.hpp; 2026-12-03): "Connect with…" another Claude tile, then an
+  // Connected sessions (30-tiles.js linkItems; core/deck/links.hpp; 2026-12-03): "Connect with…" another Claude or Gemini tile
+  // (a Gemini tile since 2026-12-08 in the deck; in THIS menu since 2026-12-09, when the user found it missing on a Gemini tile), then an
   // optional "what for?" line (Enter alone = none), and the tile's links, each with Disconnect. Only when the deck sends `links`
   // with the tile (a deck without connections sends none). The tile menu (x, y: where it opened; the others in a submenu) and
   // the palette (flat: one row each) list the same. Every action is the deck's (connectTiles, disconnectLink): local and remote alike.
@@ -4132,17 +4440,29 @@ class App {
     const std::string t = x ? str(*x, "title") : std::string(); if (!t.empty()) return t;
     const std::string sid = x ? str(*x, "sessionId") : std::string(); return sid.empty() ? std::string("a session") : sid.substr(0, 8);
   }
-  // Who a tile CAN connect with (30-tiles.js connectCandidates): the other live Claude sessions it has no link to yet. The list
-  // and the picking mode share it.
+  // Who a tile CAN connect with (30-tiles.js connectCandidates): the other live Claude sessions and Gemini tiles it has no link
+  // to yet. The list and the picking mode share it.
+  // a deck feature an account rule hides from the tile's account (meta hiddenFeatures; core/deck/deck_rules.cpp)
+  static bool featureHidden(const json& t, const char* feature) {
+    if (!t.is_object() || !t.contains("hiddenFeatures") || !t["hiddenFeatures"].is_array()) return false;
+    for (const auto& f : t["hiddenFeatures"]) if (f.is_string() && f.get<std::string>() == feature) return true;
+    return false;
+  }
+  // 30-tiles.js linkKind: a tile that can be one side of a connection - a Claude tile that has its session, or a Gemini
+  // tile (the deck names it by its agy conversation); running; its account not kept from links by a rule
+  static bool linkKind(const json& x) {
+    const std::string k = str(x, "kind");
+    const bool exited = x.contains("exited") && x["exited"].is_boolean() && x["exited"].get<bool>();
+    return ((k == "claude" && !str(x, "sessionId").empty()) || k == "agy") && !exited && !featureHidden(x, "links");
+  }
   std::vector<const json*> connectCandidates(const json& t) {
     std::vector<const json*> out;
-    auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
-    if (str(t, "kind") != "claude" || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
+    if (!linkKind(t) || !t.contains("links") || !t["links"].is_array()) return out;
     const std::string id = str(t, "id");
     std::set<std::string> linked; for (const auto& l : t["links"]) linked.insert(str(l, "other"));
     if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& o : meta["tiles"]) {
       const std::string oid = str(o, "id");
-      if (oid == id || str(o, "kind") != "claude" || exitedOf(o) || str(o, "sessionId").empty() || linked.count(oid)) continue;
+      if (oid == id || !linkKind(o) || linked.count(oid)) continue;
       out.push_back(&o);
     }
     return out;
@@ -4157,7 +4477,7 @@ class App {
     for (const json* o : connectCandidates(*t)) st.pickOk.insert(str(*o, "id"));
     if (st.pickOk.empty()) return;
     st.pickFrom = id;
-    pickHint = "Click a tile to connect it with " + linkName(t) + " \xC2\xB7 Esc cancels";
+    pickHint = "Click a tile or a pane to connect it with " + linkName(t) + " \xC2\xB7 Esc cancels";   // (a pane counts as its tile: 2026-12-09)
     paneNoteText = pickHint; paneNoteUntil = 0;         // the pane note stays until the mode ends
     invalidate();
   }
@@ -4171,7 +4491,7 @@ class App {
   // the release of a click while picking: true = taken (the click is the mode's, never the tile's)
   bool connectPickClick(const ui::Hit& h, float x, float y) {
     if (st.pickFrom.empty()) return false;
-    const std::string from = st.pickFrom; const bool ok = inTile(h.kind) && st.pickOk.count(h.id);
+    const std::string from = st.pickFrom; const bool ok = (inTile(h.kind) || h.kind == "pane" || h.kind == "pane-name") && st.pickOk.count(h.id);   // a lit tile, or its pane
     connectPickEnd();
     if (ok) {
       const std::string other = h.id; auto none = orSay(from);
@@ -4182,7 +4502,7 @@ class App {
   std::vector<AuditorItem> linkItems(const json& t, float x, float y, bool flat) {
     std::vector<AuditorItem> out;
     auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
-    if (str(t, "kind") != "claude" || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
+    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
     const std::string id = str(t, "id");
     auto none = orSay(id);
     const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
@@ -4282,6 +4602,29 @@ class App {
     ui::MenuItem mm = mi(pin.empty() ? L"Model" : L"Model: " + (name.empty() ? widen(pin) : name), nullptr); mm.sub = rows; out.push_back(mm);
     return out;
   }
+  // A Gemini tile's OWN remote control (35-groups.js agyRemoteMenuItems; 2026-12-11, ask r34: "off by default, and a
+  // per-tile switch"): on, off, or as Settings. The tile's meta says what its next start uses (agyRemote) and its own value
+  // (agyRemoteOwn, null = as Settings); the deck's meta says Settings' value (agyRemoteControl). It rides on `setTileModel`:
+  // the tile restarts at its next idle, its conversation resumed.
+  ui::MenuItem agyRemoteMenuItem(const json& t) {
+    const std::string id = str(t, "id");
+    auto none = orSay(id);
+    const bool on = t.contains("agyRemote") && t["agyRemote"].is_boolean() && t["agyRemote"].get<bool>();
+    const bool ownSet = t.contains("agyRemoteOwn") && t["agyRemoteOwn"].is_boolean();
+    const bool own = ownSet && t["agyRemoteOwn"].get<bool>();
+    const bool settingsOn = meta.value("agyRemoteControl", false);
+    const bool pending = t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();
+    auto setR = [this, id, none](const json& v) { call("setTileModel", json::array({ id, json{ { "remoteControl", v } } }), none); };
+    std::vector<ui::MenuItem> rows;
+    rows.push_back(mi(settingsOn ? L"As in Settings (on)" : L"As in Settings (off)", [setR] { setR(nullptr); }, !ownSet));
+    rows.push_back(mi(L"On for this tile", [setR] { setR(true); }, ownSet && own));
+    rows.push_back(mi(L"Off for this tile", [setR] { setR(false); }, ownSet && !own));
+    rows.push_back(sep());
+    rows.push_back(mi(pending ? L"restarts this tile when it goes idle (a change is waiting)" : L"restarts this tile at its next idle, its conversation resumed", [] {}, false, true));
+    rows.push_back(mi(L"Google allows about ten remote-control links on an account", [] {}, false, true));
+    ui::MenuItem rm = mi(std::wstring(on ? L"Remote control: on" : L"Remote control: off") + (ownSet ? L" (this tile)" : L""), nullptr); rm.sub = rows;
+    return rm;
+  }
   // Prepare for compaction's held prompts, in ONE place (35-groups.js prepCompactTexts; 2026-12-07: "it doesn't resume on its
   // own"): the skill, the /compact line, and - for every variant but park, which stays stopped - a carry-on that makes the session
   // pick its work up again. The tile menu and the Send-to-several panel both queue exactly these, each only after the deck took the one before.
@@ -4314,10 +4657,44 @@ class App {
       holdQueueFrom(id, specs, i + 1, done);
     });
   }
+  // A GEMINI (agy) tile has none of Claude Code's skills: it gets plain prompts of its own (35-groups.js
+  // geminiPrepCompactSpecs, core/deck/gemini_prompts.hpp; 2026-12-09). Every one is held for its NEXT TURN, busy or
+  // not: the queue sends one at a time, each only when the session is idle at its prompt, so the /compact line can never
+  // go in before the save turn has ended. What follows the first is the same as for Claude.
+  static bool geminiHasPrompts() { return !deck::edition::kPublic && *deck::core::geminiprompts::end() != 0; }
+  static std::vector<std::pair<std::string, std::string>> geminiPrepCompactSpecs(const std::string& variant, bool busy) {
+    std::vector<std::pair<std::string, std::string>> o;
+    const std::string first = geminiHasPrompts() ? deck::core::geminiprompts::prep(variant) : "";
+    if (first.empty()) return o;
+    const std::vector<std::string> claude = prepCompactTexts(variant);   // [the skill, the /compact line, the carry-on]: all but the first
+    (void)busy; o.push_back({ "next", first });
+    for (size_t i = 1; i < claude.size(); i++) o.push_back({ "next", claude[i] });
+    return o;
+  }
+  static std::vector<std::pair<std::string, std::string>> geminiEndSessionSpecs(bool busy) {
+    if (!geminiHasPrompts()) return {};
+    (void)busy; return { { "next", deck::core::geminiprompts::end() } };
+  }
   void prepCompactQueue(const std::string& id, const std::string& variant, const std::function<void(bool, const json&)>& done) {
     const json* tp = tile(id);
-    const bool busy = tp && str(*tp, "status") == "busy";
-    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(prepCompactSpecs(variant, busy)), 0, done);
+    const bool busy = tp && str(*tp, "status") == "busy", gem = tp && str(*tp, "kind") == "agy";
+    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(gem ? geminiPrepCompactSpecs(variant, busy) : prepCompactSpecs(variant, busy)), 0, done);
+  }
+  // End session (35-groups.js endSessionSpecs; 2026-12-08): the end-session skill (scroton/session-lifecycle-skills),
+  // sent the way Prepare for compaction sends /prep-compact - ONE prompt: the slash command at the next turn when the
+  // session is idle, the plain-words form entered at once ("typed") when it is busy. Nothing follows it: the session
+  // closes itself out and stops. The tile menu and the Send-to-several panel both go through endSessionQueue.
+  static std::string endSessionBusyText() {
+    return "Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.";
+  }
+  static std::vector<std::pair<std::string, std::string>> endSessionSpecs(bool busy) {
+    if (busy) return { { "typed", endSessionBusyText() } };
+    return { { "next", "/end-session" } };
+  }
+  void endSessionQueue(const std::string& id, const std::function<void(bool, const json&)>& done) {
+    const json* tp = tile(id);
+    const bool busy = tp && str(*tp, "status") == "busy", gem = tp && str(*tp, "kind") == "agy";
+    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(gem ? geminiEndSessionSpecs(busy) : endSessionSpecs(busy)), 0, done);
   }
   void openTileMenu(float x, float y, const std::string& id) {
     const json* tp = tile(id); if (!tp) return;
@@ -4333,7 +4710,7 @@ class App {
     if ((kind == "claude" || kind == "agy") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));
     // Prepare for compaction (35-groups.js prepCompactItems, 2026-12-02): the prep-compact skill with a variant, then
     // the /compact line, as two Next-turn special prompts; the deck's queue sends the second only after the first turn ends.
-    if (kind == "claude" && !exited) {
+    if ((kind == "claude" || (kind == "agy" && geminiHasPrompts())) && !exited) {   // a Gemini tile too, with its own texts (2026-12-09)
       static const char* const kVariants[][2] = { { "Continue", "continue" }, { "Park", "park" }, { "Desk", "desk" }, { "Quick", "quick" } };
       ui::MenuItem pc = mi(L"Prepare for compaction", nullptr);
       for (const auto& v : kVariants) {
@@ -4341,6 +4718,8 @@ class App {
         pc.sub.push_back(mi(widen(v[0]), [this, id, variant, none] { prepCompactQueue(id, variant, none); }));   // two or three held prompts (prepCompactTexts)
       }
       items.push_back(pc);
+      // End session, beside it (2026-12-08): the end-session skill, one prompt (endSessionSpecs)
+      items.push_back(mi(L"End session", [this, id, none] { endSessionQueue(id, none); }));
     }
     // Prompts (35-groups.js): Pause / Resume / Pause until restart, then the auditors and their children ("Set as child
     // of…" a submenu of its own)
@@ -4358,6 +4737,7 @@ class App {
     // start, never the account's settings. Right-click only; the deck's `setTileModel` does the rest (local and remote alike).
     if (kind == "claude" && meta.value("modelOption", false)) for (const ui::MenuItem& m : modelMenuItems(t)) items.push_back(m);
     if (kind == "agy" && !exited && meta.value("modelOption", false)) for (const ui::MenuItem& m : agyModelMenuItems(t, x, y)) items.push_back(m);
+    if (kind == "agy" && !exited) items.push_back(agyRemoteMenuItem(t));   // its own remote control: on / off / as Settings
     // its questions on an ask page, or its last answers read-only (49-asks.js askMenuItem): first in the menu, as F7 with it selected
     { const asks::MenuItem am = askPane.menuItem(t); if (am.has) { std::function<void()> go = am.run; items.insert(items.begin(), { mi(widen(am.label), [this, go] { askSync(); go(); }), sep() }); } }
     // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea.
@@ -4371,7 +4751,7 @@ class App {
     // null). LOCAL: 35-groups.js `openInNewWindow(id, ev.screenX, ev.screenY)` — where the menu was opened.
     items.push_back(mi(L"Open in a new window", [this, id, x, y] { POINT p = screenPoint(x, y); openInNewWindow(id, true, p.x, p.y); }));
     if (kind == "cloud" && !str(t, "cloudUrl").empty()) items.push_back(mi(L"Open on claude.ai in the browser", [this, id] { const json* c = tile(id); if (c) openCloudOutside(*c); }));
-    if (kind == "claude" || kind == "cloud") {
+    if (kind == "claude" || kind == "cloud" || kind == "agy") {   // a Gemini tile too (2026-12-09)
       items.push_back(sep());
       const std::vector<std::string> groups = groupNames();
       for (const auto& g : groups) { const bool on = group == g; items.push_back(mi(widen(g), [this, id, g, on, none] { call("setGroup", json::array({ id, on ? json() : json(g) }), none); }, on)); }
@@ -4438,12 +4818,56 @@ class App {
     return false;
   }
 
+  // The zoom key (25-layout.js zoomKey): an open ask screen closes; the asks tile, when it is the selection, opens the
+  // asks; else the selected pane zooms, or the grid comes back.
+  void zoomKey() { if (askPane.asksZoom()) return; if (!st.selected.empty()) zoomToggle(st.selected); }
+  // ---- A tap of Shift alone is another zoom key (Settings > Layout "A tap of Shift alone zooms", off by default; the user
+  // 2026-12-09: "the single press and the guards, but not double tapped"). The rule is core/input/shifttap.hpp (the
+  // page's copy: renderer/js/84-shifttap.js, used by 85-focus.js); this is what the window knows about the moment:
+  //   - any other key, a mouse button (the side buttons, the tilt wheel and a press on the window's frame too), the
+  //     wheel or the window losing the keyboard ends a press in progress (onKeyDown, onMouseDown / onPaneButton /
+  //     onRightClick / onWheel, the top of proc(), WM_KILLFOCUS / WM_ACTIVATE);
+  //   - Ctrl / Alt / Win held, both Shift keys, a mouse button held: never a tap;
+  //   - not in a text box, not with a panel or a menu open, not while a paste waits for its answer, a tile is being
+  //     picked for a connection or an input method composes;
+  //   - keys typed inside an ask page or a cloud page go to that page's own window: no tap there.
+  // It acts a moment after the RELEASE (onKeyUp, then TIMER_SHIFTTAP after ShiftTap::SETTLE_MS: Windows sends a
+  // Shift-UP of its own before a numpad key pressed with Shift while NumLock is on, and the key's down right behind
+  // it drops the tap), as the zoom key does (a walk is committed first). Each one that acts is a line in the log.
+  input::ShiftTapFlags shiftTapFlags(bool repeat) {
+    input::ShiftTapFlags f; f.repeat = repeat;
+    const Mods m = mods();
+    auto held = [this](int vk) { return !scripting && (GetKeyState(vk) & 0x8000) != 0; };   // (a test's keys are its own: never the real keyboard's)
+    f.mods = m.ctrl || m.alt || held(VK_LWIN) || held(VK_RWIN);
+    f.both = held(VK_LSHIFT) && held(VK_RSHIFT);
+    f.mouse = press.on || editDrag || resizingSidebar || selecting || held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON) || held(VK_XBUTTON1) || held(VK_XBUTTON2);
+    const json on = setting("shiftTapZoom");
+    f.blocked = !(on.is_boolean() && on.get<bool>()) || st.focusEdit || panelOpen() || ctx.open || heldPaste.on() || !st.pickFrom.empty() || imeInline;
+    return f;
+  }
+  void shiftTapDropWaiting() { if (!shiftTapWaiting) return; shiftTapWaiting = false; if (hwnd) KillTimer(hwnd, TIMER_SHIFTTAP); }
+  // something else happened: a press in progress is no tap, and a tap waiting out its quiet moment is dropped
+  void shiftTapStop() { shiftTap.cancel(); shiftTapDropWaiting(); }
+  void shiftTapUp() {
+    int64_t heldMs = 0;
+    if (!shiftTap.up((int64_t)GetTickCount64(), shiftTapFlags(false), input::ShiftTap::LIMIT_MS, &heldMs)) return;
+    shiftTapDropWaiting();
+    shiftTapWaiting = true; shiftTapHeldMs = heldMs;
+    if (hwnd) SetTimer(hwnd, TIMER_SHIFTTAP, (UINT)input::ShiftTap::SETTLE_MS, nullptr); else shiftTapFire();
+  }
+  void shiftTapFire() {
+    if (!shiftTapWaiting) return;
+    shiftTapWaiting = false;
+    appLog("a tap of Shift (held " + std::to_string((long long)shiftTapHeldMs) + " ms): the zoom key", "key");
+    stepPreviewCommit();                                // as any key that is not a step does (onKeyDown)
+    zoomKey();
+  }
   // the window's own keys (lib/platform.js keyAction; bridge.js keyAction for a remote)
   bool windowKey(UINT vk, const Mods& m) {
     switch (windowKeyOf(vk, m)) {                       // keys.hpp: which keys are the window's (one table, unit-tested)
       case WinKey::Redraw: if (!st.selected.empty()) redrawTile(st.selected); return true;
       // 25-layout.js: F6 answers the asks tile when it is the selection, and closes the every-session ask pane
-      case WinKey::Zoom: if (askPane.asksZoom()) return true; if (!st.selected.empty()) zoomToggle(st.selected); return true;
+      case WinKey::Zoom: zoomKey(); return true;
       case WinKey::Asks: askSync(); askPane.asksKey(st.selected); return true;
       case WinKey::Sidebar: setCollapsed(st.sidebarOpen); return true;
       case WinKey::Fullscreen: toggleFullscreen(); return true;
@@ -4455,7 +4879,7 @@ class App {
     }
     return false;
   }
-  void setCollapsed(bool v) { st.sidebarOpen = !v; savePrefs(); applyLayout(); }
+  void setCollapsed(bool v) { st.sidebarOpen = !v; if (v) askPane.asksBlur(); savePrefs(); applyLayout(); }   // (folded away, the asks tile cannot be seen: it is not the selection)
   void toggleFullscreen() {
     if (testRun()) { logLine("fullscreen toggle (never done in a test: it would put the parked window on a screen)"); return; }
     if (headless()) return;
@@ -4496,7 +4920,7 @@ class App {
 
   // 85-focus.js: a panel that owns the keyboard is open
   bool panelOpen() const { return st.searchOpen || anyPanelOpen(); }
-  bool tileKeysLive() const { return !termKeys() && !st.focusEdit && !panelOpen() && st.sidebarOpen && !st.selected.empty(); }
+  bool tileKeysLive() const { return !termKeys() && !st.focusEdit && !panelOpen() && !askPane.isOpen() && st.sidebarOpen && !st.selected.empty(); }   // (not behind an open ask screen)
 
   // A key press. true = the key was TAKEN: no character may follow from it. The message loop asks this before it
   // translates the press (run(): a taken key is never handed to TranslateMessage, so no WM_CHAR / WM_SYSCHAR is
@@ -4505,6 +4929,10 @@ class App {
   // any, arrives as WM_CHAR (Ctrl+letter as its control character, Alt+letter as WM_SYSCHAR).
   bool onKeyDown(UINT vk, bool repeat) {
     noteKey();                                          // any key down in the deck's own window = the user is at this PC (presence)
+    shell().hand();
+    // a tap of Shift alone (shiftTapFlags): Shift going down arms it, any other key ends it - before anything below returns
+    if (vk == VK_SHIFT) { shiftTapDropWaiting(); shiftTap.down((int64_t)GetTickCount64(), shiftTapFlags(repeat)); } else shiftTapStop();
+    if (heldPasteKey(vk)) return true;                  // a paste waiting for its answer: Enter pastes it, Esc or another key drops it
     // an input method is composing (the key is its own), or the "key" is a character injected as a packet
     // (SendInput KEYEVENTF_UNICODE: on-screen keyboards, dictation): never taken, their text comes as WM_CHAR
     if (vk == VK_PROCESSKEY || vk == VK_PACKET) return false;
@@ -4550,11 +4978,12 @@ class App {
     if (panelKey(vk, m)) return true;
     if (askPane.key(vk, m)) { invalidate(); return true; }   // Esc on the ask pane (the app has the keys, not a page): it closes; native: Tab, the scroll keys
     // Alt+digit: the chord from anywhere, the terminal included (85-focus.js)
-    if (m.alt && !m.ctrl && !m.shift && vk >= '1' && vk <= '9') { if (!repeat) chordDown(vk, vk - '0'); return true; }
+    if (m.alt && !m.ctrl && !m.shift && vk >= '1' && vk <= '9') { if (!repeat && !askPane.isOpen()) chordDown(vk, vk - '0'); return true; }   // (not behind an open ask screen)
     if (!termKeys()) {                                 // the chrome has the keys (or the ask pane is over the terminals)
       if (m.ctrl || m.alt) return false;
       if (panelOpen()) return true;
-      if (vk == VK_RETURN || vk == VK_SPACE) { if (!askPane.isOpen() && !st.selected.empty() && st.shown.count(st.selected)) { st.focusInTerminal = true; invalidate(); } return true; }
+      // Enter / Space: the keys go to the shown session, and the asks tile is no longer the selection
+      if (vk == VK_RETURN || vk == VK_SPACE) { if (!askPane.isOpen() && !st.selected.empty() && st.shown.count(st.selected)) { askPane.asksBlur(); st.focusInTerminal = true; invalidate(); } return true; }
       if ((vk == VK_UP || vk == VK_DOWN) && !m.shift && tileKeysLive()) { stepTile(vk == VK_UP ? -1 : 1); return true; }
       if (vk >= '1' && vk <= '9' && !m.shift && tileKeysLive()) { if (!repeat) chordDown(vk, vk - '0'); return true; }
       if (int lc = letterCell(vk)) { if (!repeat && !m.shift && tileKeysLive()) { chordDown(vk, lc); return true; } }
@@ -4585,7 +5014,7 @@ class App {
     if (m.ctrl && !m.alt && vk == 'V') { paste(id); return true; }
     // Chromium's own editing keys, which reach xterm's textarea as copy / paste: Ctrl+Insert, Shift+Insert
     if (vk == VK_INSERT && m.ctrl && !m.shift && !m.alt) { std::wstring s = v.selectionText(); if (!s.empty()) setClipboard(s); return true; }
-    if (vk == VK_INSERT && m.shift && !m.ctrl && !m.alt) { std::wstring s = clipboardText(); if (!s.empty() && !pastePicturePath(id, s)) sendInput(id, pasteBytes(narrow(s), v.term.bracketedPaste())); return true; }
+    if (vk == VK_INSERT && m.shift && !m.ctrl && !m.alt) { std::wstring s = clipboardText(); if (!s.empty() && !pastePicturePath(id, s)) pasteText(id, s); return true; }
     if (m.ctrl && (vk == VK_HOME || vk == VK_END)) {
       bool appOwns = v.term.altScreen() || (t && str(*t, "kind") == "claude");
       if (!appOwns) { v.scrollOff = vk == VK_HOME ? v.term.scrollbackSize() : 0; invalidate(); return true; }
@@ -4595,7 +5024,7 @@ class App {
     if (keyToBytes(vk, m, v.term.appCursorKeys(), bytes)) { sendInput(id, bytes); return true; }
     return false;
   }
-  void onKeyUp(UINT vk) { if ((vk >= '1' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) chordUp(vk); }
+  void onKeyUp(UINT vk) { if (vk == VK_SHIFT) { shiftTapUp(); return; } if ((vk >= '1' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) chordUp(vk); }
   wchar_t charHigh = 0;                                 // the first half of a character that arrives as two WM_CHARs
   void onChar(wchar_t ch, bool sys) {
     std::wstring w;
@@ -4685,6 +5114,7 @@ class App {
   // except a right press over a selection, which stays the copy (the contextmenu handler; 2026-11-18).
   // true = the press went to the application.
   bool onPaneButton(int button, bool down, float x, float y) {
+    shiftTapStop();
     const int bit = button == mouse::RIGHT ? 2 : 4;
     if (!down) { const bool was = (mouseButtons & bit) != 0; mouseButtonUp(bit, button, x, y); return was; }
     ui::Hit h = hitAt(x, y); if (h.kind != "pane" || cloudPanes.isCloud(h.id)) return false;
@@ -4693,7 +5123,7 @@ class App {
     if (!appTracksMouse(v) || mouseMods().shift) return false;
     if (button == mouse::RIGHT && !v.sel.empty()) return false;
     stepPreviewCommit();
-    if (st.selected != h.id) activate(h.id, true);        // 20-terminals.js: wrap mousedown, any button
+    paneTaken(h.id);                                      // 20-terminals.js: wrap mousedown, any button
     mouseReport(h.id, v, x, y, button, mouse::DOWN, mouseMods());
     mousePane = h.id; mouseButtons |= bit; SetCapture(hwnd);
     return true;
@@ -4739,6 +5169,7 @@ class App {
   }
 
   void onMouseDown(float x, float y, bool shift = false) {
+    shiftTapStop();                                  // Shift+click is not a tap of Shift
     if (scripting) shift = heldMods.shift;
     const ULONGLONG now = GetTickCount64();
     if (lastDownAt && now - lastDownAt <= GetDoubleClickTime() && std::fabs(x - lastDownX) <= 4 && std::fabs(y - lastDownY) <= 4) downCount++; else downCount = 1;
@@ -4774,8 +5205,9 @@ class App {
     if (k == "resizer") { resizingSidebar = true; SetCapture(hwnd); return; }
     if (k == "pane") {
       // 20-terminals.js: a press on a pane selects it; the terminal takes the keys; xterm starts a selection
-      if (st.selected != h.id) activate(h.id, true);
-      st.focusInTerminal = true; emptySlot.clear();
+      // (the selected session's own pane: nothing to select, but the asks tile is no longer the selection - the user
+      // 2026-12-09: the zoom key went back to the asks after he had clicked into the session)
+      paneTaken(h.id); emptySlot.clear();
       // a cloud pane: the press selects it and its page takes the keys (nothing of the terminal under it is there to select)
       if (cloudPanes.isCloud(h.id)) { press.on = false; cloudWantFocus = h.id; cloudSync(); invalidate(); return; }
       auto it = terms.find(h.id);
@@ -4885,7 +5317,7 @@ class App {
     // LOCAL, DECSET 1003: a move with no button held is the application's too
     if (k == "pane" && localMode) { auto it = terms.find(h.id); if (it != terms.end() && mouse::wantsMove(it->second->term.mouseMode())) mouseReport(h.id, *it->second, x, y, mouse::NONE, mouse::MOVE, mouseMods()); }
     LPCWSTR cur = k == "resizer" ? IDC_SIZEWE : (k == "pane" && cloudPanes.isCloud(h.id)) ? IDC_ARROW : (k == "pane" || k == "edit") ? IDC_IBEAM : (k.empty() || k == "main" || k == "ctx-box" || k == "panel" || k == "cdlg-back" || (k == "askpane" && !askPane.handAt(x, y))) ? IDC_ARROW : IDC_HAND;
-    if (!st.pickFrom.empty()) cur = inTile(k) ? (st.pickOk.count(h.id) ? IDC_CROSS : IDC_NO) : IDC_ARROW;   // connect-picking: crosshair over a lit tile
+    if (!st.pickFrom.empty()) cur = inTile(k) ? (st.pickOk.count(h.id) ? IDC_CROSS : IDC_NO) : ((k == "pane" || k == "pane-name") && st.pickOk.count(h.id)) ? IDC_CROSS : IDC_ARROW;   // connect-picking: crosshair over a lit tile, and over its pane
     SetCursor(LoadCursor(nullptr, cur));
     updateTip(h, x, y);
   }
@@ -4937,7 +5369,7 @@ class App {
   // Everything else the call table answers (HOST-NOTES.md) is live.
   bool claudeOffSays(const char* what) {
     if (!localMode || !st.claudeOff) return false;
-    note(std::string(what) + " is switched off in this local deck (the Claude launch is off). Terminal tiles work.", 4000);
+    note(std::string(what) + " is switched off in this local deck (it starts no sessions: the Claude launch is off). Terminal tiles work.", 4000);
     return true;
   }
   bool notInLocal(const char* what) {
@@ -4946,7 +5378,7 @@ class App {
     return true;
   }
   void newTile(const json& spec, bool inNewWindow = false) {
-    if (spec.value("kind", std::string()) != "shell" && claudeOffSays("Starting a Claude session")) return;
+    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : "Starting a Claude session")) return;
     call("newTile", json::array({ spec }), [this, inNewWindow](bool ok, const json& r) {
       if (!ok) { refused("", r); return; }
       if (!r.is_string()) return;
@@ -5014,6 +5446,7 @@ class App {
       if (h.id == "row") { if (tile(h.arg)) activate(h.arg, true); }
       else if (h.id == "arm") call("restartWhenQuiet", json::array({ true, upd ? "update" : "manual" }), none);
       else if (h.id == "cancel") restartCancel();
+      else if (h.id == "pause") pauseBlockers();
       else if (h.id == "later") call("updateLater", json::array(), none);
       else if (h.id == "now") {
         // "Now" past a blocker takes a second click within four seconds: the button reads "Stop n and restart"
@@ -5031,6 +5464,7 @@ class App {
     // click on the tile while every session's asks show closes them
     if (k == "asks") { st.focusInTerminal = false; askSync(); askPane.asksSelect(h.id); askPane.tileClick(h.id); return; }
     if (k == "pane-name") {
+      paneTaken(h.id);                                    // the label is part of the pane: its session is the selection and has the keys (20-terminals.js: the wrap's mousedown)
       // click = redraw, after a beat in case a second click makes it a zoom (20-terminals.js)
       KillTimer(hwnd, 100);
       if (count == 2) { nameClickId.clear(); zoomToggle(h.id); }
@@ -5112,7 +5546,7 @@ class App {
     if (!localMode) { note("A dropped file is on this PC, not the deck's: nothing was typed.", 3500); return; }
     const std::string text = input::droppedPathsText(paths, true);
     if (text.empty()) return;
-    if (st.selected != h.id) activate(h.id, true);
+    paneTaken(h.id);
     if (testRun()) logLine("drop: " + std::to_string(paths.size()) + " file(s) onto " + h.id);
     sendInput(h.id, pasteBytes(text, it->second->term.bracketedPaste()));
   }
@@ -5120,6 +5554,7 @@ class App {
   // the contextmenu event. On a pane (20-terminals.js): a selection is copied; otherwise paste, unless the app
   // takes the mouse itself. On a tile, a group bar, the groups button: their menus (35-groups.js).
   void onRightClick(float x, float y) {
+    shiftTapStop();
     connectPickEnd();                                   // a right click cancels connect-picking (and is still a right click)
     stepPreviewCommit();
     ui::Hit h = hitAt(x, y);
@@ -5127,6 +5562,7 @@ class App {
     if (k == "pane") {
       if (cloudPanes.isCloud(h.id)) return;               // a cloud pane's own menu is its page's
       auto it = terms.find(h.id); if (it == terms.end()) return;
+      paneTaken(h.id);                                    // the pane the press is on is the one it acts on (20-terminals.js: the wrap's mousedown selects, any button)
       TermView& v = *it->second;
       std::wstring s = v.selectionText();
       if (!s.empty()) { setClipboard(s); v.sel = Selection(); v.copiedAt = GetTickCount64(); invalidate(); return; }
@@ -5135,7 +5571,7 @@ class App {
       // so there nobody else will: it pastes always (over Claude Code a right click did nothing at all).
       if (!localMode || v.term.mouseMode() == 0) {
         std::wstring t = clipboardText();
-        if (!t.empty()) { if (!pastePicturePath(h.id, t)) sendInput(h.id, pasteBytes(narrow(t), v.term.bracketedPaste())); }
+        if (!t.empty()) { if (!pastePicturePath(h.id, t)) pasteText(h.id, t); }
         else if (!localMode) { if (!pasteClipboardPicture(h.id)) { if (testRun()) logLine("right click: no text on the clipboard, nothing sent"); note("Nothing to paste: the clipboard holds no text.", 3500); } }
         else if (testRun()) logLine("right click: no text on the clipboard, nothing sent");
       }
@@ -5154,6 +5590,7 @@ class App {
   // small deltas add up instead of each rounding to nothing.
   int wheelSum = 0; std::string wheelPane;
   void onWheel(float x, float y, int delta) {
+    shiftTapStop();                                  // Shift+wheel is not a tap of Shift
     hideTip();
     ui::Hit h = hitAt(x, y);
     if (panelWheel(h, x, y, delta)) return;
@@ -5417,9 +5854,9 @@ class App {
   // the label is cut at 70 % of the pane). Before a pane has a tile to name: createTerm's own hint.
   std::wstring paneNameTip(const std::string& id) {
     const json* t = tile(id); if (!t) return L"Click to redraw this pane \x00B7 double-click to zoom it";
-    const std::string abbr = acctAbbr(*t), kind = str(*t, "kind");
+    const std::string abbr = paneAbbr(*t), kind = str(*t, "kind");
     std::string tip = (abbr.empty() ? "" : abbr + " ") + (kind == "cloud" ? "(cloud) " : "") + tileTitle(*t);
-    if (kind == "claude") { const asks::Mark m = askPane.markInfo(str(*t, "sessionId")); if (m.has && askPane.showMarks()) tip += " \xC2\xB7 " + m.title; }
+    if (kind == "claude" || kind == "agy") { const asks::Mark m = askPane.markInfo(asks::AskPane::askIdOf(*t)); if (m.has && askPane.showMarks()) tip += " \xC2\xB7 " + m.title; }
     return widen(tip);
   }
   void updateTip(const ui::Hit& h, float x, float y) {
@@ -5450,6 +5887,7 @@ class App {
   // ------------------------------------------------------------ what this machine remembers
   void loadPrefs() {
     st.sidebarWidth = cfg.j.value("sbwidth", 340.f);      // style.css --sb-width
+    loadToolHide();                                       // the order in which the tool row's icons leave when it is too narrow
     st.showBars = !cfg.j.value("hidebars", false);
     st.showMsgs = !cfg.j.value("hidemsgs", false);
     st.grouped = cfg.j.value("grouped", false);
@@ -5463,7 +5901,8 @@ class App {
     cfg.j["collapsedGroups"] = std::vector<std::string>(st.collapsedGroups.begin(), st.collapsedGroups.end());
     // the window's NORMAL rectangle (where it goes back to from maximised or minimised), and whether it is — or,
     // minimised, will come back — maximised. Never a test's parked window.
-    if (hwnd && !fullscreen && !testRun()) {
+    // (the FIRST window's: until 2026-12-08 any window that closed wrote its own place here until the first one closed)
+    if (primary && hwnd && !fullscreen && !testRun()) {
       WINDOWPLACEMENT wp = { sizeof(wp) };
       if (GetWindowPlacement(hwnd, &wp)) cfg.j["window"] = { wp.rcNormalPosition.left, wp.rcNormalPosition.top, wp.rcNormalPosition.right, wp.rcNormalPosition.bottom,
         wp.showCmd == SW_SHOWMAXIMIZED || (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED)) };
@@ -5749,13 +6188,16 @@ class App {
       if (s.args.empty() || v.is_discarded() || st.selected.empty()) logLine("BAD FAKETILE: " + s.rest);
       else { fakeTile[st.selected][s.args[0]] = v; json m2 = meta; applyMeta(m2); }
     }
+    else if (c == "toolhide") { st.toolHide = ui::toolHideFromText(s.rest); logLine("tool hide order: " + ui::toolHideText(st.toolHide)); invalidate(); }   // (tests) the order the tool row's icons leave in
     else if (c == "toolsw") { st.toolsWidth = num(0); invalidate(); }   // (tests) toolsw <px>: the tool row keeps this width, as Settings keeps it; 0 = the sidebar's
     else if (c == "fakeset") {                          // fakeset <key | settings.key> <json>: a field of the meta itself, as a deck in another state would send it
       const size_t sp = s.rest.find(' '); std::string js = sp == std::string::npos ? "null" : s.rest.substr(sp + 1);
       for (char& ch : js) if (ch == '\'') ch = '"';
+      for (size_t at; (at = js.find("$tile(")) != std::string::npos;) { const size_t e = js.find(')', at); if (e == std::string::npos) break; js.replace(at, e + 1 - at, findTile(js.substr(at + 6, e - at - 6))); }   // $tile(<title>): that tile's id
       json v = json::parse(js, nullptr, false);
       if (s.args.empty() || v.is_discarded()) logLine("BAD FAKESET: " + s.rest); else { fakeMeta[s.args[0]] = v; json m2 = meta; applyMeta(m2); }
     }
+    else if (c == "idle") { Shell& sh = shell(); const ULONGLONG nowT = GetTickCount64(); sh.handQuietMs = (ULONGLONG)(num(0) * 60000.0); sh.handRunAt = sh.handAt = nowT; logLine("idle: as if nobody had been here for " + std::to_string((int)num(0)) + " min"); }
     else if (c == "clip") { std::string t = s.rest; for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); fakeClipboard = widen(t); fakeClipFiles.clear(); }   // what a paste will find (the test's own clipboard)
     else if (c == "mods") { heldMods = Mods(); heldMods.shift = s.rest.find("shift") != std::string::npos; heldMods.ctrl = s.rest.find("ctrl") != std::string::npos; heldMods.alt = s.rest.find("alt") != std::string::npos; }
     else if (c == "focus") { if (s.rest == "off") proc(WM_KILLFOCUS, 0, 0); else proc(WM_SETFOCUS, 0, 0); }
@@ -5795,6 +6237,10 @@ class App {
       if (v.is_discarded()) logLine("BAD SETSAVED: " + s.rest); else { settingsSaved(v); logLine("settings status '" + narrow(sset.status) + "'"); }
     }
     else if (c == "cdlg") { if (s.args.size() && s.args[0] == "fail") cloudFailed(s.rest.size() > 5 ? s.rest.substr(5) : std::string()); }   // cdlg fail <text>: the deck's refusal, as its err would arrive
+    else if (c == "now") {                              // now <step> | <step> …: these steps at once, with no pause between them (keys held together for less than a step's own wait)
+      std::string src = s.rest; for (char& ch : src) if (ch == '|') ch = ';';
+      for (const ScriptStep& one : parseScript(src)) { if (stop) break; delay = execStep(one, stop); }
+    }
     else if (c == "win") {                              // win <n> <step …>: the step, carried out by the deck window with that index
       App* to = nullptr; const int n = s.args.empty() ? -1 : atoi(s.args[0].c_str());
       for (App* a : shell().apps) if (!a->closing && a->inited && a->st.windowIndex == n) to = a;
@@ -6375,6 +6821,8 @@ class App {
   float dpi = 96;
 
   LRESULT proc(UINT m, WPARAM w, LPARAM l) {
+    // mouse presses the cases below do not name (the side buttons, the tilt wheel, a press on the window's frame): not a tap of Shift
+    if (m == WM_XBUTTONDOWN || m == WM_MOUSEHWHEEL || m == WM_NCLBUTTONDOWN || m == WM_NCRBUTTONDOWN || m == WM_NCMBUTTONDOWN || m == WM_NCXBUTTONDOWN) shiftTapStop();
     switch (m) {
       case WM_CREATE: return 0;
       case WM_WS: { std::string* s = (std::string*)l; if (!closing) onWs(w, s ? *s : std::string()); delete s; if (!closing) paintIfStarved(); return 0; }
@@ -6391,7 +6839,7 @@ class App {
           reportWindowState(); if (!testRun()) SetTimer(hwnd, TIMER_BOUNDS, 400, nullptr);
         }
         return 0;
-      case WM_EXITSIZEMOVE: reportBounds(); break;
+      case WM_EXITSIZEMOVE: reportBounds(); if (!localMode && !primary) keepRemoteWindows(); break;
       case WM_DPICHANGED: {
         // the window moved to a monitor at another scale (or the scale was changed): Windows hands the new
         // rectangle; everything measured in device pixels is made again — the target, the scene, the tip's width
@@ -6425,6 +6873,7 @@ class App {
         if (closing) return 0;
         if (w == TIMER_ASKWARM) { KillTimer(hwnd, TIMER_ASKWARM); askHoverArmed = false; if (!askPane.webMade() && !askPane.isOpen()) { askSync(); askPane.prewarm(); if (testRun()) logLine("ask web view warmed ahead (the pointer rested on the asks tile): create() took " + std::to_string(askPane.createCallMs()) + " ms on the window thread"); } return 0; }
         if (w == TIMER_CTXHOVER) { KillTimer(hwnd, TIMER_CTXHOVER); ctxHoverFire(); return 0; }
+        if (w == TIMER_SHIFTTAP) { KillTimer(hwnd, TIMER_SHIFTTAP); shiftTapFire(); return 0; }
         if (w == TIMER_WEBIDLE) { cloudSync(); return 0; }
         if (w == TIMER_BLINK) {
           const ULONGLONG el = GetTickCount64() - blinkEpoch;
@@ -6448,7 +6897,7 @@ class App {
           if (!opt.windowShot.empty()) captureWindow(opt.windowShot); else saveShot(opt.shot);
           shellQuit(this);
         }
-        else if (w == TIMER_BOUNDS) { KillTimer(hwnd, TIMER_BOUNDS); reportBounds(); }
+        else if (w == TIMER_BOUNDS) { KillTimer(hwnd, TIMER_BOUNDS); reportBounds(); if (!localMode && !primary) keepRemoteWindows(); }
         else if (w == TIMER_TIP) showTip();
         else if (w == TIMER_SCRIPT) { KillTimer(hwnd, TIMER_SCRIPT); runStep(); }
         else if (w == TIMER_PROBE) { KillTimer(hwnd, TIMER_PROBE); finishProbe(); }
@@ -6470,14 +6919,14 @@ class App {
         invalidate(); return 0;
       // the window stops being the active one while the PAGE has the keyboard: no WM_KILLFOCUS comes here for that
       case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && askPane.webFocused()) { webHadFocus = true; windowFocused = false; chordPressed.clear(); chordHeld.clear(); hideTip(); stepPreviewCommit(); invalidate(); }
-        else if (LOWORD(w) == WA_INACTIVE && cloudPanes.webFocused()) { cloudHadFocus = cloudPanes.focusedId(); windowFocused = false; chordPressed.clear(); chordHeld.clear(); hideTip(); stepPreviewCommit(); invalidate(); }
+        if (LOWORD(w) == WA_INACTIVE && askPane.webFocused()) { webHadFocus = true; windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); hideTip(); stepPreviewCommit(); invalidate(); }
+        else if (LOWORD(w) == WA_INACTIVE && cloudPanes.webFocused()) { cloudHadFocus = cloudPanes.focusedId(); windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); hideTip(); stepPreviewCommit(); invalidate(); }
         reportWindowState();
         break;
       // The keys go elsewhere: a chord in progress is dropped (its key releases will never arrive here), a walk is
       // committed, a tip is taken down. A drag is ended by WM_CAPTURECHANGED, which the same switch brings.
       // (the keyboard going to the ask pane's page, a child of this window, is not the window losing it)
-      case WM_KILLFOCUS: if (imeInline) imeEnd(); windowFocused = w && IsChild(hwnd, (HWND)w); chordPressed.clear(); chordHeld.clear(); charHigh = 0; hideTip(); stepPreviewCommit(); reportWindowState(); invalidate(); return 0;
+      case WM_KILLFOCUS: if (imeInline) imeEnd(); windowFocused = w && IsChild(hwnd, (HWND)w); chordPressed.clear(); chordHeld.clear(); shiftTapStop(); charHigh = 0; hideTip(); stepPreviewCommit(); reportWindowState(); invalidate(); return 0;
       case WM_KEYDOWN: case WM_SYSKEYDOWN:
         // The press itself was offered to onKeyDown by the message loop BEFORE it was translated (run()); what
         // arrives here is either taken already or not ours. Alt+F4 and Alt+Space stay the window's own.
@@ -6503,11 +6952,11 @@ class App {
         }
         placeIme(); break;
       case WM_IME_ENDCOMPOSITION: if (imeInline) imeEnd(); break;
-      case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: SetFocus(hwnd); hideTip(); onMouseDown(dipX(l), dipY(l), (w & MK_SHIFT) != 0); return 0;
+      case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: shell().hand(); SetFocus(hwnd); hideTip(); onMouseDown(dipX(l), dipY(l), (w & MK_SHIFT) != 0); return 0;
       case WM_LBUTTONUP: onMouseUp(dipX(l), dipY(l)); return 0;
-      case WM_RBUTTONDOWN: hideTip(); onPaneButton(mouse::RIGHT, true, dipX(l), dipY(l)); return 0;
+      case WM_RBUTTONDOWN: shell().hand(); hideTip(); onPaneButton(mouse::RIGHT, true, dipX(l), dipY(l)); return 0;
       case WM_RBUTTONUP: onPaneButton(mouse::RIGHT, false, dipX(l), dipY(l)); onRightClick(dipX(l), dipY(l)); return 0;
-      case WM_MBUTTONDOWN: hideTip(); onPaneButton(mouse::MIDDLE, true, dipX(l), dipY(l)); return 0;
+      case WM_MBUTTONDOWN: shell().hand(); hideTip(); onPaneButton(mouse::MIDDLE, true, dipX(l), dipY(l)); return 0;
       case WM_MBUTTONUP: onPaneButton(mouse::MIDDLE, false, dipX(l), dipY(l)); return 0;
       // The mouse was taken from us mid-press (Alt+Tab, a system dialog, another window's capture): whatever was
       // going on with the button down is over, and no button-up will come to say so.
@@ -6520,7 +6969,7 @@ class App {
         return 0;
       }
       case WM_MOUSELEAVE: hideTip(); tipText.clear(); tipHit = ui::Hit(); st.mouseX = st.mouseY = -1; st.hover.clear(); st.hoverPart.clear(); st.hoverArg.clear(); ctx.hover = -1; invalidate(); return 0;
-      case WM_MOUSEWHEEL: { POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) }; ScreenToClient(hwnd, &p); onWheel(p.x * 96.f / dpi, p.y * 96.f / dpi, GET_WHEEL_DELTA_WPARAM(w)); return 0; }
+      case WM_MOUSEWHEEL: { shell().hand(); POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) }; ScreenToClient(hwnd, &p); onWheel(p.x * 96.f / dpi, p.y * 96.f / dpi, GET_WHEEL_DELTA_WPARAM(w)); return 0; }
       case WM_SETCURSOR: if (LOWORD(l) == HTCLIENT) return TRUE; break;
       // the smallest window, in DIPs: the sidebar at its narrowest (sbMin, the tile strip's width) and 300 for a pane beside it
       case WM_GETMINMAXINFO: { MINMAXINFO* mm = (MINMAXINFO*)l; mm->ptMinTrackSize.x = MulDiv((int)std::ceil(sbMin()) + 300, (int)dpi, 96); mm->ptMinTrackSize.y = MulDiv(320, (int)dpi, 96); return 0; }
@@ -6528,11 +6977,17 @@ class App {
       // (the ask pane's web view starts closing first, the goodbye runs meanwhile, then its browser process is waited
       // for, 3 s at most, and its profile folder removed)
       case WM_CLOSE: if (!st.renaming.empty()) finishRename(true); savePrefs(); ShowWindow(hwnd, SW_HIDE);
-        if (!localMode && shell().remoteOwner == this) shellCloseOthers(this);   // REMOTE: the socket is this window's; the others go with it
-        closing = true; beginWebShutdown(); stopTransport(); endAsks(); DestroyWindow(hwnd); return 0;
+        if (!localMode && shell().remoteOwner == this) shellCloseOthers(this, true);   // REMOTE: the socket is this window's; the others go with it
+        closing = true;
+        if (!localMode && shell().remoteOwner && shell().remoteOwner != this) {   // REMOTE: a window closed by hand is not remembered (unless the first window follows it within 2 minutes)
+          const json rec = keptRecord(); if (rec.is_object()) shell().remoteClosed.push_back({ GetTickCount64(), rec });
+          shell().remoteOwner->keepRemoteWindows();
+        }
+        beginWebShutdown(); stopTransport(); endAsks(); DestroyWindow(hwnd); return 0;
       // Windows is shutting down or the user is signing out: what a close would have saved, saved
-      // (every window is told; the state file keeps them all, as it does across a restart: nothing is taken out of it)
-      case WM_ENDSESSION: if (w) { if (!st.renaming.empty()) finishRename(true); savePrefs(); if (!closing) { closing = true; beginWebShutdown(); if (localMode) { if (shell().host.running()) shell().host.stop(); } else stopTransport(); endAsks(); } } return 0;
+      // (every window is told; the state file keeps them all, as it does across a restart: nothing is taken out of it;
+      // a remote's record of its other windows stays as it is, whichever window is told first)
+      case WM_ENDSESSION: if (w) { shell().remoteKeeping = true; if (!st.renaming.empty()) finishRename(true); savePrefs(); if (!closing) { closing = true; beginWebShutdown(); if (localMode) { if (shell().host.running()) shell().host.stop(); } else stopTransport(); endAsks(); } } return 0;
       case WM_DESTROY: ghostHide(); if (!headless()) setWindowIdentity(hwnd, inst, !localMode, opt.stateDir, true); if (primary) shell().exitCode = exitCode; return 0;
     }
     return DefWindowProcW(hwnd, m, w, l);
@@ -6838,7 +7293,7 @@ class App {
 
 // ---------------------------------------------------------------- the process's windows
 // A window made for the local deck beside the one(s) there are. Null when it could not be made.
-static App* shellNewWindow(App& from, const json& place, bool remote = false) {
+static App* shellNewWindow(App& from, const json& place, bool remote) {
   App* a = new App(from);
   if (!a->initSecondary(from, place, remote)) { if (a->hwnd) { a->closing = true; DestroyWindow(a->hwnd); } delete a; return nullptr; }
   a->heapOwned = true;                                  // from here on it goes with its HWND (wndProc, WM_NCDESTROY)
@@ -6862,8 +7317,10 @@ static App* shellOpenWindow(App& from, const std::string& tileId, bool at, int s
     if (from.isPlaced(tileId)) from.layout = L::unplace(from.layout, tileId);
     if (from.st.selected == tileId) { auto ids = L::placedIds(from.layout); from.st.selected.clear(); if (!ids.empty()) from.activate(ids[0], true); }
     from.applyLayout();
+    from.persistLayout();                               // (kept without the tile: it comes back in the window it went to)
     json lay = json::object(); { json cells = json::array(); for (int c : L::fullSet(a->grid)) cells.push_back(c); lay[tileId] = cells; }
     a->joinRemote(lay, tileId);
+    a->keepRemoteWindows();
     if (from.testRun()) from.logLine("window opened (remote, shared socket): holding " + tileId + ", " + std::to_string(a->remoteWindows().size()) + " remote windows");
     else SetForegroundWindow(a->hwnd);
     return a;
@@ -6898,6 +7355,8 @@ static void shellRestoreWindows(App& first) {
 static void shellQuit(App* asking) {
   Shell& sh = shell();
   const std::vector<App*> all = sh.apps;
+  if (sh.remoteOwner) sh.remoteOwner->keepRemoteWindows();   // REMOTE: the other windows as they are now; they come back at the next start
+  sh.remoteKeeping = true;
   bool local = false, test = false;
   for (App* a : all) { if (a->localMode) local = true; if (a->testRun()) test = true; if (!a->closing) { if (!a->testRun() && a->primary) a->savePrefs(); a->closing = true; a->beginWebShutdown(); } }
   if (local) {
@@ -6909,9 +7368,14 @@ static void shellQuit(App* asking) {
   for (App* a : all) if (a->hwnd) DestroyWindow(a->hwnd);   // (a window opened from another deletes itself with its HWND)
 }
 // Every window but one closes, as its own close button would close it (its sessions run on).
-static void shellCloseOthers(App* keep) {
-  const std::vector<App*> all = shell().apps;
+// (REMOTE: they stay remembered, as they are now: App::keepRemoteWindows.)
+static void shellCloseOthers(App* keep, bool leaving) {
+  Shell& sh = shell();
+  const std::vector<App*> all = sh.apps;
+  if (keep) keep->keepRemoteWindows(leaving);
+  sh.remoteKeeping = true;
   for (App* a : all) if (a != keep && a->hwnd && !a->closing) { a->closing = true; a->beginWebShutdown(); a->stopTransport(); a->endAsks(); DestroyWindow(a->hwnd); }
+  sh.remoteKeeping = false;
 }
 // main.js maybeNotify `note.on('click')`: the window that holds the tile (else the first) comes up, on that tile.
 // A toast was clicked. The CORE routes it (Deck::toastClicked): it names the window to raise (the one holding the
@@ -6939,12 +7403,22 @@ static void shellToastClick(const core::Toast& toast) {
 #include <commctrl.h>
 
 // "Rename-aside" updates (PACKAGING.md request 5): Windows will not overwrite a running exe but lets it be RENAMED,
-// so an installer moves the running one to `ClaudeDeckNative.exe.old` and copies the new one in under the real
+// so an installer moves the running one to `<the exe>.old` (FlightDeck.exe.old; ClaudeDeckNative.exe.old before 2026-12-09) and copies the new one in under the real
 // name; the running deck's update offer (lifecycle.hpp fingerprint: its file's size + time) then proposes the
 // restart. The leftover is removed here, at start (and again after --wait-pid: until the old process is gone the
 // file is still in use and the delete just fails).
 static bool& updateAppliedAtStart() { static bool b = false; return b; }
-static void removeStaleOld() { const std::wstring old = ownExePath() + L".old"; if (GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(old.c_str())) updateAppliedAtStart() = true; }
+// (.old2 .. .old9: update.hpp swapExe's names when another deck still runs an earlier .old; each goes once nothing runs it.)
+// Both names' leftovers: a deck renamed to FlightDeck.exe (rename.hpp) may find ClaudeDeckNative.exe.old* beside it that an
+// older updater or install.ps1 made, and nothing else removes them.
+static void removeStaleOld() {
+  std::vector<std::wstring> bases = { ownExePath() };
+  if (DECK_EDITION_LEGACY_EXE[0]) { const std::wstring me = ownExePath(); const size_t sl = me.find_last_of(L"\\/"); if (sl != std::wstring::npos) bases.push_back(me.substr(0, sl + 1) + L"" DECK_EDITION_LEGACY_EXE); }
+  for (const auto& b : bases) for (int i = 1; i <= 9; i++) {
+    const std::wstring old = b + L".old" + (i == 1 ? std::wstring() : std::to_wstring(i));
+    if (GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(old.c_str()) && b == bases[0]) updateAppliedAtStart() = true;
+  }
+}
 
 // `--register` / `--unregister [--shortcut-dir <folder>] [--shortcut-args "<args>"]`: the Start-menu shortcut with
 // the AppUserModelID (notify.hpp ensureShortcut / removeShortcut: the same code a real run uses), and out. Nothing
@@ -7023,6 +7497,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
   if (argv) LocalFree(argv);
   removeStaleOld();
   if (o.registerMode) return registerMain(o);
+  // an INSTALLED deck still named ClaudeDeckNative.exe: renamed in place and started again under its new name (rename.hpp)
+  {
+    deck::rename::Ctx rc;
+    rc.stateDirGiven = !o.stateDir.empty(); rc.stateDir = rc.stateDirGiven ? o.stateDir : configDir(); rc.waitPid = o.waitPid;
+    rc.otherMode = !o.shot.empty() || !o.windowShot.empty() || !o.probe.empty() || !o.bench.empty();
+    wchar_t sb[2048] = {}; const DWORD sn = GetEnvironmentVariableW(L"CLAUDE_DECK_SHARED_DIR", sb, 2048);
+    if (sn && sn < 2048) rc.sharedDir.assign(sb, sn);
+    else if (rc.stateDirGiven) rc.sharedDir = o.stateDir + L"\\local\\onedeck-shared";
+    else { const std::wstring cd = configDir(); const size_t sl = cd.find_last_of(L"\\/"); rc.sharedDir = (sl == std::wstring::npos ? cd : cd.substr(0, sl)) + L"\\" DECK_EDITION_SHARED_DIR; }
+    if (deck::rename::migrate(rc) == deck::rename::Result::Migrated) return 0;
+  }
   // the link may also come from the environment, so a test never puts a token on a command line
   if (o.link.empty() && !o.local) { wchar_t buf[2048]; DWORD n = GetEnvironmentVariableW(L"CLAUDE_DECK_LINK", buf, 2048); if (n > 0 && n < 2048) o.link = buf; }
   App app;

@@ -130,13 +130,17 @@ void D::saveState(const json& extra) {
       { "pinned", t.s.pinned }, { "group", optJ(t.s.group) }, { "createdAt", numJ(t.createdAt) }, { "title", optJ(t.s.knownTitle) }, { "userTitle", optJ(t.s.userTitle) },
       { "asleep", t.s.asleep }, { "sleptAt", t.s.sleptAt != 0 ? numJ(t.s.sleptAt) : json() }, { "browser", t.s.browser ? json(*t.s.browser) : json() } };
     if (t.s.desk && !t.s.desk->empty()) o["desk"] = *t.s.desk;
+    if (claude && !t.titleKept.empty() && t.s.sessionId && t.titleKeptFor == *t.s.sessionId) o["titleKept"] = { { "for", t.titleKeptFor }, { "title", t.titleKept } };   // keepBranchTitle
     if (t.s.kind == "claude") { o["model"] = optJ(t.s.model); o["effort"] = optJ(t.s.effort); }   // tilemodel.hpp: null = the account's default
     if (t.s.kind == "agy" && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Gemini tile's own model (agy.hpp storedModel); none = agy's default
     { const json p = pauses.saved(t.s.id); if (!p.is_null()) o["pause"] = p; }   // Pause / Pause until restart (pause.hpp)
     { const json a = auditors.saved(t.s.id); if (a.is_object()) for (auto it = a.begin(); it != a.end(); ++it) o[it.key()] = it.value(); }   // { auditor } | { child } (auditors.hpp)
     if (t.s.kind == "cloud") o["cloudId"] = optJ(t.s.cloudId);
     if (t.s.kind == "agy") { o["conversationId"] = t.agyConversation.empty() ? json() : json(t.agyConversation);   // null = never prompted: starts afresh
-      o["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount); }                                       // null = the default install
+      o["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);                                         // its Gemini account's id
+      if (t.agyHomeKnown) o["agyHome"] = t.agyHome;                                                                 // ...and that account's home folder
+      if (t.agyRemote) o["remoteControl"] = *t.agyRemote; }                                                          // its own remote control (none = as Settings)
+    if (!t.accountDir.empty()) o["accountDir"] = t.accountDir;                                                      // a Claude tile: its account's folder
     list.push_back(o);
   }
   data["tiles"] = list;
@@ -171,6 +175,9 @@ void D::loadAccounts() {
   std::string text;
   sm.files->read(aliasFile, text);
   accounts = parseAccounts(text, home, sm.env->os() == "win32");
+  // a deck that may not write the keyword file (a test's, a host without the owner's switch) reads a file that names no
+  // account as if the standard folder's line were there (explicitAccounts writes that line where it may)
+  if (accounts.empty() && !opt.allowAccountEdit) accounts = parseAccounts(aliasSeedLine(), home, sm.env->os() == "win32");
   syncCloudAccounts();                        // main.js refreshAccounts: `if (cloud) cloud.accounts = accounts`
 }
 void D::refreshAccounts() {
@@ -189,23 +196,83 @@ void D::refreshAccounts() {
       if (m.is_string() && lowerAscii(m.get<std::string>()).find("[1m]") != std::string::npos) a.contextWindow = 1000000;
     }
     a.key = a.email.is_string() ? a.email.get<std::string>() : a.id;
-    json ab = js::get(js::get(settings, "aliases"), a.key.c_str());
+    // its label: the row's own ("id:<id>": two rows can sign in as the same person), else the one kept for its sign-in
+    json ab = js::get(js::get(settings, "aliases"), ("id:" + a.id).c_str());
+    if (!js::truthy(ab)) ab = js::get(js::get(settings, "aliases"), a.key.c_str());
     if (!js::truthy(ab)) ab = js::get(opt.labelFallback, a.key.c_str());   // none of its own: the labels the shell found (the Electron deck's)
     a.abbr = js::truthy(ab) ? ab : json();
     a.label = js::truthy(a.abbr) ? js::toString(a.abbr) : (a.email.is_string() ? a.email.get<std::string>() : a.id);
   }
 }
 
+// No provider has a built-in account (2026-12-08: "rather than gilligan + the rest"). The first start of a deck
+// that keeps none turns what an earlier deck kept without a row into rows, once, and says so in the log:
+//   Claude  the account in Claude Code's standard folder (~/.claude), which an earlier deck kept without a line (and hid
+//           whenever the file named another), gets its line ONLY when the file names NO account at all:
+//           `alias claude='claude'` (what that deck showed, under the id its tiles carry).
+//           A file that names others gets nothing added (2026-12-09: "leave it out"). Releases 28-32 appended
+//           `alias main='claude'`, labelled "main", when the standard folder held a sign-in; the reason given for it
+//           (sessions living in that folder) were headless runs, and that folder can be the same sign-in and seat as
+//           a listed account. A `main` line written by hand, or by one of those releases, is still read as a row like
+//           the others (aliasLine / the parse are unchanged) and can be removed in Settings.
+//   Gemini  the install in this user's own home (an earlier deck's built-in account, named by settings.agy.label)
+//           becomes the first row of settings.agy.accounts (agy.hpp listAll).
+// A tile that named no account gets its row's id when it is restored (restore).
+void D::explicitAccounts() {
+  bool changed = false;
+  if (opt.allowAccountEdit && js::get(settings, "accountsSeeded") != json(true)) {
+    if (accounts.empty()) {
+      const std::string kw = "claude";
+      std::string text; const bool had = sm.files->read(aliasFile, text);
+      if (!had || text.empty()) text = aliasHeader(DECK_EDITION_PRODUCT);
+      else if (text.back() != '\n') text += '\n';
+      text += aliasLine(kw, "", true) + "\n";
+      if (had) sm.files->copy(aliasFile, aliasFile + ".bak-" + isoStamp(now()));
+      sm.files->write(aliasFile, text);
+      loadAccounts();
+      logEvent("accounts", "the keyword file named no account: wrote " + aliasLine(kw, "", true) + " in " + aliasFile + " (a row like the others now: Settings > Accounts)");
+    }
+    settings["accountsSeeded"] = true; changed = true;
+  }
+  // (in memory; the file takes it at the next save of any setting, as the driver's word does - the row's id comes from
+  // the label, so it is the same at every start until then)
+  if (js::get(js::get(settings, "agy"), "listed") != json(true)) {
+    const json r = agy::listAll(js::get(settings, "agy"));
+    settings["agy"] = r["agy"];
+    if (!r["added"].is_null()) logEvent("accounts", "Gemini: the install in your own home is the account row \"" + js::str(r["added"]["id"]) + "\" now (label " + js::str(r["added"]["label"]) + ")");
+  }
+  rulesFirstStart();                          // what each account sees: an earlier deck's two lists become the table's first rows
+  if (changed) saveSettings();
+}
+// a Gemini tile's row: the one named. A request that names none - a view of an earlier build, whose word for its
+// built-in account was no id at all, or "default" - means the only row there is, else the row in agy's standard place
+// (what that view meant). null = not in Settings: never another account's.
+json D::agyAccountFor(const std::string& want) const {
+  const json& set = js::get(settings, "agy");
+  const json a = agy::accountOf(set, want);
+  if (!a.is_null()) return a;
+  if (!want.empty() && want != "default") return json();
+  const json only = agy::onlyAccount(set);
+  return !only.is_null() ? only : agy::standardOf(set);
+}
+json D::goneView(const Tile& t) const {
+  if (!t.accountGone) return json();
+  if (t.s.kind == "agy") return { { "id", t.agyAccount }, { "where", t.agyHomeKnown ? json(t.agyHome.empty() ? std::string("your own home folder") : t.agyHome) : json() } };
+  return { { "id", t.s.account ? *t.s.account : std::string() }, { "where", t.accountDir.empty() ? json() : json(t.accountDir) } };
+}
+
 // ---------------------------------------------------------------- transcripts + live status (the file reads)
-std::string D::findTranscript(const std::string& configDir, const std::string& sessionId) const {
+// (free functions: the listings in deck_more.cpp run them on the shell's Worker too, with nothing of the deck's)
+std::string findTranscriptIn(Files& files, const std::string& configDir, const std::string& sessionId) {
   if (configDir.empty() || sessionId.empty()) return std::string();
   const std::string projects = joinPath(configDir, "projects");
-  for (const std::string& slug : sm.files->list(projects)) {
+  for (const std::string& slug : files.list(projects)) {
     const std::string f = joinPath(joinPath(projects, slug), sessionId + ".jsonl");
-    if (sm.files->isFile(f)) return f;
+    if (files.isFile(f)) return f;
   }
   return std::string();
 }
+std::string D::findTranscript(const std::string& configDir, const std::string& sessionId) const { return findTranscriptIn(*sm.files, configDir, sessionId); }
 // A transcript grows by a few KB a turn, and those are read here, in place. What is long is the FIRST read of a session
 // with a history (tens of MB: every tile at a start, a tile that takes another session), and parsing that held the
 // deck's thread, so the window, for seconds (the stall logger, 2026-12-07: 5.1 s at a start of 22 tiles, 1.6 s in one
@@ -215,12 +282,17 @@ static const uint64_t kTailInline = 256 * 1024;
 static const uint64_t kTailChunk = 4 * 1024 * 1024;       // the worker reads this much at a time
 void D::pollTail(Tile& t, double at) {      // TranscriptTail.poll()
   if (t.tailBusy) return;                   // the worker is reading it
-  const FileStat st = sm.files->stat(t.tailFile);
+  pollTailAt(t, at, sm.files->stat(t.tailFile), false);
+}
+// The same with the file's stat in hand. `beside` (the stat came from a look beside the main thread, tailLook): the
+// few KB a turn added are read beside it too, and fed here when they arrive.
+void D::pollTailAt(Tile& t, double at, const FileStat& st, bool beside) {
   if (!st.exists || st.isDir) return;
   const uint64_t size = st.size;
   if (size < t.tailOffset) { t.tailOffset = 0; t.tail->restart(); }
   if (size == t.tailOffset) return;
   if (sm.worker && size - t.tailOffset > kTailInline) { readTailOffThread(t, at); return; }
+  if (beside && readTailBeside(t, size)) return;
   std::string bytes; uint64_t sizeNow = 0;
   if (!sm.files->readFrom(t.tailFile, t.tailOffset, bytes, &sizeNow)) return;
   if (bytes.size() > size - t.tailOffset) bytes.resize((size_t)(size - t.tailOffset));
@@ -255,30 +327,185 @@ void D::readTailOffThread(Tile& t, double at) {
     pushMetaSoon();
   });
 }
+// A short stretch of a transcript (what a turn added), read on the quick worker and fed here. The tile is `tailBusy`
+// meanwhile, as with a long read, so readTailNow can take it back. False = no quick worker: the caller reads in place.
+bool D::readTailBeside(Tile& t, uint64_t size) {
+  struct Read { std::string bytes; bool ok = false; };
+  const std::shared_ptr<Read> r = std::make_shared<Read>();
+  const uint64_t job = ++tailJobs;
+  const std::string id = t.s.id, file = t.tailFile;
+  const uint64_t from = t.tailOffset, want = size - from;
+  Files* files = sm.files;
+  if (!lookBeside([r, files, file, from, want] { uint64_t sizeNow = 0; r->ok = files->readFrom(file, from, r->bytes, &sizeNow); if (r->ok && r->bytes.size() > want) r->bytes.resize((size_t)want); },
+    [this, r, id, file, from, job](bool ran) {
+      Tile* t = tileById(id);
+      if (!t || !t->tailBusy || t->tailJob != job) return;   // the tile went, or the read was taken back (readTailNow)
+      t->tailBusy = false;
+      if (!ran || !r->ok || !t->tail || t->tailFile != file || t->tailOffset != from) return;   // the next look reads it
+      t->tailOffset += r->bytes.size();
+      t->tail->feed(r->bytes.data(), r->bytes.size(), now());
+      pushMetaSoon();
+    })) return false;
+  t.tailBusy = true; t.tailJob = job;
+  return true;
+}
+// Every Claude tile's transcript, looked at beside the main thread (2026-12-08; until then a stat of each at every
+// round of collectMeta, in place, and for a tile with no transcript yet a list of its account's projects and a stat in
+// each): where the file is, when the tile has none yet, and how long it is now. What grew is then read (pollTailAt).
+void D::tailLook() {
+  if (tailLookOut) return;
+  struct Want { std::string id, sid, dir, file; bool found = false; FileStat st; };
+  const std::shared_ptr<std::vector<Want>> w = std::make_shared<std::vector<Want>>();
+  for (auto& tp : tiles) {
+    Tile& t = *tp;
+    if (t.s.kind != "claude" || !t.s.sessionId || t.s.sessionId->empty() || t.tailBusy) continue;
+    Want x; x.id = t.s.id; x.sid = *t.s.sessionId;
+    if (t.tail) x.file = t.tailFile;
+    else { const Account* acct = acctById(t.s.account); if (!acct) continue; x.dir = acct->dir; }
+    w->push_back(std::move(x));
+  }
+  if (w->empty()) return;
+  Files* files = sm.files;
+  const double asked = now();
+  tailLookOut = lookBeside([files, w] {
+      for (Want& x : *w) {
+        if (x.file.empty()) { x.file = findTranscriptIn(*files, x.dir, x.sid); x.found = !x.file.empty(); }
+        if (!x.file.empty()) x.st = files->stat(x.file);
+      }
+    },
+    [this, w, asked](bool ran) {
+      tailLookOut = false;
+      slowLookSaid("the transcripts' sizes", asked);
+      if (!ran) return;
+      const double at = now();
+      bool made = false;
+      for (const Want& x : *w) {
+        Tile* t = tileById(x.id);
+        if (!t || x.file.empty() || t->tailBusy || !t->s.sessionId || *t->s.sessionId != x.sid) continue;
+        if (!t->tail) { if (!x.found) continue; t->tail.reset(new session::TranscriptTail()); t->tailFile = x.file; t->tailOffset = 0; made = true; }
+        else if (t->tailFile != x.file) continue;
+        pollTailAt(*t, at, x.st, true);
+      }
+      if (made) pushMetaSoon();
+    });
+}
 void D::readTailNow(Tile& t) {
-  if (!t.tail || !t.tailBusy) return;
+  if (liveQuick) {
+    // the looks are beside the main thread: what the tile knows can be a look old, read or not. Its end is needed NOW
+    // (a click: Pause, a move), so find and read it here, in place, whatever is out.
+    if (!t.tail) {
+      const Account* acct = acctById(t.s.account);
+      const std::string f = acct && t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty() ? findTranscript(acct->dir, *t.s.sessionId) : std::string();
+      if (f.empty()) return;
+      t.tail.reset(new session::TranscriptTail()); t.tailFile = f; t.tailOffset = 0;
+    }
+  } else if (!t.tail || !t.tailBusy) return;
   t.tailBusy = false; t.tailJob = 0;        // the worker's answer finds no read of its number
   Worker* const w = sm.worker; sm.worker = nullptr;
   pollTail(t, now());
   sm.worker = w;
 }
-session::LiveMap D::readLive() const {
+session::LiveMap readLiveOf(Files& files, ProcessList& procsIn, const std::vector<Account>& accounts, std::string* sig) {
   session::LiveMap map;
   for (const Account& a : accounts) {
     const std::string dir = joinPath(a.dir, "sessions");
-    for (const std::string& n : sm.files->list(dir)) {
+    for (const std::string& n : files.list(dir)) {
       if (n.size() < 5 || n.compare(n.size() - 5, 5, ".json") != 0) continue;
       std::string text;
-      if (!sm.files->read(joinPath(dir, n), text)) continue;
-      ProcessList* procs = sm.procs;
-      map.add(a.id, text, [procs](double pid) { return pid > 0 && procs->alive(pid); });
+      if (!files.read(joinPath(dir, n), text)) continue;
+      ProcessList* procs = &procsIn; char up = '?';
+      map.add(a.id, text, [procs, &up](double pid) { const bool is = pid > 0 && procs->alive(pid); up = is ? '1' : '0'; return is; });
+      if (sig) { sig->append(a.id); sig->push_back('\x1f'); sig->append(n); sig->push_back('\x1f'); sig->append(text); sig->push_back('\x1f'); sig->push_back(up); sig->push_back('\x1e'); }
     }
   }
   return map;
 }
+session::LiveMap D::readLive() const {
+  D* const self = const_cast<D*>(this);
+  if (liveHave && liveQuick) { if (!liveBusy && now() - liveAt >= kLiveEveryMs) self->refreshLive(); return liveKept; }
+  // the first read of a run, and every read where the shell's worker takes no quick job: in place
+  std::string sig;
+  self->liveKept = readLiveOf(*sm.files, *sm.procs, accounts, &sig);
+  self->liveSig = std::move(sig); self->liveHave = true; self->liveAt = now();
+  self->refreshLive();                       // (finds out whether the worker takes quick jobs: liveQuick)
+  return liveKept;
+}
+void D::refreshLive() {
+  if (!sm.worker || liveBusy || down) return;
+  struct Read { session::LiveMap map; std::string sig; };
+  const std::shared_ptr<Read> r = std::make_shared<Read>();
+  Files* files = sm.files; ProcessList* procs = sm.procs;
+  const std::vector<Account> accts = accounts;   // a copy: the worker touches nothing of the deck's
+  const std::shared_ptr<bool> alive = tailAlive;
+  const double asked = now();
+  liveQuick = sm.worker->runQuick([r, files, procs, accts](const std::atomic<bool>& stop) { if (!stop.load()) r->map = readLiveOf(*files, *procs, accts, &r->sig); },
+    [this, alive, r, asked] {
+      if (!*alive || down) return;
+      liveBusy = false;
+      const double at = now();
+      // a slow disk is said, once a minute at most: the next freeze, or its absence, has its reason in the log
+      if (at - asked >= 1000 && at - liveSlowSaidAt >= 60000) { liveSlowSaidAt = at; logEvent("disk", "the sessions' status files took " + js::numberText(js::round((at - asked) / 100) / 10) + " s to read (beside the main thread)"); }
+      const bool changed = r->sig != liveSig;
+      liveKept = std::move(r->map); liveSig = std::move(r->sig); liveAt = at;
+      if (changed) pushMetaSoon();
+    });
+  if (liveQuick) liveBusy = true;
+}
+void D::liveTick() { if (liveHave && liveQuick && !liveBusy && !down && now() - liveAt >= kLiveEveryMs) refreshLive(); }
+bool D::lookBeside(std::function<void()> look, std::function<void(bool)> then) {
+  if (!sm.worker || !liveQuick || down) return false;
+  const std::shared_ptr<bool> alive = tailAlive;
+  const std::shared_ptr<bool> ran = std::make_shared<bool>(false);
+  return sm.worker->runQuick([look, ran](const std::atomic<bool>& stop) { if (stop.load()) return; look(); *ran = true; },
+    [this, alive, ran, then] { if (!*alive || down) return; then(*ran); });
+}
+void D::slowLookSaid(const char* what, double asked) {
+  const double at = now();
+  if (at - asked < 1000 || at - slowLookAt[what] < 60000) return;
+  slowLookAt[what] = at;
+  logEvent("disk", std::string(what) + " took " + js::numberText(js::round((at - asked) / 100) / 10) + " s to look at (beside the main thread)");
+}
+// The ask pages' folder, every kAskScanMs. One look at a time: on a slow disk the next waits for the one that is out.
+void D::askScanTick() {
+  if (!asks || askLookOut) return;
+  const std::shared_ptr<AskLookPlan> plan = asks->lookPlan();
+  const std::shared_ptr<AskLook> look = std::make_shared<AskLook>();
+  Files* files = sm.files;
+  const double asked = now();
+  askLookOut = lookBeside([files, plan, look] { *look = askLookAt(*files, *plan); },
+    [this, look, asked](bool ran) { askLookOut = false; slowLookSaid("the ask pages' folder", asked); if (ran && asks) asks->scanWith(*look); });
+  if (!askLookOut) asks->scan();
+}
+// deck.json, every kAskBeatSeconds: read beside (is another deck serving the pages?), decided here, written beside.
+void D::askBeatTick() {
+  if (!asks || askBeatOut) return;
+  struct Beat { bool have = false; std::string text; };
+  const std::shared_ptr<Beat> b = std::make_shared<Beat>();
+  Files* files = sm.files;
+  const std::string file = asks->deckFile(), dir = asks->stateDir();
+  const auto after = [this](bool was) { if (asks && asks->guest() != was) { asks->scan(); pushMeta(); } };
+  askBeatOut = lookBeside([files, file, b] { b->have = files->read(file, b->text); },
+    [this, b, files, file, dir, after](bool ran) {
+      askBeatOut = false;
+      if (!ran || !asks) return;
+      const bool was = asks->guest();
+      std::string out;
+      asks->deckBeat(b->have, b->text, out);
+      after(was);
+      if (out.empty()) return;
+      const auto write = [files, file, dir, out] { files->makeDirs(dir); files->writeAtomic(file, out); };
+      if (!lookBeside(write, [](bool) {})) write();
+    });
+  if (askBeatOut) return;
+  const bool was = asks->guest();
+  asks->writeDeckFile();
+  after(was);
+}
 bool D::isResumable(Tile& t, double at) {
   if (!t.s.sessionId || t.s.sessionId->empty()) return false;
   if (t.resumable) return true;
+  // with a quick worker tailLook finds the transcript, beside the main thread: no look of this thread's own
+  if (liveQuick && t.s.kind == "claude") { if (t.tail && !t.tailFile.empty()) t.resumable = true; return t.resumable; }
   if (at - t.resumableAt < 10000) return false;
   t.resumableAt = at;
   const Account* a = acctById(t.s.account);
@@ -328,7 +555,7 @@ void D::maybeNotify(Tile& t, const std::string& status, double turnMs) {
   const Account* acct = acctById(t.s.account);
   const session::TailFacts* f = t.tail ? &t.tail->facts() : nullptr;
   Toast toast;
-  if (isAgy) toast.title = "Gemini \xC2\xB7 " + (t.s.userTitle && !t.s.userTitle->empty() ? *t.s.userTitle : t.agyHasView && !t.agyView.title.empty() ? t.agyView.title : std::string("Gemini"));
+  if (isAgy) toast.title = "Gemini \xC2\xB7 " + (t.s.userTitle && !t.s.userTitle->empty() ? *t.s.userTitle : !t.agyTitle().empty() ? t.agyTitle() : std::string("Gemini"));
   else toast.title = (acct ? acct->label : (t.s.account ? *t.s.account : std::string())) + (isCloud ? " \xE2\x98\x81" : "") + " \xC2\xB7 "
     + (t.s.userTitle && !t.s.userTitle->empty() ? *t.s.userTitle : t.s.knownTitle && !t.s.knownTitle->empty() ? *t.s.knownTitle : (f && f->title && !f->title->empty()) ? *f->title : std::string("Claude"));
   if (waiting) toast.body = "waiting for you";
@@ -394,6 +621,9 @@ bool D::followTiles(const session::LiveMap& live) {
     taken[to] = &t;
     t.followRefused.reset();
     logEvent("follow", "tile " + id8(t.s.id) + ": session " + *t.s.sessionId + " -> " + to + " (/clear or /resume in the tile)");
+    // the name it had goes along, for a session that turns out to be a branch Claude Code named by itself (keepBranchTitle)
+    t.titleKept = t.s.knownTitle && !t.s.knownTitle->empty() ? *t.s.knownTitle : (t.tail && t.tail->facts().title) ? *t.tail->facts().title : std::string();
+    t.titleKeptFor = t.titleKept.empty() ? std::string() : to; t.branchLooked.clear();
     t.s.sessionId = to;
     t.tail.reset(); t.tailFile.clear(); t.tailOffset = 0;
     t.s.knownTitle.reset(); t.s.lastStoppedInit = false;
@@ -410,17 +640,22 @@ json D::collectMeta() {
   const double at = now();
   const session::LiveMap live = readLive();
   followTiles(live);   // before anything reads the tile's session id
+  const bool tailRound = !liveQuick || at >= tailNextAt;   // (see tailNextAt: with a quick worker, a look every 250 ms at most)
+  if (liveQuick && tailRound) { tailLook(); tailNextAt = at + 250; }   // beside the main thread; what it finds arrives later
   std::vector<std::pair<bool, json>> metas;
   bool titled = false;                       // a cloud tile learned its session's title: save it
   for (auto& tp : tiles) {
     Tile& t = *tp;
     const Account* acct = acctById(t.s.account);
     if (t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) {
-      if (!t.tail) {
-        const std::string f = acct ? findTranscript(acct->dir, *t.s.sessionId) : std::string();
-        if (!f.empty()) { t.tail.reset(new session::TranscriptTail()); t.tailFile = f; t.tailOffset = 0; }
+      if (!liveQuick) {                       // no quick worker: in place, as always
+        if (!t.tail) {
+          const std::string f = acct ? findTranscript(acct->dir, *t.s.sessionId) : std::string();
+          if (!f.empty()) { t.tail.reset(new session::TranscriptTail()); t.tailFile = f; t.tailOffset = 0; }
+        }
+        if (t.tail) pollTail(t, at);
       }
-      if (t.tail) pollTail(t, at);
+      if (t.tail && keepBranchTitle(t)) titled = true;
     }
     t.s.running = !!t.pty;
     if (t.pty) { t.s.ptyCols = t.pty->cols(); t.s.ptyRows = t.pty->rows(); }
@@ -451,7 +686,7 @@ json D::collectMeta() {
     if (t.s.kind == "agy") {
       const agy::Status* lv = agyLive(t);
       ag.conversationId = t.agyConversation;
-      if (t.agyHasView && !t.agyView.title.empty()) ag.title = t.agyView.title;
+      if (!t.agyTitle().empty()) ag.title = t.agyTitle();
       if (t.agyHasView && !t.agyView.lastText.empty()) ag.lastText = t.agyView.lastText;
       ag.live = !!lv;
       ag.state = (t.pty && t.agyWaiting) ? std::optional<std::string>("waiting") : lv ? lv->state : std::nullopt;
@@ -461,7 +696,13 @@ json D::collectMeta() {
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
-    if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account (null = the default install)
+    if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
+    // ...and its remote control: what its next start uses, and its own value (null = as Settings); 2026-12-11
+    if (t.s.kind == "agy") { t.meta["agyRemote"] = agy::remoteOf(t.agyRemote, js::get(settings, "agy")); t.meta["agyRemoteOwn"] = t.agyRemote ? json(*t.agyRemote) : json(); }
+    if (t.accountGone) t.meta["accountGone"] = goneView(t);   // its account is not in Settings: { id, where }
+    { const json hf = hiddenFeatures(t); if (!hf.empty()) t.meta["hiddenFeatures"] = hf; }   // the deck features an account rule hides from its account
+    // the background tasks its agy started that are still open (their names: ["47"]); a restart would end them (2026-12-08)
+    if (t.s.kind == "agy") t.meta["agyTasks"] = t.pty ? json(agyQuiet(t, at).tasks) : json::array();
     if (t.diverged.is_object()) t.meta["diverged"] = t.diverged;   // a move refused as DIVERGED: both copies, for the strip
     if (t.s.kind == "cloud") { const json over = cloudMeta(t, c); for (auto it = over.begin(); it != over.end(); ++it) t.meta[it.key()] = it.value(); }
     if (opt.driverClaim) {
@@ -478,7 +719,7 @@ json D::collectMeta() {
       t.meta["auditor"] = a.is_object() && a.contains("auditor") ? a["auditor"] : json(); t.meta["child"] = a.is_object() && a.contains("child") ? a["child"] : json();
       t.meta["auditorMail"] = deliveries.forTile(t.s.id); }
     // its connections (links.hpp): [{ id, other, otherTitle, channel, by, purpose }]; the key's presence tells a view this deck has them
-    if (t.s.kind == "claude") t.meta["links"] = linksView(t.s.id);
+    if (t.s.kind == "claude" || t.s.kind == "agy") t.meta["links"] = linksView(t.s.id);   // a Gemini tile links too (2026-12-08)
     // who answers the session's terminal queries, exactly one (14b, remoterule::answerer): this deck's window that
     // shows it, else the remote desk, else the phone. Its windows have terminals only for what they show.
     t.meta["answerer"] = remoterule::answerer(remoterule::officeShows(t.s.id, ruleEntries(winEntries())), remoteShows(t.s.id), phoneWatching(t.s.id));
@@ -491,6 +732,11 @@ json D::collectMeta() {
   in.settings = settings;
   in.groups = groups;
   in.usage = usage && usageLive() ? usage->view(at) : json::object();
+  // (an account whose usage a rule hides is not read and not shown: deck_rules.cpp accountsFor)
+  if (in.usage.is_object() && !in.usage.empty() && !accountRules().empty()) {
+    std::set<std::string> shown; for (const Account& a : accountsFor("usage")) shown.insert(a.id);
+    for (const Account& a : accounts) if (!shown.count(a.id)) in.usage.erase(a.id);
+  }
   in.triggers = triggersList();
   in.restart = restartView(at);
   // labels and viewer ids only: a remote never sees a configured page's path (lib/viewer.js)
@@ -510,13 +756,14 @@ json D::collectMeta() {
   if (!agyExePath.empty()) {
     meta["agyFound"] = true; meta["agyOption"] = agyOn();
     meta["agyLabel"] = js::get(agy::settingsOf(js::get(settings, "agy")), "label");
+    meta["agyRemoteControl"] = agy::remoteOf(std::nullopt, js::get(settings, "agy"));   // Settings' own value: a tile menu's "As in Settings (on|off)"
     meta["agyUsage"] = agyUsageView();
-    meta["agyAccounts"] = agy::accountsView(js::get(settings, "agy"));   // Gemini accounts: [{ id, label }], the default install first
+    meta["agyAccounts"] = agy::accountsView(js::get(settings, "agy"));   // Gemini accounts: [{ id, label }], one per row
   }
   // every provider and every account of each (providers.hpp; main.js providersView / allAccountsView): the new-session
   // squares draw from these two. The keys before them stay as they were, for a remote or a phone page of an earlier build.
   meta["providers"] = providersView();
-  meta["allAccounts"] = providers::allAccounts(in.accounts, agyOn(), agyExePath.empty() ? json::array() : agy::accountsView(js::get(settings, "agy")));
+  meta["allAccounts"] = providers::allAccounts(in.accounts, agyOn(), agyExePath.empty() ? json::array() : agy::accountsView(js::get(settings, "agy")), js::get(settings, "accountOrder"));
   // where the user was last active, as the hosted sessions read it from deck-state.json
   if (presence) { const nlohmann::ordered_json s = presence->state(); meta["presence"] = { { "where", json(s["where"]) }, { "since", json(s["since"]) }, { "lastInputFrom", json(s["lastInputFrom"]) } }; }
   else meta["presence"] = nullptr;
@@ -530,8 +777,22 @@ json D::collectMeta() {
   return meta;
 }
 json D::extras() {
-  if (sm.phone) return sm.phone->extras();
-  return { { "assets", "" }, { "build", nullptr }, { "pageKey", "" } };
+  if (!sm.phone) return { { "assets", "" }, { "build", nullptr }, { "pageKey", "" } };
+  // four stats and a read of the phone page's files, at every meta a remote is sent: kept for 5 s under the budget
+  // (2026-12-08) ... and after the first, looked at beside the main thread: this returns what the last look brought
+  if (liveQuick && extrasAt != 0) {
+    if (extrasOut || now() - extrasAt < 5000) return extrasKept;
+    const std::function<json()> job = sm.phone->extrasLook();
+    if (job) {
+      const std::shared_ptr<json> r = std::make_shared<json>();
+      const double asked = now();
+      extrasOut = lookBeside([job, r] { *r = job(); },
+        [this, r, asked](bool ran) { extrasOut = false; slowLookSaid("the phone page's files", asked); if (ran && sm.phone) { extrasKept = sm.phone->extrasWith(*r); extrasAt = now(); } });
+      if (extrasOut) return extrasKept;
+    }
+  }
+  extrasKept = sm.phone->extras(); extrasAt = now();
+  return extrasKept;
 }
 // lib/phone.js sendMeta: a remote client is sent a meta when it differs from what that client last got, or
 // META_KEEPALIVE_MS after it; a frame the sink refused (a busy socket) is not remembered, so the next tick heals it.
@@ -606,7 +867,21 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const bool withAcct = spec.kind == "claude" || spec.kind == "cloud";
   if (spec.kind == "agy" && agyExePath.empty()) throw std::runtime_error("Gemini (agy) is not installed on this machine");
   const Account* acct = withAcct ? acctById(spec.account) : nullptr;
-  if (withAcct && !acct) throw std::runtime_error("unknown account: " + (spec.account ? *spec.account : std::string("undefined")));
+  if (withAcct && !acct) {
+    if (existing && spec.account && !spec.account->empty()) existing->accountGone = true;   // kept, and it says so (meta accountGone)
+    throw std::runtime_error("unknown account: " + (spec.account ? *spec.account : std::string("undefined")));
+  }
+  // a Gemini tile's account row, before anything changes: one that is not in Settings is not started on another
+  json ga;
+  if (spec.kind == "agy") {
+    const std::string want = spec.agyAccount ? *spec.agyAccount : existing ? existing->agyAccount : std::string();
+    ga = agyAccountFor(want);
+    if (ga.is_null()) {
+      if (existing && !want.empty()) existing->accountGone = true;
+      throw std::runtime_error(want.empty() || want == "default" ? std::string("name the Gemini account: Settings > Accounts lists ") + (agy::accountsView(js::get(settings, "agy")).empty() ? "none" : "more than one")
+        : "the Gemini account \"" + want + "\" is not in Settings > Accounts");
+    }
+  }
   const double at = now();
   std::unique_ptr<Tile> fresh;
   Tile* tile = existing;
@@ -616,6 +891,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const std::optional<std::string> hadDesk = s.desk;
   s.kind = spec.kind;
   s.account = acct ? std::optional<std::string>(acct->id) : std::nullopt;
+  tile->accountGone = false; tile->accountDir = acct ? acct->dir : std::string();
   s.sessionId = spec.sessionId && !spec.sessionId->empty() ? spec.sessionId : std::nullopt;
   const std::string settingsCwd = js::truthy(js::get(settings, "cwd")) ? js::toString(js::get(settings, "cwd")) : std::string();
   s.cwd = spec.cwd && !spec.cwd->empty() ? *spec.cwd
@@ -657,8 +933,9 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   if (spec.kind == "agy") {
     const std::string want = spec.conversationId && agy::isConversationId(*spec.conversationId) ? *spec.conversationId : agy::isConversationId(tile->agyConversation) ? tile->agyConversation : std::string();
     tile->agyConversation = want;
-    if (spec.agyAccount) tile->agyAccount = *spec.agyAccount;   // a move names it; refresh, restart, restore keep the tile's
-  } else { tile->agyConversation.clear(); tile->agyAccount.clear(); }
+    tile->agyAccount = js::str(ga["id"]);          // a move names it; refresh, restart, restore keep the tile's; a new tile that names none: the only one
+    tile->agyHome = js::str(ga["home"]); tile->agyHomeKnown = true;
+  } else { tile->agyConversation.clear(); tile->agyAccount.clear(); tile->agyHome.clear(); tile->agyHomeKnown = false; }
   tile->agyHasSeen = false; tile->agySeen.clear(); tile->agySubmitAt = 0; tile->agyRc = false; tile->agyScanAt = 0;
   if (s.lastStoppedAt == 0) s.lastStoppedAt = at;
 
@@ -713,26 +990,44 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     // ...and where the deck keeps its state, so the deck-triggers skill (and anything else) finds this deck's folder
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
   } else if (spec.kind == "agy") {
+    ps.unicodeKeys = true;                    // (seams.hpp: agy loses the link marks and every other such character otherwise)
     // `agy` or `agy --conversation <id>`, the secret variables removed (agy.hpp launch). No account, no CLAUDE_CONFIG_DIR,
     // none of the Claude Code watchers (trust prompt, startup dialogs: `watched` is false); never -c, never
     // --dangerously-skip-permissions. DECK_TILE_ID names the tile to agy's statusLine bridge.
     // a tile on another Gemini account runs that install's agy with its home folder as the user's home (agy.hpp accountEnv)
-    const json ga = agy::accountOf(js::get(settings, "agy"), tile->agyAccount);
-    tile->agyAccount = ga["id"] == agy::DEFAULT_ACCOUNT ? std::string() : js::str(ga["id"]);   // an account gone from Settings: the default install
     const std::string agyExe = js::str(ga["exe"]).empty() ? agyExePath : js::str(ga["exe"]);
     const bool isWin = sm.env->os() == "win32";
     // a Gemini AUDITOR writes its children's prompts into its inbox, outside its workspace: agy lets it only with --add-dir
-    tile->agyDirs.clear(); if (auditors.isAuditor(s.id)) tile->agyDirs.push_back(auditorInbox(s.id));
-    const agy::Launch l = agy::launch(agyExe, tile->agyConversation, providers::accountEnv("gemini", baseEnv(sm.env->environment()), ga, isWin), js::get(settings, "agy"), isWin, s.id, tile->agyDirs, s.model ? *s.model : std::string());
+    // ...and every Gemini tile writes its pause file (Pause, 2026-12-08) into the deck's pause folder the same way
+    tile->agyDirs.clear(); sm.files->makeDirs(agyPauseDir()); tile->agyDirs.push_back(agyPauseDir());   // (beside the deck's folder, not in it: deck_impl.hpp agyPauseDir)
+    if (auditors.isAuditor(s.id)) tile->agyDirs.push_back(auditorInbox(s.id));
+    // a pause that began before its file moved (a release 28 / 29 deck): the folder THAT file is in stays writable for it
+    { const std::string f = pauses.fileOf(s.id), d = f.empty() ? std::string() : dirName(f); if (!d.empty() && std::find(tile->agyDirs.begin(), tile->agyDirs.end(), d) == tile->agyDirs.end()) tile->agyDirs.push_back(d); }
+    // what the account rules hide from this account (deck_rules.cpp): its variables are taken out here, so agy's own
+    // list has nothing left to do; a folder hidden from it is not handed over
+    tile->agyDirs.erase(std::remove_if(tile->agyDirs.begin(), tile->agyDirs.end(), [&](const std::string& d) { return ruleFolderHidden("gemini", js::str(ga["id"]), d); }), tile->agyDirs.end());
+    const EnvList genv = ruleEnv("gemini", js::str(ga["id"]), providers::accountEnv("gemini", baseEnv(sm.env->environment()), ga, isWin));
+    json gset = js::get(settings, "agy").is_object() ? settings["agy"] : json::object(); gset["stripEnv"] = json::array();
+    gset["remoteControl"] = agy::remoteOf(tile->agyRemote, gset);   // the tile's own switch wins over Settings (2026-12-11)
+    const agy::Launch l = agy::launch(agyExe, tile->agyConversation, genv, gset, isWin, s.id, tile->agyDirs, s.model ? *s.model : std::string());
     ps.file = l.file; ps.args = l.args; ps.env = l.env;
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+    // its own link key for this start, as a Claude tile's (links.hpp; 2026-12-08): agy passes its environment down to what
+    // it runs, so bin/deck-link in a Gemini tile proves which tile it is
+    tile->linkKey = sm.random->hex(16); envPut(ps.env, kLinksKeyEnv, tile->linkKey);
     tile->agyStatus.reset();                  // what this process's statusLine writes (agyTileTick), never the last one's
-    tile->agyWaiting = false; tile->agyTail.clear(); tile->agyQuietUntil = 0;   // its permission prompt (agyWatch)
+    tile->agyWaiting = false; tile->agyTail.clear(); tile->agyQuietUntil = 0; tile->agyRecent.clear();   // its permission prompt (agyWatch)
     tile->agyRc = std::find(l.args.begin(), l.args.end(), "--remote-control") != l.args.end();   // agy makes its conversation at the start
     if (tile->agyConversation.empty()) { tile->agySeen = agy::seenNames(agyFiles(ga)); tile->agyHasSeen = true; }
     // a deck that may not start sessions starts no agy either (a --no-claude test deck)
     if (!opt.allowClaude) { s.modes.reset(); return failed(l.file, "starting sessions is switched off in the native local deck (allowClaude)"); }
+    // its standard error goes to a file of its own, emptied at each start, never onto its pane (seams.hpp
+    // PtySpawn::stderrFile; 2026-12-11: a refused remote-control link was printed over the UI every few seconds)
+    { const std::string dir = joinPath(stateDir, "agy-stderr");
+      tile->agyErrFile = joinPath(dir, s.id + ".log"); tile->agyErrCheckedAt = at; tile->agyErrRead = 0; tile->agyRcRefused = false;
+      sm.files->makeDirs(dir); sm.files->truncate(tile->agyErrFile);
+      ps.stderrFile = tile->agyErrFile; }
   } else {
     // THE SEAM. Everything main.js's Claude branches decide is decided here…
     ClaudeLaunch launch;
@@ -745,8 +1040,21 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       if (spec.force) launch.args.push_back("--force");
       launch.args.push_back(acct->id);
       launch.args.push_back((from ? from->id : *spec.moveFrom) + " --resume " + (s.sessionId ? *s.sessionId : std::string("null")));
-      launch.env = providers::stripEnv(envFor(sm.env->environment(), *acct), providers::stripList(settings, "claude"), sm.env->os() == "win32");   // main.js envFor: the registry's rule, then Settings > Providers' list (none by default)
+      launch.env = ruleEnv("claude", acct->id, envFor(sm.env->environment(), *acct));   // main.js envFor: the registry's rule, then what the account rules hide from this account (deck_rules.cpp)
       envPut(launch.env, "USERSWITCH_ZSHRC", aliasFile);
+      // a move AWAY from an account that is no longer in Settings: userswitch finds the source by its keyword, so it
+      // reads a copy of the keyword file with one more line, naming the folder the tile last ran in (spec.moveDir)
+      if (!from && !spec.moveDir.empty()) {
+        const bool win = sm.env->os() == "win32";
+        std::string text; sm.files->read(aliasFile, text);
+        if (!text.empty() && text.back() != '\n') text += '\n';
+        const bool std_ = lowerAscii(normalizePath(spec.moveDir, win)) == lowerAscii(standardDirOf(home, win));
+        std::string dir = spec.moveDir; if (win) for (char& c : dir) if (c == '\\') c = '/';
+        text += aliasLine(*spec.moveFrom, dir, std_) + "\n";
+        const std::string tmp = joinPath(stateDir, "aliases-move.txt");
+        sm.files->write(tmp, text);
+        envPut(launch.env, "USERSWITCH_ZSHRC", tmp);
+      }
       if (s.browser) envPut(launch.env, "CLAUDE_CODE_ENABLE_CFC", *s.browser ? "1" : "0");
       // userswitch takes no flags: the tile's own model and effort ride in the environment (the next plain start uses the flags)
       if (s.model && !s.model->empty()) envPut(launch.env, "ANTHROPIC_MODEL", *s.model);
@@ -758,7 +1066,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       // the output). The run is on screen in the tile, so a refusal or a question on the way is answerable.
       launch.file = opt.claudeExe;
       launch.args = { "--cloud", s.cloudTask ? *s.cloudTask : std::string() };
-      launch.env = providers::stripEnv(envFor(sm.env->environment(), *acct), providers::stripList(settings, "claude"), sm.env->os() == "win32");   // main.js envFor: the registry's rule, then Settings > Providers' list (none by default)
+      launch.env = ruleEnv("claude", acct->id, envFor(sm.env->environment(), *acct));   // main.js envFor: the registry's rule, then what the account rules hide from this account (deck_rules.cpp)
       launch.cwd = s.cwd;
     } else {
       ClaudeLaunchInput in;
@@ -768,7 +1076,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       in.browser = s.browser; in.desk = s.desk; in.cwd = s.cwd; in.freshUuid = sm.random->uuid();
       in.model = !spec.model.empty() ? spec.model : (s.model ? *s.model : std::string());   // a desk launch's model wins for its one start
       in.effort = s.effort ? *s.effort : std::string(); in.prompt = spec.prompt;
-      in.stripEnv = providers::stripList(settings, "claude"); in.isWin = sm.env->os() == "win32";
+      in.stripEnv = ruleHidden("claude", acct->id, envFor(sm.env->environment(), *acct)); in.isWin = sm.env->os() == "win32";   // what the account rules hide from this account
       launch = claudeLaunch(in);
       s.sessionId = launch.sessionId;
       tile->direct = spec.kind == "claude";   // the pty's pid is this claude.exe's (followTiles)
@@ -1090,12 +1398,48 @@ static bool phoneScroll(const std::string& s) {
   }
   return true;
 }
+// A paste in one piece of input: what is between ESC[200~ and ESC[201~ (a bracketed paste), else the whole piece when
+// it is 40 bytes or more with no escape in it (nobody types that in one piece: a paste the screen sent unbracketed,
+// in which every line end is an Enter). chars = code points; lines = its lines, a line end at the very end not counted.
+struct PasteSeen { size_t chars = 0, lines = 0; bool bracketed = false; };
+static PasteSeen pasteSeen(const std::string& d) {
+  PasteSeen p; std::string text;
+  size_t a = d.find("\x1b[200~");
+  if (a != std::string::npos) {
+    p.bracketed = true;
+    while (a != std::string::npos) {
+      a += 6;
+      const size_t b = d.find("\x1b[201~", a);
+      text += d.substr(a, b == std::string::npos ? std::string::npos : b - a);
+      a = b == std::string::npos ? b : d.find("\x1b[200~", b);
+    }
+  } else if (d.size() >= 40 && d.find('\x1b') == std::string::npos) text = d;
+  else return p;
+  for (unsigned char c : text) if ((c & 0xC0) != 0x80) p.chars++;
+  size_t ends = 0;
+  for (size_t i = 0; i < text.size(); i++) if (text[i] == '\r' || text[i] == '\n') {
+    if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') i++;
+    if (i + 1 < text.size()) ends++;
+  }
+  p.lines = text.empty() ? 0 : ends + 1;
+  return p;
+}
 // `kind` ('office' | 'remote' | 'phone'): the screen it came from, for the state the hosted sessions read
 void D::noteKeys(const std::string& id, const std::string& data, const char* kind) {
   const bool phone = std::string(kind) == "phone";
   if (terminalReply(data)) { if (!phone && mousePress(data)) sawInput(kind); return; }
   if (!(phone && phoneScroll(data))) sawInput(kind);
   Tile* t = tileById(id); if (!t) return;
+  // A paste is written down: the tile, the screen it came from, its size. Never its text. (2026-12-08: a prompt
+  // written for another PC's session was pasted into the On-call Desk and submitted, and nothing on this PC said which
+  // screen it had come from; it took the mouse macro's own log and deck-state.json to rule the office out.)
+  if (const PasteSeen p = pasteSeen(data); p.chars) {
+    std::string from = std::string(kind) == "office" ? "this PC's deck window" : phone ? "the phone page" : "the remote desk";
+    if (std::string(kind) == "remote") for (auto& c : clients) if (c->remote && c->desk && c->deskName.is_string()) { from += " (" + c->deskName.get<std::string>() + ")"; break; }
+    const std::string title = tileTitle(*t);
+    logEvent("input", "a paste into tile " + id8(id) + (title.empty() ? std::string() : " (" + title + ")") + " from " + from + ": " + std::to_string(p.lines) + (p.lines == 1 ? " line, " : " lines, ")
+      + std::to_string(p.chars) + (p.chars == 1 ? " character" : " characters") + (p.bracketed ? "" : ", not bracketed (each line end in it is an Enter)"));
+  }
   t->s.lastKeyAt = now();
   if (t->startup) t->startup->keySent();           // a person is answering a startup dialog: the next paint is theirs
 }
@@ -1358,8 +1702,20 @@ json D::applySettingsCall(const json& s) {
   // meant to); 'remote' is no value here and changes nothing.
   const std::string driverIn = s.is_object() ? driverrule::mode(js::get(s, "driver")) : std::string();
   if (!opt.driverClaim && driverIn == "office") { json s2 = s; s2["driver"] = "desk"; settings = applySettings(defaults, settings, s2, sm.random->hex(8)); }
-  else settings = applySettings(defaults, settings, s, sm.random->hex(8));
+  else {
+    const json ownLabels = js::get(settings, "aliases");
+    settings = applySettings(defaults, settings, s, sm.random->hex(8));
+    // a view of an earlier build sends the labels without the rows' own ("id:<id>"): those are kept
+    if (s.is_object() && js::get(s, "aliases").is_object() && ownLabels.is_object()) {
+      bool sent = false; for (auto it = s["aliases"].begin(); it != s["aliases"].end(); ++it) if (it.key().compare(0, 3, "id:") == 0) sent = true;
+      if (!sent) for (auto it = ownLabels.begin(); it != ownLabels.end(); ++it) if (it.key().compare(0, 3, "id:") == 0) settings["aliases"][it.key()] = it.value();
+    }
+  }
   if (opt.driverClaim && !driverIn.empty()) settings["driver"] = driverIn;
+  // the account rows' order (Settings > Accounts, up / down): [{ provider, key }] -> settings.accountOrder
+  if (s.is_object() && js::get(s, "accountOrder").is_array())
+    settings["accountOrder"] = providers::orderFrom(s["accountOrder"], [this](const std::string& k) { const Account* a = accountById(accounts, k); return a ? a->id : std::string(); });
+  rulesSaved(s);                              // the account rules and labels; the two lists of an earlier release kept the same (deck_rules.cpp)
   // settings.awayMinutes (the review branch's setting; DEFAULT_SETTINGS on this tree does not have it yet)
   { const json& am = js::get(s, "awayMinutes");
     if (s.is_object() && s.contains("awayMinutes") && !(am.is_string() && am.get<std::string>().empty()) && !am.is_null() && std::isfinite(js::toNumber(am))) settings["awayMinutes"] = awayMinutes(am);
@@ -1396,8 +1752,13 @@ json D::getSettings(bool desktopShape) {
   // settings as they APPLY (a settings.json whose agy object lacks a field showed it empty, and Save stored the empty one)
   { const json st = agy::settingsOf(js::get(settings, "agy"));
     out["providers"] = providersView();
-    out["allAccountRows"] = providers::accountRows(out["accountRows"], js::get(settings, "aliases"), json{ { "found", !agyExePath.empty() }, { "label", st["label"] }, { "accounts", st["accounts"] } });
+    out["allAccountRows"] = providers::accountRows(out["accountRows"], js::get(settings, "aliases"), json{ { "found", !agyExePath.empty() }, { "accounts", st["accounts"] } }, js::get(settings, "accountOrder"));
     out["claude"] = { { "stripEnv", providers::stripList(settings, "claude") } };
+    // what each account sees (deck_rules.cpp): the table, the labels, the features a rule can hide, the "why" view of
+    // every account, and the variables the deck removes for every session whatever the table says
+    out["accountRules"] = accountRules(); out["accountLabels"] = js::get(settings, "accountLabels").is_object() ? settings["accountLabels"] : json::object();
+    out["ruleFeatures"] = accountrules::features(); out["accountWhy"] = accountsWhy();
+    out["ruleOwn"] = json::array({ "CLAUDE_*", "CLAUDECODE*", "AI_AGENT", "NO_COLOR" });
     out["agy"] = st; }
   out["aliasFile"] = aliasFile; out["userswitch"] = opt.userswitch; out["bash"] = opt.bash;
   out["phoneStatus"] = phoneStatus();
@@ -1414,12 +1775,7 @@ static std::string toHomeRelative(const std::string& dir, const std::string& hom
 }
 json D::saveAccountRows(const json& rows) {
   if (!opt.allowAccountEdit) throw std::runtime_error("not in the native local deck yet: saveAccounts");
-  std::string text =
-    "# Claude Code account aliases. Read by userswitch (session moves) and " DECK_EDITION_PRODUCT " (the sidebar).\n"
-    "# Edited by " DECK_EDITION_PRODUCT " > Settings > Accounts; hand edits are fine too. One line per keyword:\n"
-    "#   alias <keyword>='CLAUDE_CONFIG_DIR=\"$HOME/.claude-<name>\" claude'\n"
-    "# Keywords are [A-Za-z0-9_]. The bare `claude` keyword is the default account (~/.claude) and needs no line.\n"
-    "\n";
+  std::string text = aliasHeader(DECK_EDITION_PRODUCT);
   if (rows.is_array()) for (const json& r : rows) {
     const std::string kws = js::truthy(js::get(r, "keywords")) ? js::toString(js::get(r, "keywords")) : std::string();
     std::vector<std::string> keywords; std::string cur;
@@ -1441,11 +1797,9 @@ json D::saveAccountRows(const json& rows) {
     if (!absolute) dir = joinPath(home, dir);
     sm.files->makeDirs(dir);
     const std::string rel = toHomeRelative(dir, home, win);
-    for (const std::string& kw : keywords) {
-      bool ok = !kw.empty() && kw != "claude";
-      for (char ch : kw) if (!js::isWordChar((unsigned char)ch)) ok = false;
-      if (ok) text += "alias " + kw + "='CLAUDE_CONFIG_DIR=\"" + rel + "\" claude'\n";
-    }
+    // the account in Claude Code's standard folder is a row like the others; its line carries no CLAUDE_CONFIG_DIR
+    const bool standard = lowerAscii(normalizePath(dir, win)) == lowerAscii(standardDirOf(home, win));
+    for (const std::string& kw : keywords) if (aliasKeywordOk(kw, standard)) text += aliasLine(kw, rel, standard) + "\n";
   }
   if (sm.files->isFile(aliasFile)) sm.files->copy(aliasFile, aliasFile + ".bak-" + isoStamp(now()));
   sm.files->write(aliasFile, text);
@@ -1495,11 +1849,28 @@ void D::restore() {
       if (js::truthy(js::get(s, "userTitle"))) b.s.userTitle = js::toString(js::get(s, "userTitle"));
       if (js::get(s, "conversationId").is_string()) b.agyConversation = js::get(s, "conversationId").get<std::string>();
       if (js::get(s, "agyAccount").is_string()) b.agyAccount = js::get(s, "agyAccount").get<std::string>();   // its Gemini account
+      if (js::get(s, "agyHome").is_string()) { b.agyHome = js::get(s, "agyHome").get<std::string>(); b.agyHomeKnown = true; }
+      // a tile an earlier deck saved names no account (null was its built-in install): it gets the id of the row in agy's
+      // standard place, the same folder it always ran in (2026-12-08: every tile stores an explicit account id)
+      if (b.agyAccount.empty()) {
+        const json std_ = agy::standardOf(js::get(settings, "agy"));
+        if (!std_.is_null()) { b.agyAccount = js::str(std_["id"]); agyUnsaved = true; logEvent("accounts", "tile " + id8(b.s.id) + ": it named no Gemini account (an earlier deck's built-in one): now \"" + b.agyAccount + "\", the same install"); }
+      }
       { const std::string m = agy::storedModel(js::get(s, "model")); if (!m.empty()) b.s.model = m; }             // its own model
+      { const json& rc = js::get(s, "remoteControl"); if (rc.is_boolean()) b.agyRemote = rc.get<bool>(); }         // its own remote control
+      // paused before the restart (2026-12-08: Pause covers Gemini tiles): as a Claude tile's, below
+      pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));
       auditors.load(b.s.id, s);                                           // an auditor or a child (auditors.hpp), settled with the rest below
       SpawnSpec sp; sp.kind = "agy";
       if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
       if (js::get(s, "conversationId").is_string()) sp.conversationId = js::get(s, "conversationId").get<std::string>();
+      // its account is not in Settings: the tile stays, not started, and says so. Never another account's.
+      if (agy::accountOf(js::get(settings, "agy"), b.agyAccount).is_null()) {
+        b.accountGone = true; b.s.exited = true; b.s.cwd = sp.cwd ? *sp.cwd : home; b.s.startedAt = b.createdAt; b.s.lastStoppedAt = b.createdAt;
+        logEvent("accounts", "tile " + id8(b.s.id) + ": its Gemini account \"" + b.agyAccount + "\" is not in Settings > Accounts: kept, not started");
+        tiles.push_back(std::move(*base));
+        continue;
+      }
       queued++; restorePending++; restoredClaude.push_back(b.s.id);
       queueSpawn([this, base, sp] {
         Tile* raw = base->get();
@@ -1510,11 +1881,24 @@ void D::restore() {
       continue;
     }
     const bool shell = opt.persistShells && js::get(s, "kind") == "shell";
-    const std::optional<std::string> account = js::get(s, "account").is_string() ? std::optional<std::string>(js::get(s, "account").get<std::string>()) : std::nullopt;
+    std::optional<std::string> account = js::get(s, "account").is_string() ? std::optional<std::string>(js::get(s, "account").get<std::string>()) : std::nullopt;
     // a cloud tile comes back as its session (no process; through the queue all the same, so the tiles keep their order)
     const bool isCloud = js::get(s, "kind") == "cloud";
-    if (!shell && (!acctById(account) || !(isCloud ? isCloudId(js::str(js::get(s, "cloudId"))) : js::truthy(js::get(s, "sessionId"))))) continue;
+    if (!shell && !(isCloud ? isCloudId(js::str(js::get(s, "cloudId"))) : js::truthy(js::get(s, "sessionId")))) continue;
     if (!js::get(s, "id").is_string()) continue;
+    // Its account is not in Settings (2026-12-08: such a tile is not dropped and not moved to another account).
+    // A row that holds the same folder is the same account under another keyword: the tile takes its id. Else the tile
+    // stays, not started, and says so.
+    const std::string savedDir = js::get(s, "accountDir").is_string() ? js::get(s, "accountDir").get<std::string>() : std::string();
+    bool gone = false;
+    if (!shell && !acctById(account)) {
+      if (!account || account->empty()) continue;            // (it never had one: nothing to keep)
+      const Account* same = nullptr;
+      if (!savedDir.empty()) for (const Account& a : accounts) if (lowerAscii(a.dir) == lowerAscii(savedDir)) same = &a;
+      if (same) { logEvent("accounts", "tile " + id8(js::get(s, "id").get<std::string>()) + ": its account \"" + *account + "\" is \"" + same->id + "\" now (the same folder)"); account = same->id; agyUnsaved = true; }
+      else if (isCloud) continue;
+      else gone = true;
+    }
     std::shared_ptr<std::unique_ptr<Tile>> base = std::make_shared<std::unique_ptr<Tile>>(new Tile());
     Tile& b = **base;
     b.s.id = js::get(s, "id"); b.createdAt = js::get(s, "createdAt").is_number() ? js::get(s, "createdAt").get<double>() : now();
@@ -1523,6 +1907,7 @@ void D::restore() {
     if (js::truthy(js::get(s, "title"))) b.s.knownTitle = js::toString(js::get(s, "title"));
     if (js::truthy(js::get(s, "userTitle"))) b.s.userTitle = js::toString(js::get(s, "userTitle"));
     if (js::get(s, "browser").is_boolean()) b.s.browser = js::get(s, "browser").get<bool>();
+    { const json& k = js::get(s, "titleKept"); if (js::get(k, "for").is_string() && js::get(k, "title").is_string()) { b.titleKeptFor = js::get(k, "for").get<std::string>(); b.titleKept = js::get(k, "title").get<std::string>(); } }
     if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model")), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
     if (js::get(s, "desk").is_string() && !js::get(s, "desk").get<std::string>().empty()) b.s.desk = js::get(s, "desk").get<std::string>();
     // paused before the restart: a mark "until restart" resumes by itself; with settings.resumeAfterRestart (default on) every one does
@@ -1533,6 +1918,14 @@ void D::restore() {
     if (isCloud) { sp.account = account; sp.cloudId = js::str(js::get(s, "cloudId")); }
     else if (!shell) { sp.account = account; sp.sessionId = js::toString(js::get(s, "sessionId")); }
     if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+    if (gone) {
+      b.s.kind = "claude"; b.s.account = account; b.s.sessionId = sp.sessionId; b.s.cwd = sp.cwd ? *sp.cwd : home;
+      b.s.exited = true; b.s.startedAt = b.createdAt; b.s.lastStoppedAt = b.createdAt;
+      b.accountGone = true; b.accountDir = savedDir;
+      logEvent("accounts", "tile " + id8(b.s.id) + ": its account \"" + *account + "\" is not in Settings > Accounts: kept, not started");
+      tiles.push_back(std::move(*base));
+      continue;
+    }
     if (!shell && !isCloud && js::truthy(js::get(s, "asleep")) && js::truthy(js::get(js::get(settings, "hibernate"), "enabled"))) {
       // restoreSleeping: a tile the deck last closed asleep comes back asleep
       const double slept = js::get(s, "sleptAt").is_number() ? js::get(s, "sleptAt").get<double>() : 0;
@@ -1702,8 +2095,8 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "restartWhenQuiet") { reply(c, rid, setQuiet(js::truthy(arg(0)), arg(1) == "update" ? "update" : "manual"));
   } else if (fn == "restartNow") { reply(c, rid, restartDeck(remote ? "asked, from a remote" : "asked"));
   } else if (fn == "updateLater") { dismissUpdate(); reply(c, rid, nullptr);
-  } else if (fn == "externalSessions") { reply(c, rid, externalSessions());
-  } else if (fn == "pastSessions") { reply(c, rid, pastSessions());
+  } else if (fn == "externalSessions") { externalSessionsLater(later);
+  } else if (fn == "pastSessions") { pastSessionsLater(later);
   } else if (fn == "adoptSession") { adoptSession(arg(0), later, laterErr);
   } else if (fn == "moveTile") { moveTile(idArg(0), idArg(1), arg(2), [later] { later(nullptr); }, laterErr);
   } else if (fn == "divergedChoice") { divergedChoice(idArg(0), idArg(1), [later] { later(nullptr); }, laterErr);
@@ -1736,7 +2129,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "refreshUsage") {
     if (!usage) throw std::runtime_error("not in the native local deck yet: refreshUsage");
     if (!usageLive()) throw std::runtime_error("the live usage bars are off (Settings: Live usage bars)");
-    usage->pollAll(accounts, true, [this, later] { pushMeta(); later(nullptr); });
+    usage->pollAll(accountsFor("usage"), true, [this, later] { pushMeta(); later(nullptr); });
   } else throw std::runtime_error("not in the native local deck yet: " + fn);
 }
 
@@ -1812,7 +2205,10 @@ void D::handle(ClientId cid, const json& m) {
 // tiles with a session this deck runs or will run: running, starting, waking, asleep, or still queued for the restore
 int D::liveSessionCount() const {
   int n = restorePending;
-  for (const auto& t : tiles) if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && (t->pty || t->s.asleep || t->s.waking)) n++;
+  for (const auto& t : tiles) {
+    if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && (t->pty || t->s.asleep || t->s.waking)) n++;
+    else if (t->s.kind == "agy" && t->pty) n++;       // a Gemini tile that runs is a live session too (2026-12-09)
+  }
   return n;
 }
 // the marker as this deck is now, written (writeDeckMarker decides whether it may)
@@ -1922,6 +2318,7 @@ void D::shutdown() {
   *tailAlive = false;                         // ...and a transcript read
   if (oneDeckOn && !oneDeckStopped) { oneDeckStopped = true; writeDeckMarker(false); }   // active.json: running:false (never deleted)
   if (started) sm.files->remove(joinPath(stateDir, "running.json"));     // markRunning(false): this is a quit, not a crash
+  if (started) sm.files->remove(joinPath(stateDir, "restart-blockers.json"));   // (blockersFileTick: no file = no deck running)
   // main.js window-all-closed: no desk is opened by a deck on its way out; the skill opens its browser window
   // again once the deck is gone (deck.json removed, when it is ours); then the watchdog, then killAll
   tileModelInbox.reset();
@@ -1955,6 +2352,7 @@ void Deck::start() {
   // button, no palette entry, no settings section, no poller: the deck as it was before agy tiles.
   d->agyExePath = platform::agyExe(*d->sm.env, *d->sm.files, d->sm.env->get("CLAUDE_DECK_AGY"));
   d->loadSettings();
+  d->explicitAccounts();                      // (before any tile is restored: their accounts are rows now)
   d->refreshAccounts();
   d->initMore();                               // triggers and held prompts exist before the first meta
   d->initParity();                             // the ask feed (it needs the held prompts) and the cloud poller
@@ -2110,12 +2508,16 @@ void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
     const std::string mvTo = t->movePendingTo;
     t->movePendingFrom.reset(); t->movePendingAt = 0; t->movePendingTo.clear();
     bool recovered = false;
-    if (mvFrom && *t->s.exitCode != 0 && d->now() - mvAt < 120000 && accountById(d->accounts, *mvFrom)) {
+    if (mvFrom && *t->s.exitCode != 0 && d->now() - mvAt < 120000 && !accountById(d->accounts, *mvFrom)) {
+      // (away from an account that is not in Settings: the tile is on it again, as it was, and says so)
+      t->s.account = mvFrom; t->accountGone = true; d->saveState();
+    } else if (mvFrom && *t->s.exitCode != 0 && d->now() - mvAt < 120000 && accountById(d->accounts, *mvFrom)) {
       t->s.account = mvFrom; d->saveState();
       // never a dead tile (2026-11-27): the refused move's session is whole on the source account; the tile starts
       // it again there, and a DIVERGED refusal also shows both copies in a strip
       try { d->recoverRefusedMove(*t, *mvFrom, mvTo, t->replay.all()); recovered = true; } catch (const std::exception& e) { d->logEvent("move", std::string("recovery failed: ") + e.what()); }
     }
+    if (t->s.kind == "agy" && *t->s.exitCode != 0) d->agyShowStderr(*t);   // an agy that ended with an error says why (its stderr is in a file)
     if (!recovered) d->toAll({ { "t", "exit" }, { "id", t->s.id }, { "exitCode", *t->s.exitCode } });
     if (t->s.kind == "cloud") d->cloudCreated(*t);            // `claude --cloud "<task>"` has exited: did it make a session?
     if (t->s.kind == "agy") d->syncAgyUsage();               // the last running Gemini tile: its quota poller stops
@@ -2123,7 +2525,7 @@ void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
   } else d->finishKill(token);                                 // a process the deck was ending: whoever waited continues
   d->reapDying();
 }
-void Deck::tick() { if (d->down) return; d->runTimers(); d->reapDying(); }
+void Deck::tick() { if (d->down) return; d->runTimers(); d->reapDying(); d->liveTick(); }
 int Deck::nextDueMs() const {
   double best = 2000; const double at = d->now();
   for (const auto& t : d->timers) best = std::min(best, t.due - at);

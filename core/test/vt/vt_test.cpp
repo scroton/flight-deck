@@ -269,6 +269,7 @@ int stress(int rounds) {
 // returns the number of mismatches reported (0 = pass)
 int runOne(const std::string& name, const std::string& bin, const Expected& e, Mode mode, bool verbose) {
   Terminal t(e.initCols, e.initRows, e.scrollback);
+  t.setUnicodeVersion(6);                         // the oracle is xterm.js with its default (V6) tables
   Rng rng(0x9E3779B97F4A7C15ull ^ std::hash<std::string>()(name));
   std::string replies;
   size_t pos = 0;
@@ -378,6 +379,33 @@ int selfChecks() {
   int bad = 0;
   auto expect = [&](bool ok, const char* what) { if (!ok) { printf("    [self] %s\n", what); bad++; } };
   auto feed = [](Terminal& t, const std::string& s) { t.feed(s.data(), s.size()); };
+  {
+    // Unicode 11 widths are the default (2026-12-08): an emoji outside the BMP takes two cells, as the pseudoconsole
+    // and Claude Code count it. The line of the user's screenshots: it opens with the robot emoji, and the application
+    // later rubs its words out BY COLUMN (the emoji = 2 in its count).
+    auto row0 = [](Terminal& t) { std::string s = t.selectionText(0, t.bufferTop(), t.cols(), t.bufferTop()); while (!s.empty() && s.back() == ' ') s.pop_back(); return s; };
+    const std::string line = "\xF0\x9F\xA4\x96" "Claude: HANDOFF from";
+    const std::string rub = "\x1b[1;3H" "       " "\x1b[1;11H" "       " "\x1b[1;19H" "    ";
+    Terminal t(40, 4);
+    expect(t.unicodeVersion() == 11, "v11 is the default");
+    feed(t, line);
+    expect(t.cursorX() == 22, "v11: the robot emoji takes two cells");
+    feed(t, rub);
+    expect(row0(t) == "\xF0\x9F\xA4\x96", "v11: words rubbed out by the application's columns leave nothing behind");
+    Terminal o(40, 4); o.setUnicodeVersion(6);
+    feed(o, line);
+    expect(o.cursorX() == 21, "v6: one cell (xterm.js's default tables)");
+    feed(o, rub);
+    expect(row0(o) == "\xF0\x9F\xA4\x96" "C       H       f", "v6: the same rubbing-out leaves the first letter of every word (the glitch)");
+    o.reset();
+    expect(o.unicodeVersion() == 6, "the version is an option: a reset keeps it");
+    // a few more of the addon's table: CJK wide as before, a BMP emoji with emoji presentation, a combining mark
+    Terminal w(40, 4);
+    feed(w, "\xE4\xB8\xAD"); expect(w.cursorX() == 2, "v11: CJK is two cells, as in v6");
+    feed(w, "\r\xE2\x9C\x85"); expect(w.cursorX() == 2, "v11: U+2705 (white heavy check mark) is two cells");
+    feed(w, "\re\xCC\x81"); expect(w.cursorX() == 1, "v11: a combining mark joins the cell before it");
+    feed(w, "\r\xF0\x9F\x98\x80x"); expect(w.cursorX() == 3, "v11: U+1F600 two cells, then x");
+  }
   {
     Terminal t(20, 5);
     feed(t, "\x1b]10;?\x07\x1b]11;?\x1b\\\x1b]4;1;?\x07");
@@ -650,6 +678,7 @@ int selectionSelf() {
 
 Terminal* replayWhole(const std::string& bin, const Expected& e) {
   Terminal* t = new Terminal(e.initCols, e.initRows, e.scrollback);
+  t->setUnicodeVersion(6);                        // the vectors are xterm.js's, with its default tables
   size_t pos = 0;
   for (const Op& op : e.ops) {
     if (op.isResize) t->resize(op.cols, op.rows);

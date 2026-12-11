@@ -95,7 +95,10 @@ function skillEnv(root, s) {
   const env = Object.assign({}, process.env, {
     ASK_PAGE_STATE_DIR: path.join(root, 'state'), ASK_PAGE_PAGES_DIR: path.join(root, 'pages'), ASK_PAGE_DOWNLOADS: path.join(root, 'dl'),
     ASK_PAGE_SESSION_ID: s.sid, ASK_PAGE_SESSION_NAME: s.session, ASK_PAGE_ACCOUNT: 'fixture', ASK_PAGE_SETTINGS: path.join(root, 'settings.json'),
-    APPDATA: path.join(root, 'appdata'), PYTHONIOENCODING: 'utf-8' });
+    APPDATA: path.join(root, 'appdata'), PYTHONIOENCODING: 'utf-8',
+    // the SPECS are rough on purpose (thin context, options with no consequence); from ask-page-skill #7 on, `build`
+    // makes no page while a warning fires, unless this is set (test harnesses only)
+    ASK_PAGE_OK_WARNINGS: '1' });
   for (const k of ['TERM_PROGRAM', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR']) delete env[k];
   return env;
 }

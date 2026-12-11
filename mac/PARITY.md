@@ -1,43 +1,39 @@
 # Parity: the native Mac shell against the Electron renderer
 
-The SAME rows as `windows/PARITY.md`, section by section (generated from it on 2026-11-19 by reading its first
-column - when a row is added there, add it here), so the two native shells are tracked against one list. The
-specification is the Electron deck (`renderer/**`, `lib/platform.js`); what a row means, and how the Windows shell
-does it, is in `windows/PARITY.md`.
+The SAME rows as `windows/PARITY.md`, section by section and in its order, with the same first-column text
+(rebuilt from it on 2026-12-10; when a row is added or reworded there, change it here). The specification is the
+Electron deck (`renderer/**`, `lib/platform.js`); what a row means, and how the Windows shell does it, is in
+`windows/PARITY.md`. Rows that exist only on a Mac are in the last table.
 
-**Nothing in this file has been compiled or run.** The Mac shell was written on Windows with no Swift toolchain
-(`mac/README.md`). Status:
+**State (2026-12-10).** The shell RUNS on GitHub's macOS runners (`.github/workflows/mac.yml`, started by hand)
+under a test driver (`mac/Tests/TESTDRIVER.md`). The driven runs are `mac/tools/ci-runs/m03-terminal.sh` ...
+`m21-firstrun.sh` and `mfx1-toolrow.sh`, one file per package (terminal, keys, strip, tile face, remote, Gemini,
+settings, groups, prompts, pull panels, move, restart, connect, palette / search, cloud, local, first run).
+Nobody has used the shell by hand on a Mac yet. This file cannot say whether a run passed; the workflow log does.
 
 - **not started** - no code.
-- **drafted** - code exists in `mac/Sources/ClaudeDeck`, UNBUILT and UNTESTED. The note says what the draft leaves out.
-- **done-untested** - the draft is believed complete against the row and lacks only a build and a look. **No row is
-  here yet**: nobody has seen a frame of this shell, so nothing is claimed complete.
-- **in the core** - the row needs no Swift: the shared core (`core/deck`) does it for the Mac's LOCAL deck, checked by
-  the core's own suites on Windows; never built or run on a Mac.
-- **n/a** - the row cannot apply to a Mac.
+- **drafted** - code exists in `mac/Sources`; the note says what it covers and what is left out. A row whose note ends
+  `Driven: <file>` has a driven run in `mac/tools/ci-runs` (a run exists; a pass is in the log). A drafted row without
+  that line has not been exercised by a run, or its note names its own run (`Runner: ...`).
+- **in the core** - needs no Swift: the shared core (`core/deck`) does it for the Mac's local deck, checked by the
+  core's suites on Windows; never run on a Mac.
+- **n/a** - cannot apply to a Mac (the note says why).
 
-(Since 2026-11-19 the Swift shell COMPILES on GitHub's macOS runners, `.github/workflows/mac.yml`, by hand only; none
-of it has been RUN. "Drafted" still means nobody has seen it work.)
+Where a note says "(tested)", the rule behind the row is the core's or the bridge's and is covered by
+`mac/Tests/bridge_test.cpp` on Windows.
 
-Where a note says "(tested)", the RULE behind the row is the shared core's or the bridge's and is covered by
-`mac/Tests/bridge_test.cpp` on Windows - the Swift that calls it is still unbuilt.
-
-Rows: **127 drafted**, **87 not started**, **3 in the core**, 1 n/a, 0 done-untested (plus the Mac-only table at the end);
-re-counted 2026-11-23 (rows added for what landed since 11-20: the tile menu's Prompts submenu, Pause / Resume,
-auditors, the deck's own log and WebSocket compression not started; the restore refresh, a tile following its session
-and `CLAUDE_DECK_USERDATA` in the core). Re-counted again 2026-11-23 (later): the ask pane on WKWebView
-(AskPane.swift, feat/mac-askpane) drafted - it BUILDS on the macOS runners (CI 45233494050), its host document's
-JavaScript is tested in headless Edge (mac/Tests/askhost-test), and nobody has seen it on a Mac. Re-counted 2026-12-02: the tile menu's Prompts submenu and Pause / Resume (the four
-reasons; Pause.swift) drafted. Re-counted 2026-12-02 (later): the auditor rows, the Special prompt form, the held rows'
-x and the local deck's special prompts (Prompts.swift, SpecialPrompt.swift) drafted. Re-counted 2026-12-02 (Settings): the
-ten 50-settings.js rows, the font history and "Size is driven by" drafted (Settings.swift). Re-counted 2026-12-02 (restore redraw): the restore's redraw row moved from "in the core" to drafted (the Swift handles `view:redraw-tiles`). Re-counted 2026-12-03 (tile buttons): +1 not started (Settings → Tiles → Tile buttons). Re-counted 2026-12-03 (copy guard): +1 not started (desktop copy on select for tiles that are not Claude sessions). Re-counted 2026-12-03 (Gemini tiles): +1 not started (the agy tile row, phase 2 of feat/agy-tiles).
+Rows: feature tables (252 rows, one per row of `windows/PARITY.md`): **229 drafted**, **6 in the core**, **13 n/a**, **4 not started**. Mac-only table (20 rows): 13 drafted, 1 in the core, 1 n/a, 5 not started.
+Counted from the file itself on 2026-12-10 with:
+`grep '^| ' mac/PARITY.md | grep -v '^| Feature' | awk -F' [|] ' '{print $2}' | sed 's/\*//g' | sort | uniq -c`
+Of the 229 drafted feature rows, 95 carry a `Driven:` line (their package has a run).
 
 ## Blockers the owner named for switching to the exe (2026-11-18): paste, scroll-up — pending their hand test
 
 | Feature | Mac | Note |
 |---|---|---|
-| Right-click paste over Claude Code (a session that tracks the mouse) | **drafted** |  |
-| Ctrl+V, Ctrl+Shift+V, Shift+Insert | **drafted** | Cmd+V; no text on the clipboard: local sends 0x16, a remote sends nothing and says so |
+| Right-click paste over Claude Code (a session that tracks the mouse) | **drafted** | a REMOTE pastes always, through the same RemoteDesk.paste (a right click is `paste`); LOCAL with a tracking application: the click is the application's Driven: `m07-remote.sh`. |
+| Ctrl+V, Ctrl+Shift+V, Shift+Insert | **drafted** | Cmd+V; no text on the clipboard: local sends 0x16. REMOTE (M07, RemoteDesk.paste): never 0x16; text goes as a paste; text that is only a picture file's path on this Mac (png / jpeg / gif / webp, one line, quotes allowed), a picture on the clipboard, or ONE picture file copied in Finder sends the FILE (`pasteImage`) and pastes the deck's saved path; other files: the note says what can be pasted; nothing at all: "Nothing to paste". Cmd+V only (no Ctrl+V / Shift+Insert on a Mac) Driven: `m07-remote.sh`. |
+| A paste from a REMOTE nobody has been at (2026-12-08: a prompt written the night before for the home PC's own session went into the office deck's On-call Desk from the unattended home remote) | **drafted** | `RemoteDesk.pasteText` / `heldKey` (a window-key handler before `panel`), the idle clock = `RemoteDesk.hand()` from an NSEvent local monitor (never the pointer moving). Runner: `m07-held*`, `m07-paste-*` (driver `idle`, `clip`, `paste`). Not here: "another deck drops it" (one deck per Mac process) Driven: `m07-remote.sh`. |
 | The wheel over Claude Code (scroll up) | **drafted** |  |
 
 ## renderer/js/00-state.js, 10-format.js
@@ -45,9 +41,9 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 | Feature | Mac | Note |
 |---|---|---|
 | `state` (accounts, tiles, usage, settings, active, confirm, platform, windowIndex) | **drafted** | DeckModel.swift |
-| Remembered per window: selected tile, sidebar width / collapsed, bars / messages off, grouped, collapsed groups | **drafted** | only the selected tile and the sidebar width (UserDefaults); the rest not started |
+| Remembered per window: selected tile, sidebar width / collapsed, bars / messages off, grouped, collapsed groups | **drafted** | the selected tile and the sidebar width, bars / messages off (M05), grouped and collapsed groups (M10; UserDefaults, shared by every window); the sidebar collapsed flag is `sidebarOpen`. Font history is its own row Driven: `m10-groups.sh`. |
 | Font history for Settings → Font (`deck.fonthistory`) | **drafted** | UserDefaults `fontHistory` (newest first, 12), listed after the deck's fonts; the list or the box, whichever was touched last, counts and the other is dimmed |
-| `fmtAge`, `fmtClock`, reset / countdown labels, `fmtHeldTime` | **drafted** | fmtAge only (DeckModel.swift Format); reset / countdown labels not started |
+| `fmtAge`, `fmtClock`, reset / countdown labels, `fmtHeldTime` | **drafted** | fmtAge (ticks without a meta: TileListView.nowMs, AgeTicker 20 s); the bar labels' reset time / day and countdown (TileFacePieces `resetTime` `resetDay` `untilHours` `untilDays`); fmtClock in RestartStrip.swift (the restart strip's clock); held time in Prompts.swift Driven: `m06-tileface.sh`. |
 
 ## renderer/js/20-terminals.js
 
@@ -55,32 +51,32 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | Terminal: theme, font stack, line height 1.1, scrollback 10000 | **drafted** | Theme.swift, GlyphAtlas (CoreText metrics; cell = advance x floor(ceil(height) * 1.1)) |
 | Fit to the pane; only a visible pane this window drives pushes its size | **drafted** | TerminalAreaView.fit, DeckWindowController.relayout |
-| Mirror: another client owns the size (same cols × rows, font shrunk to fit, bottom shown) | **drafted** | the size only; the font is NOT shrunk to fit (the pane clips) |
-| Keys: Shift+Enter, Ctrl+Shift+C, Ctrl+V, Ctrl+Home / End, window keys kept from the pty | **drafted** | the key table is the bridge's (tested on Windows); Cmd+C / Cmd+V through the Edit menu; Ctrl+Home / End not started |
-| Right click: copy the selection, else paste unless the app tracks the mouse | **drafted** | TerminalAreaView.rightMouseDown; a remote always pastes |
-| **Ctrl+C with a selection copies it** (and clears it) and sends nothing; without one it is the interrupt | not started | on a Mac Cmd+C copies; Ctrl+C is always the key |
-| Copy on select in the desktop app for every tile that is not a Claude session (2026-12-03) | not started | the Ctrl+C guard beside it is not on a Mac (Cmd+C copies; Ctrl+C is always the interrupt) |
-| Selection: drag; double-click a word; triple-click a line; Shift+click extends; survives scrolling | **drafted** | drag, word, line, Shift+click; no 50 ms drag-scroll repeat |
-| Scrollbar: thin, `#333`, down the pane's right edge whenever there is scrollback | not started |  |
+| Mirror: another client owns the size (same cols × rows, font shrunk to fit, bottom shown) | **drafted** | the size only; the font is NOT shrunk to fit and the bottom is not shown (the pane draws past its frame): M03 left it, it needs a font size per pane (an atlas per size, one draw call each) |
+| Keys: Shift+Enter, Ctrl+Shift+C, Ctrl+V, Ctrl+Home / End, window keys kept from the pty | **drafted** | the key table is the bridge's (tested on Windows); Cmd+C / Cmd+V through the Edit menu; Ctrl+Shift+C copies the selection and sends nothing; Cmd+Up / Cmd+Down (Electron's Mac form of Ctrl+Home / End; Ctrl+Home / End too) scroll a plain shell to the top / bottom, and pass in the alternate screen and in a Claude tile (TerminalSelection.register, a window-key handler) Driven: `m03-terminal.sh`. |
+| Right click: copy the selection, else paste unless the app tracks the mouse | **drafted** | TerminalAreaView.rightMouseDown; a remote always pastes (RemoteDesk.paste: picture path / picture / held paste) |
+| **Ctrl+C with a selection copies it** (and clears it) and sends nothing; without one it is the interrupt | n/a | Electron gates it `!mac` (20-terminals.js): on a Mac Cmd+C copies, and Ctrl+C is always the interrupt |
+| **Ctrl+C just after a copy is not sent** (2026-12-03): one press with nothing selected within 3 s of the pane's last copy is dropped with a note ("Ctrl+C not sent (you just copied): press it again to interrupt"), and a held key's repeats after a copy too; the next press is the interrupt. **Copy on select in the DESKTOP app** for every tile that is not a Claude session (a PowerShell tile; a Gemini tile once feat/agy-tiles merges), the same palette switch | n/a | the guard only matters where Ctrl+C copies; on a Mac the copy key is Cmd+C |
+| Selection: drag; double-click a word; triple-click a line; Shift+click extends; survives scrolling | **drafted** | the engine's (`db_term_selection_*`, tested on Windows): drag, word, line, Shift+click; 50 ms drag-scroll repeat (TerminalSelection.swift); follows its text when a full-screen session redraws; DragSpill (a cut drag copies what it had and says so); the tidy copy. NOT: after a cut drag the 50 ms tick still sends wheel reports (`DBSelection` has no cut flag); copy is LF, Windows copies CRLF Driven: `m03-terminal.sh`. |
+| Scrollbar: thin, `#333`, down the pane's right edge whenever there is scrollback | **drafted** | Scrollbar.swift: 6 points wide, 14-point gutter that takes a press (off the thumb: its middle goes there) and a drag; the grid leaves the gutter free (`fit`); normal buffer only Driven: `m03-terminal.sh`. |
 | Wheel: the scrollback (three lines a notch); in the alternate screen, an arrow key when the app did not ask for the wheel | **drafted** | scrollback / alt-screen arrow / one report (xterm's pixel sum is the bridge's) |
-| Synchronized output (DEC 2026): the pane keeps its picture while the application is mid-frame, 1 s at most | not started |  |
-| Ctrl+Insert copies, Shift+Insert pastes | not started |  |
-| Input methods (IME): the composition window at the cursor, committed text typed | **drafted** | NSTextInputClient: marked text drawn at the cursor, firstRect for the candidate window |
+| Synchronized output (DEC 2026): the pane keeps its picture while the application is mid-frame, 1 s at most | **drafted** | TerminalPane.isHeld; the renderer skips a held pane (its damage waits) and a timer draws once the second is up Driven: `m03-terminal.sh`. |
+| Ctrl+Insert copies, Shift+Insert pastes | n/a | a Mac keyboard has no Insert key; Cmd+C / Cmd+V copy and paste (the picture-file paste is in Cmd+V, RemoteDesk.paste) |
+| Input methods (IME): the composing text at the cursor, committed text typed | **drafted** | NSTextInputClient: marked text drawn at the cursor, firstRect for the candidate window |
 | Cursor: block / underline / bar as the application asks (DECSCUSR), outline without focus, 600 ms blink, steady when asked | **drafted** | block / underline / bar / outline in the shader; 600 ms blink |
-| Pane name: abbreviation (green when busy), title, ` · zoomed`, hover, attention frame | **drafted** | PaneChromeView: abbreviation, title, ` · zoomed`, attention frame; no hover |
-| Pane name: the cloud mark | not started |  |
-| Pane name: the ask mark | not started |  |
-| Pane name: its tooltip | not started |  |
-| Pane name: click = redraw (after a beat), double-click = zoom | **drafted** | at once (no beat) |
-| Redraw one pane (F5 / the name): reset, re-attach since the last resize, nudge; the name flashes green | **drafted** | reset, attach since the last resize, nudge; no name flash |
-| Redraw by itself when a pane's rectangle changes (400 ms), and when a session has just come up (2.5 s after its first output, 1.5 s after it enters the alternate screen) | not started |  |
+| Pane name: abbreviation (green when busy), title, ` · zoomed`, hover, attention frame | **drafted** | PaneNameFace (TileFacePieces.swift): the provider's colour (busy green, Gemini `#8ab4f8`, Claude `#c39a86`), title, ` · zoomed`, the hover plate (tracking area on PaneChromeView), the attention frame pulsing (desk-attn-pulse). Gemini's own account label: M08 Driven: `m06-tileface.sh`. |
+| Pane name: the cloud mark | **drafted** | after the abbreviation, green while busy (TileFacePieces.drawCloud: three discs and a base, not the svg path) Driven: `m06-tileface.sh`. |
+| Pane name: the ask mark | **drafted** | after the name (AsksTileView.drawMark, the sidebar's face as on Windows) Driven: `m06-tileface.sh`. |
+| Pane name: its tooltip | **drafted** | `<abbr> (cloud) <title> · <ask mark title>` (NSView tooltip rectangles on PaneChromeView). No driver zone yet |
+| Pane name: click = redraw (after a beat), double-click = zoom | **drafted** | M04: a press takes the pane (`paneTaken`: selection, the keys, clears the empty slot); the redraw runs 250 ms later unless a second click makes it a zoom (WalkAndFocus.paneName); the driver's `zone pane-name` / `dzone pane-name` Driven: `m04-keys.sh`. |
+| Redraw one pane (F5 / the name): reset, re-attach since the last resize, nudge; the name flashes green | **drafted** | reset, attach since the last resize, nudge; M04: the name flashes green for 600 ms (`WalkOverlayView` draws it over the chrome's band; `redraw()` ends with `WalkAndFocus.flash`). Not drawn into `PaneChromeView`, so a change of the name band there (tile-face package) can leave the flash a pixel off Driven: `m04-keys.sh`. |
+| Redraw by itself when a pane's rectangle changes (400 ms), and when a session has just come up (2.5 s after its first output, 1.5 s after it enters the alternate screen) | **drafted** | M04: `relayoutEnd` keeps the paneRectKey and queues the 400 ms redraw (never for the first paint or while `meta.restoring`); a runtime-created tile or a reset is `markStarting`, `connection(data:)` ends in `WalkAndFocus.dataIn`; a redraw that falls due behind a zoom runs when the grid returns Driven: `m04-keys.sh`. |
 | `activate`: select, adopt, zoom follows, push the size, scroll the tile into view | **drafted** |  |
 | Exit line `[process exited with code n]`, reset on respawn | **drafted** |  |
 | Terminal's own replies (cursor position, device attributes) | **drafted** | local only (R8) |
 | The OSC window title becomes the tile's title | **drafted** | local: `setOscTitle` |
 | Mouse and focus reports | **drafted** | local only; the encoder is windows/src/mouse.hpp behind the bridge (tested) |
-| Settings → Font: the bundled fonts | not started |  |
-| Screen probe for the trust prompt | not started |  |
+| Settings → Font: the bundled fonts | **drafted** | Settings.swift / BundledFonts.register() loads `Resources/fonts`; NO font files are in the repo, so nothing is loaded yet |
+| Screen probe for the trust prompt | n/a | the core answers the trust prompt for a Mac's local deck; the shell has nothing to probe (`windows/PARITY.md` says n/a too) |
 
 ## renderer/js/25-layout.js
 
@@ -88,97 +84,109 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | Grid of panes, percent rectangles, cell lines, selected pane's border | **drafted** | frames from core/model/layout; borders in PaneChromeView |
 | No layout: the selected tile fills the area; held in another window: the empty notice | **drafted** |  |
-| Window title: the one session that fills it, else `Claude Deck [n]` | **drafted** |  |
-| Zoom (F6 / double-click the name), the zoom follows the selection, grid changes refused with a note | **drafted** | Cmd+Shift+Enter / double-click the name; the zoom font size; no refusal note on a grid change |
-| "The phone is driving" note | not started |  |
-| F11 / F12 (and Up / Down) walk as a preview; a press, another key or losing focus commits; Esc undoes (`stepEscape`) | **drafted** | a plain step (Cmd+Shift+[ / ]); no preview / commit / Esc |
-| Leaving mark: dashed amber frame, stripes, "moving away" tag; sent to the other window that holds the session | **drafted** | the dashed frame on receive; this window never SENDS `leaving` yet |
+| Window title: the one session that fills it, else `Claude Deck [n]` | **drafted** | M04: as `app.cpp updateTitle`: `[n]` = open sessions, `auxiliary` for a second window, a zoom does not count, cut at 200 characters, ` — local` / ` — remote` appended (`WalkAndFocus.title`) Driven: `m04-keys.sh`. |
+| Zoom (F6 / double-click the name), the zoom follows the selection, grid changes refused with a note | **drafted** | Cmd+Shift+Enter / double-click the name; the zoom font size; M04: only a placed pane zooms; the zoom follows a selection that has a cell; a drop, the chord, the walk, a sidebar double-click and the tile menu's placements are refused with the Windows note ("Zoomed — double-click the pane name or press <key> ...", 2.5 s; `zoomBlocks`); a zoom whose session left the layout ends by itself; the font size is not re-applied when that happens Driven: `m04-keys.sh`. |
+| "The phone is driving" note | **drafted** | `input:refused { reason }` said in the pane note for 6 s, in the Electron sentences word for word (`main`'s two, the claim's four by `RemoteDesk.newDriverWords`); "to drive from this Mac"; the driver button the note names is Driver.swift's (M14) |
+| F11 / F12 (and Up / Down) walk as a preview; a press, another key or losing focus commits; Esc undoes (`stepEscape`) | **drafted** | M04: Cmd+Shift+[ / ] (and Up / Down while the chrome has the keys) walk as a preview (`WalkAndFocus.step` / `begin` / `mark` / `commit` / `cancel`, the snapshot is the layout's JSON); a key that is not a step, a press anywhere or the window losing the keyboard commits (one layout save); Esc undoes when `stepEscape` is not false and goes to no session Driven: `m04-keys.sh`. |
+| Leaving mark: dashed amber frame, stripes, "moving away" tag; sent to the other window that holds the session | **drafted** | M04: the walk and the drag draw the mark over the cells the session is leaving (`WalkOverlayView`: dashed frame, stripes, tag), and the walk SENDS `leaving` (`db_conn_leaving`, local only) for a session another window holds when `oneWindow` is on; the receive side is the old dashed frame by pane id |
 | Place, unplace, clear, prune | **drafted** | GridLayout (the core's rules, tested through the bridge) |
-| Selected empty slot (dashed), filled by a double-click | not started |  |
-| A new session takes the first empty region (never the selected pane) | not started |  |
+| Selected empty slot (dashed), filled by a double-click | **drafted** | M04: a press on an empty part of the grid selects the free rectangle (else the cell); dashed border in `WalkOverlayView`; `activate` fills it (the Mac's single click adopts, as before); cleared by a placement, a pane press, a grid change Driven: `m04-keys.sh`. |
+| A new session takes the first empty region (never the selected pane) | **drafted** | M04: `newTile`'s arrival calls `WalkAndFocus.placeNew` (first free rectangle in reading order; a full grid only selects; zoomed: it takes its cell underneath and the zoom stays). Other ways a session appears (a second window, Elsewhere, Past) are not routed through it Driven: `m04-keys.sh`. |
 | Selecting an unplaced tile takes the selected pane | **drafted** |  |
-| Digit chord (1–9), Alt+digit from anywhere, letter block on grids over nine cells | **drafted** | Option+digit by physical key; no bare digits from the sidebar (R2), no letter block |
-| Drag a tile onto the area: preview frame, shaded rest, zone label, lines hidden under a multi-cell preview, growing label, leaving mark, first drop splits the full-screen session | **drafted** | preview frame + shaded rest; no zone label |
-| Files dropped from Finder onto a pane: their paths, quoted, typed as a paste (Alex's, 2026-11-30) | **drafted** | `TerminalAreaView` takes `.fileURL` drags beside the tile drag: the pane is outlined with the drop preview, the paths quoted by the core (`db_quote_path`, POSIX) and typed with `TerminalKeys.paste`. Local decks only |
-| The state line under a tile's name (`settings.stateLine`, off by default) | **drafted** | `SidebarView` draws the meta's `state` as line 3; Settings > Tiles has the checkbox (2026-12-02) |
+| Digit chord (1–9), Alt+digit from anywhere, letter block on grids over nine cells | **drafted** | Option+digit by physical key; M04: bare digits and (grid over nine cells) the Q W E R / A S D F / Z X C V block while the chrome has the keys (`tileKeysLive`) join the same chord Driven: `m04-keys.sh`. |
+| Drag a tile onto the area: preview frame, shaded rest, zone label, lines hidden under a multi-cell preview, growing label, leaving mark, first drop splits the full-screen session | **drafted** | preview frame + shaded rest; M04: the zone label (the cells' key, bottom right), the border pulse (2 to 5 px, 0.8 s, `animations` setting), the growing label (bold, stepping), the leaving mark, the implicit full pane as the drop base and the seeding drop; refused while zoomed with the note. NOT: the lines between the panes a multi-cell preview covers stay drawn Driven: `m04-keys.sh`. |
+| Files dropped from Explorer onto a pane: their paths, quoted, typed as a paste (Alex's, from the Mac branch, 2026-11-30) | **drafted** | `TerminalAreaView` takes `.fileURL` drags beside the tile drag: the pane is outlined with the drop preview, the paths quoted by the core (`db_quote_path`, POSIX) and typed with `TerminalKeys.paste`. LOCAL only types the quoted paths; a REMOTE says "A dropped file is on this Mac, not the deck's: nothing was typed." and types nothing (M07) Driven: `m07-remote.sh`. |
+| The state line under a tile's name: the DECIDE it asks you (orange), what it waits on, Claude Code's recap, the last paragraph; Settings → "A line under each tile's name" (`settings.stateLine`, off by default; 2026-11-30) | **drafted** | `SidebarView` draws the meta's `state` as line 3; Settings > Tiles has the checkbox (2026-12-02) |
 | The dragged tile's picture under the pointer | **drafted** |  |
 | Drag out of the window → a new deck window | **drafted** | local only |
-| Stranded-drag rescue, drag trace | not started |  |
-| Another window took a tile / the grid changed / main placed a tile | **drafted** | `layout:evict`, `grid:changed` |
-| Restore the saved layout at start | **drafted** | from deskInit's `layout` |
+| Stranded-drag rescue, drag trace | n/a | Chromium drag problems; Windows marks it n/a too |
+| Another window took a tile / the grid changed / main placed a tile | **drafted** | `layout:evict` (LOCAL: the tile leaves the layout; REMOTE: ignored) and `grid:changed` (LOCAL: cleared and re-gridded; REMOTE: the shape is taken, this machine's layout re-fitted, what no longer fits leaves) in `BuiltinEvents`; `layout:place` is M04's Driven: `m04-keys.sh`. |
+| Restore the saved layout at start | **drafted** | LOCAL: deskInit's `layout`; REMOTE: this machine's own (`RemoteDesk.restore`, below) |
 
 ## renderer/js/30-tiles.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| Tile: every part of `updateTile` (abbr, cloud, title fit, ask mark, effort, quad, age, line 2, bars, preview, held rows) | **drafted** | abbr, title, effort, placed mark, age, line 2, last message, session + week bars, the ask mark (AsksTileView.drawMark); NOT: cloud, quad cells, Fable / context bars, bar labels |
+| Tile: every part of `updateTile` (abbr, cloud, title fit, ask mark, effort, quad, age, line 2, bars, preview, held rows) | **drafted** | abbr (provider colour), cloud mark, ask mark, link mark, effort tag (restart pending, ultracode, max), quad cells (+ outline when another window holds it), age, line 2, last message, session / week / Fable / context bars with labels, reset or countdown, the note, the provider tint. NOT: the cloud mark on line 2 when there is no abbreviation, the title's shrinking fit (it wraps), the rename box's line-1 layout Driven: `m06-tileface.sh`. |
 | Click selects (never places); double-click places in the pane selected before | **drafted** |  |
-| Pin button, shown near the corner (70 %), full over it | **drafted** | a dot when pinned; pin / unpin from the menu |
-| Action row: sleep (icon) / wake / resume, `↪ <account>`, refresh, close / remove (icon); shell and cloud variants; `fitButtons` (2026-11-23: special moved to the tile menu; the move's arrow the curved U+21AA since 12:15) | not started | the sleep / close shapes are SVG in the renderer and drawn by the exe (windows/src/sidebar.cpp): a Swift strip would draw the same |
-| Tile menu: Prompts submenu, submenus (Right / Left), Shift+F10 / the Menu key, the arrows (2026-11-23) | **drafted** | 2026-12-02: the tile menu (DeckWindowController.sidebarMenu, an NSMenu) has a Prompts submenu holding Pause / Pause until restart / Resume, each a submenu of the reasons (Pause.swift), then (2026-12-02, later) the auditor rows (Prompts.swift; "Set as child of…" a submenu of the auditors, the tick = its auditor now). Left out: no key opens the menu (Shift+F10 / the Menu key). The arrows and submenus inside an NSMenu are AppKit's own. Compiled by the CI's `swift build`; not seen on a Mac |
-| Pause / Resume / Pause until restart (2026-11-20; Resume names the file Pause named, kept across a /clear, 2026-11-21; the four reasons and Resume on a tile not paused, 2026-12-01) | **drafted** | 2026-12-02 (Pause.swift, the 30-tiles.js / app.cpp rules): the tile menu's Prompts > Pause > Deck restart / PC restart / Account switch / Wi-Fi drop, Pause until restart > Deck restart / PC restart, Resume > After a deck restart / ... (on a tile not paused too; the tick = the pause's reason); the palette's "Pause session: PC restart" rows and the Deck rows (Pause every session: ..., Pause every session until restart: ..., Resume every paused session (n), Resume every session: after ...); the tile's second line says "‖ paused" / "‖ pausing until restart" / ", resume queued" / "resuming" / "resume queued", with pauseTipOf's words as the tile's tooltip. Every row is a `conn.call` by name with `kind` (and `untilRestart` / `all`); the deck side is the shared core's (`core/deck/pause.hpp`, deck_more.cpp). (tested): the calls with their options reach the core through the bridge (bridge_test.cpp "pause:"); the deck side by the core deck scenarios "pause", "pause + clear", "pause kinds" and the `pause` twin fixture. Compiled by the CI's `swift build`; not seen on a Mac |
-| Auditor sessions and their children; URGENT delivery (`to-<n>.now.md` typed at once, Esc mid-turn) (2026-11-23) | **drafted** | 2026-12-02 (Prompts.swift, the 30-tiles.js auditorItems / app.cpp rules): the tile menu's Prompts > Make auditor… / Rename auditor… (the name asked in a sheet, "auditor <k>" filled in: nextAuditorString), Set as child of > <the auditors> (ticked), Un-child (child n of <auditor>), Un-make auditor (n children), Send <file> from <auditor>; the palette the same, flat (one "Set as child of <auditor>" row each); a child tile's auditor-mail rows with Send and x (SidebarView, with the held rows). Every row is a `conn.call` by name (`makeAuditor`, `setAuditorChild`, `unchildTile`, `unmakeAuditor`, `auditorSend`, `auditorDrop`); the deck side (the inbox, typing, refused/, log.md, CHILD lines) is the shared core's (`core/deck/auditors.hpp`). The auditorAutoSend checkbox is in Settings > Terminal (2026-12-02). (tested): the calls reach the core through the bridge (bridge_test.cpp "auditors:"); the deck side by the core deck scenarios "auditors (pure)", "auditors", "auditor leaves", "auditor urgent". Compiled by the CI's `swift build`; not seen on a Mac |
-| Confirm in the tile: move / refresh / close — the danger button, Cancel, the question | **drafted** | close only |
-| Right-click `open …` / `refresh`: the same with the browser on or off | not started |  |
-| A failed move / sleep is written into the pane in red | not started |  |
+| Pin button, shown near the corner (70 %), full over it | **drafted** | 2026-12-10 (TileStrip.swift, M05): a 10 pt button in the tile's top-left corner INSIDE the tile (the Windows one hangs half outside; this list is clipped at its edge), always when pinned, while the pointer is over the tile when not; a click toggles `pin`. No 120 ms fade, no 70 % near-corner level Driven: `m05-strip.sh`. |
+| Action row: sleep (icon) / wake / resume, `↪ <account>`, refresh, close / remove (icon); shell and cloud variants; `fitButtons` (2026-11-23: special moved to the tile menu; the move's arrow the curved U+21AA since 12:15) | **drafted** | 2026-12-10 (TileStrip.swift, M05; sidebar.cpp actionButtons / actions / drawIcon): the selected tile's row from `tileButtons`, every case of actionButtons (Claude, shell, Gemini, cloud), the sleep / close shapes drawn as paths, `fitButtons` (11 -> 7.5 pt), tooltips, calls `sleepTile wakeTile restartTile bringHere refreshTile closeTile`; its own TileFace piece `strip` and the tile's height in `TileListView.height`. No hover colour on a button; the cloud `reload` does not redraw the cloud pane (M14) Driven: `m05-strip.sh`. |
+| Tile menu: Prompts submenu, submenus (Right / Left), Shift+F10 / the Menu key, the arrows (2026-11-23) | **drafted** | 2026-12-02: the tile menu (DeckWindowController.sidebarMenu, an NSMenu) has a Prompts submenu holding Pause / Pause until restart / Resume, each a submenu of the reasons (Pause.swift), then (2026-12-02, later) the auditor rows (Prompts.swift; "Set as child of…" a submenu of the auditors, the tick = its auditor now). 2026-12-10 (M05): Shift+F10 / the Menu key open the selected tile's menu under its tile (TileStrip.menuKey; the first row is not lit), and `.move` rows "Open in <account>" ask on the tile. The arrows and submenus inside an NSMenu are AppKit's own. Compiled on the runners; nobody has seen it on a Mac Driven: `m05-strip.sh`. |
+| Pause / Resume / Pause until restart (2026-11-20). Since 2026-12-01 each is a submenu of four reasons, each its own PAUSE and RESUME prompt: Deck restart, PC restart, Account switch, Wi-Fi drop (Pause until restart: the two restarts); the pause keeps its reason (meta `pause.kind`, tiles.json `kind`), Resume types that reason's RESUME unless another is picked (the tick = the pause's reason), and Resume is offered on a tile that is not paused too (queued, `by: resume`, the tile says "resume queued"); the palette has one row per reason, plus "Resume every session: ..." (every running session, paused or not). Pause = Esc, then the PAUSE prompt; the tile says pausing, then paused once the answer has its `PAUSED <name>` line. Resume goes only to a paused tile at an idle turn and names the pause file Pause named (kept across a /clear, 2026-11-21); until restart = resumed by itself at the next deck start. The palette has Pause every session / Resume every paused session | **drafted** | 2026-12-02 (Pause.swift, the 30-tiles.js / app.cpp rules): the tile menu's Prompts > Pause > Deck restart / PC restart / Account switch / Wi-Fi drop, Pause until restart > Deck restart / PC restart, Resume > After a deck restart / ... (on a tile not paused too; the tick = the pause's reason); the palette's "Pause session: PC restart" rows and the Deck rows (Pause every session: ..., Pause every session until restart: ..., Resume every paused session (n), Resume every session: after ...); the tile's second line says "‖ paused" / "‖ pausing until restart" / ", resume queued" / "resuming" / "resume queued", with pauseTipOf's words as the tile's tooltip. Every row is a `conn.call` by name with `kind` (and `untilRestart` / `all`); the deck side is the shared core's (`core/deck/pause.hpp`, deck_more.cpp). (tested): the calls with their options reach the core through the bridge (bridge_test.cpp "pause:"); the deck side by the core deck scenarios "pause", "pause + clear", "pause kinds" and the `pause` twin fixture. Compiled on the runners; nobody has seen it on a Mac Driven: `m11-prompts.sh`. |
+| Prepare for compaction (2026-12-02): a tile-menu submenu Continue / Park / Desk / Quick, each two Next-turn special prompts: `/prep-compact <variant>`, then the `/compact` line that makes the summary lead with the skill's CHECKPOINT block (the queue sends the second after the first turn ends) | **drafted** | Compaction.swift (M11): the tile menu's Prepare for compaction ▸ Continue / Park / Desk / Quick, each as the two Next-turn special prompts (`holdAdd`; typed first when the session is busy). NOT: a Gemini tile's version (see the Gemini-prompts row) Driven: `m11-prompts.sh`. |
+| End session (2026-12-08): a tile-menu row below Prepare for compaction, and an action of Send to several sessions (no sub-choice). ONE held prompt: `/end-session` as a Next-turn special prompt when the session is idle, the plain-words form as `typed` when it is busy (the end-session skill, `scroton/session-lifecycle-skills`); nothing follows it and the tile is not closed | **drafted** | Compaction.swift endSessionSpecs: the tile menu's End session row and the action in Send to several (SendMany.swift). NOT on a Gemini tile (see the Gemini-prompts row) Driven: `m11-prompts.sh`. |
+| Auditor sessions and their children (2026-11-23): Make auditor… / Set as child of ▸ / Un-child / Rename auditor… / Un-make auditor / Send. The deck types the AUDITOR prompt and a `CHILD n` line, then each `to-<n>.md` into child n at its next idle turn and `to-<n>.now.md` at once (Esc when mid-turn); `CHILD n left` when a child goes. A child tile shows its auditor's files (sent / when idle / waits for Send) above the held rows; Settings → auditorAutoSend | **drafted** | 2026-12-02 (Prompts.swift, the 30-tiles.js auditorItems / app.cpp rules): the tile menu's Prompts > Make auditor… / Rename auditor… (the name asked in a sheet, "auditor <k>" filled in: nextAuditorString), Set as child of > <the auditors> (ticked), Un-child (child n of <auditor>), Un-make auditor (n children), Send <file> from <auditor>; the palette the same, flat (one "Set as child of <auditor>" row each); a child tile's auditor-mail rows with Send and x (SidebarView, with the held rows). Every row is a `conn.call` by name (`makeAuditor`, `setAuditorChild`, `unchildTile`, `unmakeAuditor`, `auditorSend`, `auditorDrop`); the deck side (the inbox, typing, refused/, log.md, CHILD lines) is the shared core's (`core/deck/auditors.hpp`). The auditorAutoSend checkbox is in Settings > Terminal (2026-12-02). (tested): the calls reach the core through the bridge (bridge_test.cpp "auditors:"); the deck side by the core deck scenarios "auditors (pure)", "auditors", "auditor leaves", "auditor urgent". Compiled on the runners; nobody has seen it on a Mac Driven: `m11-prompts.sh`. |
+| Confirm in the tile: move / refresh / close — the danger button, Cancel, the question | **drafted** | 2026-12-10 (TileStrip.swift, M05): all three, with the Windows wording (busy refresh, `with the browser on/off`, the Gemini move); the row's two buttons, the question wrapped under it. The menu's Close and the strip's × share it (a fresh / exited / cloud tile closes at once); the old in-tile close row is no longer used Driven: `m05-strip.sh`. |
+| Right-click `open …` / `refresh`: the same with the browser on or off | **drafted** | 2026-12-10 (TileStrip.rightPress): a one-row menu "Refresh with(out) the browser" / "Open <account> with(out) the browser" then the question says `with the browser on/off`; only for a Claude tile whose meta carries `browser` Driven: `m05-strip.sh`. |
+| A failed move / sleep is written into the pane in red | **drafted** | 2026-12-10 (TileStrip.refused / say, app.cpp refused / report): `\r\n ESC[31m[claude-deck] text ESC[0m` fed into that tile's pane if it is on screen, else the selected one's, else a 4 s note; `DeckWindowController.report` goes through it, so every menu and palette call does too Driven: `m05-strip.sh`. |
 | Rename: opened from the tile's menu; Enter saves, Esc cancels, leaving the box saves | **drafted** |  |
-| Special prompt form: next turn / at a time / recurring / triggered, picks, add / cancel, errors | **drafted** | 2026-12-02 (SpecialPrompt.swift, renderHoldForm): opened from the tile menu's "Special prompt…" as a panel over the window naming its session (a Mac tile is drawn, not a view); the four kinds (a segmented control), the note per kind, the text, At a time = a date-and-time picker with the account's reset times + 5 min and "in 1 h" as picks, Recurring = every N min between two times of day (09:00-17:00), Triggered = a combo box of the deck's triggers (a new name is created, off); add / cancel, "nothing to send" / "that time has passed" / "name a trigger", the deck's own refusal shown; Cmd+Return adds, Esc closes. `holdAdd` by name. NOT: the calendar popup (the picker's own stepper / typing instead). (tested): bridge_test.cpp "special prompt:" (holdAdd / holdRemove / triggersList reach the core). Compiled by the CI's `swift build`; not seen on a Mac |
-| Held rows' × | **drafted** | 2026-12-02 (SidebarView, renderHeld): one 10 px row per held prompt under the message - when (next turn / 15:02 / tomorrow 06:30 / every 30m 09:00-17:00 / the trigger), the first line, the state (held / on / waiting / typing / sent / typed? / failed, coloured), x = `holdRemove`; each part's tooltip as the JS's titles. Not seen on a Mac |
-| Drag to reorder pinned tiles: the bar above / below | **drafted** | no insertion bar |
-| Animations: ultracode pulse (strip opacity, selected border, tag text), max hue drift (tag, strip, selected border), the attention pulse with its ring | not started |  |
-| Transitions: the pin's 120 ms fade, the usage bar's 400 ms width ease, the group chevron's 120 ms turn; the panels' 160 ms rise (`slide-up`) | not started |  |
+| Special prompt form: next turn / at a time / recurring / triggered, picks, add / cancel, errors | **drafted** | 2026-12-02 (SpecialPrompt.swift, renderHoldForm): opened from the tile menu's "Special prompt…" as a panel over the window naming its session (a Mac tile is drawn, not a view); the four kinds (a segmented control), the note per kind, the text, At a time = a date-and-time picker with the account's reset times + 5 min and "in 1 h" as picks, Recurring = every N min between two times of day (09:00-17:00), Triggered = a combo box of the deck's triggers (a new name is created, off); add / cancel, "nothing to send" / "that time has passed" / "name a trigger", the deck's own refusal shown; Cmd+Return adds, Esc closes. `holdAdd` by name. NOT: the calendar popup (the picker's own stepper / typing instead). (tested): bridge_test.cpp "special prompt:" (holdAdd / holdRemove / triggersList reach the core). Compiled on the runners; nobody has seen it on a Mac Driven: `m11-prompts.sh`. |
+| Held rows' × | **drafted** | 2026-12-02 (SidebarView, renderHeld): one 10 px row per held prompt under the message - when (next turn / 15:02 / tomorrow 06:30 / every 30m 09:00-17:00 / the trigger), the first line, the state (held / on / waiting / typing / sent / typed? / failed, coloured), x = `holdRemove`; each part's tooltip as the JS's titles. Not seen on a Mac Driven: `m11-prompts.sh`. |
+| Drag to reorder pinned tiles: the bar above / below | **drafted** | a 3 px bar inside the edge of the tile the drop goes before (after the last tile for the end); no "after" on a tile, as the drop itself has none |
+| Animations: ultracode pulse (strip opacity, selected border, tag text), max hue drift (tag, strip, selected border), the attention pulse with its ring | **drafted** | Animation.swift: one 20 Hz timer that runs only while something moves; the effort tag, the strip, the selected border, the max rainbow, the attention pulse with its ring. Settings -> Animations off = none |
+| Transitions: the pin's 120 ms fade, the usage bar's 400 ms width ease, the group chevron's 120 ms turn; the Settings panel's 160 ms rise (`slide-up`) | **drafted** | the usage bar's 400 ms ease (DeckAnimation.trans). NOT: the pin's fade (the pin is a dot here), the group chevron's 120 ms turn (drawn, not animated), the panel's rise |
 
 ## renderer/js/35-groups.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| Grouped view, dividers, counts, collapse | not started |  |
-| Context menu (css `.ctx-menu`): rows, ticks, dim rows, separators, closes on any click or Esc | **drafted** | an NSMenu (the system's look, not the css one) |
-| Inline prompt in the menu (new group, rename) | not started |  |
-| Tile menu: Rename, Pin / Unpin, Special prompt…, Fill / halves (ticked), Remove from layout, groups, No group, New group… | **drafted** | Rename, Pin, Special prompt… (2026-12-02), Fill, Remove from layout, Sleep / Wake, Refresh, Close; no halves, no groups |
-| Tile menu: "Answer its questions (n)" / "Its last answers (read-only)" | not started |  |
+| Grouped view, dividers, counts, collapse | **drafted** | Groups.swift (M10): bars are subviews of the tile list (GroupBarView); a collapsed group's rows are dropped; counts. No chevron turn Driven: `m10-groups.sh`. |
+| Context menu (css `.ctx-menu`): rows, ticks, dim rows, separators, closes on any click or Esc | **drafted** | an NSMenu (the system's look, not the css one) Driven: `m10-groups.sh`. |
+| Inline prompt in the menu (new group, rename) | **drafted** | Groups.swift GroupPrompt: a box at the pointer over the content view, not inside the menu Driven: `m10-groups.sh`. |
+| Tile menu: Rename, Pin / Unpin, Special prompt…, Fill / halves (ticked), Remove from layout, groups, No group, New group… | **drafted** | all there (Registries `.group` section, Groups.swift); the halves (2x2 grid) come after "Open in a new window" (registry order); groups for claude / cloud / agy tiles Driven: `m10-groups.sh`. |
+| Tile menu: "Answer its questions (n)" / "Its last answers (read-only)" | **drafted** | AskPane.menuItem (the tile menu's first entry; Cmd+Shift+A): the log view is read-only until the session asks again |
 | Tile menu: Open in a new window | **drafted** |  |
-| Tile menu: Open on claude.ai in the browser (cloud tiles) | not started |  |
-| Group bar menu: Rename, Remove | not started |  |
-| Groups button: left click toggles, right click its menu; the button closes its own menu | not started |  |
+| Tile menu: Open on claude.ai in the browser (cloud tiles) | **drafted** | CloudPane.swift CloudPaneRegistry.register (M17), a cloud tile's menu row Driven: `m17-cloud.sh`. |
+| Group bar menu: Rename, Remove | **drafted** | Groups.swift: right click on a bar (not pinned / ungrouped): Rename, Remove. mfx1 moved the right-click to the list so the bar gets it either way Driven: `m10-groups.sh`. |
+| Groups button: left click toggles, right click its menu; the button closes its own menu | **drafted** | Groups.swift: right click = a gesture recognizer on the button; AppKit tracks the popped menu, so a second click is not "its own close" Driven: `m10-groups.sh`. |
 
 ## renderer/js/40-new-tile.js, 45-elsewhere.js, 47-past.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| New terminal tile, account buttons | **drafted** |  |
-| Gemini (agy) tiles (2026-12-03): the `gm` button and palette entry, the agy tile (started with --remote-control; saved with its conversation, claimed from agy's statusLine status file where it runs, else by timing; resumed by refresh and restart; never sleeps), its title and last message from agy's transcript, busy / idle / waiting, the done and waiting toasts, effort, context and quota from the status file, its quota bars, Settings "Gemini (agy)" | in the core | the deck's side is the shared core's (`feat/agy-native`, 2026-12-03): spawn, save / restore / refresh / restart with --conversation, the claim, the watcher, the toasts, the meta keys (agyFound / agyOption / agyLabel / agyUsage), the status file's quota on the tile (`agyUsage`). NOT on a Mac yet: the gm square, the palette entry, the tile row and Settings "Gemini (agy)" in the Swift; and a `Runner` seam (the Mac host gives none: no `agy usage --json` poll, so meta `agyUsage` stays null and the bars come from the status file only). agy on a Mac: `~/.local/bin/agy` (Google's installer) |
-| Right-click an account: New … session with the browser / in a new window / New … cloud session… | not started |  |
-| Elsewhere: the list, account / title / status, the count on the button (10 s) | not started |  |
-| Past: filter box, "n on disk", 60 rows, the count on the button (60 s) | not started |  |
-| Confirm in place (white bound, the row as the title), Bring it here / Open here / Open it here | not started |  |
+| New terminal tile, account buttons | **drafted** | every provider's squares in colour (Providers.swift, M08), the Claude-off look from the app's `allowClaude` for a local deck (the window's argument is ignored); no wrap of the squares |
+| Gemini (agy) tiles (2026-12-03): the `gm` button and palette entry, the agy tile (started with --remote-control; saved with its conversation, claimed from agy's statusLine status file where it runs, else by timing; resumed by refresh and restart; never sleeps), its title and last message from agy's transcript, busy / idle / waiting, the done and waiting toasts, effort, context and quota from the status file, its quota bars, Settings "Gemini (agy)" | **drafted** | Providers.swift, GeminiTile.swift (M08): the square (`allAccounts` / `providers`, provider colours), the palette's New Gemini session and Open in <account>, the label word `gm` in `#8ab4f8` (green while busy), line 2 (waiting for you / background tasks), special prompt, Pause and the auditors, ask pages by conversation id (AskIds). NOT: the `agy usage --json` poll (the Mac host gives no Runner seam: quota bars come from the status file only); the pane name bar's label Driven: `m08-gemini.sh`. |
+| Gemini tiles in agy's full-screen rendering (2026-12-08): the deck starts agy with `--settings {"altScreenMode":"always"}` (this session only), so the prompt bar stays at the bottom of the pane and agy scrolls its own conversation; setting `agy.fullScreen`, on by default, a checkbox in Settings → Providers | **drafted** | the deck starts agy with the setting (the core's); the Swift is the Settings → Providers checkbox `set-agy-full` (SettingsProviders.swift, M09) Driven: `m09-settings.sh`. |
+| What is written into a Gemini tile arrives whole (2026-12-08): Windows' console layer hands a character outside the console's code page over as an Alt+numpad chord with the character on the Alt key-UP; agy (Go) reads key-downs only and lost it (the deck's link marks, typed or pasted) | n/a | a Windows console-layer problem (Alt+numpad chords); a Mac pty takes the text whole |
+| The sidebar's bottom icons, when the row is too narrow: the order in which they move into the "…" menu is this PC's own (2026-12-08; the user: "an order of which icons to hide when the pane is made smaller; it doesn't change its order in the pane"). Settings → Tiles → "Narrow sidebar: order in which the bottom icons hide": a folding list, one row per icon with up / down | **drafted** | SettingsProviders.swift keeps the order (UserDefaults `toolHideOrder`); SidebarView.fitTools hides tools in that order while the row is wider than the sidebar (fix-up 1). NOT: the "…" menu (hidden tools stay reachable through the palette) Driven: `mfx1-toolrow.sh`. |
+| Providers and their accounts, handled one way (2026-12-07, `docs/PROVIDERS.md`): the registry (Claude, Gemini), a new-session square per account of every provider in its provider's colour (solid, white letters: the user's pick of the two shades shown), ONE account table with a provider on each row and "sign in", Settings → Providers ("Kept out of … sessions (removed from their environment)", Claude's own list too) | **drafted** | M08 squares + M09's one accounts table and Settings → Providers (SettingsProviders.swift) |
+| Gemini accounts (2026-12-03): other agy installs (Settings → Gemini (agy) → "Other Gemini accounts", `label \| home \| agy` a line); a Gemini tile shows "↪ <label>" for each other account, and the move copies its conversation into that install and resumes it there | **drafted** | SettingsProviders.swift (M09): one table with a provider cell, sign in, order arrows, "+ add Gemini account" (a new row's provider is chosen by the button); the `↪ <label>` move on the tile strip (M05) and Open in <account> (M08) |
+| A Gemini tile's own model (2026-12-06): Model in a Gemini tile's menu, agy's own ids by name (they carry the effort: no Effort submenu), "agy's default", "Other…" for an id the list does not have; the tile restarts with `--model <id>` at its next idle | **drafted** | GeminiTile.swift (M08): the tile menu's Model submenu (agy's default, the core's ids, Other…) Driven: `m08-gemini.sh`. |
+| Special prompts and auditors on a Gemini tile (2026-12-03): the Special prompt form and the auditor items in a Gemini tile's menu, the strip's `special` button; typed once agy is idle at its prompt | **drafted** | M08: the Special prompt form and the auditor rows open for a Gemini tile (`kind` claude or agy) Driven: `m08-gemini.sh`. |
+| Connect (2026-12-03): tile menu "Connect with…" / "Disconnect" / "Connected (n)", the same rows in the palette, the ⇄ mark, Settings "Sessions may connect themselves"; `deck-link` for the sessions | **drafted** | Connect.swift (M15): the tile menu's Connect with… / Disconnect / Connected (n) and the palette's one row per candidate; the ⇄ mark is M06's (zone `link-mark`); Settings checkbox `set-sessions-connect`; a Gemini tile on either side. NOT: the palette's "From a list…" (no flat form); the crosshair / not-allowed cursor; the click decides at the press (Windows: the release) Driven: `m15-connect.sh`. |
+| Connect-picking takes a click on a pane as well as on a tile: the pane of a tile that can be picked is lit, crosshair, and a click in it is the pick (2026-12-09) | **drafted** | Connect.swift: the `areaSelect` hook takes a pane's click as its tile's, lit panes get a green overlay. NOT: the press that ends picking on a pane still runs the rest of `TerminalAreaView.mouseDown` Driven: `m15-connect.sh`. |
+| A Gemini tile's prompts in Gemini's own words (2026-12-09): PAUSE / RESUME by reason, Prepare for compaction (four variants) and End session on its menu and in Send to several; its pause file beside the deck's folder (`flight-deck-pause`), a Wi-Fi pause not held by an open task, the deck's fallback rename to `.resumed` | **drafted** | pause / resume by reason go through the core. NOT: compaction and end session for a Gemini tile: `Compaction.gemini` is never set (the core's `gemini_prompts.hpp` has no bridge call), so `geminiHasPrompts` is false and no row is offered |
+| Right-click an account: New … session with the browser / in a new window / New … cloud session… | **drafted** | CloudDialog.swift CloudAccountMenu (M17): right-click an account button: with the browser (M16), in a new window (M05, TileStrip.decorate / AppDelegate.newSession), New cloud session… Driven: `m17-cloud.sh`. |
+| Elsewhere: the list, account / title / status, the count on the button (10 s) | **drafted** | PullPanels.swift (M12): the list (account / title / status), `Elsewhere [n]` on the button every 10 s. NOT: a second press does not close the panel; no "Claude is off" pre-check Driven: `m12-pull.sh`. |
+| Past: filter box, "n on disk", 60 rows, the count on the button (60 s) | **drafted** | PullPanels.swift: filter box, "n on disk", 60 rows, `Past [n]` every 60 s Driven: `m12-pull.sh`. |
+| Confirm in place (white bound, the row as the title), Bring it here / Open here / Open it here | **drafted** | PullPanels.swift: confirm in place, Bring it here / Open here (adoptSession / newTile) Driven: `m12-pull.sh`. |
 
 ## renderer/js/46-search.js, 88-palette.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| Search pane: filter as you type, `n / total`, clear, Enter jumps to the first match, Esc closes | not started |  |
-| Palette (Ctrl+Shift+P): sessions, new, this session, asks, deck; filter, arrows, Enter, Esc, hover, click, click outside | **drafted** | THE WORKED PANEL (Panels.swift PalettePanel): sessions, new, this session, asks (88-palette.js's four), deck; filter, arrows, Enter, Esc |
-| Palette: **Connect to another deck…**, **Use this PC (local preview)**, (local) **Connect to the remembered deck** | not started |  |
+| Search pane: filter as you type, `n / total`, clear, Enter jumps to the first match, Esc closes | **drafted** | SearchPane.swift (M16): button `search-btn` in the tool row, the pane above the account squares; every word must match title, last message, account label, effort or a kind word; `n / total`, x clears, Enter selects the first tile and gives it the keys, Esc closes Driven: `m16-palette-search.sh`. |
+| Palette (Ctrl+Shift+P): sessions, new, this session, asks, deck; filter, arrows, Enter, Esc, hover, click, click outside | **drafted** | Panels.swift PalettePanel + PaletteExtras.swift (M16): every word of the filter must match; rows for Gemini, Pause, auditors, Connect, copy on select, asks, Move, Send to several, Search, the browser variants, Reset layout, sidebar, fullscreen. NOT: Windows' group headings (the section word is on each row); a "New cloud session" row; the update rows (M20) Driven: `m16-palette-search.sh`. |
+| Palette: **Connect to another deck…**, **Use this PC (local preview)**, (local) **Connect to the remembered deck** | **drafted** | FirstRun.swift paletteRows (M21): local: Connect to the remembered deck (only with a link), Connect to a deck…; remote: Connect to another deck…, Use this PC (local preview). Switching = remember the choice and start the app again Driven: `m21-firstrun.sh`. |
 
 ## renderer/js/48-cloud.js, 49-asks.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| Cloud pane: the session's claude.ai page over the terminal, below the pane's name | not started |  |
-| Cloud pane: one login per account, kept | not started |  |
-| Cloud pane: what may load | not started |  |
-| Cloud pane: the sign-in hint | not started |  |
-| Cloud pane: focus | not started |  |
-| Cloud pane: the window's keys while the page has the keyboard | not started |  |
-| Cloud pane: reload (F5, the pane's name, the tile's `reload`, the palette) | not started |  |
-| Cloud pane: `browser`, "Open on claude.ai in the browser", `retry` | not started |  |
-| Cloud pane: under the palette, a menu, a panel, the drop preview, a note, the dialog, the deck-away banner | not started |  |
-| Cloud pane: several at once | not started |  |
-| Cloud pane: closed after 2 minutes off screen, built again (page loaded again) when shown; never while on screen | not started |  |
-| Cloud pane: no web view (no WebView2 runtime; a view with no `<webview>`) | not started |  |
-| New cloud session dialog | not started |  |
-| Asks tile: glyph, count, rows, recently answered | **drafted** | AsksTileView (SidebarView.swift): the glyph, the count ("n waiting · read-only" for a guest), a row per session (mark, abbr, name, "outside the deck" / "session ended", age), "Recently answered (n)"; a click as 49-asks.js (AskPane.tileClick); the pointer resting 150 ms prewarms the web view. NOT: the pulse (the border is yellow, still), hover looks, a scroll past 7 rows, a hover title per row |
+| Cloud pane: the session's claude.ai page over the terminal, below the pane's name | **drafted** | CloudPane.swift CloudPanes / CloudPane (M17): a WKWebView over the terminal under the pane's name |
+| Cloud pane: one login per account, kept | **drafted** | CloudStores: one named data store per account (macOS 14+; macOS 13 non-persistent) |
+| Cloud pane: what may load | **drafted** | CloudRules, navDecision, popup handling |
+| Cloud pane: the sign-in hint | **drafted** | CloudHintView |
+| Cloud pane: focus | **drafted** | CloudPanes.handFocus / pageFocused |
+| Cloud pane: the window's keys while the page has the keyboard | **drafted** | CloudWebView.keyDown + the app key monitor |
+| Cloud pane: reload (F5, the pane's name, the tile's `reload`, the palette) | **drafted** | CloudPanes.redraw, DeckWindowController.redraw, TileStrip reload |
+| Cloud pane: `browser`, "Open on claude.ai in the browser", `retry` | **drafted** | CloudPanes.browser; retry is TileStrip's (M05) |
+| Cloud pane: under the palette, a menu, a panel, the drop preview, a note, the dialog, the deck-away banner | **drafted** | by z-order: the page sits under the chrome view, panels above the area (no photograph needed) |
+| Cloud pane: several at once | **drafted** | CloudPanes keeps one view per cloud tile |
+| Cloud pane: closed after 2 minutes off screen, built again (page loaded again) when shown; never while on screen | **drafted** | CloudPanes.dropIdle |
+| Cloud pane: no web view (no WebView2 runtime; a view with no `<webview>`) | n/a | WebKit is part of macOS: always there |
+| New cloud session dialog | **drafted** | CloudDialog.swift CloudDialogPanel |
+| Asks tile: glyph, count, rows, recently answered | **drafted** | AsksTileView (SidebarView.swift): the glyph, the count ("n waiting · read-only" for a guest), a row per session (mark, abbr, name, "outside the deck" / "session ended", age), "Recently answered (n)"; a click as 49-asks.js (AskPane.tileClick); the pointer resting 150 ms prewarms the web view. The pulse while a question waits (ask-pulse, 1.6 s, border and ring) is in. NOT: hover looks, a scroll past 7 rows, a hover title per row |
 | Ask pane: the bar (title, hint, ×) | **drafted** | in the WKWebView's host document (AskHostPage.swift: 49-asks.js's markup and style.css's rules); tested in Edge (mac/Tests/askhost-test) |
 | Ask pane: a section per session (sticky header, mark, name, meta, Done / Copy all / Answer in the terminal / count / flash / Discard with its confirm), the pages, the round notes | **drafted** | the same elements and css rules, 49-asks.js's code ported as JavaScript in the host document, each page a sandboxed iframe; tested in Edge (mac/Tests/askhost-test) |
 | Ask pane: the pages' bridge (ready, change, height, answers; load, get, clear, lock), drafts shared through the deck | **drafted** | the host document relays it (only a frame it made, naming its own page, from an opaque origin); askDraftGet / askDraft / askLogState go through the window's connection (AskPane.deckCall), so the drafts are the deck's and round-trip with the Electron deck and the phone; tested in Edge (mac/Tests/askhost-test) against fake pages speaking the skill's bridge |
@@ -195,30 +203,42 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 | The ask pane's web view exists only while it is of use | **drafted** | made when the pane opens (or the pointer rests 150 ms on the asks tile), closed 5 s after it closes (2026-11-23, as the Windows pane), 2 min after in a minimised window and made again when the window comes back, made again if its WebContent process dies; the state is sent to it only when it changes |
 | Another deck is serving the ask pages (`meta.askFeed.state` = `guest`) | **drafted** | read-only: Done and Discard off, the bar and each section say why in plain words, the pages loaded read-only, no draft sent (tested in Edge (mac/Tests/askhost-test)); the asks tile reads "n waiting · read-only" |
 | Local mode: ask pages | **drafted** | AskSchemeHandler serves the page FILE the meta names (only `ask_*.html`), under the deck's sandbox CSP; a remote's pages come from its /ask/ route, fetched by URLSession with the deck's cookie on the request (the token never enters the web view) |
+| Ask pane: NATIVE cards, no web view (config.json `askPane` "native", the default since 2026-11-23; "web" = the WebView2 pane above, kept as the fallback) | n/a | the Mac's ask pane is a WKWebView by design (no memory reason to avoid it) |
+| Every web view that stays: the LOW memory target while hidden | n/a | WebKit has no memory target; the Mac's lever is closing: the ask pane 5 s after it closes (AskPane), a cloud pane 2 min off screen (CloudPanes) |
 
 ## renderer/js/50-settings.js
 
 | Feature | Mac | Note |
 |---|---|---|
 | Panel: place above the tool row, the sidebar widens to 600 px, the tool row keeps its width, Esc / Cancel / the gear close | **drafted** | 2026-12-02 (Settings.swift `SettingsPanel`): a panel over the sidebar's side (`sidebarSide`), 600 px wide (70 % of a narrower window), from 40 px up (above the tool row) to the top; the head (Settings, the status, Cancel, Save) stays and the body scrolls. Esc from anywhere in it (a text box's too), Cancel, the gear and Cmd+, close it (`toggleSettings`); Cmd+S saves. The sidebar itself does not widen: the panel covers it |
-| Every section rendered from `getSettings`: Accounts, Tiles, Layout, Asks, Sleep, Notifications, Graphs, Terminal, Phone | **drafted** | every row of index.html #settings in its order with its words (taken from windows/src/settings.hpp), "Away after" included, and the public build's Usage section; the defaults where the deck has none are settings.hpp's. Mac wording: the notifications hint (macOS, not Windows toasts), the fonts hint (no bundled fonts), the account folder placeholder `~/.claude-name`. (tested): the bridge's "settings:" checks - getSettings has every section the panel reads |
+| Every section rendered from `getSettings`: Accounts, Tiles, Layout, Asks, Sleep, Notifications, Graphs, Terminal, Phone | **drafted** | every row of index.html #settings in its order with its words (settings.hpp); also Providers, Gemini (agy), the Tile buttons fold, Shift tap, the account rules table (SettingsProviders.swift, SettingsRules.swift). Mac wording: the notifications hint, the fonts hint, the account folder placeholder. (tested): the bridge's "settings:" checks Driven: `m09-settings.sh`. |
 | Controls: ticks, selects (their list opens as a menu), number and text boxes, the bar name boxes | **drafted** | NSButton checkboxes (a click on the label ticks too), NSPopUpButton (the value in representedObject), NSTextField; "Use ask pages" off greys and disables the three rows that shape a page |
 | Controls: colour boxes | **drafted** | NSColorWell, read back as `#rrggbb` (sRGB) |
-| Controls: hover titles (the Asks rows, the recipe hint, Zoomed pane font size, the font list) | **drafted** | `toolTip`s with the page's text (and Away after's, and one window's on a remote desk) |
-| Accounts: edit rows, add, remove, log in | **drafted** | keyword(s) / folder / label (8) / the email, "log in" (closes, then `newTile` claude with the account) or "save, then log in" / x; "+ add account". The alias file is written only where the shell allows it: `AppDelegate.shippingOwnerSwitches` (the real app on its own state folder, as windows/host/localdeck.cpp shippingOwnerSwitchesHere) now sets `allow_account_edit`; under --state-dir or --test the core refuses `saveAccounts` and the panel says "Not saved: ..." (bridge-tested) |
+| Controls: hover titles (the Asks rows, the recipe hint, Zoomed pane font size, the font list, the two Preview-lines boxes) | **drafted** | `toolTip`s with the page's text (and Away after's, and one window's on a remote desk) |
+| Accounts: edit rows, add, remove, log in | **drafted** | SettingsProviders.swift (M09): one table for Claude and Gemini rows: provider cell, sign in, order arrows, + add; keyword(s) / folder / label / email; SettingsRules.swift: the rules table and labels. The alias file is written only where the shell allows it (`AppDelegate.shippingOwnerSwitches`); under --state-dir or --test the core refuses and the panel says "Not saved: ..." Driven: `m09-settings.sh`. |
 | Save: accounts → aliases → everything else; "Saved", then the panel closes; the not-installed-font note | **drafted** | 50-settings.js's order and alias keys (the resolved email, else id, else the row's key, else its first keyword); numbers sent as the boxes' text, a blank threshold as null; "Saved" and closed after 0.4 s, or "Saved. \"<font>\" is not installed on this Mac..." (NSFontManager) and it stays; the font goes into the font history. (tested): saveSettings round-trips (text numbers stored as numbers) and getSettings has them after |
 | Phone block: on / port / bind | **drafted** | with paintPhone's status sentences and the red missing-assets line |
 | Phone link: copy (button or a click on the link) | **drafted** | NSPasteboard; "Link copied." |
-| Settings → Tiles → Tile buttons (2026-12-03): a folding section, a row per button (checkbox, the deck's name, what it shows, the user's own words, at most 24); Save sends `tileButtons` | not started | the Mac has no tile strip yet (the action row is not started), so there is nothing on a Mac for it to set. The setting itself is the shared core's (`core/deck/rules.cpp` defaultTileButtons / cleanTileButtons: kept, merged and sent in the meta by a Mac's LOCAL deck too); the Windows shell's section is `windows/src/settings.hpp` |
+| Settings → Tiles → Tile buttons (2026-12-03): a folding section (`<details id="set-tb">`, closed until clicked, kept as it was between opens); a row per button - the checkbox, the deck's name for it (a click on it ticks), what it shows (the words, or the sleep / close icon), a box for the user's own words (blank by default, no placeholder, at most 24) - and Save sends `tileButtons` | **drafted** | the Settings fold (`set-tb`, SettingsProviders.swift, M09); the strip's own buttons are TileStrip's (M05) Driven: `m09-settings.sh`. |
 | Phone: new token | **drafted** | confirmed in a sheet (NSAlert), then `saveSettings({phone:{..., newToken:true}})` and the link repainted |
 
 ## renderer/js/60-move.js
 
 | Feature | Mac | Note |
 |---|---|---|
-| Menu: title fit, all / these, from / to (most tiles → first other), usage bars under each, the continue option, Go | not started |  |
-| These: one row per session, title + two lines of its last message, usage notice, tick by click | not started |  |
-| Go: the checks, the question, Move them / Cancel, Moving…, the result line | not started |  |
+| Menu: title fit, all / these, from / to (most tiles → first other), usage bars under each, the continue option, Go | **drafted** | MoveAll.swift (M13): a panel over the window (the sidebar's ⇄ button, the palette row): title fitted 12 → 8 pt, all / these, selects with counts, session + week (+ Fable) bars of a Claude account (no reset labels, flat colour), the continue option; Gemini `g:<id>` accounts in both selects, no bars for them. Hidden in the public edition Driven: `m13-moveall.sh`. |
+| These: one row per session, title + two lines of its last message, usage notice, tick by click | **drafted** | MoveAll.swift: rows ticked by default, white bound; ticks forgotten when "from" changes Driven: `m13-moveall.sh`. |
+| Go: the checks, the question, Move them / Cancel, Moving…, the result line | **drafted** | MoveAll.swift moveGo / moveYes: the four checks, the question, `moveAll` with `only` or null, "Moved N. …" / "Failed: …". A driven run holds the call back (`BLOCKED moveAll`) Driven: `m13-moveall.sh`. |
+
+## renderer/js/61-sendmany.js (Send to several sessions; feat/send-many)
+
+| Feature | Mac | Note |
+|---|---|---|
+| Sidebar tool button (tooltip "Send a prompt to several sessions"), palette row "Send to several sessions…", Esc / click outside closes | **drafted** | SendMany.swift (M11): the tool button; the palette row "Send to several sessions…" (PaletteExtras, M16) Driven: `m11-prompts.sh`. |
+| Quick picks All / None / one per account; the tick list (every running Claude session ticked); dimmed + unticked rows with the reason in their tooltip | **drafted** | SendMany.swift: quick picks, the tick list, dimmed rows Driven: `m11-prompts.sh`. |
+| What keeps a session active, under its name (the restart strip's reason, "+n more"); the quick pick Busy; the strip's "Pause these…" opening the panel on Pause until restart with its sessions ticked (2026-12-08) | **drafted** | SendMany.swift: what keeps a session active; the Busy pick; "Pause these…" is `SendMany.pauseBlockers`, called from the restart strip (M14) Driven: `m11-prompts.sh`. |
+| The action (compaction ▸ variant, Pause / Pause until restart / Resume ▸ reason, a prompt of my own) as two selects, the prompt box | **drafted** | SendMany.swift: the action select (compaction ▸ variant, Pause ▸ reason, a prompt of my own) and the prompt box Driven: `m11-prompts.sh`. |
+| Send to N sessions → "Send … to N sessions?" Yes / No → one `holdAdd` x2 / `pauseTile` / `resumeTile` / `holdAdd` per ticked tile; "Sent to X of N" + the refusals | **drafted** | SendMany.swift: the confirm, the calls (`holdAdd` x2 / `pauseTile` / `resumeTile` …), the result line Driven: `m11-prompts.sh`. |
 
 ## renderer/js/70-meta.js, 80-sidebar.js, 82-restart.js, 85-focus.js, 90-boot.js
 
@@ -226,20 +246,21 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | Apply a meta: tiles come and go, layout pruned, selection falls back, settings applied | **drafted** |  |
 | Sidebar width: 220 px at least, 70 % of the window at most | **drafted** | NSSplitView limits |
-| Collapse / rail, Ctrl+` / F9 | **drafted** | hidden / shown (Cmd+B); no rail |
+| Collapse / rail, Ctrl+` / F9 | **drafted** | Cmd+B; M04: a collapsed sidebar leaves a 14 px strip that is the whole button (`RailView`, chevron, hover), the state is remembered (`sidebarOpen`), the asks do not follow it (there is no asks-tile selection here). The right-hand sidebar side is not in this shell Driven: `m04-keys.sh`. |
 | Sidebar resize by its edge | **drafted** | NSSplitView |
-| Messages / bars toggles | not started |  |
-| Driver button: three states, colours, tooltips, cycles auto → phone → desk | not started |  |
-| Driver button as a CLAIM: icon = who drives (monitor / phone / two screens / eye), green = this screen (`remote`), grey = another (`office`, `phone`), the auto look; one click `setDriver('remote')`, on its own claim `setDriver('auto')`; the tooltips, with "this remote desk (NAME)" | not started |  |
-| Per-tile words under auto: "on your phone" / "on the remote desk" / "sized by the office deck"; none under a claim | not started |  |
-| Becoming the driver: a shown tile whose `mirror` went from set to null gets a `resize` although the pane did not change; a pty that drifted under `sizeBy: remote` is re-sent, at most every 2.5 s per tile | not started |  |
+| Messages / bars toggles | **drafted** | 2026-12-10 (TileStrip.register): two buttons in the tool row (`msgs-btn`, `bars-btn`), remembered in UserDefaults `deck.hidemsgs` / `deck.hidebars`; the tiles lose the message / the bars (height and drawing). The buttons' off look is set on a click only, not at start Driven: `m05-strip.sh`. |
+| Driver button: three states, colours, tooltips, cycles auto → phone → desk | **drafted** | Driver.swift (M14): the three states, colours, tooltips, the cycle Driven: `m14-restart.sh`. |
+| Driver button as a CLAIM: icon = who drives (monitor / phone / two screens / eye), green = this screen (`remote`), grey = another (`office`, `phone`), the auto look; one click `setDriver('remote')`, on its own claim `setDriver('auto')`; the tooltips, with "this remote desk (NAME)" | **drafted** | Driver.swift: the claim; one click `setDriver('remote')`, on its own claim `setDriver('auto')`. A local deck speaks the claim only when `driver_claim` is on: LocalExtras.configure turns it on in the real run (`shippingOwnerSwitches`) Driven: `m14-restart.sh`. |
+| The claim in LOCAL mode: this window is kind `office` (`DRIVE_ME = 'office'`): green on `office`, one click `setDriver('office')`, on its own claim `setDriver('auto')`, "this PC (the office deck)" in the tooltips; becoming the driver re-sends the sizes (only the focused window when one-window is off) | **drafted** | Driver.swift with LocalExtras (M18): this window is kind `office`; needs `driver_claim` (on in the real run only) |
+| Per-tile words under auto: "on your phone" / "on the remote desk" / "sized by the office deck"; none under a claim | **drafted** | Driver.swift (face piece `drive-words`); the position is approximate Driven: `m14-restart.sh`. |
+| Becoming the driver: a shown tile whose `mirror` went from set to null gets a `resize` although the pane did not change; a pty that drifted under `sizeBy: remote` is re-sent, at most every 2.5 s per tile | **drafted** | Driver.push Driven: `m14-restart.sh`. |
 | `deskInit({ name, kind: 'native' })`: this computer's name (GetComputerNameW; `--desk-name` in tests), and that it is the native exe (the branch's lib/presence.js `deskKind`, added there 2026-11-18 late: without it the deck calls this desk a browser) | **drafted** | Host.current().localizedName |
 | Settings > "Size is driven by": the four names (auto / the office deck / the phone / the remote desk) | **drafted** | the four with index.html's words; 'desk' reads as 'office' (driverMode) |
-| Restart button: armed / offer looks and tooltips; arms, cancels | not started |  |
-| Restart strip: titles, blocker rows (click shows the session), note, Arm / Later / Now / Cancel | not started |  |
-| "Now" past a blocker: second click within four seconds, "Stop n and restart" in the danger look | not started |  |
-| Focus model: chrome vs terminal, Enter / Space, Up / Down, digits, panels take the keys | not started |  |
-| Clock, ages ticking | not started |  |
+| Restart button: armed / offer looks and tooltips; arms, cancels | **drafted** | RestartStrip.swift (M14): armed / offer looks and tooltips; arms, cancels Driven: `m14-restart.sh`. |
+| Restart strip: titles, blocker rows (click shows the session), note, Arm / Later / Now / Cancel | **drafted** | RestartStrip.swift RestartStripView: titles, blocker rows, note, Arm / Later / Now / Cancel Driven: `m14-restart.sh`. |
+| "Now" past a blocker: second click within four seconds, "Stop n and restart" in the danger look | **drafted** | RestartStrip.swift act("now"): the second click within four seconds, "Stop n and restart" Driven: `m14-restart.sh`. |
+| Focus model: chrome vs terminal, Enter / Space, Up / Down, digits, panels take the keys | **drafted** | M04: a flag, not AppKit focus (the terminal area stays first responder): a press on the tool row or the rest of the sidebar gives the chrome the keys, a press on a pane or a tile or any selection change gives them to the terminal; while the chrome has them Enter / Space hand them over, Up / Down step, digits and letters chord, every other plain key is swallowed. NOT: a tool button operated from the keyboard does not move it |
+| Clock, ages ticking | **drafted** | RestartStrip.sync: a 5 s timer on `TileListView.nowMs`; the tile ages tick on AgeTicker (20 s) Driven: `m14-restart.sh`. |
 | Boot: remembered selection, layout, grid | **drafted** |  |
 
 ## renderer/desk/bridge.js, lib/platform.js keyAction
@@ -247,29 +268,37 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 | Feature | Mac | Note |
 |---|---|---|
 | Socket, calls with ok / err, reconnect as a fresh window, the away / refused banners | **drafted** | URLSessionWebSocketTask; reconnect after 2 s as a fresh window; the away / refused banner |
-| WebSocket compression (permessage-deflate): the deck's server offers it (lib/phone.js, 2026-11-19), a browser desk negotiates it by itself; the Windows exe's own client since 2026-11-23 | not started | DeckConnection.swift's URLSessionWebSocketTask: nothing in mac/Sources asks for or handles permessage-deflate; whether URLSessionWebSocketTask offers it by itself is not checked (never built). The LOCAL deck's own server (the shared core's server.cpp) offers none either. Not checked |
-| Leaving the deck (window close, sign-out, another deck) | not started |  |
-| A call the deck refuses (`err`) | **drafted** | a note over the area |
+| WebSocket compression (permessage-deflate): the deck's server offers it (2026-11-19: threshold 1 KB, window 13 bits, level 6) and a browser desk or the phone negotiates it by itself | not started | no Swift: URLSessionWebSocketTask offers permessage-deflate by itself (VERIFY on a Mac with the deck's `phoneStatus` or a packet capture) |
+| Leaving the deck (window close, sign-out, another deck) | **drafted** | `DeckConnection.close()`: close frame 1000, then the run loop is turned until the deck's own close arrives or 1.5 s are up, then the session is cancelled (windows `ws.hpp`). VERIFY: `cancel(with:)` completes only with the peer's close frame Driven: `m07-remote.sh`. |
+| A call the deck refuses (`err`) | **drafted** | a note over the area; since M05 (2026-12-10) written red into the pane when one is on screen (TileStrip.refused), the note otherwise |
 | Attach only what is on screen; `shown` with `hidden` | **drafted** |  |
 | Window keys: F5 redraw, F6 zoom, F9 / Ctrl+` sidebar, F10 fullscreen, F11 / F12 step, Ctrl+Shift+P palette | **drafted** | the Mac map (lib/platform.js keyAction through the core): Cmd+R, Cmd+Shift+Enter, Cmd+B, Cmd+Ctrl+F, Cmd+Shift+[ ], Cmd+Shift+P, Cmd+, |
-| F7 asks; F6 on the asks tile and on the every-session pane; Esc on the pane | **drafted** | the Mac's keys: Cmd+Shift+A, and Cmd+Shift+Enter asks the asks first (it closes the every-session view); Esc in the host document, or with the window's keyboard; while a page has the keyboard the deck's Cmd keys still work (AppDelegate's local key monitor), Esc inside a page stays the page's. NOT: the asks tile as the selection (no walk reaches it in this shell) |
+| F7 asks; F6 on the asks tile and on ANY open ask screen (every session's, one session's, its last answers: 2026-11-29); Esc on the pane | **drafted** | the Mac's keys: Cmd+Shift+A, and Cmd+Shift+Enter asks the asks first (it closes the every-session view); Esc in the host document, or with the window's keyboard; while a page has the keyboard the deck's Cmd keys still work (AppDelegate's local key monitor), Esc inside a page stays the page's. NOT: the asks tile as the selection (no walk reaches it in this shell) |
+| A tap of Shift alone is another zoom key (Settings > Layout, off by default; 2026-12-09) | **drafted** | M04 (ShiftTap.swift): the rule is the core's through `db_shifttap_*`; NSEvent `flagsChanged` from one local event monitor feeds it; Ctrl / Option / Cmd held, both Shifts, a mouse button held, a text box, a panel, the ask pane or a composition block it; a key, a press or the wheel ends it; acts after the quiet moment and commits a walk first. Settings > Layout has no checkbox for it yet (`shiftTapZoom` is set by `saveSettings`) Driven: `m04-keys.sh`. |
+| Whatever takes the keyboard takes the highlight: the asks tile is the selection only while nothing else has the keys, and while it is no pane carries the selected lines and the session's tile has no effort ring (2026-12-09: the zoom key went back to the asks while the pane still looked selected) | **drafted** | M04: a press on a pane makes its session the selection even when it already was (`paneTaken`) and the terminal takes the keys. NOT: the asks tile has no selected state in this shell (the ask pane has its own open / closed), so "the asks tile stops being the selection" has nothing to act on |
+| The provider's tint, very slight (2026-12-09): a Gemini tile a touch cool (`#15181e`, hover `#191d25`, selected `#1e232d` with a `#aebbd2` border), a Claude tile, cloud too, a touch warm (`#191715`, `#1d1a18`, `#25211e`, `#cfbfb3`), a shell tile the neutral grey as before; a Claude tile's account label and its pane name's account word a muted clay `#c39a86`; a Gemini pane's name starts with its account's label in `#8ab4f8`; busy is green for every provider | **drafted** | TileFacePieces.tint (`#15181e` `#191d25` `#1e232d` `#aebbd2` / `#191715` `#1d1a18` `#25211e` `#cfbfb3`), abbr colour, pane name colour. The tint is a piece laid over the builtin fill; Theme.swift keeps the neutral set |
+| A Gemini tile shows the title its session wrote for itself (`brain/<id>/scratch/tile-title.txt`; 2026-12-09), before its first prompt's first line and after a rename in the deck | in the core | the title arrives in the tile's meta (DeckModel `title`); the Swift draws it |
+| A Gemini tile has what a Claude tile has where agy has the thing (2026-12-09): group rows, the palette's "Open in <Gemini account>", Move every session between Gemini accounts (`g:<id>`), ask marks / "Answer its questions" / F7 / the Done line by its conversation id, the phone page's label, bars and buttons, the one-deck live count. Not: starting with the Claude launch off (the test decks' switch) | **drafted** | groups (M10: kind `agy` gets the group rows), Open in <account> (M08), Move by `g:<id>` (M13), asks by conversation id (AskIds), Special prompt, Pause, auditors. NOT checked: the phone label, the live count |
 | While the ask pane is open nothing typed reaches a terminal | **drafted** | the terminal area's keys are swallowed while the pane is open (Cmd keys go on to the menu bar) and areaSend refuses a real key or a paste |
 | Clipboard | **drafted** | NSPasteboard |
-| Tooltips (`title="…"`) | not started |  |
-| The window's place, size, maximised | **drafted** | bounds reported top-left as Electron keeps them; maximised not |
+| Tooltips (`title="…"`) | **drafted** | the tile's parts (age, effort, quad, link, cloud, bars, Gemini mark: TileHits), the pane name's, the strip's buttons (TileStrip). NOT: Settings' rows, the tool row |
+| The window's place, size, maximised | **drafted** | bounds reported top-left as Electron keeps them; the maximised (zoomed) flag (LocalExtras `maximised`). NOT: the normal rectangle of a maximised window |
 
 ## A remote keeps to itself: deliberate differences from the browser desk (decided 2026-11-18)
 
 | Feature | Mac | Note |
 |---|---|---|
-| A session another window of the deck holds | not started |  |
+| A session another window of the deck holds | **drafted** | REMOTE: never "held elsewhere": `visibleIds` and the window's empty notice are local-only (M07); a remote's `inWindow` is never read Driven: `m07-remote.sh`. |
 | The wheel over a session that tracks the mouse (Claude Code: alternate screen, no scrollback) | **drafted** |  |
-| The grid layout | **drafted** |  |
-| `layout:evict` from the deck | not started |  |
-| `grid:changed` | not started |  |
-| The walk's leaving mark in the other window (`leaving`) | not started |  |
+| The grid layout | **drafted** | REMOTE: no `layout` frame (`db_conn_layout` returns 0 on a remote), kept on THIS Mac: UserDefaults `remoteLayouts[host:port]` = { tileId: [cells] }, written after every change (`DeckConnection.layoutKept` -> `RemoteDesk.persist`), restored after deskInit; ids that are gone are dropped by the window's prune. Runner: `m07-layout`, `m07-relaunch` Driven: `m07-remote.sh`. |
+| `layout:evict` from the deck | **drafted** | ignored on a remote (BuiltinEvents.layoutEvict); runner `m07-relaunch` (`event layout:evict`) Driven: `m07-remote.sh`. |
+| `grid:changed` | **drafted** | the shape is taken, this machine's layout re-fitted (RemoteDesk.regrid); runner `m07-grid` Driven: `m07-remote.sh`. |
+| The walk's leaving mark in the other window (`leaving`) | **drafted** | M04: sent by the walk, cleared when it moves on, ends or is committed (`leavingSend`); the other window's own pane mark is the receive side above. Needs two windows of one local deck to see |
 | `shown` | **drafted** |  |
-| Who drives a pane's size | not started |  |
+| Who drives a pane's size | not started | Driver.sizedElsewhere is written (Driver.swift:157) but nothing calls it |
+| A CLICK over a session that tracks the mouse (Claude Code's rating, yes / no and choice prompts) | **drafted** | REMOTE: one SGR press and its release at the press's cell, sent on the release when no selection was made (`db_conn_click`; the gate is the wheel's: meta `mouseOn` + `sgrMouse`, awake; a meta with neither word leaves it to the pane's own modes). A drag stays the selection, the right button copy / paste, Shift+click extends, a double click's first click is a click. `TerminalAreaView.mouseDown/mouseUp` -> `areaRemoteClick`. Runner: `m07-click` Driven: `m07-remote.sh`. |
+| Block elements U+2580-259F (Claude Code's context bar `███▊░░░ 77% context`) | **drafted** | BlockGlyphs.swift: the shader draws them per pixel (the cell's colour; a shade is 25 / 50 / 75 % over the background); the row is missing from `windows/PARITY.md` too (the Windows twin is `drawBlock`, termview.hpp) Driven: `m03-terminal.sh`. |
+| How wide an emoji is (U+1F300 and up, e.g. the robot U+1F916 that opens a relayed message's line) | in the core | `vt::Terminal`'s default Unicode widths; the bridge builds it without a version call. Never run on a Mac |
 | The wheel report's frame | **drafted** | `db_conn_wheel` (the codec refuses any other shape: tested) |
 
 ## Local mode (`--local`)
@@ -278,49 +307,52 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | New terminal tile, typing, output | **drafted** | the login shell (`$SHELL -l`), forkpty |
 | The pty follows the pane (150 ms debounce in the deck) | **drafted** |  |
-| Two tiles side by side with the chord (Alt+1+3, Alt+2+4); the letter block on a 4×4 grid | **drafted** | Option+1+3 |
+| Two tiles side by side with the chord (Alt+1+3, Alt+2+4); the letter block on a 4×4 grid | **drafted** | Option+1+3; M04: the letter block as above (the driver has no held-key step: `down` / `up`, so only a one-key chord is in the runner) |
 | Rename, pin, close with the confirm row | **drafted** |  |
 | `[process exited with code n]` on `exit` | **drafted** |  |
-| Restart: terminal tiles do not come back (Electron); with `--persist-shells` they do, as fresh shells with their title and pin | not started |  |
-| Settings saved (grid, sidebar side) | not started |  |
-| First run: "Use this PC (local preview)" in the link box; the mode is remembered | not started |  |
-| Claude sessions | **drafted** | follows `allow_claude` (LaunchOptions.shippingAllowClaude: on only for the real bundle on its own state folder) |
-| A Claude tile's pty after the trust prompt | not started |  |
-| A sleeping tile is not woken by its own terminal | not started |  |
-| Elsewhere, Past | not started |  |
-| Restart when quiet, Restart now, the update offer, "Later" | **drafted** | the relaunch itself (deckRestart); no restart strip |
-| Move every session | not started |  |
+| Restart: terminal tiles do not come back (Electron); with `--persist-shells` they do, as fresh shells with their title and pin | **drafted** | LocalExtras.configure: the `--persist-shells` flag or UserDefaults `persistShells` Driven: `m18-local.sh`. |
+| Settings saved (grid, sidebar side) | **drafted** | the grid is saved; LocalExtras.sidebarSide applies the sidebar side Driven: `m18-local.sh`. |
+| First run: "Use this PC (local preview)" in the link box; the mode is remembered | **drafted** | FirstRun.swift (M21): the first-run box (FirstRunBox: the link field, error line, Use this PC (local preview) / Cancel / Connect) and the Keychain-kept link (LinkStore); the mode is remembered Driven: `m21-firstrun.sh`. |
+| Claude sessions | **drafted** | follows `allow_claude` for a local deck (LaunchOptions.shippingAllowClaude: on only for the real bundle on its own state folder) |
+| A Claude tile's pty after the trust prompt | **drafted** | LocalExtras `trustResize`: the size is sent again on leaving `starting` Driven: `m18-local.sh`. |
+| A sleeping tile is not woken by its own terminal | **drafted** | LocalExtras `replyAllowed` (DeckWindowController.connection(data:)) Driven: `m18-local.sh`. |
+| Elsewhere, Past | **drafted** | PullPanels.swift (M12), see the 40-new-tile rows |
+| Restart when quiet, Restart now, the update offer, "Later" | **drafted** | RestartStrip.swift (M14) + the relaunch (deckRestart). NOT: the update offer and "Later" for an update (M20: no updater) |
+| Move every session | **drafted** | MoveAll.swift (M13) |
 | Special prompts, triggers, sleep / wake | **drafted** | the holding, the triggers and sleep are the shared core's (`core/deck/held.hpp`, the triggers in deck_more.cpp); the Swift: the Special prompt form, the held rows, Sleep / Wake in the tile menu and the palette (2026-12-02). Triggers are only named in the form: Settings' list of them (set / remove) is not in the Mac shell |
-| Redraw every restored pane once the restore is done (2026-11-20, a redraw since 2026-12-02; `refreshAfterRestore: false` turns it off) | **drafted** | the decision is the core's (`core/deck/restorerefresh.hpp`, `D::restoreRefreshTick` / `redrawTiles`, run by the core's own timers); the Swift: DeckWindowController's `view:redraw-tiles` event runs `redraw(_:)` (the pane-name click) for each pane it holds. Checked on Windows only: the core deck scenario "restore refresh". Compiled by the CI's `swift build`; never run on a Mac |
-| A tile follows its session after /clear or /resume (2026-11-20) | in the core | `D::followTiles` (core/deck/deck.cpp); a direct spawn's rule (the pty's pid is claude's) should hold with MacPty's forkpty + execvp, but was checked for ConPTY only; a session inside a shell tile rides on the shell-host scan, not started here. Checked on Windows only: the core deck scenario `follow` (HANDOFF 2026-11-20 23:55) |
-| Accounts editing, usage, cloud sessions, the page viewer, ask pages | not started | | ask pages: drafted (AskPane.swift, the page files); the rest not started |
+| Redraw every restored pane once the restore is done (main.js `startRestoreRefresh` / `redrawTiles`; 2026-11-20, a redraw since 2026-12-02): when every restored Claude tile is up after its new start (its own record since the spawn, any status; or 3 minutes have passed), each still running is redrawn once in every view - the pane-name click: `view:redraw-tiles` to every window and remote desk, the unshown ones nudged by the deck; no process ends; `refreshAfterRestore: false` in settings.json turns it off | **drafted** | the decision is the core's (`core/deck/restorerefresh.hpp`, `D::restoreRefreshTick` / `redrawTiles`, run by the core's own timers); the Swift: DeckWindowController's `view:redraw-tiles` event runs `redraw(_:)` (the pane-name click) for each pane it holds. Checked on Windows only: the core deck scenario "restore refresh". Compiled by the CI's `swift build`; never run on a Mac |
+| A tile follows its session after /clear or /resume (lib/tilefollow.js, 2026-11-20): the same claude.exe moving to another session id takes its tile along (title, tail, and a restart resumes the new id); an id another tile holds is refused | in the core | `D::followTiles` (core/deck/deck.cpp); a direct spawn's rule (the pty's pid is claude's) should hold with MacPty's forkpty + execvp, but was checked for ConPTY only; a session inside a shell tile rides on the shell-host scan, not started here. Checked on Windows only: the core deck scenario `follow` (HANDOFF 2026-11-20 23:55) |
+| Accounts editing, usage, making cloud sessions | **drafted** | LocalExtras.configure (M18): usage polling, cloud polling, cloud creation and the driver claim follow `shippingOwnerSwitches` (the real app on its own state folder); the page viewer is not here Driven: `m18-local.sh`. |
 | The ask feed | in the core | the core's feed (core/deck/asks.cpp) on `DBOptions.asks` (LaunchOptions.shippingAsks: the real bundle on its own state folder, `--asks`, or ASK_PAGE_STATE_DIR); never run on a Mac |
 | Mouse and focus reports to the application | **drafted** | local only; the encoder is windows/src/mouse.hpp behind the bridge (tested) |
 | The default shell (PowerShell 5.1 with the profile and PSReadLine) | **drafted** | `$SHELL -l` as lib/platform.js shellCommand |
-| An untitled terminal tile's name | not started |  |
+| An untitled terminal tile's name | **drafted** | DeckModel.displayTitle ("terminal" / "untitled") |
 | Being a deck for a phone / a remote desk: `--serve <port>`, Settings → Phone | **drafted** | `--serve <port>`; Settings -> Phone (2026-12-02: on / port / listen on, the link, copy, new token, the pages list) |
 | Toasts, the taskbar flash, a clicked toast | **drafted** | UNUserNotificationCenter, a clicked toast through the core, the Dock bounce |
 | Window state to the deck: on screen / minimised / focused, a key anywhere in the window, the version | **drafted** |  |
 | The single-instance lock | **drafted** | flock on <config>/instance.lock |
 | The exit watchdog | **drafted** | dms_arm_exit_watchdog |
-| Hibernation, the shell-host scan, the memory guard | not started |  |
-| The deck's own log (Electron: `console.log` to the main process's output; the Windows exe: `<state dir>\deck.log`, 2026-11-21) | not started | the core hands its lines (`[follow]`, `[pause]`, `[restore-refresh]`, `[auditor]`, `[spawn]`, `[cloud]`) to the optional `Log` seam (core/deck/seams.hpp); MacHost.cpp passes none, so the Mac's local deck logs nothing. Not checked |
-| `CLAUDE_DECK_USERDATA` in every tile's environment (2026-11-23; the Electron deck sets nothing) | in the core | core/deck/deck.cpp sets it to the deck's state folder for every shell, Claude, move and cloud tile, so the Mac's local deck has it with the core; the deck-triggers skill reads it. Checked on Windows only: the core deck suite's "presence" check (HANDOFF 2026-11-23 11:45 M1) |
+| A window the CORE asks for (`Lifecycle::openWindow`: the on-call's desk with no free cell) | not started | no Swift handles a window the core asks for (only `window:open` for a dragged-out tile and "Open in a new window") |
+| `--register` / `--unregister [--shortcut-dir <dir>] [--shortcut-args "…"]` | n/a | the Windows Start-menu shortcut; the Mac's is the .app bundle (tools/make-app.sh) |
+| A running deck updated in place ("rename-aside") | not started | an updater is M20 (the Mac has none; the Windows rename-aside has no Mac form) |
+| Hibernation, the shell-host scan, the memory guard | in the core | the core's; never run on a Mac |
+| The deck's own log: the Electron deck writes its tile events with `console.log` (`[follow]`, `[restore-refresh]`, `[pause]`, `[auditor]`, `[cloud]`, `[hibernate]`) to the main process's output, with no file of its own | **drafted** | DeckHost.swift passes `<state dir>/deck.log` to the core's Log seam (MacRunLog.cpp, M02); StallWatch (LocalExtras.swift) writes what the main thread was doing when it stalled, without a stack Driven: `m18-local.sh`. |
+| `CLAUDE_DECK_USERDATA` in every tile's environment (2026-11-23): the deck-triggers skill writes to the folder it names, else to the Electron deck's userData. The Electron deck sets nothing (its folder is the skill's default), only `CLAUDE_DECK_TILE` / `CLAUDE_DECK_STATE` | in the core | core/deck/deck.cpp sets it to the deck's state folder for every shell, Claude, move and cloud tile, so the Mac's local deck has it with the core; the deck-triggers skill reads it. Checked on Windows only: the core deck suite's "presence" check (HANDOFF 2026-11-23 11:45 M1) |
 
 ## The renderer and the window messages
 
 | Feature | Mac | Note |
 |---|---|---|
 | Repaint only what changed | **drafted** | damage rows -> instance slices; one draw call |
-| The sidebar's own repaint | not started |  |
+| The sidebar's own repaint | **drafted** | AppKit repaints the list as one view; a moving tile repaints the whole list on the timer's tick (no kept text layouts: not needed) |
 | Fractional scales (125 %, 150 %, 175 %) | **drafted** | the backing scale factor; the atlas is rebuilt on a display change |
-| The web views at 125 / 150 / 200 % | **drafted** | the ask pane: WKWebView follows the window's backing scale by itself (the cloud panes: not started) |
-| Minimised | not started |  |
+| The web views at 125 / 150 / 200 % | **drafted** | the ask pane and the cloud panes: WKWebView follows the window's backing scale by itself |
+| Minimised | **drafted** | the ask pane closes after 2 min in a minimised window and is made again; the cloud panes are hidden (CloudPanes.hiddenAll); the window state goes to the deck |
 | A deck switch and the ask pane's profile | **drafted** | nothing to remove: the pane's data store is non-persistent (memory only) and the deck's token is never in it; a window's deck is fixed for its life |
-| Animations: one timer | not started |  |
-| Keys | not started |  |
-| Minimise | not started |  |
-| WM_SIZE storms | not started |  |
+| Animations: one timer | **drafted** | DeckAnimation (Animation.swift): one timer, only while a drawn view says it moves; `dump anim` |
+| Keys | n/a | AppKit offers a key to the local key monitor before the view (AppDelegate) |
+| Minimise | **drafted** | the deck is told the window state (on screen / minimised); AppKit does not fit a pty to a 0 x 0 area |
+| WM_SIZE storms | **drafted** | a resize per step; the deck debounces 150 ms |
 
 ## A second window ("Open in a new window", "New … session in a new window", a tile dragged out)
 
@@ -328,14 +360,14 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | The tile menu's "Open in a new window" | **drafted** |  |
 | A tile dragged out of the window | **drafted** |  |
-| "New … session in a new window" (an account button's menu) | not started |  |
+| "New … session in a new window" (an account button's menu) | **drafted** | 2026-12-10 (TileStrip.decorate, AppDelegate.newSession): right-click an account button; the session, then a window 10 % in from this one's corner holding it; a remote desk falls back to a session here. Zone `new-acct-window`. Not the browser / cloud rows of that menu Driven: `m05-strip.sh`. |
 | Every window's sidebar lists every session and marks who holds it (R5) | **drafted** | "in window n" on line 2 |
 | One home per tile, `layout:evict`, the leaving mark | **drafted** | the core's; `layout:evict` handled |
 | Each window is its own terminal | **drafted** | panes are per window; the atlas is shared |
 | Closing one of several windows touches no session | **drafted** |  |
 | The windows and their layouts come back (R7; R13: not an empty auxiliary one) | **drafted** | VERIFY with the core: windows opened after start() |
 | Window bounds | **drafted** |  |
-| REAL windows | not started |  |
+| REAL windows | n/a | every window is a real NSWindow; the Windows "parked" windows are a test device |
 
 ## Mac only (no row in `windows/PARITY.md`)
 
@@ -343,15 +375,24 @@ ten 50-settings.js rows, the font history and "Size is driven by" drafted (Setti
 |---|---|---|
 | The menu bar: app, Edit, View, Window with the standard roles (main.js createWindow, the Mac branch) | **drafted** | AppDelegate.menu; the deck's own Cmd keys stay OUT of the menu, as in main.js |
 | Cmd+W leaves the deck in the Dock with every pty alive; the Dock icon builds a fresh window | **drafted** | applicationShouldTerminateAfterLastWindowClosed = false, applicationShouldHandleReopen |
-| Cmd+Q asks while sessions run ("Quit Claude Deck?" / "n sessions will be stopped...") | **drafted** | counts every live process, not Claude tiles only |
+| Cmd+Q asks while sessions run ("Quit Flight Deck?" / "n sessions will be stopped...") | **drafted** | counts every live process, not Claude tiles only |
 | Option as Meta; Option+click forces a selection (xterm `macOptionIsMeta`, `macOptionClickForcesSelection`) | **drafted** | TerminalAreaView.keyDown step 5; no setting to turn it off |
 | Dock bounce on a toast (`app.dock.bounce('informational')`) | **drafted** | no badge: the Electron deck sets none |
 | The children's environment is the login shell's (tools/mac-make-app.sh starts Electron through `$SHELL -lc`) | **drafted** | MacEnv: `$SHELL -l -c "env -0"`, once |
-| Credentials from the Keychain (lib/platform.js readOAuth) | **drafted** | the item names are tested against lib/platform.js; the read itself is unbuilt, and OFF unless the owner allows usage polling |
+| Credentials from the Keychain (lib/platform.js readOAuth) | **drafted** | MacCredentials.cpp; the item names are tested against lib/platform.js; the read is ON in the real run (usage polling follows `shippingOwnerSwitches`, LocalExtras.swift, M18) and off under --test / --state-dir |
 | `claude` found in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, ~/.npm-global/bin | in the core (tested) | core/deck/platform.cpp claudeExe; the bridge test runs the deck as `darwin` |
-| A signed, notarised .app; auto-start at login | not started | mac/tools/make-app.sh makes an unsigned bundle for the machine that built it |
-| The deck link kept in the Keychain (Windows keeps it DPAPI-protected) | not started | remote mode takes `--remote <link>` on the command line only |
+| The deck link kept in the Keychain (Windows keeps it DPAPI-protected) | **drafted** | LinkStore.swift (M21, Security framework); read at launch when there is no `--remote`; a driven run uses an in-memory store (`DECK_TEST_LINK`), run `m21-launch-remote` |
 | The ask pane's pages through its own scheme (`deckask://pane`); a remote's fetched by URLSession with the deck's cookie on the request | **drafted** | AskSchemeHandler (AskPane.swift): the deck's token never enters the web view (the Windows pane sets it as an HttpOnly cookie in an InPrivate profile). VERIFY on a Mac: WebKit applies a scheme handler's CSP header; a remote deck on plain http needs App Transport Security's leave (as the remote socket does) |
+| Copy on select in the desktop app for every tile that is not a Claude session (2026-12-03) | **drafted** | on release of a drag / double / triple click / Shift+click: a local deck for every tile that is not a Claude one, a remote for every pane; "Copied" for 0.9 s; the switch is the palette's "Copy on select: turn off / on", kept in UserDefaults `copyOnSelect` (this Mac's own); the Ctrl+C guard beside it is not on a Mac (Cmd+C copies; Ctrl+C is always the interrupt) |
+| The deck's own view events: `sidebar:toggle`, `tiles:step`, `view:redraw`, `view:zoom`, `view:asks`, `layout:place` | **drafted** | M04: handlers in `WalkAndFocus.register` (additive to the empty stubs in `Registries.bootstrap`); each also ends a Shift press in progress. `input:refused` is the remote-desk package's |
+| A remote's other windows remembered (`remoteWindows[<host:port>]`: place, layout, selected; opened again after the first deskInit of a run), 2026-12-08 | not started | a Mac remote has ONE window per socket (`DeckConnection(remote:)` opens its own, a second desk is refused by the deck: "one desk at a time"); there are no other remote windows to remember. Only the first window's layout is kept (above) |
+| Remote: one window per socket, other windows share it | n/a | see the row above |
+| The .app bundle: icon, Info.plist, bundle id | **drafted** | mac/tools/make-app.sh writes an unsigned bundle for the machine that built it; never run |
+| Developer ID signing, hardened runtime, entitlements, notarising, a release workflow (`mac.yml` is manual and does not release) | not started | M19 |
+| A DMG or zip to download; per-user install with no admin | not started | M19 |
+| Auto-start at login (`SMAppService`) | not started | M19 |
+| An updater (the Windows shell updates itself from signed GitHub releases) | not started | M20; `DeckHost` leaves `fingerprint_json` nil on purpose |
+| Notification permission prompt on first run | **drafted** | AppDelegate `setUpNotifications` (UNUserNotificationCenter); never seen on a Mac |
 
 ## What a test must never do
 

@@ -1,4 +1,4 @@
-# windows/test/webmem.ps1 — what the web views COST: ClaudeDeckNative.exe as a desk of the fake deck of
+# windows/test/webmem.ps1 — what the web views COST: FlightDeck.exe as a desk of the fake deck of
 # windows/web-test (`cloud4` mode: asks waiting, four cloud tiles with a session, a local page standing in for
 # claude.ai), walked through the states below; at each one the exe itself counts and weighs the msedgewebview2.exe
 # processes that DESCEND from it (`webmem`, app.cpp: the process tree is walked from the exe's own pid; other
@@ -200,7 +200,7 @@ try {
 $left = if ($exePid) { (Count-WebViews $exePid) } else { 0 }
 $exes = @(Get-Process -Id $exePid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq $DeckEdition.ExeBase }).Count
 $prof = @(Get-ChildItem (Join-Path $env:TEMP 'ClaudeDeckNative-web') -Directory -Filter "$exePid*" -ErrorAction SilentlyContinue).Count
-"left behind: ClaudeDeckNative.exe $exes, msedgewebview2.exe of this run $left, private profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
+"left behind: FlightDeck.exe $exes, msedgewebview2.exe of this run $left, private profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
 if ($exes + $left + $prof) { $fail++ }
 if ($Keep) { "kept: $work" } else { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue; if (Test-Path $work) { "the temp folder $work could not be removed  <-- FAIL"; $fail++ } }
 "webmem: $(if ($fail) { "$fail FAILED" } else { 'all passed' })"

@@ -74,6 +74,10 @@ class Files {
   // through a temp file: flushed, then renamed over `path` (lib/statefile.js writeAtomic)
   virtual bool writeAtomic(const std::string& path, const std::string& text) = 0;
   virtual bool write(const std::string& path, const std::string& bytes) = 0;          // fs.writeFileSync
+  // fs.truncateSync(path, 0) on a file ANOTHER process may hold open for append (a Gemini tile's stderr file, 2026-12-11):
+  // the writer goes on from the new end. The default is write(path, ""); a shell whose write() opens the file for
+  // itself alone (Windows) overrides it.
+  virtual bool truncate(const std::string& path) { return write(path, std::string()); }
   // fs.renameSync: `from` becomes `to`, replacing a file already there; false when `from` is gone (the desk-open
   // inbox's "whoever renames first owns it"). The default is NOT atomic: a shell overrides it with a real rename.
   virtual bool rename(const std::string& from, const std::string& to) { if (!isFile(from) || !copy(from, to)) return false; return remove(from); }
@@ -87,6 +91,15 @@ struct PtySpawn {
   EnvList env;                                      // the child's WHOLE environment
   std::string cwd;
   int cols = 120, rows = 30;                        // main.js spawns every tile at 120 x 30
+  // Windows only (other hosts ignore it): what is written to this child goes through input::unicodeAsKeyEvents
+  // (core/input/keys.hpp): each character outside ASCII as a key event of its own. For a program that takes its
+  // characters from key-DOWN events alone and so loses what the console layer hands over as an Alt+numpad chord: agy.
+  bool unicodeKeys = false;
+  // The child's STANDARD ERROR goes to this file (opened for append, made when missing), not to the terminal; stdin and
+  // stdout stay on it. "" = the terminal, as ever. For a program whose libraries log to stderr under a full-screen UI
+  // drawn on stdout: agy (2026-12-11: a refused remote-control link printed over a Gemini tile every few seconds).
+  // A host that cannot open the file starts the child without it.
+  std::string stderrFile;
 };
 class Pty {
  public:
@@ -190,14 +203,19 @@ class Runner {
 };
 
 // Work that would hold the deck's thread for seconds (reading and parsing a long transcript: core/deck/deck.cpp
-// pollTail). `job` runs on another thread of the shell's and touches NOTHING of the deck's: only what it was handed
-// (a Files call from there must be safe beside the deck's own: the shell's promise). `stop` turns true when the shell
+// pollTail; listing every past session: deck_more.cpp). `job` runs on another thread of the shell's and touches NOTHING
+// of the deck's: only what it was handed (a Files call and ProcessList::alive from there must be safe beside the deck's
+// own: the shell's promise). `stop` turns true when the shell
 // is going down: the job then gives up. `done` is called later on the deck's thread (from the shell's pump), once,
 // unless the shell went first. Optional: with none the deck does the work in place, as it always did.
 class Worker {
  public:
   virtual ~Worker() {}
   virtual void run(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) = 0;
+  // A SHORT job that must never wait behind the long ones (a transcript of hundreds of MB is a `run`): the deck's
+  // look at the sessions' status files, several times a second. False = this worker has no place for such a job and
+  // took nothing: the caller does the work in place, as it did before there was a worker.
+  virtual bool runQuick(std::function<void(const std::atomic<bool>& stop)> job, std::function<void()> done) { (void)job; (void)done; return false; }
 };
 
 // The server's socket side. Connections are numbered by the listener; bytes arrive through

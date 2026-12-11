@@ -38,14 +38,17 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   private var closeTimer: Timer?
 
   // the controls, under the page's ids
-  private var checks: [String: NSButton] = [:]
-  private var selects: [String: NSPopUpButton] = [:]
-  private var fields: [String: NSTextField] = [:]
+  var checks: [String: NSButton] = [:]                       // (internal, not private: SettingsProviders.swift's driver zones read them)
+  var selects: [String: NSPopUpButton] = [:]
+  var fields: [String: NSTextField] = [:]
+  let extras = SettingsExtras()                              // M09: SettingsProviders.swift / SettingsRules.swift
   private var wells: [String: NSColorWell] = [:]
   private var askDeps: [NSView] = []
   private final class Acct { let row: NSStackView; let kw: NSTextField, dir: NSTextField, label: NSTextField; let key: String
     init(row: NSStackView, kw: NSTextField, dir: NSTextField, label: NSTextField, key: String) { self.row = row; self.kw = kw; self.dir = dir; self.label = label; self.key = key } }
   private var accts: [Acct] = []
+  private var loadedAccountRows: [JSONObject] = []           // getSettings.accountRows as the deck gave them (id, email, keywords, dir)
+  private var loadedSig: [String]?                           // the Claude table as loaded; nil until built
   private let acctStack = NSStackView()
   private var aliases: JSONObject = [:]
   private var pages: NSTextView?
@@ -149,7 +152,9 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     acctStack.orientation = .vertical; acctStack.alignment = .leading; acctStack.spacing = 5
     for v in acctStack.arrangedSubviews { acctStack.removeArrangedSubview(v); v.removeFromSuperview() }
     addRow(acctStack)
-    for r in s.arr("accountRows").compactMap({ $0 as? JSONObject }) { addAcct(r) }
+    loadedAccountRows = s.arr("accountRows").compactMap { $0 as? JSONObject }
+    for r in loadedAccountRows { addAcct(r) }
+    loadedSig = accts.map { SettingsPanel.rowSig($0.kw.stringValue, $0.dir.stringValue) }   // Save sends saveAccounts only when this changed
     let addBtn = smallButton("+ add account") { [weak self] in self?.addAcct(["keywords": [Any](), "dir": ""]) }
     stack.addArrangedSubview(addBtn)
 
@@ -247,6 +252,8 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     else { hint("An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n. You delegate that writing to it: each file waits on the child's tile until you press Send (or, with this box ticked, is typed in for you once the child is idle), then moves to sent. A to-<n>.now.md file interrupts the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.") }
     checkField("Send RESUME after a restart to paused sessions", "set-resume-after-restart", on(s, "resumeAfterRestart", true))
     hint("At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.")
+    checkField("Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect", on(s, "sessionsMayConnect", true))   // M15
+    hint("A tile's menu has Connect with\u{2026}: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\u{2026} does.")
     if Edition.isPublic {                                     // the public build's opt-ins (core/deck/edition.hpp)
       h3("Usage")
       checkField("Live usage bars", "set-usage-live", on(s, "usageLive", false))
@@ -283,6 +290,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     ps.borderType = .bezelBorder; ps.hasVerticalScroller = true
     ps.heightAnchor.constraint(equalToConstant: 3 * 17 + 10).isActive = true
     addRow(ps); pages = tv
+    defer { extras.install(panel: self, settings: s, stack: stack, acctStack: acctStack, width: width, ctx: ctx) }   // M09: runs when build ends; puts its blocks in their places
     hint("One per line, Label = full path of an .html file. Each becomes a button in the phone's top bar that opens the file as it is on this Mac now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.")
   }
 
@@ -528,6 +536,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["cwd"] = val("set-cwd"); out["autoTrust"] = on("set-autotrust"); out["resumeChoice"] = sel("set-resume")
     out["animations"] = on("set-anim"); out["stateLine"] = on("set-state-line")
     out["auditorAutoSend"] = on("set-auditor-autosend"); out["resumeAfterRestart"] = on("set-resume-after-restart")
+    out["sessionsMayConnect"] = on("set-sessions-connect")   // M15
     out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["driver"] = sel("set-driver")
     out["bars"] = bars
     out["barLabels"] = ["time": on("set-lbl-time"), "day": on("set-lbl-day")] as [String: Any]; out["barLabelMode"] = sel("set-lbl-mode")
@@ -544,6 +553,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["msgLines"] = ["normal": val("set-msg-normal"), "wide": val("set-msg-wide")] as [String: Any]
     out["phone"] = phoneBlock(); out["pages"] = pagesList
     if Edition.isPublic { out["usageLive"] = on("set-usage-live"); out["cloudLive"] = on("set-cloud-live") }
+    out.merge(extras.payload(), uniquingKeysWith: { _, new in new })   // M09: agy, accountOrder, accountRules, tileButtons, shiftTapZoom ...
     return out
   }
   private static func splitKw(_ s: String) -> [String] { s.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init) }
@@ -551,18 +561,25 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     guard !accts.isEmpty || !checks.isEmpty else { return }       // nothing loaded yet
     status.stringValue = ""
     let rows = accts.map { (kw: $0.kw.stringValue, dir: $0.dir.stringValue, label: $0.label.stringValue.trimmingCharacters(in: .whitespaces), key: $0.key) }
-    ctx.conn.call("saveAccounts", [rows.map { ["keywords": $0.kw, "dir": $0.dir] }]) { [weak self] r in
+    // 1. the Claude rows -> the alias file, but ONLY when the table differs from what the deck gave (this build's own rule:
+    //    Electron and Windows always send it). An unchanged table sends nothing, and the rows the deck already resolved
+    //    (getSettings.accountRows) stand for the answer; a deck that may not edit accounts (a --state-dir deck) is then never asked.
+    let now = rows.map { SettingsPanel.rowSig($0.kw, $0.dir) }
+    let unchanged = loadedSig != nil && now == loadedSig!
+    let labelsAndSettings: ([JSONObject]) -> Void = { [weak self] resolved in
       guard let self = self else { return }
-      guard case .success(let v) = r else { if case .failure(let e) = r { self.status.stringValue = "Not saved: \(e.message)" }; return }
-      let resolved = (v as? [Any] ?? []).compactMap { $0 as? JSONObject }
+      // 2. labels: key by email when known, else by the account's keyword; the row's own "id:<id>" label too (two rows can
+      //    sign in as the same person, each keeps its own); the first row of a sign-in names it (50-settings.js:444-451)
       var aliases: JSONObject = [:]
       for row in rows {
         let kws = SettingsPanel.splitKw(row.kw)
         let match = resolved.first { a in kws.contains { k in a.arr("keywords").contains { ($0 as? String) == k } } }
         let mk = match.map { $0.str("email").isEmpty ? $0.str("id") : $0.str("email") } ?? ""
         let key = !mk.isEmpty ? mk : !row.key.isEmpty ? row.key : (kws.first ?? "")
-        if !key.isEmpty && !row.label.isEmpty { aliases[key] = row.label }
+        if let m = match, !m.str("id").isEmpty, !row.label.isEmpty { aliases["id:" + m.str("id")] = row.label }
+        if !key.isEmpty && !row.label.isEmpty && aliases[key] == nil { aliases[key] = row.label }
       }
+      // 3. everything else
       var p = self.payload(); p["aliases"] = aliases
       self.ctx.conn.call("saveSettings", [p]) { [weak self] r in
         guard let self = self else { return }
@@ -572,7 +589,14 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
         }
       }
     }
+    if unchanged { labelsAndSettings(loadedAccountRows); return }
+    ctx.conn.call("saveAccounts", [rows.map { ["keywords": $0.kw, "dir": $0.dir] }]) { [weak self] r in
+      guard case .success(let v) = r else { if case .failure(let e) = r { self?.status.stringValue = "Not saved: \(e.message)" }; return }
+      labelsAndSettings((v as? [Any] ?? []).compactMap { $0 as? JSONObject })
+    }
   }
+  /// a row as the alias file would take it: keywords split on space / comma, the folder trimmed
+  private static func rowSig(_ kw: String, _ dir: String) -> String { splitKw(kw).joined(separator: ",") + "|" + dir.trimmingCharacters(in: .whitespaces) }
   /// after `saveSettings` answered: the font is remembered on this Mac; the panel says "Saved" and closes, or says the
   /// chosen font is not on this Mac and stays
   private func saved(_ s: JSONObject) {

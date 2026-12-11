@@ -1,0 +1,113 @@
+// mac/Sources/ClaudeDeck/PaletteExtras.swift — M16: the palette rows Panels.swift's PalettePanel.build did not have, and the
+// palette's word filter. Panels.swift calls `PaletteExtras.rows(...)` ONCE, after its own rows.
+// UNBUILT, UNTESTED (written on Windows; no Swift toolchain).
+// Mirrors: renderer/js/88-palette.js paletteCommands / renderPalette (the order and the words), windows/src/app.cpp
+// paletteCommands (2665-2780) and renderPalette (2790). Every row calls what the package that owns the thing already exposes:
+// SendMany (the .sendMany panel), RestartStrip (cancel / arm / confirmNow), TileStrip (the question on the tile), the window.
+//
+// What is NOT here, and why (see the notes file): the three deck-switch rows (Connect to another deck…, Use this PC (local
+// preview), Connect to the remembered deck) need an app-level switch of the window's connection and M21's link store; the cloud
+// rows (New cloud session, a cloud tile's rows) are M17; the update rows (Check for updates, Restart to finish the update) M20.
+import AppKit
+
+enum PaletteExtras {
+  static func register() {}                                    // nothing to register: the rows are asked for by the palette itself
+
+  /// 88-palette.js renderPalette: every typed word must be somewhere in "label hint group" (the Mac filter before this took the
+  /// whole text as one run, so "new gem" found nothing)
+  static func matches(_ needle: String, _ title: String, _ hint: String, _ section: String) -> Bool {
+    let words = SearchPane.words(needle)
+    if words.isEmpty { return true }
+    let hay = (title + " " + hint + " " + section).lowercased()
+    return words.allSatisfy { hay.contains($0) }
+  }
+
+  private static func keyHelp(_ name: String, _ fallback: String, _ meta: DeckMeta) -> String {
+    let h = meta.raw.obj("platform").obj("keyHelp").str(name)
+    if !h.isEmpty { return h }
+    let own = AskModel.keyHelp.str(name)
+    return own.isEmpty ? fallback : own
+  }
+
+  /// The rows. `row(section, title, hint, run)` is PalettePanel.build's own (it closes the palette, then runs `run`).
+  // VERIFY: the palette's nested `row` func (a defaulted parameter) passes as the function-typed `row:` argument (Providers.paletteRows does the same)
+  static func rows(meta: DeckMeta, selected: String?, controller c: DeckWindowController?, row: (String, String, String, @escaping () -> Void) -> Void) {
+    guard let c0 = c else { return }
+
+    // ---- new: "New Claude session with the browser: <account>" (88-palette.js, when the deck offers the browser)
+    if meta.bool("browserOption") {
+      for a in meta.accounts {
+        let aid = a.id
+        let email = a.str("email")
+        row("New", "New Claude session with the browser: \(a.label)", email.isEmpty ? aid : email) { [weak c] in c?.newTile(["kind": "claude", "account": aid, "browser": true]) }
+      }
+    }
+
+    // ---- this session: move to another Claude account, refresh with / without the browser, close (each asks on the tile)
+    if let id = selected, let t = meta.tile(id) {
+      func ask(_ q: TileStrip.Confirm) { c0.activate(id); TileStrip.confirms[id] = q; c0.sidebar.list.relayout() }   // the question is drawn on the selected tile
+      if t.kind == "claude" {
+        for a in meta.accounts where a.id != t.account {
+          let aid = a.id
+          row("This session", "Open in \(a.label)", "confirm on the tile") { [weak c] in if c != nil { ask(TileStrip.Confirm(kind: "move", account: aid)) } }
+        }
+      }
+      if t.kind != "cloud" && !t.isShell {
+        if t.kind == "claude" && t.raw["browser"] != nil {
+          let on = t.bool("browser")
+          row("This session", on ? "Refresh session without the browser" : "Refresh session with the browser", "confirm on the tile") { ask(TileStrip.Confirm(kind: "refresh", browser: on ? 0 : 1)) }
+        }
+        row("This session", "Close session", "confirm on the tile") { ask(TileStrip.Confirm(kind: "close")) }
+      }
+    }
+
+    // ---- deck: Send to several sessions… (61-sendmany.js)
+    row("Deck", "Send to several sessions\u{2026}", "compact, pause, resume or a prompt, to the ones you tick") { [weak c] in c?.showPanel(.sendMany) }
+
+    // ---- deck: Search sessions
+    row("Deck", "Search sessions", "local") { [weak c] in if let c = c { SearchPane.open(c) } }
+
+    // ---- deck: the restart rows beyond "Restart the deck when quiet" (82-restart.js restartPaletteItems)
+    let r = meta.raw.obj("restart")
+    if !r.isEmpty {
+      let n = r.arr("blockers").count
+      let armed = r.bool("armed")
+      if armed { row("Deck", "Cancel quiet restart", n > 0 ? "waiting on \(n)" : "about to go") { [weak c] in if let c = c { RestartStrip.cancel(c) } } }
+      // Now past a blocker is confirmed on the strip, never straight from a keystroke
+      row("Deck", n > 0 ? "Restart deck now\u{2026}" : "Restart deck now", n > 0 ? "stops \(n); confirm on the strip" : "nothing running") { [weak c] in
+        guard let c = c else { return }
+        if n == 0 { RestartStrip.send(c, "restartNow", []); return }
+        if !armed { RestartStrip.arm(c, RestartStrip.info(c.meta)) }
+        RestartStrip.confirmNow(c, seconds: 6)
+      }
+    }
+
+    // ---- deck: the window (layout, sidebar, fullscreen, zoom, redraw, the two tile toggles)
+    if !c0.layout.isEmpty && c0.zoomed == nil {
+      row("Deck", "Reset layout", "one pane again") { [weak c] in c?.layout.clear(); c?.sendLayout() }
+    }
+    row("Deck", c0.sidebar.isHidden ? "Show sidebar" : "Hide sidebar", keyHelp("sidebar", "Cmd+B", meta)) { [weak c] in c?.toggleSidebar() }
+    row("Deck", "Toggle fullscreen", keyHelp("fullscreen", "Cmd+Ctrl+F", meta)) { [weak c] in c?.window.toggleFullScreen(nil) }
+    if c0.zoomed != nil {
+      row("Deck", "Back to the grid", keyHelp("zoom", AskModel.zoomKey, meta)) { [weak c] in c?.toggleZoom() }
+    } else if let id = selected, !c0.layout.cells(of: id).isEmpty {
+      row("Deck", "Zoom the selected pane", keyHelp("zoom", AskModel.zoomKey, meta)) { [weak c] in c?.toggleZoom() }
+    }
+    if let id = selected { row("Deck", "Redraw the selected pane", keyHelp("redraw", "Cmd+R", meta)) { [weak c] in c?.redraw(id) } }
+    row("Deck", TileStrip.hideMsgs ? "Show recent messages" : "Hide recent messages", "") { toggleTiles(msgs: true) }
+    row("Deck", TileStrip.hideBars ? "Show usage bars" : "Hide usage bars", "") { toggleTiles(msgs: false) }
+  }
+
+  /// the palette's "Hide / Show recent messages" and "... usage bars": what the two sidebar buttons do (TileStrip.toggle, private there)
+  private static func toggleTiles(msgs: Bool) {
+    if msgs { TileStrip.hideMsgs.toggle() } else { TileStrip.hideBars.toggle() }
+    let off = msgs ? TileStrip.hideMsgs : TileStrip.hideBars
+    for w in NSApp.windows {
+      guard let c = w.delegate as? DeckWindowController else { continue }
+      c.sidebar.list.relayout()
+      let id = msgs ? "msgs" : "bars"
+      if let b = c.sidebar.subviews.compactMap({ $0 as? NSStackView }).flatMap({ $0.arrangedSubviews }).first(where: { $0.identifier?.rawValue == id }) { b.alphaValue = off ? 0.45 : 1 }   // .icon-btn.off
+    }
+    if TestHooks.active { TestHooks.note("toggle \(msgs ? "msgs" : "bars") hidden=\(off)") }
+  }
+}

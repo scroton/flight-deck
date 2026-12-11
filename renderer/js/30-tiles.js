@@ -232,6 +232,7 @@ function updateTile(t, el) {
   el.classList.toggle('active', isActive);
   el.classList.toggle('cloud', isCloud);
   el.classList.toggle('agy', t.kind === 'agy');
+  el.classList.toggle('claude', t.kind === 'claude' || isCloud);   // the provider's tint (style.css .tile.claude / .tile.agy)
   el.classList.toggle('pinned', !!t.pinned);
   el.classList.toggle('desk-attn', !!t.attention);   // a desk the Claude on-call just opened here (main.js openDeskRequest): pulses until typed into
   el.draggable = true;
@@ -288,7 +289,7 @@ function updateTile(t, el) {
     if (ageEl.title !== tip) ageEl.title = tip;
   } else if (ageEl.title) ageEl.title = '';
   // questions on an ask page: waiting (hollow) or answers in progress (filled) — 49-asks.js
-  const askSig = typeof paintAskMark === 'function' ? paintAskMark(el.querySelector('.t-ask'), t.kind === 'claude' ? t.sessionId : null) : '';
+  const askSig = typeof paintAskMark === 'function' ? paintAskMark(el.querySelector('.t-ask'), (typeof askIdOf === 'function' && (askSession(askIdOf(t)) || {}).sessionId) || (t.kind === 'claude' ? t.sessionId : null)) : '';
   // its connections to other sessions (lib/links.js): ⇄ and how many; the tooltip names them
   const linkSig = paintLinkMark(el.querySelector('.t-link'), t);
   const effortEl = el.querySelector('.t-effort');
@@ -308,11 +309,15 @@ function updateTile(t, el) {
   // line 2: account label when there is no abbreviation, plus status words
   let statusText = '';
   if (t.exited && t.elsewhere) statusText = t.elsewhere === 'deck' ? 'open in the other deck' : 'open elsewhere';   // the same-session guard
+  // its account is not in Settings (meta accountGone, 2026-12-08): it stays here, not started; the move buttons take it to one that is
+  else if (t.exited && t.accountGone) statusText = `account ${t.accountGone.id} is not in Settings`;
   else if (t.exited) statusText = isCloud && !t.cloudId ? 'no cloud session made' : t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
   else if (t.status === 'asleep') statusText = 'asleep';
   else if (t.status === 'waiting' || t.agyState === 'waiting') statusText = 'waiting for you';   // a Gemini tile: agy's statusLine bridge
   else if (t.status === 'starting') statusText = isCloud ? 'making the cloud session' : 'starting';
   else if (t.status === 'archived') statusText = 'archived';
+  // a Gemini tile at its prompt with a background task it started still open (meta agyTasks, 2026-12-08): a restart would end it
+  else if (t.kind === 'agy' && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
   // Pause / Resume (main.js, lib/pause.js): the deck's word goes first
   const pw = pauseWords(t);
   if (pw) statusText = statusText ? `${pw} · ${statusText}` : pw;
@@ -544,15 +549,18 @@ function auditorItems(t, ev, flat) {
   for (const m of (t.auditorMail || [])) if (m.state === 'hold') items.push({ label: `Send ${m.name} from ${m.from}`, hint: m.firstLine || '', run: () => say(deck.auditorSend(m.id)) });
   return items;
 }
-// Connected sessions (lib/links.js; 2026-12-03): "Connect with…" another Claude tile, then an optional "what for?" line
+// Connected sessions (lib/links.js; 2026-12-03): "Connect with…" another Claude or Gemini tile (2026-12-08), then an optional "what for?" line
 // (Enter alone = none), and the tile's links, each with Disconnect. Only when the deck sends `links` with the tile (a deck
 // without connections sends none). The tile menu (ev: where it opened) and the palette (flat: one row each) list the same.
 const linkName = x => (x && (x.title || (x.sessionId ? x.sessionId.slice(0, 8) : ''))) || 'a session';
-// Who a tile CAN connect with: the other live Claude sessions it has no link to yet. The list and the picking mode share it.
+// Who a tile CAN connect with: the other live Claude sessions and Gemini tiles it has no link to yet. The list and the
+// picking mode share it.
+// (not a tile whose account a rule hides links from: meta hiddenFeatures, lib/accountrules.js - the deck refuses it too)
+const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
 function connectCandidates(t) {
-  if (!t || t.kind !== 'claude' || t.exited || !Array.isArray(t.links)) return [];
+  if (!linkKind(t) || !Array.isArray(t.links)) return [];
   const linked = new Set(t.links.map(l => l.other));
-  return state.tiles.filter(x => x.id !== t.id && x.kind === 'claude' && !x.exited && x.sessionId && !linked.has(x.id));
+  return state.tiles.filter(x => x.id !== t.id && linkKind(x) && !linked.has(x.id));
 }
 // the "what for?" box, then the deck's connectTiles (Enter alone = no purpose)
 function connectAsk(fromId, otherId, at) {
@@ -570,7 +578,7 @@ function connectPickStart(t, at) {
   connectPick = { fromId: t.id, name: linkName(t), at, ok };
   let h = document.getElementById('connect-pick-hint');
   if (!h) { h = document.createElement('div'); h.id = 'connect-pick-hint'; document.body.appendChild(h); }
-  h.textContent = `Click a tile to connect it with ${connectPick.name} · Esc cancels`;
+  h.textContent = `Click a tile or a pane to connect it with ${connectPick.name} · Esc cancels`;   // a pane counts as its tile (2026-12-09)
   h.hidden = false;
   paintConnectPick();
 }
@@ -586,23 +594,26 @@ function paintConnectPick() {
     el.classList.toggle('pick-ok', !!connectPick && connectPick.ok.has(id));
     el.classList.toggle('pick-dim', !!connectPick && !connectPick.ok.has(id));
   }
+  for (const [id, r] of terms) r.wrap.classList.toggle('pick-ok', !!connectPick && connectPick.ok.has(id));   // its pane is lit too
   document.body.classList.toggle('connect-picking', !!connectPick);
 }
 document.addEventListener('click', ev => {
   if (!connectPick) return;
-  const el = ev.target.closest && ev.target.closest('.tile');
+  const el = ev.target.closest && (ev.target.closest('.tile') || ev.target.closest('.term'));   // a tile, or a session's pane
   const id = el && el.dataset.id;
   const from = connectPick;
   connectPickEnd();
   if (id && from.ok.has(id)) { ev.preventDefault(); ev.stopImmediatePropagation(); connectAsk(from.fromId, id, { clientX: ev.clientX, clientY: ev.clientY }); }
   else if (el) { ev.preventDefault(); ev.stopImmediatePropagation(); }   // a tile that cannot be connected: cancels, and is not selected either
 }, true);
+// while picking, a press on a pane is the mode's: it selects nothing and the terminal under it sees nothing
+document.addEventListener('mousedown', ev => { if (connectPick && ev.target.closest && ev.target.closest('.term')) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
 document.addEventListener('dblclick', ev => { if (document.body.classList.contains('connect-picking')) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
 document.addEventListener('contextmenu', () => { connectPickEnd(); }, true);
 window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && connectPick) { ev.preventDefault(); ev.stopPropagation(); connectPickEnd(); } }, true);
 function linkItems(t, ev, flat) {
   const items = [];
-  if (!t || t.kind !== 'claude' || t.exited || !Array.isArray(t.links)) return items;
+  if (!linkKind(t) || !Array.isArray(t.links)) return items;
   const say = p => Promise.resolve(p).catch(e => console.error(e));
   const at = ev || { clientX: Math.round(window.innerWidth / 2) - 100, clientY: Math.round(window.innerHeight / 3) };
   const later = f => (ev ? f() : setTimeout(f, 0));
@@ -643,7 +654,8 @@ function paintLinkMark(el, t) {
 // Resume is there for a tile that is not paused too (the user, the same day); Pause until restart only for the two restarts.
 function pauseItems(t) {
   const items = [];
-  if (!t || t.kind !== 'claude' || t.exited) return items;
+  // a Claude session, or a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is 'shell' while it runs)
+  if (!t || (t.kind !== 'claude' && t.kind !== 'agy') || t.exited) return items;
   const p = t.pause;
   if (t.status !== 'asleep' && t.status !== 'off' && (!p || p.state === 'resuming')) {
     items.push({ label: 'Pause', palette: 'Pause session', hint: 'Esc, then the PAUSE prompt',
@@ -854,7 +866,7 @@ function renderActions(t, box) {
 // a Gemini tile's label: its Gemini account's (Settings > Gemini accounts), the default install's = the button's label
 function agyAccountLabel(t) {
   const a = (state.agyAccounts || []).find(x => x.id === (t.agyAccount || 'default'));
-  return (a && a.label) || state.agyLabel;
+  return (a && a.label) || t.agyAccount || state.agyLabel;   // (an account that is not in Settings: the id the tile carries)
 }
 // the strip's icons (inline SVG, currentColor; 1em square so fitButtons() shrinks them with the words): a crescent
 // moon with a "z" in its hollow for sleep, an X for close

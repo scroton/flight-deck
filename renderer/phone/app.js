@@ -220,6 +220,15 @@ const barCfg = k => (state.settings.bars && state.settings.bars[k]) || DEFAULT_B
 const acct = id => state.accounts.find(a => a.id === id) || null;
 const acctLabel = id => { const a = acct(id); return a ? a.label : (id || ''); };
 const tileById = id => state.tiles.find(t => t.id === id) || null;
+// A Gemini tile (kind 'agy'), as the desk's sidebar shows it (renderer/js/30-tiles.js): its account's label (the tile's
+// agyAccount in meta.agyAccounts, else meta.agyLabel), busy / waiting from agy's statusLine bridge too.
+const isAgy = t => !!t && t.kind === 'agy';
+const agyAccountLabel = t => {
+  const a = (state.agyAccounts || []).find(x => x.id === (t.agyAccount || 'default'));
+  return (a && a.label) || t.agyAccount || state.agyLabel || 'gm';
+};
+const tileBusy = t => !!t && (t.status === 'busy' || t.agyState === 'busy');
+const tileWaiting = t => !!t && (t.status === 'waiting' || t.agyState === 'waiting');
 // TERMINAL REPLIES (2026-11-19, item 14b: exactly one answerer per session - never two, a second answer is junk
 // in Claude's prompt; never none, a stall). xterm answers a program's queries by itself (device attributes, cursor
 // position, status, colours) and raises them as NOT user input (CoreService.triggerDataEvent(data, false)). The phone
@@ -258,7 +267,7 @@ const BARS_HTML = `
     <div class="bar c-bar" hidden><div class="fill c-fill"></div></div>
   </div>`;
 function applyBars(bars, accountId, opts = {}) {
-  const u = state.usage[accountId];
+  const u = opts.usage !== undefined ? opts.usage : state.usage[accountId];   // opts.usage: a Gemini tile's quota (t.agyUsage / state.agyUsage)
   const ok = !!(u && u.session && u.week);
   bars.classList.toggle('unavailable', !ok);
   const labels = state.settings.barLabels || { time: true, day: true };
@@ -291,25 +300,30 @@ function tileEl(t) {
   const e = el('div', 'tile');
   e.dataset.id = t.id;
   const a = t.kind === 'claude' ? acct(t.account) : null;
-  const busy = t.status === 'busy';
+  const agy = isAgy(t);
+  const busy = tileBusy(t);   // a Gemini tile: agy's statusLine (agyState) too
   if (t.pinned) e.classList.add('pinned');
-  if (t.kind === 'claude' && t.effort) e.classList.add('effort-' + String(t.effort).toLowerCase());
+  if (agy) e.classList.add('agy');
+  if ((t.kind === 'claude' || agy) && t.effort) e.classList.add('effort-' + String(t.effort).toLowerCase());
   if (t.ultracode) e.classList.add('ultracode');
 
   const top = el('div', 't-top');
-  if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); }
-  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : 'New session'));
+  if (agy) top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agyAccountLabel(t)));   // the Gemini account's own label
+  else if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); }
+  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : 'New session'));
   if (!t.title && t.kind !== 'shell') title.classList.add('untitled');
   top.appendChild(title);
-  if (t.kind === 'claude' && t.effort) top.appendChild(el('span', 't-effort', t.effort));
+  if ((t.kind === 'claude' || agy) && t.effort) { const ef = el('span', 't-effort', t.effort); if (agy && t.agyModel) ef.title = t.agyModel; top.appendChild(ef); }
   { const n = (t.held || []).filter(h => h.state === 'held' || h.state === 'due' || h.state === 'sending').length; if (n) { const c = el('span', 't-held', `\u23f0 ${n}`); c.title = 'prompts held for this session'; top.appendChild(c); } }
   top.appendChild(el('span', 't-age', fmtAge(state.now - (t.lastAt || state.now))));
   e.appendChild(top);
 
   let statusText = '';
   if (t.exited) statusText = t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
-  else if (t.status === 'waiting') statusText = 'waiting for you';
+  else if (tileWaiting(t)) statusText = 'waiting for you';
   else if (t.status === 'starting') statusText = 'starting';
+  // a Gemini tile at its prompt with a background task it started still open: a restart would end it
+  else if (agy && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
   const showName = t.kind === 'claude' && !(a && a.abbr);
   if (showName || statusText) {
     const sub = el('div', 't-sub');
@@ -317,7 +331,7 @@ function tileEl(t) {
     if (statusText) {
       const st = el('span', 't-status', statusText);
       if (t.exited) st.classList.add('exited');
-      if (!t.exited && t.status === 'waiting') st.classList.add('waiting');
+      if (!t.exited && tileWaiting(t)) st.classList.add('waiting');
       sub.appendChild(st);
     }
     e.appendChild(sub);
@@ -329,7 +343,17 @@ function tileEl(t) {
     e.appendChild(bars);
     applyBars(bars, t.account, { fable: /fable/i.test(screenModelOf[t.id] || t.model || ''), context: t.context });   // the screen's word first: a /model just given
   }
-  if (t.kind === 'claude' && t.lastText && !busy) {
+  if (agy) {
+    // agy's quota (its Gemini models' 5 h and week): its own statusLine's when the bridge runs, else the deck's poll
+    const agyU = t.agyUsage || state.agyUsage;
+    if (agyU) {
+      const bars = el('div', 't-bars');
+      bars.innerHTML = BARS_HTML;
+      e.appendChild(bars);
+      applyBars(bars, null, { usage: agyU.error ? null : agyU, context: t.context });
+    }
+  }
+  if ((t.kind === 'claude' || agy) && t.lastText && !busy) {
     { const m = el('div', 't-msg'); m.appendChild(el('div', 'in', t.lastText.replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'))); e.appendChild(m); }
   }
 
@@ -390,8 +414,12 @@ let askReqN = 0;
 const asksOf = () => (Array.isArray(state.asks) ? state.asks : []);
 const askLogOf = () => (Array.isArray(state.askLog) ? state.askLog : []);
 const askCfgP = () => Object.assign({ showTile: true }, (state.settings && state.settings.asks) || {});
-const askOf = sid => asksOf().find(s => s.sessionId === sid) || null;
-const tileOfSession = sid => state.tiles.find(t => t.kind === 'claude' && t.sessionId === sid) || null;
+// The id a tile's ask pages carry (the desk's 49-asks.js askIdOf; 2026-12-09): a Claude tile's session id, a Gemini
+// tile's agy conversation id (its ask.py gives the page that id). Compared in lower case.
+const askLc = v => String(v || '').toLowerCase();
+const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : '');
+const askOf = sid => (sid ? asksOf().find(s => askLc(s.sessionId) === askLc(sid)) : null) || null;
+const tileOfSession = sid => (sid ? state.tiles.find(t => askIdOf(t) && askIdOf(t) === askLc(sid)) : null) || null;
 const askOpenN = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.answered), 0);
 const askProgP = id => { const f = askFr.get(id); return f && f.kind === 'ask' && f.prog ? f.prog : null; };
 const askDraftN = s => s.rounds.reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askProgP(r.id) || {}).drafted || 0)), 0);
@@ -638,7 +666,7 @@ function applyMeta() {
   if (current() === 's-term') {
     const t = tileById(termId);
     // its questions on an ask page: the "?" button, with the count (or a tick once sent; its last answers after)
-    { const b = $('#term-ask'), s = t && t.kind === 'claude' ? askOf(t.sessionId) : null, last = t && askLogOf().find(e => e.sessionId === t.sessionId);
+    { const b = $('#term-ask'), s = askOf(askIdOf(t)), last = askIdOf(t) && askLogOf().find(e => askLc(e.sessionId) === askIdOf(t));
       if (b) { b.hidden = !s && !last; b.textContent = s ? (askUnsentP(s) ? `? ${askOpenN(s)}` : '? \u2713') : '?'; b.classList.toggle('on', !!s && askUnsentP(s)); } }
     $('#term-title').textContent = t ? (t.title || 'session') : 'session';
     if (viewMode === 'text' && t) {
@@ -757,7 +785,7 @@ function onEnter(id) {
   else if (id === 's-asks') renderAsks();
 }
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
-{ const b = document.getElementById('term-ask'); if (b) b.addEventListener('click', () => { const t = tileById(termId); if (t && t.sessionId) openAsksFor(t.sessionId); }); }
+{ const b = document.getElementById('term-ask'); if (b) b.addEventListener('click', () => { const t = tileById(termId), s = t ? askOf(askIdOf(t)) : null; if (t && (s || askIdOf(t))) openAsksFor(s ? s.sessionId : t.sessionId || askIdOf(t)); }); }
 document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('click', () => goTab(b.dataset.go)));
 
 // ---------------------------------------------------------------- terminal
@@ -2201,7 +2229,7 @@ const screenModelOf = {};   // session id -> the model its footer or /model repl
 function escContext() {
   const t = termId ? tileById(termId) : null;
   if (!$('#choicerow').hidden) return 'cancel';
-  if (t && t.kind === 'claude' && t.status === 'busy') return 'stop';
+  if (t && (t.kind === 'claude' || isAgy(t)) && tileBusy(t)) return 'stop';   // a Gemini tile: Esc stops its turn as well
   return 'esc';
 }
 function pressEsc(b) {
@@ -3004,7 +3032,7 @@ function openSheet(id, mode) {
   const t = tileById(id);
   if (!t) return;
   const sheet = $('#sheet'), box = $('#sheet-actions');
-  $('#sheet-title').textContent = `${t.kind === 'claude' ? acctLabel(t.account) + ' · ' : ''}${t.title || 'session'}`;
+  $('#sheet-title').textContent = `${t.kind === 'claude' ? acctLabel(t.account) + ' · ' : isAgy(t) ? agyAccountLabel(t) + ' · ' : ''}${t.title || (isAgy(t) ? 'Gemini' : 'session')}`;
   box.textContent = '';
   showSheet();
   const add = (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', fn); box.appendChild(b); return b; };
@@ -3177,6 +3205,17 @@ function openSheet(id, mode) {
       add(`open ${a.label}`, '', () => openSheet(id, {
         confirm: true, label: `Move to ${a.label}`, done: `moving to ${a.label}`,
         text: `Move this session to ${a.label}? The process is killed here and the same session resumes there.`,
+        run: () => call('moveTile', id, a.id),
+      }));
+    }
+  }
+  // a Gemini conversation to another Gemini account (another agy install, Settings > Gemini): its agy stops, the
+  // conversation is copied to that install and resumed there (the same moveTile; the id is a Gemini account's)
+  if (isAgy(t) && !t.exited) {
+    for (const a of (state.agyAccounts || []).filter(x => x.id !== (t.agyAccount || 'default'))) {
+      add(`open ${a.label}`, '', () => openSheet(id, {
+        confirm: true, label: `Move to ${a.label}`, done: `moving to ${a.label}`,
+        text: `Move this Gemini conversation to ${a.label}? Its agy stops; the conversation is copied to that install and resumed there.`,
         run: () => call('moveTile', id, a.id),
       }));
     }
@@ -3359,6 +3398,17 @@ function renderNew() {
     b.addEventListener('click', () => newTileOnce(b, { kind: 'claude', account: a.id }));
     box.appendChild(b);
   }
+  // a Gemini session (agy), when the deck offers it (Settings > Gemini); one button per Gemini account
+  if (state.agyOption) {
+    const accts = (state.agyAccounts || []).length ? state.agyAccounts : [{ id: 'default', label: state.agyLabel || 'gm' }];
+    for (const a of accts) {
+      const b = el('button', 'row');
+      b.appendChild(el('span', '', accts.length > 1 ? `New Gemini session · ${a.label}` : 'New Gemini session'));
+      b.appendChild(el('span', 'chev', '›'));
+      b.addEventListener('click', () => newTileOnce(b, a.id && a.id !== 'default' ? { kind: 'agy', agyAccount: a.id } : { kind: 'agy' }));
+      box.appendChild(b);
+    }
+  }
 }
 $('#new-shell').addEventListener('click', e => newTileOnce(e.currentTarget, { kind: 'shell' }));
 $('#go-elsewhere').addEventListener('click', () => show('s-elsewhere'));
@@ -3372,7 +3422,7 @@ function renderSearch() {
   const hits = !q ? state.tiles : state.tiles.filter(t =>
     (t.title || '').toLowerCase().includes(q)
     || (t.lastText || '').toLowerCase().includes(q)
-    || acctLabel(t.account).toLowerCase().includes(q));
+    || (isAgy(t) ? agyAccountLabel(t) : acctLabel(t.account)).toLowerCase().includes(q));
   if (!hits.length) { box.appendChild(el('div', 'empty', 'nothing matches')); return; }
   for (const t of hits) box.appendChild(tileEl(t));
 }

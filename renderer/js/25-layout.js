@@ -118,7 +118,8 @@ if (typeof deck.onInputRefused === 'function') deck.onInputRefused(({ reason }) 
 // true (and the note shown) when a hand change to the grid must wait for the grid to be back
 const zoomBlocks = () => state.zoom ? zoomNote() : false;
 // F6 answers the asks tile when it is the selection, and closes the every-session ask pane (49-asks.js)
-if (typeof deck.onZoom === 'function') deck.onZoom(() => { if (typeof asksZoom === 'function' && asksZoom()) return; zoomToggle(state.active); });   // an older main (before its restart) has no bridge for the key; the name still works
+function zoomKey() { if (typeof asksZoom === 'function' && asksZoom()) return; zoomToggle(state.active); }
+if (typeof deck.onZoom === 'function') deck.onZoom(zoomKey);   // an older main (before its restart) has no bridge for the key; the name still works
 
 // Paint the model: one `.term` per tile, placed ones at their rectangle. Percent insets so the grid
 // follows the window without another resize pass; the ResizeObserver on #main refits the terminals.

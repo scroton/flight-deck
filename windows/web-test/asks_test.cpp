@@ -496,6 +496,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       check("tile menu: its last answers", mi.has && mi.label == "Its last answers (read-only)  F7", mi.label);
       asks::MenuItem m2 = pane.menuItem(json{ { "id", "tx" }, { "kind", "claude" }, { "sessionId", S1 } });
       check("tile menu: answer its questions", m2.has && m2.label == "Answer its questions (5)  F7", m2.label);
+      // a Gemini tile (2026-12-09): its pages carry its agy conversation id, so the same row and F7 by `conversationId`
+      { std::string up = S1; for (char& c : up) c = (char)std::toupper((unsigned char)c);
+        const json gem = json{ { "id", "tg" }, { "kind", "agy" }, { "conversationId", up } }, gem0 = json{ { "id", "tn" }, { "kind", "agy" } }, sh = json{ { "id", "ts" }, { "kind", "shell" }, { "sessionId", S1 } };
+        asks::MenuItem mg = pane.menuItem(gem);
+        check("tile menu, a Gemini tile: answer its questions (by its conversation id, in any case)", mg.has && mg.label == "Answer its questions (5)  F7", mg.label);
+        check("a Gemini tile with no conversation yet, and a shell tile: no row, F7 has nothing", !pane.menuItem(gem0).has && !pane.openFor(&gem0) && !pane.menuItem(sh).has && !pane.openFor(&sh));
+        check("its mark is the page's", pane.markInfo(asks::AskPane::askIdOf(gem)).has && asks::AskPane::askIdOf(gem0).empty());
+        check("F7 on a Gemini tile opens its questions", pane.openFor(&gem) && pane.isOpen() && pane.mode() == S1, pane.mode());
+        check("...and F6 closes them", pane.asksZoom() && !pane.isOpen()); }
     }, [] { return true; } });
 
   // A key the page does not type with, while the web view has the keyboard, must reach the app (F6 / F7 / F9 …).

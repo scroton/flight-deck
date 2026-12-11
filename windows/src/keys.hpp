@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <string>
 #include "../../core/input/keys.hpp"
+#include "../../core/input/shifttap.hpp"
 
 namespace deck {
 

@@ -343,6 +343,7 @@ using deck::mac::homeDir;
 
 const char* dms_config_dir(void) { static thread_local std::string s; s = homeDir() + "/Library/Application Support/" DECK_EDITION_STATE_DIR; return s.c_str(); }
 const char* dms_default_state_dir(void) { static thread_local std::string s; s = homeDir() + "/Library/Application Support/" DECK_EDITION_STATE_DIR "/local"; return s.c_str(); }
+const char* dms_default_log_path(void) { static thread_local std::string s; s = std::string(dms_default_state_dir()) + "/deck.log"; return s.c_str(); }
 
 int dms_single_instance_lock(const char* config_dir) {
   static int held = -1;

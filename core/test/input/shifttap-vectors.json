@@ -1,0 +1,469 @@
+{
+ "limit": 300,
+ "settle": 30,
+ "cases": [
+  {
+   "name": "a tap: down, up 80 ms later",
+   "steps": [
+    {
+     "op": "down",
+     "t": 1000
+    },
+    {
+     "op": "up",
+     "t": 1080,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "released at the limit (300 ms) is still a tap",
+   "steps": [
+    {
+     "op": "down",
+     "t": 1000
+    },
+    {
+     "op": "up",
+     "t": 1300,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "one ms over the limit is not",
+   "steps": [
+    {
+     "op": "down",
+     "t": 1000
+    },
+    {
+     "op": "up",
+     "t": 1301,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "held for a second is not",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 1000,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "typing a capital: the letter comes between",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "cancel"
+    },
+    {
+     "op": "up",
+     "t": 90,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "Shift+click, Shift+wheel: the mouse comes between",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "cancel"
+    },
+    {
+     "op": "up",
+     "t": 40,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "the keyboard went elsewhere and came back",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "cancel"
+    },
+    {
+     "op": "up",
+     "t": 100,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a release with no press seen (the press was in another window)",
+   "steps": [
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a second release answers nothing",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": true
+    },
+    {
+     "op": "up",
+     "t": 60,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "two taps in a row are two taps",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": true
+    },
+    {
+     "op": "down",
+     "t": 400
+    },
+    {
+     "op": "up",
+     "t": 470,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "key repeats of the held Shift do not disarm it, the time limit does",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 250,
+     "repeat": true
+    },
+    {
+     "op": "up",
+     "t": 290,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "key repeats, then released late",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 500,
+     "repeat": true
+    },
+    {
+     "op": "down",
+     "t": 530,
+     "repeat": true
+    },
+    {
+     "op": "up",
+     "t": 560,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a repeat alone never arms (Shift was already down when the keys arrived)",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0,
+     "repeat": true
+    },
+    {
+     "op": "up",
+     "t": 40,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "Ctrl is down at the press (Ctrl+Shift)",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0,
+     "mods": true
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "Alt goes down before the release (Alt+Shift, the layout switch)",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false,
+     "mods": true
+    }
+   ]
+  },
+  {
+   "name": "both Shift keys: the second press",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 30,
+     "both": true
+    },
+    {
+     "op": "up",
+     "t": 60,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "both Shift keys, seen as a repeat",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 30,
+     "repeat": true,
+     "both": true
+    },
+    {
+     "op": "up",
+     "t": 60,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "both Shift keys still down at the release",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 60,
+     "want": false,
+     "both": true
+    }
+   ]
+  },
+  {
+   "name": "a mouse button is held at the press (a drag)",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0,
+     "mouse": true
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a mouse button is held at the release",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false,
+     "mouse": true
+    }
+   ]
+  },
+  {
+   "name": "in a text box at the press",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0,
+     "blocked": true
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a panel opened before the release",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false,
+     "blocked": true
+    }
+   ]
+  },
+  {
+   "name": "blocked while repeating disarms for good",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 100,
+     "repeat": true,
+     "blocked": true
+    },
+    {
+     "op": "up",
+     "t": 150,
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a blocked press, then a clean tap",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0,
+     "blocked": true
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    },
+    {
+     "op": "down",
+     "t": 500
+    },
+    {
+     "op": "up",
+     "t": 560,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "a cancelled press, then a clean tap",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "cancel"
+    },
+    {
+     "op": "up",
+     "t": 50,
+     "want": false
+    },
+    {
+     "op": "down",
+     "t": 500
+    },
+    {
+     "op": "up",
+     "t": 560,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "a fresh press re-arms and restarts the time",
+   "steps": [
+    {
+     "op": "down",
+     "t": 0
+    },
+    {
+     "op": "down",
+     "t": 280
+    },
+    {
+     "op": "up",
+     "t": 560,
+     "want": true
+    }
+   ]
+  },
+  {
+   "name": "the clock went backwards",
+   "steps": [
+    {
+     "op": "down",
+     "t": 1000
+    },
+    {
+     "op": "up",
+     "t": 900,
+     "want": false
+    }
+   ]
+  }
+ ]
+}

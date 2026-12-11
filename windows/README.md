@@ -1,11 +1,11 @@
-# Claude Deck — native Windows shell (`windows/`)
+# Flight Deck — native Windows shell (`windows/`)
 
 The C++ Windows shell of the native port (docs/NATIVE-PORT.md §2, R11): Win32 + Direct2D + DirectWrite over the
 shared C++ core in `core/`. The Electron app is the specification; this recreates it, to replace it ("Running it as the deck" below).
 
 It runs in two modes, one exe, the same window and the same frames (`core/PROTOCOL.md`):
 
-- **remote mode**: run on another Windows desktop, it drives a Claude Deck running elsewhere — the socket and
+- **remote mode**: run on another Windows desktop, it drives a Flight Deck running elsewhere — the socket and
   the messages the browser desk uses (`lib/phone.js`);
 - **local mode** (`--local`, or "Use this PC (local preview)" on the first run): it is a deck of its own, in
   this process (`core/deck` over `host/`, `HOST-NOTES.md`): terminal tiles through ConPTY, and Claude sessions when
@@ -21,7 +21,7 @@ The window title ends in `— remote` or `— local`. The mode used last is reme
 This is the short form of using the exe INSTEAD of the Electron deck on a PC. `PACKAGING.md` has the package, the
 installer and the switch step by step; `PARITY.md` and `HOST-NOTES.md` say what is still different.
 
-**Start it:** `ClaudeDeckNative.exe --local` (the installer's Start-menu shortcut passes `--local`; with no argument
+**Start it:** `FlightDeck.exe --local` (the installer's Start-menu shortcut passes `--local`; with no argument
 the first run asks "this PC, or another deck's link" and remembers the answer). A second launch brings the first
 window forward: one deck per state folder.
 
@@ -33,7 +33,7 @@ is what every test uses):
 | Claude sessions | account buttons, Elsewhere / Past, moves between accounts (`--no-claude` = terminal tiles only) |
 | The saved tiles come back | every Claude tile that was not asleep is resumed at start, as in Electron |
 | The ask feed | the ask-page skill's own folders are read (`~/.local/state/ask-pages`, the Downloads folders); see the guard below (`--no-asks` switches it off) |
-| Toasts and the taskbar flash | under the deck's own identity (`demo.claude-deck-native`) and its own Start-menu shortcut, `Claude Deck Native.lnk`, which the exe makes sure exists |
+| Toasts and the taskbar flash | under the deck's own identity (`demo.claude-deck-native`) and its own Start-menu shortcut, `Flight Deck.lnk`, which the exe makes sure exists |
 | Restart when quiet, the update offer | the exe starts itself again; a replaced exe is offered as an update |
 | The on-call's desk requests | read from `<state>\local\desk-open` |
 | The exit watchdog | the process is gone 8 s after the last window closed, whatever hangs |
@@ -69,10 +69,10 @@ Electron deck's), and nothing beside the exe.
 | `web-cloud\` | the cloud panes' sign-ins (one WebView2 profile per account) |
 | `relaunch.json` | optional, the owner's: what a restart starts instead of the exe itself |
 
-**The shortcut and updates.** `ClaudeDeckNative.exe --register [--shortcut-dir <folder>] [--shortcut-args "--local"]`
+**The shortcut and updates.** `FlightDeck.exe --register [--shortcut-dir <folder>] [--shortcut-args "--local"]`
 writes the Start-menu shortcut that carries the AppUserModelID and exits (no window, no deck, no state);
 `--unregister [--shortcut-dir <folder>]` removes it when it points at this exe. An installed deck can be updated while
-it runs: `install.ps1` moves the running exe aside (`ClaudeDeckNative.exe.old`), the running deck offers the restart,
+it runs: `install.ps1` moves the running exe aside (`FlightDeck.exe.old`), the running deck offers the restart,
 and the leftover goes at its next start.
 
 **Switching from the Electron deck** is `PACKAGING.md` "For the owner: the switch, step by step": make the package,
@@ -83,10 +83,10 @@ Electron deck again.
 ## Use it on another desktop
 
 1. Tailscale is on, on both machines (the same tailnet the phone uses).
-2. Copy `ClaudeDeckNative.exe` anywhere and run it. It is one static file: no installer, no admin, no runtime.
-3. The first run asks for the deck's link: on the PC that runs Claude Deck, **Settings → Phone** shows it
+2. Copy `FlightDeck.exe` anywhere and run it. It is one static file: no installer, no admin, no runtime.
+3. The first run asks for the deck's link: on the PC that runs Flight Deck, **Settings → Phone** shows it
    (`https://<pc>.<tailnet>.ts.net/?t=…`). Paste it; it is remembered (the token DPAPI-protected) under
-   `%APPDATA%\claude-deck-native\`. `ClaudeDeckNative.exe --forget` asks again. The same box has a second
+   `%APPDATA%\claude-deck-native\`. `FlightDeck.exe --forget` asks again. The same box has a second
    button, **Use this PC (local preview)**: no deck anywhere, a local one (its state in
    `%APPDATA%\claude-deck-native\local\`).
 
@@ -128,7 +128,7 @@ the task is its first prompt, the folder is where `claude --cloud` runs on the d
 
 The deck's bundled console fonts (Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata,
 Ubuntu Mono) are files in the repository (`assets/fonts`), and this exe is one file that carries none of them. To use
-one without installing it: **copy the folder `assets\fonts` next to `ClaudeDeckNative.exe`** (so that
+one without installing it: **copy the folder `assets\fonts` next to `FlightDeck.exe`** (so that
 `<folder of the exe>\assets\fonts\jetbrainsmono\…ttf` exists), or name any folder of them in `config.json`
 (`"fontsDir": "D:\\fonts"`) or with `--fonts-dir`. They are read from their files (nothing is installed). An exe run
 from `windows\build` inside a checkout finds the checkout's own. Without the folder, Settings → Font still takes any
@@ -143,7 +143,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1
 ```
 
 Needs the WinLibs MinGW-w64 g++ (`winget install BrechtSanders.WinLibs.POSIX.UCRT`). Output:
-`windows/build/ClaudeDeckNative.exe`, static, GUI subsystem — it never opens a console window.
+`windows/build/FlightDeck.exe`, static, GUI subsystem — it never opens a console window.
 
 ## Layout
 
@@ -188,7 +188,7 @@ and "Switching Electron off: what the shell still lacks" have the rows and the g
   "after this message" tasks). Open one from a tile's menu or by dragging a tile out of the window; close any of them
   and its sessions run on; the last one closing ends the deck. They come back after a restart.
 - **The deck is told about its windows**: on screen / minimised / focused, their place, every key-down, the version.
-- **Toasts** are the process's own (`demo.claude-deck-native`, `Claude Deck Native.lnk`), never the Electron deck's.
+- **Toasts** are the process's own (`demo.claude-deck-native`, `Flight Deck.lnk`), never the Electron deck's.
 - **Restart when quiet / now**: the exe starts itself again (`relaunch.json` in the config folder names something
   else, as it does for the Electron deck) and the new one waits for the old. **One deck per config folder**: a second
   launch brings the first forward. A rebuilt exe is offered as an update.
@@ -288,7 +288,7 @@ Remote mode against a scratch deck:
 ```
 powershell -File windows/test/scratch-deck.ps1 start      # a scratch Electron deck: CDP 9777, phone 127.0.0.1:8799
 $env:CLAUDE_DECK_LINK = 'http://127.0.0.1:8799/?t=nativetest00000001'
-windows\build\ClaudeDeckNative.exe --no-save --shot out.png --after 3000 --size 1400x900
+windows\build\FlightDeck.exe --no-save --shot out.png --after 3000 --size 1400x900
 powershell -File windows/test/scratch-deck.ps1 stop
 ```
 

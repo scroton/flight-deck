@@ -1,9 +1,11 @@
-# windows/test/asks.ps1 — the ask pane IN THE APP: ClaudeDeckNative.exe as a desk of the FAKE deck of
+# windows/test/asks.ps1 — the ask pane IN THE APP: FlightDeck.exe as a desk of the FAKE deck of
 # windows/web-test (fake-deck.js: the real lib/phone.js PhoneServer with fake deps, loopback, a made-up token, two
 # sample ask pages). Never the live deck, never the scratch deck, never a Claude session.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/asks.ps1 -Name asks -Script windows/test/asks-walk.txt
 #     [-Do "<steps>"] [-Size 1400x900] [-After 1500] [-Warm 0|1] [-Port 8796] [-Shot] [-NoAsks] [-Scratch] [-Dpi 144]
 #     [-Mode legacy]  the fake deck also has a page from before the host bridge, and a page that replaces an older one
+#     [-State <folder>]  the exe's --state-dir is THIS folder, kept afterwards, and the run saves (no --no-save): for
+#                        what a remote remembers from one run to the next (remote-view.ps1 auxwin)
 # -Scratch: no fake deck; the exe is a desk of the SCRATCH Electron deck (127.0.0.1:8799, windows/test/scratch-deck.ps1),
 # for one end-to-end run with a real main.js / lib/asks.js behind the pane. Its asks are whatever its ASK_PAGE_STATE_DIR holds.
 # The exe runs with --window-shot (the REAL window, parked off every screen: it has the web view) unless -Shot
@@ -14,7 +16,7 @@
 # the deck received, and whether anything was left behind (the exe, a msedgewebview2.exe of its profile, the
 # profile folder). Nothing appears on screen: the window is parked, node runs hidden.
 param([string]$Name = 'asks', [string]$Script = '', [string]$Do = '', [string]$Size = '1400x900', [int]$After = 1500, [int]$Warm = 0,
-  [int]$Port = 8796, [switch]$Shot, [switch]$NoAsks, [string]$Exe = '', [switch]$Scratch, [string]$Runtime = '', [string]$Mode = '', [int]$Dpi = 0, [string]$Extra = '')
+  [int]$Port = 8796, [switch]$Shot, [switch]$NoAsks, [string]$Exe = '', [switch]$Scratch, [string]$Runtime = '', [string]$Mode = '', [int]$Dpi = 0, [string]$Extra = '', [string]$State = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $root 'windows\edition.ps1')   # the edition's names: the exe ($DeckEdition.Exe), ...
@@ -33,14 +35,14 @@ $fake = $null
 if (-not $Scratch) { $fake = Start-Process -FilePath $node -ArgumentList ('"{0}" "{1}" "{2}" "{3}" {4} {5}' -f $fakeJs, $portFile, $calls, $fixtures, $Port, $Mode) -WindowStyle Hidden -PassThru `
   -RedirectStandardOutput (Join-Path $work 'fake.log') -RedirectStandardError (Join-Path $work 'fake.err.log') }
 # only what THIS run's exe made (its web folder is this run's state folder, <work>\web-cloud; a run without one uses
-# a temp folder named by its pid): another ClaudeDeckNative.exe may be in use on this box
+# a temp folder named by its pid): another FlightDeck.exe may be in use on this box
 function Count-WebViews([int]$id) { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$work*" -or $_.CommandLine -like "*ClaudeDeckNative-web\$id*" }).Count }
 $exePid = 0
 try {
   for ($i = 0; -not $Scratch -and $i -lt 100 -and -not (Test-Path $portFile); $i++) { Start-Sleep -Milliseconds 100 }
   if (-not $Scratch -and -not (Test-Path $portFile)) { throw ('the fake deck did not start: ' + (Get-Content (Join-Path $work 'fake.err.log') -Raw)) }
   $env:CLAUDE_DECK_LINK = if ($Scratch) { 'http://127.0.0.1:8799/?t=nativetest00000001' } else { "http://127.0.0.1:$Port/?t=faketoken00000001" }
-  $a = "--no-save --state-dir `"$work`" --after $After --size $Size --web-warm $Warm"
+  $a = $(if ($State) { "--state-dir `"$State`"" } else { "--no-save --state-dir `"$work`"" }) + " --after $After --size $Size --web-warm $Warm"
   if ($Shot) { $a += " --shot `"$out`"" } else { $a += " --window-shot `"$out`"" }
   if (-not $NoAsks) { $a += ' --test-asks' }
   if ($Dpi) { $a += " --dpi $Dpi" }                    # the parked window drawn, and its page rendered, as at this scale (144 = 150 %)
@@ -69,5 +71,5 @@ Start-Sleep -Milliseconds 600
 $left = if ($exePid) { Count-WebViews $exePid } else { 0 }
 $exes = @(Get-Process -Id $exePid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq $DeckEdition.ExeBase }).Count
 $prof = @(Get-ChildItem (Join-Path $env:TEMP 'ClaudeDeckNative-web') -Directory -Filter "$exePid*" -ErrorAction SilentlyContinue).Count
-"left behind: ClaudeDeckNative.exe $exes, msedgewebview2.exe of its profile $left, profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
+"left behind: FlightDeck.exe $exes, msedgewebview2.exe of its profile $left, profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

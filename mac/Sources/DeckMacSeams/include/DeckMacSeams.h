@@ -30,6 +30,10 @@ typedef struct DMSOptions {
   /* tests: when > 0 the listener refuses to bind anything but 127.0.0.1 on [test_port_low, test_port_high], and
    * Net reports no addresses and never runs `tailscale` (windows/src/deckhost.hpp TestListener / TestNet). */
   int test_port_low, test_port_high;
+  /* The deck's event log file (core::Log; windows/src/deckhost.hpp: <state dir>\deck.log): lines appended, 1 MB then
+   * <path>.1. NULL / "" = no log. Usually dms_default_log_path(), or <the state_dir given to db_deck_create>/deck.log.
+   * ABI: a field at the END of a struct that callers zero-fill (`DMSOptions mo = {0}` / `{}`) - older callers are fine. */
+  const char* log_path;
 } DMSOptions;
 
 /* Never NULL. Give it to db_deck_create; set its wake with db_host_set_wake; destroy it (db_host_destroy) after
@@ -41,6 +45,8 @@ DBHost* dms_host_create(const DMSOptions* options);
 const char* dms_default_state_dir(void);
 /* ~/Library/Application Support/claude-deck-native — config.json, the instance lock, relaunch.json */
 const char* dms_config_dir(void);
+/* <dms_default_state_dir()>/deck.log - where the native deck's event log goes (the Windows shell: <state dir>\\deck.log) */
+const char* dms_default_log_path(void);
 
 /* One deck per config folder (windows/src/lifecycle.hpp's single-instance lock; app.requestSingleInstanceLock).
  * Takes an exclusive flock on <config_dir>/instance.lock and keeps it until the process ends.

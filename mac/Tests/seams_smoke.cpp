@@ -59,6 +59,47 @@ int main() {
   { int code = -1; check("runCapture: stdout and the exit code", mac::runCapture("/bin/echo", { "hi" }, 3000, nullptr, &code) == "hi\n" && code == 0);
     check("runCapture: a timeout kills it and answers nothing", mac::runCapture("/bin/sleep", { "5" }, 300).empty()); }
 
+  // ---- the Log seam: lines appended, then rotated at the cap (MacFileLog; windows/host/winseams.cpp WinFileLog)
+  { const std::string lp = dir + "/log/deck.log"; files.makeDirs(dir + "/log");
+    mac::MacFileLog log(lp, 30);                                     // the first two lines are 31 bytes: the third meets a full file
+    log.line("[1] first line"); log.line("[2] second line");
+    { std::string s; check("log: lines are appended, LF-ended", files.read(lp, s) && s == "[1] first line\n[2] second line\n", s); }
+    log.line("[3] third line");                                       // the file is past the cap: it becomes .1, a new file starts
+    { std::string cur, old; check("log: past the cap the file becomes .1 and a new one starts", files.read(lp, cur) && files.read(lp + ".1", old) && cur == "[3] third line\n" && old == "[1] first line\n[2] second line\n", cur + "|" + old); }
+    log.line("[4] a fourth line, long enough"); log.line("[5] fifth");
+    { std::string old; check("log: the older .1 is replaced", files.read(lp + ".1", old) && old.find("[1]") == std::string::npos && old.find("[4]") != std::string::npos, old); }
+    mac::MacFileLog nowhere(dir + "/no/such/folder/deck.log"); nowhere.line("dropped");
+    check("log: a line that cannot be written is dropped, and no file appears", !files.stat(dir + "/no/such/folder/deck.log").exists); }
+
+  // ---- the Runner seam: one hidden process, stdout captured, `done` on the deck's thread (via the inbox)
+  { auto inbox = std::make_shared<db::Inbox>();
+    auto pumpTasks = [&]() { std::deque<db::Inbox::Event> q; inbox->take(q); for (auto& e : q) if (e.kind == db::Inbox::Task && e.task) e.task(); };
+    auto runIt = [&](mac::MacRunner& r, const core::RunSpec& spec, int waitMs) {
+      core::RunResult got; bool called = false;
+      r.run(spec, [&](const core::RunResult& x) { got = x; called = true; });
+      for (int i = 0; i < waitMs / 20 && !called; i++) { sleepMs(20); pumpTasks(); }
+      got.error = (called ? "" : "NOT CALLED ") + got.error; return got; };
+    mac::MacRunner runner(inbox);
+    core::RunSpec spec; spec.file = "/bin/echo"; spec.args = { "hi" }; spec.timeoutMs = 5000;
+    { core::RunResult r = runIt(runner, spec, 6000); check("runner: stdout and ok", r.ok && r.out == "hi\n" && r.code == 0, r.error + "|" + r.out); }
+    spec.file = "/bin/sh"; spec.args = { "-c", "exit 3" };
+    { core::RunResult r = runIt(runner, spec, 6000); check("runner: a non-zero exit is not ok, with the code and the Windows body's words", !r.ok && r.code == 3 && r.error == "exit code 3", r.error); }
+    spec.file = "no-such-program-xyz"; spec.args.clear();
+    { core::RunResult r = runIt(runner, spec, 6000); check("runner: a missing program is a spawn failure", !r.ok && r.error.find("spawn failed") == 0, r.error); }
+    spec.file = "/bin/sleep"; spec.args = { "30" }; spec.timeoutMs = 300;
+    { const double t0 = clock.nowMs(); core::RunResult r = runIt(runner, spec, 6000);
+      check("runner: a timeout kills it and says so", !r.ok && r.error == "timed out" && clock.nowMs() - t0 < 4000, r.error); }
+    spec.file = "/bin/sh"; spec.args = { "-c", "yes | head -c 200000" }; spec.timeoutMs = 5000; spec.maxOut = 1000;
+    { core::RunResult r = runIt(runner, spec, 6000); check("runner: output past maxOut ends it", !r.ok && r.error == "maxBuffer exceeded", r.error); }
+    spec = core::RunSpec(); spec.file = "sh"; spec.args = { "-c", "echo \"$FOO\"; basename \"$PWD\"" }; spec.env = { { "PATH", "/usr/bin:/bin" }, { "FOO", "bar" } }; spec.cwd = dir; spec.timeoutMs = 5000;
+    { core::RunResult r = runIt(runner, spec, 6000);
+      const std::string leaf = dir.substr(dir.rfind('/') + 1);
+      check("runner: a bare name is found on the PATH it was given; its whole environment and folder are the spec's", r.ok && r.out == "bar\n" + leaf + "\n", r.error + "|" + r.out); }
+    { bool called = false; spec = core::RunSpec(); spec.file = "/bin/sleep"; spec.args = { "30" }; spec.timeoutMs = 60000;
+      { mac::MacRunner shortLived(inbox); shortLived.run(spec, [&](const core::RunResult&) { called = true; }); sleepMs(200); }   // destroyed with the process running
+      pumpTasks();
+      check("runner: destroying it ends a run still going, and its `done` is never called", !called); } }
+
   // ---- a pty, alone
   { auto inbox = std::make_shared<db::Inbox>(); mac::MacPtyHost host(inbox);
     core::PtySpawn spec; spec.file = "sh"; spec.args = { "-c", "printf 'cols:'; stty size; exit 7" }; spec.env = env.environment(); spec.cwd = dir; spec.cols = 100; spec.rows = 40;
@@ -69,6 +110,17 @@ int main() {
       for (auto& e : q) { if (e.kind == db::Inbox::PtyData) { if (exited) dataAfterExit = true; out += e.bytes; } if (e.kind == db::Inbox::PtyExit) { exited = true; code = e.code; } } }
     check("pty: the child saw the size it was spawned at (rows cols)", out.find("cols:40 100") != std::string::npos, out);
     check("pty: the exit code, after the last byte", exited && code == 7 && !dataAfterExit, std::to_string(code));
+    // stderr to a file, stdout on the pty (PtySpawn::stderrFile, 2026-12-11)
+    { core::PtySpawn es; es.file = "sh"; es.args = { "-c", "echo out-line-3; echo err-line-3 1>&2; exit 3" }; es.env = env.environment(); es.cwd = dir; es.stderrFile = dir + "/stderr-3.log";
+      std::string e2; auto ep = host.spawn(es, 3, &e2);
+      check("pty stderr file: spawned", ep != nullptr, e2);
+      std::string o2; bool x2 = false; uint32_t c2 = 99;
+      for (int i = 0; i < 100 && !x2; i++) { sleepMs(50); std::deque<db::Inbox::Event> q; inbox->take(q);
+        for (auto& e : q) { if (e.id != 3) continue; if (e.kind == db::Inbox::PtyData) o2 += e.bytes; if (e.kind == db::Inbox::PtyExit) { x2 = true; c2 = e.code; } } }
+      std::string inFile; files.read(es.stderrFile, inFile);
+      check("pty stderr file: the exit code still arrives", x2 && c2 == 3, std::to_string(c2));
+      check("pty stderr file: stdout reached the pty, stderr did not", o2.find("out-line-3") != std::string::npos && o2.find("err-line-3") == std::string::npos, o2);
+      check("pty stderr file: stderr is in the file", inFile.find("err-line-3") != std::string::npos, inFile); }
     check("pty: a missing program is an error, not a dead child", (spec.file = "no-such-program-xyz", host.spawn(spec, 2, &err) == nullptr) && err.find("File not found") == 0, err);
     spec.file = "/bin/cat"; spec.args.clear(); auto cat = host.spawn(spec, 3, &err);
     check("pty: cat", cat != nullptr, err);
@@ -98,6 +150,7 @@ int main() {
 
   // ---- the whole deck on the real seams, through the façade
   { DMSOptions mo{}; mo.server = 1; mo.test_port_low = 8811; mo.test_port_high = 8819;
+    const std::string deckLog = dir + "/deck.log"; mo.log_path = deckLog.c_str();     // the host then makes the Log and Runner seams
     DBHost* host = dms_host_create(&mo);
     static int wakes = 0; db_host_set_wake(host, [](void*) { wakes++; }, nullptr);
     DBOptions o; db_options_init(&o); const std::string state = dir + "/state"; o.state_dir = state.c_str(); o.serve_port = 8812;

@@ -48,10 +48,14 @@ final class SidebarView: NSView {
     asksTile.onHover = { [weak self] in self?.delegate?.sidebarAsksHover() }
     let ah = asksTile.heightAnchor.constraint(equalToConstant: 0); asksHeight = ah
     accounts.orientation = .horizontal; accounts.spacing = 4; accounts.alignment = .centerY
-    tools.orientation = .horizontal; tools.spacing = 4; tools.alignment = .centerY
-    for (title, name) in [(">_", "terminal"), ("Elsewhere", "elsewhere"), ("Past", "past"), ("⌘⇧P", "palette"), ("Settings", "settings")] {
-      tools.addArrangedSubview(SidebarView.button(title, name, target: self, action: #selector(tool(_:))))
+    tools.orientation = .horizontal; tools.spacing = 3; tools.alignment = .centerY        // 3: thirteen compact tools and the clock fit the default 340 points
+    for t in SidebarTools.all {                                // Registries.swift: today's five, then what a package appended
+      tools.addArrangedSubview(SidebarView.toolButton(t, target: self, action: #selector(tool(_:))))
     }
+    // the "..." button (sidebar.cpp tools-more): before Settings, shown only while a tool is hidden; not a SidebarTool (it is no tool's own)
+    let at = tools.arrangedSubviews.firstIndex { $0.identifier?.rawValue == "settings" } ?? tools.arrangedSubviews.count
+    tools.insertArrangedSubview(moreButton, at: at)
+    moreButton.isHidden = true
     NSLayoutConstraint.activate([
       asksTile.topAnchor.constraint(equalTo: topAnchor, constant: 8), asksTile.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.tilePadX),
       asksTile.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.tilePadX), ah,
@@ -60,6 +64,8 @@ final class SidebarView: NSView {
       accounts.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), accounts.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -4),
       tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), tools.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
     ])
+    FixupSteps.registerOnce()                                  // fixup 1: the driver's `mfx1sidebar` step and `dump mfx1` (FixupSteps.swift)
+    PullPanels.attach(self)                                    // M12: the counts on Elsewhere / Past (PullPanels.swift)
   }
   required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -71,9 +77,51 @@ final class SidebarView: NSView {
     b.attributedTitle = NSAttributedString(string: " \(title) ", attributes: [.font: Theme.menuFont, .foregroundColor: Theme.fg])
     return b
   }
+  /// a tool's button: its compact face (the symbol; the word is its tooltip and accessibility label) when the table has one, else its word
+  static func toolButton(_ t: SidebarTool, target: AnyObject, action: Selector) -> NSButton {
+    let b = ToolFaceButton(title: t.label, target: target, action: action)
+    b.identifier = NSUserInterfaceItemIdentifier(t.id)
+    b.isBordered = false; b.wantsLayer = true
+    b.layer?.backgroundColor = Theme.btn.cgColor; b.layer?.borderColor = Theme.btnBorder.cgColor; b.layer?.borderWidth = 1
+    b.attributedTitle = NSAttributedString(string: " \(t.label) ", attributes: [.font: Theme.menuFont, .foregroundColor: Theme.fg])
+    if !t.tooltip.isEmpty { b.toolTip = t.tooltip }
+    if let img = SidebarTool.image(t.symbol, t.zoneLabel) {
+      b.useFace(img, words: t.zoneLabel)
+      if t.tooltip.isEmpty { b.toolTip = t.zoneLabel }
+    }
+    return b
+  }
+  static let moreWords = "More: the icons that did not fit"
+  /// the "..." button: its menu holds the tools that left the row
+  private(set) lazy var moreButton: NSButton = {
+    let b = SidebarView.toolButton(SidebarTool(id: "tools-more", label: "\u{2026}", tooltip: SidebarView.moreWords, zoneKind: "tool", zoneId: "more-btn", zoneLabel: SidebarView.moreWords) { _, _ in },
+                                   target: self, action: #selector(moreClicked(_:)))
+    return b
+  }()
+  @objc private func moreClicked(_ sender: NSButton) {
+    let menu = moreMenu()
+    // VERIFY: NSEvent.mouseEvent(with:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:) for a click with no current event (a driver's performClick)
+    let ev = NSApp.currentEvent ?? NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sender.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    if let ev = ev { TestHooks.pop(menu, with: ev, for: sender) }
+  }
+  /// the menu a "..." click shows (a function that RETURNS it: TestHooks.pop shows it, so a driven run reaches the rows with `menu <label>` / `dump zones`):
+  /// one row per hidden tool, in the order they left, titled with the tool's full name; a row runs the tool's own action with the hidden button
+  func moreMenu() -> NSMenu {
+    let m = NSMenu(); m.autoenablesItems = false
+    let buttons = tools.arrangedSubviews.compactMap { $0 as? NSButton }
+    for k in narrowHiddenKeys() {
+      guard let b = buttons.first(where: { $0 !== moreButton && toolKey($0) == k }), let t = SidebarTools.tool(b.identifier?.rawValue ?? "") else { continue }
+      let item = NSMenuItem(title: t.zoneLabel, action: #selector(TileMenuRunner.fire(_:)), keyEquivalent: "")
+      item.target = TileMenuRunner.shared
+      // VERIFY: a tool's action that anchors something to its button (a panel, a menu) copes with the button being hidden (zero frame)
+      item.representedObject = TileMenuAction { [weak self] in t.action(self?.delegate, b) }
+      item.image = SidebarTool.image(t.symbol, t.zoneLabel)
+      m.addItem(item)
+    }
+    return m
+  }
   @objc private func tool(_ sender: NSButton) {
-    let name = sender.identifier?.rawValue ?? ""
-    if name == "terminal" { delegate?.sidebarNewTerminal() } else { delegate?.sidebarTool(name, from: sender) }
+    SidebarTools.tool(sender.identifier?.rawValue ?? "")?.action(delegate, sender)
   }
   @objc private func account(_ sender: NSButton) { delegate?.sidebarNewSession(account: sender.identifier?.rawValue ?? "") }
 
@@ -81,12 +129,15 @@ final class SidebarView: NSView {
   func update(meta: DeckMeta, selected: String?, placed: Set<String>, windowIndex: Int, claudeAllowed: Bool) {
     list.delegate = delegate
     list.set(meta: meta, selected: selected, placed: placed, windowIndex: windowIndex)
+    RestartStrip.sync(self, meta)                              // M14: the restart strip, the restart / driver buttons, the clock
+    if Providers.fillRow(accounts, meta: meta, claudeAllowed: claudeAllowed, delegate: delegate) { return }   // M08: one square per account of every provider (Providers.swift)
     let want = meta.accounts.map { $0.id }
     if accounts.arrangedSubviews.compactMap({ $0.identifier?.rawValue }) != want {
       for v in accounts.arrangedSubviews { accounts.removeArrangedSubview(v); v.removeFromSuperview() }
       for a in meta.accounts {
         let b = SidebarView.button(a.abbr.isEmpty ? a.label : a.abbr, a.id, target: self, action: #selector(account(_:)))
         b.toolTip = claudeAllowed ? "New \(a.label) session" : "Claude sessions are off in this deck"
+        TileStrip.decorate(accountButton: b, a)                 // M05: right-click = New … session in a new window
         accounts.addArrangedSubview(b)
       }
     }
@@ -97,7 +148,56 @@ final class SidebarView: NSView {
     asksHeight?.constant = asksTile.isHidden ? 0 : asksTile.wantedHeight
     list.askMarks = m.tileMarks
   }
-  override func layout() { super.layout(); list.setFrameSize(NSSize(width: scroll.contentSize.width, height: list.frame.height)); list.relayout() }
+  /// The tool row never overflows (sidebar.cpp tools(): nothing is squeezed, icons leave in a set order). The Windows row puts the
+  /// ones that left into a "..." menu; the Mac has none, so they are simply hidden: first in this Mac's own order (Settings ->
+  /// Tiles "Narrow sidebar", SettingsExtras.toolHideOrder; default send, move, drive, restart, groups, messages, bars), then, if
+  /// the row is still too wide, Past, Elsewhere, New terminal and the palette button. Settings never goes. Stateless: the hidden
+  /// set is worked out from the widths every time and applied only where it differs (no layout loop). A hidden button has no zone.
+  /// The restart button stays hidden while the deck offers no restart (RestartStrip.sync).
+  static let toolFallback = ["past", "elsewhere", "terminal", "palette-btn"]
+  private func toolKey(_ b: NSView) -> String {
+    let id = b.identifier?.rawValue ?? ""
+    let z = SidebarTools.tool(id)?.zoneId ?? ""
+    return z.isEmpty ? id : z
+  }
+  func narrowHiddenKeys() -> [String] {
+    let avail = bounds.width - 8                                    // the stack's 4 points of margin each side
+    guard avail > 0 else { return [] }
+    let supported = RestartStrip.info(list.meta).supported
+    var present: [(key: String, w: CGFloat)] = []
+    var fixed: [CGFloat] = []                                       // what is no tool and never leaves: the clock (RestartStrip.sync)
+    for v in tools.arrangedSubviews {
+      if v === moreButton { continue }
+      guard let b = v as? NSButton else { if !v.isHidden { fixed.append(v.fittingSize.width) }; continue }
+      let k = toolKey(b)
+      if k == "restart-btn" && !supported { continue }
+      present.append((k, b.fittingSize.width))
+    }
+    let moreW = moreButton.fittingSize.width
+    func total(_ drop: Set<String>) -> CGFloat {
+      let w = present.filter { !drop.contains($0.key) }.map { $0.w } + fixed + (drop.isEmpty ? [] : [moreW])      // "..." shows while something is hidden
+      return w.reduce(0, +) + CGFloat(max(0, w.count - 1)) * tools.spacing
+    }
+    var gone = Set<String>(), out: [String] = []
+    for k in SettingsExtras.toolHideClean(SettingsExtras.toolHideOrder) + SidebarView.toolFallback {
+      if total(gone) <= avail { break }
+      if present.contains(where: { $0.key == k }) && !gone.contains(k) { gone.insert(k); out.append(k) }
+    }
+    return out
+  }
+  private func fitTools() {
+    let gone = Set(narrowHiddenKeys())
+    let supported = RestartStrip.info(list.meta).supported
+    for v in tools.arrangedSubviews {
+      guard let b = v as? NSButton, b !== moreButton else { continue }
+      let k = toolKey(b)
+      let hide = gone.contains(k) || (k == "restart-btn" && !supported)
+      if b.isHidden != hide { b.isHidden = hide }
+    }
+    let more = gone.isEmpty
+    if moreButton.isHidden != more { moreButton.isHidden = more }
+  }
+  override func layout() { fitTools(); super.layout(); list.setFrameSize(NSSize(width: scroll.contentSize.width, height: list.frame.height)); list.relayout() }
 }
 
 /// the tooltip owner for the paused tiles' rectangles (a separate object: TileListView is not the owner protocol's)
@@ -113,20 +213,25 @@ final class TileTipOwner: NSObject, NSViewToolTipOwner {
 /// The tiles, drawn in one view (a tile is geometry + text, not a view: 30 tiles repaint as one rectangle list).
 final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   weak var delegate: SidebarDelegate?
-  private var meta = DeckMeta()
-  private var selected: String?
-  private var placed: Set<String> = []
-  private var windowIndex = 0
+  private(set) var meta = DeckMeta()                          // read by the tile's face pieces (Registries.swift)
+  private(set) var selected: String?
+  private(set) var placed: Set<String> = []
+  private(set) var windowIndex = 0
   private var rects: [(id: String, rect: CGRect)] = []
-  private var hover: String?
-  private var confirming: String?                              // the tile showing "Close this session?  [Close] [Cancel]"
-  private var renaming: String?
+  // M06: the age ticks between metas (the deck's clock plus what has passed here since the last new meta); the reorder's drop bar
+  private var metaNowSeen = -1.0, metaAt = Date()
+  var nowMs: Double { meta.now + Date().timeIntervalSince(metaAt) * 1000 }
+  private(set) var dropMark: String?, dropBefore = true
+  private(set) var hover: String?
+  private(set) var confirming: String?                              // the tile showing "Close this session?  [Close] [Cancel]"
+  private(set) var renaming: String?
   private var renameField: NSTextField?
   private var tracking: NSTrackingArea?
   private var mouseDownAt = CGPoint.zero, mouseDownId: String?
   private let tipOwner = TileTipOwner()
   /// the tooltip at `p` (view coordinates): a held row's part, else the tile's pause words; "" when there is none
   func tip(at p: CGPoint) -> String {
+    if let s = TileStrip.tip(at: p, in: self) { return s }                      // M05: a strip button's / the pin's
     guard let hit = rects.first(where: { $0.rect.contains(p) }), let t = meta.tile(hit.id) else { return "" }
     for g in heldLayout(t, hit.rect) where g.rect.contains(p) {
       for (b, r) in g.buttons where r.contains(p) { return Self.buttonTip(b) }
@@ -134,6 +239,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
       if g.state.contains(p) { return g.row.stateTip }
       return g.row.tip
     }
+    if let part = TileHits.tip(self, hit.id, at: p) { return part }          // M06: the age, effort, quad, link, cloud, bars
     return Pause.words(t).isEmpty ? "" : Pause.tip(t)
   }
   /// tile id -> its session's ask mark (49-asks.js paintAskMark on .t-ask); empty when Settings -> Asks hides them
@@ -143,25 +249,27 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
 
   func set(meta: DeckMeta, selected: String?, placed: Set<String>, windowIndex: Int) {
     self.meta = meta; self.selected = selected; self.placed = placed; self.windowIndex = windowIndex
+    if meta.now != metaNowSeen { metaNowSeen = meta.now; metaAt = Date() }    // M06: a new meta restarts the age clock
+    DeckAnimation.shared.configure(meta.settings); AgeTicker.shared.watch(self)
     if let c = confirming, meta.tile(c) == nil { confirming = nil }
     relayout()
   }
 
   // ---- layout: every tile's rectangle from its text (title wraps: `overflow-wrap: anywhere`)
-  private func titleAttr(_ t: Tile) -> NSAttributedString {
+  func titleAttr(_ t: Tile) -> NSAttributedString {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byCharWrapping; p.lineHeightMultiple = 1.0
     var attrs: [NSAttributedString.Key: Any] = [.font: Theme.titleFont, .foregroundColor: t.asleep ? Theme.fgDim : Theme.fg, .paragraphStyle: p]
     if t.title.isEmpty { attrs[.foregroundColor] = Theme.fgDim; attrs[.obliqueness] = 0.2 }          // .t-title.untitled: dim, italic
     return NSAttributedString(string: t.displayTitle, attributes: attrs)
   }
-  private func messageAttr(_ t: Tile) -> NSAttributedString {
+  func messageAttr(_ t: Tile) -> NSAttributedString {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping
     return NSAttributedString(string: t.lastText, attributes: [.font: Theme.subFont, .foregroundColor: Theme.fgDim.withAlphaComponent(t.asleep ? 0.45 : 1), .paragraphStyle: p])
   }
   // line 3 (.t-state, 30-tiles.js; Alex's, from the Mac branch): where the conversation stands. The deck sends it only
   // with settings.stateLine on. The DECIDE it asks you is orange; mid-turn the last turn's line is dimmed (stale) until
   // the session says something, and what it says now carries the ellipsis mark.
-  private func stateAttr(_ t: Tile) -> NSAttributedString? {
+  func stateAttr(_ t: Tile) -> NSAttributedString? {
     if t.isShell || t.state.isEmpty { return nil }
     let busy = t.busy || t.status == "busy"
     let working = busy && t.stateFrom == "latest"
@@ -172,29 +280,31 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byCharWrapping                  // overflow-wrap: anywhere
     return NSAttributedString(string: "\(mark) \(t.state)", attributes: [.font: Theme.subFont, .foregroundColor: color.withAlphaComponent(alpha), .paragraphStyle: p])
   }
-  private func stateHeight(_ a: NSAttributedString, _ width: CGFloat) -> CGFloat {            // two lines at most
+  func stateHeight(_ a: NSAttributedString, _ width: CGFloat) -> CGFloat {            // two lines at most
     min(ceil(a.boundingRect(with: CGSize(width: width, height: 400), options: [.usesLineFragmentOrigin]).height), ceil(Theme.subFont.pointSize * 1.3) * 2)
   }
-  private func abbr(_ t: Tile) -> String { t.isShell ? "" : (meta.account(t.account)?.abbr ?? "") }
-  private func ageText(_ t: Tile) -> String { Format.age(ms: meta.now - (t.lastAt ?? meta.now)) }
-  private func titleWidth(_ t: Tile, _ width: CGFloat) -> CGFloat {
+  func abbr(_ t: Tile) -> String { t.isShell ? "" : t.kind == "agy" ? GeminiTile.label(t, meta) : (meta.account(t.account)?.abbr ?? "") }   // M08: a Gemini tile wears its account's label (`gm`)
+  func ageText(_ t: Tile) -> String { Format.age(ms: nowMs - (t.lastAt ?? meta.now)) }       // M06: ticks without a meta
+  func titleWidth(_ t: Tile, _ width: CGFloat) -> CGFloat {
     let a = abbr(t)
     let abbrW = a.isEmpty ? 0 : NSAttributedString(string: a, attributes: [.font: Theme.abbrFont]).size().width + 6
     let markW = askMarks[t.id].map { AsksTileView.markSize($0).width + 6 } ?? 0
     let ageW = NSAttributedString(string: ageText(t), attributes: [.font: Theme.ageFont]).size().width + 6
-    let effortW: CGFloat = t.effort.isEmpty ? 0 : NSAttributedString(string: t.effort, attributes: [.font: Theme.effortFont]).size().width + 14
-    return max(40, width - 2 * Theme.tilePadX - 2 - abbrW - markW - ageW - effortW - (placed.contains(t.id) ? 17 : 0))
+    let effortW: CGFloat = TileFacePieces.showsEffort(t, meta) ? TileFacePieces.effortWidth(t) + 6 : 0      // M06: restart pending / ultracode text
+    let quadW: CGFloat = TileFacePieces.quadShown(self, t) ? TileFacePieces.quadSize(meta) + 6 : 0           // M06: the cells (and the outline)
+    return max(40, width - 2 * Theme.tilePadX - 2 - abbrW - markW - TileFacePieces.extraLeftWidth(self, t) - ageW - effortW - quadW)
   }
   private func height(_ t: Tile, width: CGFloat) -> CGFloat {
     let title = titleAttr(t).boundingRect(with: CGSize(width: titleWidth(t, width), height: 400), options: [.usesLineFragmentOrigin]).height
     var h = Theme.tilePadY * 2 + 2 + ceil(max(title, 14 * 1.25)) + 1 + 12            // line 1, the gap, line 2 (.t-sub: 12 px)
     if let s = stateAttr(t) { h += 1 + 1 + stateHeight(s, width - 2 * Theme.tilePadX - 2) + 2 }   // line 3 (.t-state): margin 1px 0 2px
-    if !t.isShell { h += 2 + 4 + 3 + 4 + 1 }                                         // .t-bars: two 4 px bars, 3 px apart
-    if !t.lastText.isEmpty {                                                         // --msg-lines: 3
+    if !TileStrip.hideBars { h += TileFacePieces.barsHeight(t, meta, width: width - 2 * Theme.tilePadX - 2) }   // .t-bars (M06: session, week, Fable, context, labels, the note; M05: the bars toggle)
+    if !t.lastText.isEmpty && !TileStrip.hideMsgs {                                  // --msg-lines: 3
       let m = messageAttr(t).boundingRect(with: CGSize(width: width - 2 * Theme.tilePadX - 2, height: 400), options: [.usesLineFragmentOrigin]).height
       h += 1 + min(ceil(m), ceil(Theme.subFont.pointSize * 1.3) * 3)
     }
     h += heldHeight(t)                                                               // .t-held: one row per held prompt / auditor file
+    h += TileStrip.blockHeight(t, self, width: width)                                // M05: the selected tile's action strip (and its question)
     if confirming == t.id { h += 26 }
     return h
   }
@@ -202,13 +312,16 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     var y: CGFloat = 0; rects.removeAll(keepingCapacity: true)
     let w = bounds.width
     for t in meta.ordered { let h = height(t, width: w); rects.append((t.id, CGRect(x: 0, y: y, width: w, height: h))); y += h + Theme.tileGap }
+    Groups.arrange(&rects, &y, in: self)                                        // M10: grouped view (the bars, the order, a collapsed group's rows dropped)
+    SearchPane.filter(&rects, &y, in: self)                                     // M16: the search pane's words hide the tiles that do not match
     // a paused tile says what its mark means when hovered (30-tiles.js pauseTipOf on .t-status); each part of a held row
     // its own (renderHeld's titles). The pause rectangle stops above the held rows, so no two overlap.
     removeAllToolTips(); tipOwner.list = self
     for (id, r) in rects {
       guard let t = meta.tile(id) else { continue }
       let geo = heldLayout(t, r)
-      if !Pause.words(t).isEmpty { _ = addToolTip(CGRect(x: r.minX, y: r.minY, width: r.width, height: (geo.first.map { $0.rect.minY } ?? r.maxY) - r.minY), owner: tipOwner, userData: nil) }
+      _ = addToolTip(CGRect(x: r.minX, y: r.minY, width: r.width, height: (geo.first.map { $0.rect.minY } ?? r.maxY) - r.minY), owner: tipOwner, userData: nil)   // M06: every tile (its parts' tips, else the pause words)
+      for rc in TileStrip.tipRects(t, r, in: self) { _ = addToolTip(rc, owner: tipOwner, userData: nil) }   // M05
       for g in geo {
         for part in [g.when, g.text, g.state] + g.buttons.map({ $0.1 }) where part.width > 0 { _ = addToolTip(part, owner: tipOwner, userData: nil) }
       }
@@ -221,80 +334,9 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   override func draw(_ dirtyRect: NSRect) {
     for (id, r) in rects where r.intersects(dirtyRect) { if let t = meta.tile(id) { drawTile(t, r) } }
   }
-  private func drawTile(_ t: Tile, _ r: CGRect) {
-    let active = t.id == selected
-    (active ? Theme.tileActive : (hover == t.id ? Theme.tileHover : Theme.tile)).setFill(); r.fill()
-    if active || t.attention { (t.attention ? Theme.attention : Theme.tileActiveBorder).setStroke(); NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5)).stroke() }
-    let inner = r.insetBy(dx: Theme.tilePadX + 1, dy: Theme.tilePadY + 1)
-    var x = inner.minX; var y = inner.minY
-    if t.pinned { Theme.fgDim.setFill(); NSBezierPath(ovalIn: CGRect(x: r.minX + 1, y: r.minY + 1, width: 5, height: 5)).fill() }      // .t-pin (the glyph itself: PARITY)
-    let dim: CGFloat = t.asleep ? 0.45 : 1
-    let a = abbr(t)
-    if !a.isEmpty {
-      let s = NSAttributedString(string: a, attributes: [.font: Theme.abbrFont, .foregroundColor: (t.busy ? Theme.green : Theme.fgDim).withAlphaComponent(dim)])
-      s.draw(at: CGPoint(x: x, y: y + 1)); x += s.size().width + 6
-    }
-    if let m = askMarks[t.id] { x += AsksTileView.drawMark(m, at: CGPoint(x: x, y: y + 3)) + 6 }   // .t-ask: questions on an ask page
-    // right side of line 1, from the edge inwards: age, the placed mark, the effort tag
-    var right = inner.maxX
-    let age = NSAttributedString(string: ageText(t), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgDim])
-    right -= age.size().width; age.draw(at: CGPoint(x: right, y: y + 2)); right -= 6
-    if placed.contains(t.id) {                                 // .t-quad: where it sits (drawn as one 11 px mark in this draft)
-      Theme.fgDim.setStroke(); NSBezierPath(rect: CGRect(x: right - 11, y: y + 4, width: 10, height: 10)).stroke(); right -= 17
-    }
-    if !t.effort.isEmpty {
-      let e = NSAttributedString(string: t.effort, attributes: [.font: Theme.effortFont, .foregroundColor: effortColor(t)])
-      let w = e.size().width + 8
-      Theme.rgb(0x2e2e2e).setStroke(); NSBezierPath(rect: CGRect(x: right - w + 0.5, y: y + 2.5, width: w - 1, height: 13)).stroke()
-      e.draw(at: CGPoint(x: right - w + 4, y: y + 2)); right -= w + 6
-    }
-    let title = titleAttr(t)
-    let tw = titleWidth(t, r.width)
-    let th = ceil(max(title.boundingRect(with: CGSize(width: tw, height: 400), options: [.usesLineFragmentOrigin]).height, 14 * 1.25))
-    if renaming != t.id { title.draw(with: CGRect(x: x, y: y, width: tw, height: th), options: [.usesLineFragmentOrigin]) }
-    y += th + 1
-    // line 2 (.t-sub): the account's name, the status words, which window holds it (R5)
-    var sub = t.isShell ? "terminal" : (meta.account(t.account)?.label ?? t.account)
-    let pw = Pause.words(t)                                    // Pause / Resume (Pause.swift; 30-tiles.js): the deck's word first
-    if !pw.isEmpty { sub += " · " + pw }
-    if t.asleep { sub += " · asleep" } else if t.exited { sub += " · exited" } else if t.waiting { sub += " · waiting" }
-    if let w = t.inWindow, w != windowIndex { sub += " · in window \(w + 1)" }
-    NSAttributedString(string: sub, attributes: [.font: Theme.subFont, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: inner.minX, y: y - 1))
-    y += 12
-    if let s = stateAttr(t) {                                  // line 3 (.t-state): where the conversation stands
-      let sh = stateHeight(s, inner.width)
-      s.draw(with: CGRect(x: inner.minX, y: y + 2, width: inner.width, height: sh), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-      y += 1 + 1 + sh + 2
-    }
-    if !t.isShell {                                            // .t-bars: session and week (lib/usage.js: used 0-100)
-      let u = meta.usage.obj(t.account)
-      y += 2
-      for key in ["session", "week"] {
-        let track = CGRect(x: inner.minX, y: y, width: inner.width, height: 4)
-        Theme.track.withAlphaComponent(dim).setFill(); track.fill()
-        if let used = u.obj(key).double("used") {
-          let f = max(0, min(100, used)) / 100
-          ramp(f).withAlphaComponent(dim).setFill(); CGRect(x: track.minX, y: track.minY, width: track.width * CGFloat(f), height: 4).fill()
-        }
-        y += 4 + 3
-      }
-      y -= 3; y += 1
-    }
-    if !t.lastText.isEmpty {
-      let m = messageAttr(t), mh = min(ceil(m.boundingRect(with: CGSize(width: inner.width, height: 400), options: [.usesLineFragmentOrigin]).height), ceil(Theme.subFont.pointSize * 1.3) * 3)
-      m.draw(with: CGRect(x: inner.minX, y: y + 1, width: inner.width, height: mh), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-      y += 1 + mh
-    }
-    drawHeld(t, r)                                             // .t-held: under the message
-    if confirming == t.id {                                    // the confirm row: the danger button, Cancel, the question
-      let row = confirmRects(r)
-      Theme.danger.setFill(); row.yes.fill(); Theme.btn.setFill(); row.no.fill()
-      NSAttributedString(string: "Close", attributes: [.font: Theme.menuFont, .foregroundColor: NSColor.white]).draw(at: CGPoint(x: row.yes.minX + 8, y: row.yes.minY + 3))
-      NSAttributedString(string: "Cancel", attributes: [.font: Theme.menuFont, .foregroundColor: Theme.fg]).draw(at: CGPoint(x: row.no.minX + 8, y: row.no.minY + 3))
-      NSAttributedString(string: t.isShell ? "Close this terminal?" : "Close this session?", attributes: [.font: Theme.menuFont, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: row.no.maxX + 8, y: row.no.minY + 3))
-    }
-  }
-  private func confirmRects(_ r: CGRect) -> (yes: CGRect, no: CGRect) {
+  /// the tile's picture, piece by piece (TileFace in Registries.swift; BuiltinFace is what this function drew before)
+  private func drawTile(_ t: Tile, _ r: CGRect) { TileFace.draw(t, r, in: self) }
+  func confirmRects(_ r: CGRect) -> (yes: CGRect, no: CGRect) {
     let y = r.maxY - Theme.tilePadY - 22
     return (CGRect(x: r.minX + Theme.tilePadX + 1, y: y, width: 52, height: 20), CGRect(x: r.minX + Theme.tilePadX + 57, y: y, width: 58, height: 20))
   }
@@ -318,7 +360,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     let rows = Held.rows(t)
     guard !rows.isEmpty else { return [] }
     let inner = r.insetBy(dx: Theme.tilePadX + 1, dy: Theme.tilePadY + 1)
-    let bottom = inner.maxY - (confirming == t.id ? 26 : 0)
+    let bottom = inner.maxY - (confirming == t.id ? 26 : 0) - (selected == t.id ? 2 + TileStrip.plan(t, self, width: r.width).height : 0)   // M05: above the strip
     var y = bottom - (CGFloat(rows.count) * 13 + CGFloat(rows.count - 1))
     func width(_ s: String, _ f: NSFont) -> CGFloat { ceil(NSAttributedString(string: s, attributes: [.font: f]).size().width) }
     var out: [HeldGeom] = []
@@ -341,7 +383,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     }
     return out
   }
-  private func drawHeld(_ t: Tile, _ r: CGRect) {
+  func drawHeld(_ t: Tile, _ r: CGRect) {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
     func put(_ s: String, _ c: NSColor, _ rect: CGRect, _ f: NSFont) {
       guard rect.width > 0 else { return }
@@ -377,13 +419,13 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     return false
   }
 
-  private func effortColor(_ t: Tile) -> NSColor {            // .tile.effort-* .t-effort
+  func effortColor(_ t: Tile) -> NSColor {            // .tile.effort-* .t-effort
     if t.ultracode { return Theme.rgb(0xd8b4fe) }
     switch t.effort { case "low": return Theme.rgb(0x7a7a7a); case "medium": return Theme.rgb(0xa8a8a8); case "high": return Theme.rgb(0xd8d4cc); default: return .white }
   }
   /// The bar's colour by how full it is. VERIFY against 30-tiles.js rampColor and the per-bar colours in settings
   /// (the user can set them): this draft uses green / amber / red at 70 % and 90 %.
-  private func ramp(_ f: Double) -> NSColor { f < 0.7 ? Theme.green : (f < 0.9 ? Theme.attention : Theme.danger) }
+  func ramp(_ f: Double) -> NSColor { f < 0.7 ? Theme.green : (f < 0.9 ? Theme.attention : Theme.danger) }
 
   // ---- the mouse
   private func tile(at p: CGPoint) -> (id: String, rect: CGRect)? { rects.first { $0.rect.contains(p) } }
@@ -399,6 +441,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     let p = convert(event.locationInWindow, from: nil)
     guard let hit = tile(at: p) else { return }
     if let t = meta.tile(hit.id), pressHeld(t, hit.rect, at: p) { return }
+    if let t = meta.tile(hit.id), TileStrip.press(t, hit.rect, at: p, in: self) { return }     // M05: the pin, a strip button, the question's two
     if confirming == hit.id {
       let row = confirmRects(hit.rect)
       if row.yes.contains(p) { confirming = nil; delegate?.sidebarClose(hit.id); relayout(); return }
@@ -409,12 +452,14 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     else { delegate?.sidebarSelect(hit.id) }                         // a click selects, never places
   }
   override func rightMouseDown(with event: NSEvent) {
+    if let bar = Groups.bar(at: convert(event.locationInWindow, from: nil), in: self) { bar.rightMouseDown(with: event); return }   // fixup 1: a right click that lands on a group bar's rectangle is the bar's
     guard let hit = tile(at: convert(event.locationInWindow, from: nil)) else { return }
+    if let t = meta.tile(hit.id), TileStrip.rightPress(t, hit.rect, at: convert(event.locationInWindow, from: nil), event: event, in: self) { return }   // M05: open … / refresh with the browser
     delegate?.sidebarSelect(hit.id)
-    if let menu = delegate?.sidebarMenu(for: hit.id) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    if let menu = delegate?.sidebarMenu(for: hit.id) { TestHooks.pop(menu, with: event, for: self) }
   }
   /// The tile's menu asks for these
-  func askClose(_ id: String) { confirming = id; relayout() }
+  func askClose(_ id: String) { TileStrip.askClose(id, self) }       // M05: the strip's own question (Windows closeTile)
   func beginRename(_ id: String) {
     guard let hit = rects.first(where: { $0.id == id }), let t = meta.tile(id) else { return }
     endRename(save: false)
@@ -455,7 +500,19 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     beginDraggingSession(with: [drag], event: event, source: self)
   }
   func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .move }
+  /// M06: while a pinned tile is dragged over the list, the bar says where it will go (30-tiles.js drop-before / drop-after)
+  func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+    guard let w = window, let id = session.draggingPasteboard.string(forType: kTilePasteboardType), meta.tile(id)?.pinned == true else { return }
+    let local = convert(w.convertPoint(fromScreen: screenPoint), from: nil)
+    var mark: String?, before = true
+    if bounds.contains(local) {
+      if let hit = rects.first(where: { $0.rect.contains(local) }) { mark = hit.id == id ? nil : hit.id }      // the drop inserts BEFORE the tile under the pointer (see endedAt)
+      else if let last = rects.last { mark = last.id == id ? nil : last.id; before = false }
+    }
+    if mark != dropMark || before != dropBefore { dropMark = mark; dropBefore = before; needsDisplay = true }
+  }
   func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+    if dropMark != nil { dropMark = nil; needsDisplay = true }
     guard let id = session.draggingPasteboard.string(forType: kTilePasteboardType) else { return }
     if operation != [] { return }                               // a pane took it
     // not taken: inside this list = a reorder among the pinned tiles; outside EVERY window of the app = a new window
@@ -527,6 +584,12 @@ final class AsksTileView: NSView {
     let b = bounds
     (paneAll ? Theme.asksTileActive : Theme.asksTileBg).setFill(); b.fill()
     (asking || paneAll ? Theme.attention : Theme.asksTileBorder).setStroke(); NSBezierPath(rect: b.insetBy(dx: 0.5, dy: 0.5)).stroke()
+    if asking && !paneAll && DeckAnimation.shared.on {              // M06: css body.anim-on .asks-tile.asking:not(.active): ask-pulse, 1.6 s
+      let p = DeckAnimation.shared.pulse(1600)
+      Tint.mix(Theme.rgb(0x8a6a1c), Theme.attention, p).setStroke(); NSBezierPath(rect: b.insetBy(dx: 0.5, dy: 0.5)).stroke()
+      if p > 0.001 { Theme.rgb(0xf0b429, alpha: CGFloat(0.55 * p)).setStroke(); let ring = NSBezierPath(rect: b.insetBy(dx: CGFloat(2 * p) / 2, dy: CGFloat(2 * p) / 2)); ring.lineWidth = CGFloat(2 * p); ring.stroke() }
+      DeckAnimation.shared.moving(self)
+    }
     let x0 = AsksTileView.pad + 1, right = b.width - AsksTileView.pad - 1
     var y = AsksTileView.pad
     // .t-top: the glyph, "Asks", the count
@@ -591,4 +654,74 @@ final class AsksTileView: NSView {
     hoverTimer = Timer.scheduledTimer(withTimeInterval: AsksTileView.hoverSeconds, repeats: false) { [weak self] _ in self?.onHover?() }
   }
   override func mouseExited(with event: NSEvent) { hoverTimer?.invalidate(); hoverTimer = nil }
+}
+
+// ---------------------------------------------------------------------------------------------- the test driver's zones
+// Windows kind names where the thing is the same (windows/src/ui.hpp Hit): tile, new-tile, new-acct, elsewhere, past,
+// tool (settings-btn), asks. `palette-btn` is this shell's own (the Windows sidebar has no such button).
+extension TileListView {
+  var testRows: [(id: String, title: String, rect: CGRect)] { rects.map { ($0.id, meta.tile($0.id)?.displayTitle ?? "", $0.rect) } }
+}
+extension SidebarView: TestZoneProviding {
+  func testZones() -> [TestZone] {
+    var out: [TestZone] = []
+    layoutSubtreeIfNeeded()
+    let visible = list.visibleRect
+    for (id, title, r) in list.testRows where r.intersects(visible) {
+      out.append(TestZone("tile", id, label: title, frame: list.testFrame(r.intersection(visible))))
+    }
+    out += TileHits.zones(list, visible: visible)                                   // M06: tile-tip
+    out += list.subviews.compactMap { $0 as? GroupBarView }.flatMap { $0.testZones() }   // M10: group / divider
+    if !asksTile.isHidden { out.append(TestZone("asks", "", frame: asksTile.testFrame(asksTile.bounds))) }
+    func button(_ b: NSView, _ kind: String, _ id: String, _ label: String) {
+      guard let b = b as? NSButton, !b.isHidden else { return }
+      out.append(TestZone(kind, id, label: label, frame: b.testFrame(b.bounds), activate: { b.performClick(nil) }))    // an NSButton tracks the mouse in a loop: a synthetic mouse-down would never return
+    }
+    for b in accounts.arrangedSubviews { button(b, "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "") }
+    out += TileStrip.newWindowZones(accounts.arrangedSubviews.compactMap { $0 as? NSButton })     // M05
+    out += TileStrip.zones(list, visible: visible)                                                 // M05: tile-action / tile-close / confirm-* / tile-pin
+    out += RestartStrip.zones(self)                                                // M14: restart-strip / restart <act>
+    out += SearchPane.zones(self)                                                  // M16: tool search-input / search-clear
+    for b in tools.arrangedSubviews {
+      guard let t = SidebarTools.tool(b.identifier?.rawValue ?? "") else { continue }
+      button(b, t.zoneKind, t.zoneId, t.zoneLabel)
+    }
+    button(moreButton, "tool", "more-btn", SidebarView.moreWords)                  // fix-up 3: the "..." button (kind tool, id more-btn) while it shows
+    return out
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- a tool button's compact face
+/// A tool button that wears an SF Symbol (fix-up 3). Whoever styles it keeps setting `attributedTitle` as before (RestartStrip: its glyph
+/// and colour; Groups: lit or not; PullPanels: "Elsewhere [3]"): the title is not drawn while the image is alone, its colour becomes the
+/// image's tint, and a "[n]" in it becomes " n" beside the image. Without a face (`useFace` never called) it is a plain NSButton.
+final class ToolFaceButton: NSButton {
+  private var faceImage: NSImage?
+  private var refreshing = false
+  override var attributedTitle: NSAttributedString { didSet { if !refreshing { refreshFace() } } }
+  override var intrinsicContentSize: NSSize {
+    var s = super.intrinsicContentSize
+    if faceImage != nil { s.width = max(s.width, 18); s.height = max(s.height, 15) }   // a symbol's own width is narrower than a touchable button
+    return s
+  }
+  func useFace(_ img: NSImage, words: String) {
+    faceImage = img
+    image = img; imageScaling = .scaleNone
+    setAccessibilityLabel(words)
+    refreshFace()
+  }
+  private func refreshFace() {
+    guard faceImage != nil else { return }
+    let a = attributedTitle
+    let color = (a.length > 0 ? a.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil) ?? Theme.fg
+    contentTintColor = color
+    if let r = a.string.range(of: #"\[(\d+)\]"#, options: .regularExpression) {
+      let n = String(a.string[r].dropFirst().dropLast())
+      imagePosition = .imageLeading
+      refreshing = true
+      attributedTitle = NSAttributedString(string: " \(n)", attributes: [.font: Theme.menuFont, .foregroundColor: color])
+      refreshing = false
+    } else { imagePosition = .imageOnly }
+    invalidateIntrinsicContentSize()
+  }
 }

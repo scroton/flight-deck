@@ -3,10 +3,11 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File core/test/input/build.ps1 [-Only keys|mouse] [-Regen]
 # -Regen first rewrites mouse-vectors.json from @xterm/headless (core/test/vt/oracle/node_modules).
 # Console exes run inside this PowerShell's own (hidden) console: nothing appears on screen.
-param([string]$Only = '', [switch]$Regen)
+param([string]$Only = '', [switch]$Regen)   # -Only keys|mouse|shifttap
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 if ($Regen) { & node (Join-Path $PSScriptRoot 'gen-vectors.js'); if ($LASTEXITCODE -ne 0) { throw 'gen-vectors failed' } }
+if ($Regen) { & node (Join-Path $PSScriptRoot 'gen-shifttap.js'); if ($LASTEXITCODE -ne 0) { throw 'gen-shifttap failed' } }
 $gpp = (Get-Command g++ -ErrorAction SilentlyContinue).Source
 if (-not $gpp) {
   $gpp = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter 'BrechtSanders.WinLibs*' -ErrorAction SilentlyContinue |
@@ -25,5 +26,12 @@ if (-not $Only -or $Only -eq 'mouse') {
   & $gpp -std=c++17 -O1 -Wall -static (Join-Path $PSScriptRoot 'mouse_test.cpp') -o $out
   if ($LASTEXITCODE -ne 0) { throw 'compile failed: mouse_test.cpp' }
   & $out (Join-Path $PSScriptRoot 'mouse-vectors.json') | Select-Object -Last 30; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+}
+# the lone tap of Shift (core/input/shifttap.hpp) against the vectors of renderer/js/84-shifttap.js (gen-shifttap.js)
+if (-not $Only -or $Only -eq 'shifttap') {
+  $out = Join-Path $env:TEMP 'deck-shifttap-test.exe'
+  & $gpp -std=c++17 -O1 -Wall -Wextra -static (Join-Path $PSScriptRoot 'shifttap_test.cpp') -o $out
+  if ($LASTEXITCODE -ne 0) { throw 'compile failed: shifttap_test.cpp' }
+  & $out (Join-Path $PSScriptRoot 'shifttap-vectors.json'); if ($LASTEXITCODE -ne 0) { $bad = 1 }
 }
 exit $bad
