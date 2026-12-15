@@ -7,7 +7,7 @@
 //   uidrive windows <pid>                 the app's windows, front to back: id, layer, x y w h
 //   uidrive info <pid>                    the main window: id, frame, the screen's scale
 //   uidrive front <pid>                   bring the app forward
-//   uidrive place <pid> <x> <y> <w> <h>   move and size the main window
+//   uidrive place <pid> <x> <y> <w> <h>   move and size the main window; `auto` = 1400x900, or what the screen has room for
 //   uidrive ax <pid>                      the window's controls: role, name, centre (window points)
 //   uidrive click <pid> <x> <y> [count] [right|cmd|shift|opt|ctrl]
 //   uidrive move <pid> <x> <y>
@@ -61,6 +61,22 @@ func scale(of r: CGRect) -> CGFloat {
   return CGFloat(m.pixelWidth) / CGFloat(m.width)
 }
 
+/// the window server's own, and the Dock's: one see-through window over the whole screen, whatever is under it
+let overlays: Set<String> = ["Window Server", "Dock"]
+/// ... so whether a point is on the Dock ITSELF is asked of accessibility, which sees the drawn part only
+func onDock(_ p: CGPoint) -> Bool {
+  var e: AXUIElement?, owner = pid_t(0)
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e) == .success, let hit = e,
+        AXUIElementGetPid(hit, &owner) == .success else { return false }
+  return NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == "com.apple.dock"
+}
+/// the screen without the menu bar and the Dock, in the top-left coordinates everything here uses
+func freeArea() -> CGRect {
+  guard let s = NSScreen.screens.first else { die("no screen", 4) }
+  let v = s.visibleFrame
+  return CGRect(x: v.minX, y: s.frame.height - v.maxY, width: v.width, height: v.height)
+}
+
 // ------------------------------------------------------------------ the app in front
 func isFront(_ pid: pid_t) -> Bool {
   var v: CFTypeRef?
@@ -83,8 +99,9 @@ func point(_ pid: pid_t, _ x: Double, _ y: Double, check: Bool = true) -> CGPoin
   let w = mainWindow(pid)
   let p = CGPoint(x: w.rect.minX + x, y: w.rect.minY + y)
   if check {
-    guard let top = windows().first(where: { $0.rect.contains(p) && $0.alpha > 0 && $0.owner != "Window Server" }) else { die("no window at \(x),\(y)", 5) }
+    guard let top = windows().first(where: { $0.rect.contains(p) && $0.alpha > 0 && !overlays.contains($0.owner) }) else { die("no window at \(x),\(y)", 5) }
     if top.pid != pid { die("\(top.owner) is at \(x),\(y), not the app: nothing sent", 5) }
+    if onDock(p) { die("the Dock is at \(x),\(y): nothing sent (ui place auto keeps the window clear of it)", 5) }
   }
   return p
 }
@@ -199,7 +216,10 @@ case "front":
 case "place":
   bringFront(pid)
   guard let w = (attr(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement])?.first else { die("no window to place", 4) }
-  var o = CGPoint(x: num(0), y: num(1)), z = CGSize(width: num(2), height: num(3))
+  var o = CGPoint.zero, z = CGSize.zero
+  if args.first == "auto" {
+    let f = freeArea(); z = CGSize(width: min(1400, f.width - 20), height: min(900, f.height - 20)); o = CGPoint(x: f.minX + 10, y: f.minY + 10)
+  } else { o = CGPoint(x: num(0), y: num(1)); z = CGSize(width: num(2), height: num(3)) }
   AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &o)!)
   AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &z)!)
   nap(300)
@@ -276,7 +296,7 @@ case "shot":
   if args.count > 1, args[1] == "area" {
     for o in windows() {
       if o.id == w.id { break }
-      if o.pid != pid, o.alpha > 0, o.owner != "Window Server", o.rect.intersects(w.rect) { die("\(o.owner) lies over the app: no picture taken", 5) }
+      if o.pid != pid, o.alpha > 0, !overlays.contains(o.owner), o.rect.intersects(w.rect) { die("\(o.owner) lies over the app: no picture taken", 5) }
     }
     t.arguments = ["-x", "-R", "\(Int(w.rect.minX)),\(Int(w.rect.minY)),\(Int(w.rect.width)),\(Int(w.rect.height))", file]
   } else { t.arguments = ["-x", "-o", "-l", String(w.id), file] }

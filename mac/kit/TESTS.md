@@ -17,7 +17,7 @@ centres. After an action give it a second, then look again. What a terminal show
 | A2 | `bash kit.sh checks` (about 20 minutes, in the background; leave mouse and keys alone) | "---- summary: N ok, 0 FAIL" |
 | A3 | `bash kit.sh app` | the app is made and its signature holds |
 
-## B. A scratch deck under real keys and mouse (`bash kit.sh scratch start`, then `ui place 60 60 1400 900`)
+## B. A scratch deck under real keys and mouse (`bash kit.sh scratch start`, then `ui place auto`)
 
 | Id | Do | Expect |
 |---|---|---|
@@ -35,7 +35,7 @@ centres. After an action give it a second, then look again. What a terminal show
 | B12 | `ui drag` a tile from the sidebar onto a pane (hold 700), an `area` picture is not possible mid-drag: look after | the tile is in that pane |
 | B13 | `ui key cmd+shift+]`, again, picture, then `ui key esc` | the walk marks other tiles; Esc goes back |
 | B14 | click 2 on a pane's name; again | the pane fills the area; then the grid is back |
-| B15 | `ui place 60 60 900 600`, then `1400 900`; drag the sidebar's edge 80 points right | panes re-fit, no garbage left; the sidebar keeps the width |
+| B15 | `ui place 60 60 800 500`, then `ui place auto`; drag the sidebar's edge 80 points right | panes re-fit, no garbage left; the sidebar keeps the width |
 | B16 | `ui key cmd+shift+p`, type `side`, look, `esc` | the palette filters as typed and closes |
 | B17 | the gear; "Sidebar on the": right; Save; then back to left | the sidebar changes sides |
 | B18 | right click on a tile (`area` picture): Rename to `kit-one`; Pin; New group... `kit-group` | the name, the pin and the group show in the sidebar |

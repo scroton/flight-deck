@@ -225,7 +225,7 @@ cmd_soak() {                                              # <minutes>: the targe
     date +%s > "$ST/beat"; ps -o rss=,%cpu= -p "$p" | awk -v t="$(( $(date +%s) - t0 ))" '{printf "%d,%.0f,%s\n", t, $1/1024, $2}' >> "$csv"; sleep 15
   done
   vmmap -summary "$p" 2>/dev/null | grep "Physical footprint:" | head -1 | sed 's/^/end:   /'
-  awk -F, 'NR==2 {f=$2} NR>1 {n++; l=$2; c+=$3; if ($2>m) m=$2; if ($3>x) x=$3} END {printf "memory (resident): first %s MB, last %s MB, most %s MB; processor: %.1f %% on average, %s %% at most (%d readings)\n", f, l, m, c/n, x, n}' "$csv"
+  awk -F, 'NR==2 {f=$2} NR>1 {n++; l=$2; c+=$3; if ($2>m) m=$2; if ($3+0>=x+0) x=$3+0} END {printf "memory (resident): first %s MB, last %s MB, most %s MB; processor: %.1f %% on average, %s %% at most (%d readings)\n", f, l, m, c/n, x, n}' "$csv"
 }
 
 # ---------------------------------------------------------------- results

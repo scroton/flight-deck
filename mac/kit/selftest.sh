@@ -23,7 +23,7 @@ step app k app
 
 # a scratch deck under real events
 step scratch k scratch start
-step place k ui place 40 60 1300 800
+step place k ui place auto
 k ui info; k ui ax | head -60
 step shot-empty k shot t-empty
 step new-terminal click_named "new terminal|>_"
@@ -31,6 +31,7 @@ sleep 2
 step typed k ui text 'echo Hello-"Kit" #1'
 step enter k ui key enter
 sleep 1; step shot-typed k shot t-typed
+step two-panes k ui chord opt 1 3
 step clear-and-mark k ui text 'clear; echo marked-word'
 k ui key enter; sleep 1; k shot t-marked >/dev/null
 try_copy() { local y; for y in 60 75 90 105 120; do k clip set none >/dev/null; k ui click 400 $y 2 >/dev/null; k ui click 330 $y 2; sleep 0.4; k ui key cmd+c; sleep 0.4; k clip get | has marked && return 0; done; echo "clipboard: $(k clip get)"; return 1; }
@@ -38,10 +39,14 @@ step double-click-copies try_copy
 k clip set 'echo pasted-ok' >/dev/null
 step paste k ui key cmd+v
 k ui key enter; sleep 1; step shot-paste k shot t-paste
+step option-is-meta k ui text 'cat -v'
+k ui key enter; k ui key opt+b; k ui key enter; sleep 1; k shot t-meta; k ui key ctrl+c
+step scroll-fill k ui text 'seq 1 300'
+k ui key enter; sleep 1; step scroll k ui scroll 600 200 5 8; sleep 1; k shot t-scrolled
 step palette k ui key cmd+shift+p
 sleep 1; step shot-palette k shot t-palette area; k ui key esc
 step asks k asks
-sleep 6; k ui place 40 60 1300 800; step asks-open k ui key cmd+shift+a; sleep 3; step shot-asks k shot t-asks area
+sleep 6; k ui place auto; step asks-open k ui key cmd+shift+a; sleep 3; step shot-asks k shot t-asks area
 k scratch stop
 
 # the app itself, first as the remote of a second scratch deck, then as this Mac's own
@@ -55,7 +60,7 @@ step first-run-connect k ui key enter
 sleep 8; k real start; k ui windows; step shot-remote k shot r-remote; k share r-remote
 k status; step no-token k real token-check; k log 25
 k real forget; k real start; step use-this-mac click_named "use this"
-sleep 8; step real-again k real start; k ui place 40 60 1300 800; step shot-app k shot r-app; k share r-app
+sleep 8; step real-again k real start; k ui place auto; step shot-app k shot r-app; k share r-app
 step second-start k real second
 k log 25
 step soak k soak 1
