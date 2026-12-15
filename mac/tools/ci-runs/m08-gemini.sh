@@ -57,16 +57,14 @@ run m08-model-default 'log:call setTileModel ["f-agy",{"model":null}]' \
   --do "fakeset modelOption true; $M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; menu agy's default; wait 400; dump calls"
 
 # its own remote control (2026-12-11): the row and its submenu, the call a pick sends, "(this tile)" for a tile with its own value
-run m08-remote-row "log:label='Remote control: off'" \
-  --after 1200 \
-  --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; dump zones"
-run m08-remote-rows "log:label='As in Settings (off)'" \
+# (a row with a submenu has no line of its own in `dump zones`: its title is the `arg=` of its rows)
+run m08-remote-row "log:arg=Remote control: off label='As in Settings (off)'" \
   --after 1200 \
   --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; dump zones"
 run m08-remote-pick 'log:call setTileModel ["f-agy",{"remoteControl":true}]' \
   --after 1200 \
   --do "$M08_TILE; wait 600; sel Gemini one; rzone tile sel; wait 300; menu On for this tile; wait 400; dump calls"
-run m08-remote-own "log:label='Remote control: on (this tile)'" \
+run m08-remote-own "log:arg=Remote control: on (this tile) label='On for this tile'" \
   --after 1200 \
   --do "$M08_TILE; wait 600; sel Gemini one; faketile agyRemote true; faketile agyRemoteOwn true; wait 400; rzone tile sel; wait 300; dump zones"
 

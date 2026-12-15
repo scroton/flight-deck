@@ -20,13 +20,16 @@
 //             Remote.lnk" somebody made, a pin): written pointing at the new exe, under the new name when it carried the old
 //             shortcut name ("Claude Deck Native" -> "Flight Deck", "Claude Deck Remote" -> "Flight Deck Remote"; a shortcut
 //             already there under the new name that points somewhere else - the Electron deck's "Flight Deck" - is never
-//             overwritten: the old name is kept and only retargeted), any other name kept. The older-named file goes at the end.
+//             overwritten: the old name is kept and only retargeted), any other name kept. The older-named file BECOMES the
+//             new-named one at the end (step 7): until then both are there.
 //   3 run     HKCU Run values that name the old exe path
 //   4 json    install-manifest.json (exe, shortcuts, files, product), the one-deck marker active.json (exe), relaunch.json
 //   5 exe     the exe renamed (Windows lets a running image be renamed, as update.hpp's swap does) - last but one
 //   6 relaunch the same exe under its new name, with the same arguments plus --wait-pid <this pid> - last; this process then
 //             exits, and the new one waits for it exactly as after "Restart to finish the update"
-//   7 tidy    (after the relaunch started, so nothing can fail it) the older-named shortcuts, ClaudeDeckNative.exe.old*; the
+//   7 tidy    (after the relaunch started, so nothing can fail it) each older-named shortcut is RENAMED to the new name - the
+//             same file, and the shell is told, so a taskbar pin of it keeps its place (Explorer keeps a pin by its file's
+//             name; release 33 deleted the file and the pin was drawn blank) -, ClaudeDeckNative.exe.old* removed; the
 //             install holds nothing named like the old exe any more
 // The window classes, the single-instance lock and the registered window message keep their old names (RENAME-MAP row 29):
 // the old process and the new one overlap for a moment and must see each other's lock.
@@ -147,6 +150,75 @@ inline std::wstring replaceNoCase(const std::wstring& s, const std::wstring& fro
   return out;
 }
 
+// The shell is told that a file took another name (and to look at it again). Explorer's taskbar follows a pinned
+// shortcut through this; FLUSHNOWAIT, because the process that says it is about to exit and must not wait on a hung shell.
+inline void tellShellRenamed(const std::wstring& from, const std::wstring& to) {
+  SHChangeNotify(SHCNE_RENAMEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, from.c_str(), to.c_str());
+  SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, to.c_str(), nullptr);
+}
+
+// true when `hay` holds `word` as UTF-16 (the form Explorer's pin list keeps file names in)
+inline bool holdsName(const std::string& hay, const std::wstring& word) {
+  if (word.empty()) return false;
+  const std::string n((const char*)word.data(), word.size() * sizeof(wchar_t));
+  return hay.find(n) != std::string::npos;
+}
+
+// THE PIN RELEASE 33 LEFT BEHIND. Its rename step wrote "Flight Deck.lnk" into the taskbar's pinned folder as a new file
+// and deleted "Claude Deck Native.lnk"; Explorer's own list of pins (HKCU ...\Explorer\Taskband, value Favorites: each
+// pin by its file's name) went on naming the deleted file, so the pin is drawn blank. Seen and measured on the office PC
+// 2026-12-15: a rename of the file the shell is told of IS followed by that list, also from this state - the new file
+// takes the name the list holds, then is renamed back to its own.
+// Runs at a start of the real deck under its new name; does something only when ALL of this holds: the pinned folder
+// has the new-named shortcut and it starts this exe, the older-named one is not there, and the list names the older
+// file and not the new one. At most 3 tries (<state>\pin-repair.json): with no Explorer to follow, it stops asking.
+// A test (the CLAUDE_DECK_TEST_RENAME hook, with a --state-dir) names a scratch pinned folder in CLAUDE_DECK_TEST_PINDIR
+// and a FILE holding a copy of the list in CLAUDE_DECK_TEST_TASKBAND; the real folder and the real key are not read then.
+inline void repairPin(const Ctx& c) {
+  using nlohmann::json;
+  if (!DECK_EDITION_LEGACY_EXE[0] || !DECK_EDITION_LEGACY_SHORTCUT[0]) return;
+  const std::wstring P = ownExePath();
+  if (lowerSlash(leafOf(P)) != lowerSlash(update::wide(DECK_EDITION_EXE))) return;
+  const bool hook = envOf(L"CLAUDE_DECK_TEST_RENAME") == L"1" && c.stateDirGiven;
+  if ((c.otherMode || c.stateDirGiven) && !hook) return;
+  std::wstring dir;
+  if (hook) dir = envOf(L"CLAUDE_DECK_TEST_PINDIR");
+  else { const std::wstring ad = envOf(L"APPDATA"); if (!ad.empty()) dir = ad + L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"; }
+  if (dir.empty()) return;
+  const std::wstring freshLeaf = update::wide(DECK_EDITION_SHORTCUT) + L".lnk", legacyLeaf = update::wide(DECK_EDITION_LEGACY_SHORTCUT) + L".lnk";
+  const std::wstring F = dir + L"\\" + freshLeaf, Old = dir + L"\\" + legacyLeaf;
+  if (GetFileAttributesW(F.c_str()) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(Old.c_str()) != INVALID_FILE_ATTRIBUTES) return;
+  auto listIsBehind = [&]() -> bool {                  // Explorer's list names the older file and not the new one
+    std::string list;
+    if (hook) { const std::wstring f = envOf(L"CLAUDE_DECK_TEST_TASKBAND"); if (f.empty() || !update::readFile(f, list)) return false; }
+    else {
+      DWORD sz = 0;
+      if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband", L"Favorites", RRF_RT_REG_BINARY, nullptr, nullptr, &sz) != ERROR_SUCCESS || !sz || sz > (64u << 20)) return false;
+      list.resize(sz);
+      if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband", L"Favorites", RRF_RT_REG_BINARY, nullptr, &list[0], &sz) != ERROR_SUCCESS) return false;
+      list.resize(sz);
+    }
+    return holdsName(list, legacyLeaf) && !holdsName(list, freshLeaf);
+  };
+  if (!listIsBehind()) return;
+  // started by a deck that is on its way out (a restart; the rename step of THIS release, whose last act is the rename
+  // Explorer is about to follow): wait for it, give Explorer a moment, and look again
+  if (c.waitPid) { waitForPid(c.waitPid, 20000); Sleep(700); if (GetFileAttributesW(F.c_str()) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(Old.c_str()) != INVALID_FILE_ATTRIBUTES || !listIsBehind()) return; }
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  Lnk cur; const bool ours = readLnk(F, cur) && samePath(cur.target, P);
+  CoUninitialize();
+  if (!ours) return;
+  const std::wstring triedFile = c.stateDir + L"\\pin-repair.json"; int tries = 0;
+  { std::string t; if (update::readFile(triedFile, t)) { const json j = json::parse(t, nullptr, false); if (j.is_object()) tries = j.value("tries", 0); } }
+  if (tries >= 3) return;
+  update::writeFile(triedFile, json{ { "tries", tries + 1 } }.dump(2) + "\n");
+  if (!MoveFileExW(F.c_str(), Old.c_str(), 0)) { note(c, "taskbar pin: Windows' list of pins still names " + update::utf8(legacyLeaf) + ", and " + update::utf8(freshLeaf) + " could not be renamed (error " + std::to_string(GetLastError()) + "): left as it is"); return; }
+  Sleep(250);
+  if (!MoveFileExW(Old.c_str(), F.c_str(), 0)) { note(c, "taskbar pin: the shortcut now carries the name Windows' list of pins holds (" + update::utf8(legacyLeaf) + "); it could not be renamed back (error " + std::to_string(GetLastError()) + ")"); return; }
+  tellShellRenamed(Old, F);
+  note(c, "taskbar pin: Windows' list of pins still named " + update::utf8(legacyLeaf) + " (release 33 wrote " + update::utf8(freshLeaf) + " as a new file); the shortcut was renamed to that name and back so the list follows it (its icon is drawn again once Explorer starts anew)");
+}
+
 enum class Result { NotApplicable, Migrated, Failed };
 
 // The migration. Returns Migrated = the new exe has been started: the caller exits at once, doing nothing else.
@@ -170,7 +242,8 @@ inline Result migrate(const Ctx& c) {
 
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   std::vector<std::function<void()>> undo;            // run in reverse on a failure
-  std::vector<std::wstring> afterDelete;              // the older-named shortcuts, removed once the new exe is started
+  struct Renamed { std::wstring from, to; Lnk lnk; };
+  std::vector<Renamed> afterRename;                   // the older-named shortcuts: each BECOMES the new-named one once the new exe is started
   std::string failed;                                 // set = stop and undo
   auto fail = [&](const std::string& w) { if (failed.empty()) failed = w; };
   note(c, std::string("plan: ") + update::utf8(P) + " -> " + update::utf8(N) + " (an installed deck: " + update::utf8(manifestFile) + " is beside it)");
@@ -227,7 +300,7 @@ inline Result migrate(const Ctx& c) {
     if (!writeLnk(to, nl)) { fail("shortcut " + update::utf8(to) + " could not be written"); break; }
     const std::wstring lCopy = l, toCopy = to;
     undo.push_back([=] { if (!samePath(toCopy, lCopy)) { if (hadTo) putFile(toCopy, toBefore); else DeleteFileW(toCopy.c_str()); } putFile(lCopy, before); });
-    if (!samePath(to, l)) afterDelete.push_back(l);
+    if (!samePath(to, l)) afterRename.push_back({ l, to, nl });
     if (inManifest) newLnks.push_back(update::utf8(to));
     note(c, "shortcut " + update::utf8(l) + " -> " + update::utf8(to) + " (target " + update::utf8(N) + ")");
   }
@@ -316,7 +389,20 @@ inline Result migrate(const Ctx& c) {
   }
   // ---- 7 tidy
   if (movedStale) DeleteFileW(bak.c_str());
-  for (const auto& l : afterDelete) if (DeleteFileW(l.c_str())) note(c, "removed " + update::utf8(l));
+  // A shortcut that changes its name is RENAMED - the same file, under the name the copy of step 2 held until now. Explorer
+  // keeps a taskbar pin by its file's NAME and follows a rename it is told of; release 33 wrote the new file and deleted
+  // the old one, and the pin was left pointing at a file that was gone (drawn blank; 2026-12-15).
+  // The older-named file takes the new content first (in place), so no name the shell follows ever starts an exe that
+  // is gone; then the copy goes and the file takes its name. Where that cannot be done the older-named file is removed,
+  // as before - the copy under the new name is the shortcut then.
+  for (const auto& r : afterRename) {
+    std::string body; bool done = false;
+    if (update::readFile(r.to, body) && (writeLnk(r.from, r.lnk) || putFile(r.from, body)) && DeleteFileW(r.to.c_str())) {
+      if (MoveFileExW(r.from.c_str(), r.to.c_str(), 0)) { done = true; tellShellRenamed(r.from, r.to); note(c, "renamed " + update::utf8(r.from) + " -> " + update::utf8(leafOf(r.to)) + " (the same file: a pin of it keeps its place)"); }
+      else putFile(r.to, body);
+    }
+    if (!done && GetFileAttributesW(r.to.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(r.from.c_str())) note(c, "removed " + update::utf8(r.from));
+  }
   for (int i = 1; i <= 9; i++) { const std::wstring o = P + L".old" + (i == 1 ? std::wstring() : std::to_wstring(i)); if (GetFileAttributesW(o.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(o.c_str())) note(c, "removed " + update::utf8(o)); }
   note(c, "done: this process exits, the new one takes over");
   CoUninitialize();

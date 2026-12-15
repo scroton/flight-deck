@@ -7507,6 +7507,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (rc.stateDirGiven) rc.sharedDir = o.stateDir + L"\\local\\onedeck-shared";
     else { const std::wstring cd = configDir(); const size_t sl = cd.find_last_of(L"\\/"); rc.sharedDir = (sl == std::wstring::npos ? cd : cd.substr(0, sl)) + L"\\" DECK_EDITION_SHARED_DIR; }
     if (deck::rename::migrate(rc) == deck::rename::Result::Migrated) return 0;
+    deck::rename::repairPin(rc);          // a taskbar pin release 33's rename left without its file (rename.hpp)
   }
   // the link may also come from the environment, so a test never puts a token on a command line
   if (o.link.empty() && !o.local) { wchar_t buf[2048]; DWORD n = GetEnvironmentVariableW(L"CLAUDE_DECK_LINK", buf, 2048); if (n > 0 && n < 2048) o.link = buf; }

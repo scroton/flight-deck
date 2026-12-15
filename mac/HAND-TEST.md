@@ -11,7 +11,7 @@ sessions until the last part, and that part says so.
 - Optional, only for the phone page and the remote desk: Node, then once in the repo root
   `npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0`.
 
-## 1. Build, and let the scripted checks run on YOUR screen (5 minutes)
+## 1. Build, and let the scripted checks run on YOUR screen (about 25 minutes)
 ```
 cd mac
 swift build 2>&1 | tail -20

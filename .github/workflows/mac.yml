@@ -21,6 +21,10 @@ on:
         description: driven runs - only these packages' files, e.g. m08,m13 (empty = all)
         type: string
         default: ''
+      kit:
+        description: also run the Mac test kit (mac/kit) as a person's Mac would get it - packaging, real keys and mouse, the handback
+        type: boolean
+        default: false
 jobs:
   build:
     runs-on: macos-latest
@@ -168,5 +172,23 @@ jobs:
         with:
           name: mac-test-out
           path: mac/test-out
+          if-no-files-found: warn
+          retention-days: 14
+  # the Mac test kit (mac/kit): the zip is made, unpacked and run here once, so a person with a Mac gets one that works.
+  # The private repo runs it only when asked (and it cannot fetch there: the kit downloads the PUBLIC repo's commit).
+  kit:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.kit }}
+    runs-on: [macos-latest]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: the kit, from its zip
+        run: bash mac/kit/selftest.sh "${{ github.sha }}" "$RUNNER_TEMP"
+      - name: keep what it made
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-results
+          path: ${{ runner.temp }}/kit-results
           if-no-files-found: warn
           retention-days: 14

@@ -11,7 +11,7 @@
 # The first-run setup goes to Contents/Resources/setup: open-setup-session.sh (the critical settings, then a Claude
 # Code session in Terminal; no admin) and setup/claude-setup-prompt.md beside it; the deck-triggers skill (a companion
 # that session installs into each account) to Contents/Resources/skills/deck-triggers, without its tests.
-# NOT signed, NOT notarised: it runs on the machine that built it. Distribution is a later step (mac/README.md).
+# Signed AD HOC only, not notarised: it runs on the machine that built it. Distribution is a later step (mac/README.md).
 set -euo pipefail
 [ "$(uname -s)" = Darwin ] || { echo "make-app: macOS only" >&2; exit 1; }
 MAC="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$MAC/.." && pwd)"
@@ -29,13 +29,19 @@ cp "$BIN" "$APP/Contents/MacOS/ClaudeDeck"
 for d in renderer lib assets; do [ -d "$REPO/$d" ] && cp -R "$REPO/$d" "$APP/Contents/Resources/$d"; done
 if [ -d "$REPO/node_modules/@xterm" ]; then mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"; fi
 [ -f "$REPO/bin/userswitch" ] && cp "$REPO/bin/userswitch" "$APP/Contents/Resources/bin/userswitch"
-mkdir -p "$APP/Contents/Resources/setup" "$APP/Contents/Resources/skills/deck-triggers/scripts"
+# (the public edition carries neither setup/ nor skills/: its app goes without the two, as its zip for Windows does)
+if [ -f "$REPO/setup/claude-setup-prompt.md" ]; then
+mkdir -p "$APP/Contents/Resources/setup"
 cp "$REPO/setup/claude-setup-prompt.md" "$APP/Contents/Resources/setup/claude-setup-prompt.md"
 # (the edition's names in the copy: identity in this one)
 sed -e "s/claude-deck-native/$STATE_NAME/g" -e "s/Claude Deck Native/$APPNAME/g" "$MAC/tools/open-setup-session.sh" > "$APP/Contents/Resources/setup/open-setup-session.sh"
 chmod +x "$APP/Contents/Resources/setup/open-setup-session.sh"
+fi
+if [ -f "$REPO/skills/deck-triggers/SKILL.md" ]; then
+mkdir -p "$APP/Contents/Resources/skills/deck-triggers/scripts"
 cp "$REPO/skills/deck-triggers/SKILL.md" "$APP/Contents/Resources/skills/deck-triggers/SKILL.md"
 cp "$REPO/skills/deck-triggers/scripts/deck-trigger.js" "$REPO/skills/deck-triggers/scripts/README.md" "$APP/Contents/Resources/skills/deck-triggers/scripts/"
+fi
 if [ -f "$REPO/assets/icon.png" ]; then
   ICONSET="$(mktemp -d)/icon.iconset"; mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do
@@ -61,5 +67,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
+# An AD-HOC signature over the whole bundle (no identity, no Apple account): the linker signs only the binary, and macOS
+# wants the Info.plist sealed in before it gives an app notifications. Extended attributes (a download's quarantine mark,
+# copied in with the pages) would make codesign refuse. A real Developer ID signature replaces this one (mac/README.md).
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP"
 echo "built $APP"
-echo "first run (accounts, then the rest with Claude Code):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""
+[ ! -f "$APP/Contents/Resources/setup/open-setup-session.sh" ] || echo "first run (accounts, then the rest with Claude Code):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""
