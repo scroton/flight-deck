@@ -46,7 +46,7 @@ k ui key enter; sleep 1; step scroll k ui scroll 600 200 5 8; sleep 1; k shot t-
 step palette k ui key cmd+shift+p
 sleep 1; step shot-palette k shot t-palette area; k ui key esc
 step asks k asks
-sleep 6; k ui place auto; step asks-open k ui key cmd+shift+a; sleep 3; step shot-asks k shot t-asks area
+sleep 6; k ui place auto; step asks-open k ui click 170 52; sleep 3; step shot-asks k shot t-asks area
 k scratch stop
 
 # the app itself, first as the remote of a second scratch deck, then as this Mac's own
@@ -61,6 +61,9 @@ sleep 8; k real start; k ui windows; step shot-remote k shot r-remote; k share r
 k status; step no-token k real token-check; k log 25
 k real forget; k real start; step use-this-mac click_named "use this"
 sleep 8; step real-again k real start; k ui place auto; step shot-app k shot r-app; k share r-app
+step app-terminal click_named "new terminal|>_"; sleep 2
+k ui text 'echo term=$TERM lang=$LANG; echo café; seq 1 200 | less'; k ui key enter; sleep 2; k shot r-less; k share r-less; k ui key q; sleep 1
+k ui text 'clear; echo after-clear'; k ui key enter; sleep 1; step shot-after-clear k shot r-clear; k share r-clear
 step second-start k real second
 k log 25
 step soak k soak 1

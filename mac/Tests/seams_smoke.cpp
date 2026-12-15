@@ -110,6 +110,16 @@ int main() {
       for (auto& e : q) { if (e.kind == db::Inbox::PtyData) { if (exited) dataAfterExit = true; out += e.bytes; } if (e.kind == db::Inbox::PtyExit) { exited = true; code = e.code; } } }
     check("pty: the child saw the size it was spawned at (rows cols)", out.find("cols:40 100") != std::string::npos, out);
     check("pty: the exit code, after the last byte", exited && code == 7 && !dataAfterExit, std::to_string(code));
+    // TERM, with none and with another one in the deck's own environment (an app opened from the Finder has none)
+    for (const char* had : { "", "dumb" }) {
+      core::PtySpawn ts; ts.file = "sh"; ts.args = { "-c", "echo term-is:$TERM:" }; ts.cwd = dir;
+      for (const auto& kv : env.environment()) if (kv.first != "TERM") ts.env.push_back(kv);
+      if (*had) ts.env.push_back({ "TERM", had });
+      const uint64_t tok = *had ? 42 : 41; std::string e4, o4; bool x4 = false; auto tp = host.spawn(ts, tok, &e4);
+      for (int i = 0; tp && i < 100 && !x4; i++) { sleepMs(50); std::deque<db::Inbox::Event> q; inbox->take(q);
+        for (auto& e : q) { if (e.id != tok) continue; if (e.kind == db::Inbox::PtyData) o4 += e.bytes; if (e.kind == db::Inbox::PtyExit) x4 = true; } }
+      check(*had ? "pty: TERM is the terminal's own, whatever the deck inherited" : "pty: TERM is set when the deck inherited none", o4.find("term-is:xterm-256color:") != std::string::npos, e4 + o4);
+    }
     // stderr to a file, stdout on the pty (PtySpawn::stderrFile, 2026-12-11)
     { core::PtySpawn es; es.file = "sh"; es.args = { "-c", "echo out-line-3; echo err-line-3 1>&2; exit 3" }; es.env = env.environment(); es.cwd = dir; es.stderrFile = dir + "/stderr-3.log";
       std::string e2; auto ep = host.spawn(es, 3, &e2);

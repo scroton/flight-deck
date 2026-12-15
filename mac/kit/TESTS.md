@@ -40,7 +40,7 @@ centres. After an action give it a second, then look again. What a terminal show
 | B17 | the gear; "Sidebar on the": right; Save; then back to left | the sidebar changes sides |
 | B18 | right click on a tile (`area` picture): Rename to `kit-one`; Pin; New group... `kit-group` | the name, the pin and the group show in the sidebar |
 | B19 | a new terminal, `exit`, enter | `[process exited with code 0]` |
-| B20 | `bash kit.sh asks`; click the asks tile (or `ui key cmd+shift+a`); look; close it with the same key | a pane opens with "a fake ask page"; it closes, the terminal has the keys again |
+| B20 | `bash kit.sh asks`, `ui place auto`; click the asks tile at the top of the sidebar; look; click it again | "1 waiting", then a pane with "a fake ask page"; the second click closes it. (Cmd+Shift+A opens the SELECTED session's questions only: here it says so in a note) |
 | B21 | `ui key cmd+q` with a terminal open: Cancel; again: Quit | it asks, stays, then is gone (`bash kit.sh status`) |
 
 ## C. As the remote of another deck (both on this Mac, a throwaway link)
@@ -66,6 +66,7 @@ Then `bash kit.sh serve stop`. If C6 did not work: `bash kit.sh real forget`, `r
 | D2 | one terminal, then `ui key cmd+w`, `bash kit.sh status`, `bash kit.sh real start` | the process stayed; a new window comes with the terminal still in it |
 | D3 | `bash kit.sh real second` | still one process |
 | D4 | the palette: "Restart deck now..." and confirm | the app comes back by itself (a new process id) with its window |
+| D5 | after D4 a new terminal: `echo $TERM`, `locale`, `clear`, then `echo café`, `ls \| less`, `q`. This app was opened as from the Finder, so it inherits nothing from this terminal | `xterm-256color`; no complaint from clear or less; the é comes back whole (a `C` locale that breaks it is a find) |
 
 ## E. A real Claude session (only with `account=yes`; keep it to about ten short messages)
 
