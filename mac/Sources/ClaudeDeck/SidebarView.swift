@@ -227,7 +227,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   private(set) var renaming: String?
   private var renameField: NSTextField?
   private var tracking: NSTrackingArea?
-  private var mouseDownAt = CGPoint.zero, mouseDownId: String?
+  private var mouseDownAt = CGPoint.zero, mouseDownId: String?, pendingSelectId: String?
   private let tipOwner = TileTipOwner()
   /// the tooltip at `p` (view coordinates): a held row's part, else the tile's pause words; "" when there is none
   func tip(at p: CGPoint) -> String {
@@ -448,8 +448,15 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
       if row.no.contains(p) { confirming = nil; relayout(); return }
     }
     mouseDownAt = p; mouseDownId = hit.id
-    if event.clickCount == 2 { delegate?.sidebarPlace(hit.id) }      // double-click places in the pane selected before
-    else { delegate?.sidebarSelect(hit.id) }                         // a click selects, never places
+    if event.clickCount == 2 { pendingSelectId = nil; delegate?.sidebarPlace(hit.id) }   // double-click places in the pane selected before
+    else { pendingSelectId = hit.id }                                // a click selects, never places: at the RELEASE, as Windows (app.cpp: the drag begins
+    // from `press`, a click acts at the release). A press that becomes a drag is the drag's alone; selecting at the press put an unplaced tile into the shown pane first, so the
+    // drag then MOVED that tile and the pane it left went empty: one session on screen whatever was dragged (Mac bringup 2026-12-17)
+  }
+  override func mouseUp(with event: NSEvent) {
+    defer { pendingSelectId = nil; mouseDownId = nil }
+    guard let id = pendingSelectId, meta.tile(id) != nil else { return }
+    delegate?.sidebarSelect(id)
   }
   override func rightMouseDown(with event: NSEvent) {
     if let bar = Groups.bar(at: convert(event.locationInWindow, from: nil), in: self) { bar.rightMouseDown(with: event); return }   // fixup 1: a right click that lands on a group bar's rectangle is the bar's
@@ -488,7 +495,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   override func mouseDragged(with event: NSEvent) {
     let p = convert(event.locationInWindow, from: nil)
     guard let id = mouseDownId, hypot(p.x - mouseDownAt.x, p.y - mouseDownAt.y) > 5, let hit = rects.first(where: { $0.id == id }) else { return }
-    mouseDownId = nil
+    mouseDownId = nil; pendingSelectId = nil                     // the press was a drag, not a click: nothing is selected
     let item = NSPasteboardItem(); item.setString(id, forType: kTilePasteboardType)
     let drag = NSDraggingItem(pasteboardWriter: item)
     // the dragged tile's picture under the pointer

@@ -509,6 +509,7 @@ int main(int argc, char** argv) {
   const json id2j = win.result(5);
   const std::string id2 = id2j.is_string() ? id2j.get<std::string>() : "";
   fake::Pty* pty2 = host.ptysS.last();
+  { int back = -1, term = -1; db_deck_live_tiles(deck, &back, &term); check("live tiles: two terminals, nothing that comes back", back == 0 && term == 2, std::to_string(back) + " / " + std::to_string(term)); }
   check("second tile: its own process", !id2.empty() && pty2 && pty2 != pty && db_deck_live_count(deck) == 2);
   if (pty2) {
     pty2->gone = true; host.procsS.alivePids.erase(pty2->pid_);

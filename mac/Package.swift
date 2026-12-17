@@ -1,5 +1,5 @@
 // swift-tools-version:5.9
-// mac/Package.swift — Claude Deck, the macOS shell, on the shared C++ core.
+// mac/Package.swift — Flight Deck, the macOS shell, on the shared C++ core.
 // UNBUILT, UNTESTED: written on Windows with no Swift toolchain. mac/README.md "First-build checklist" is the
 // order to bring it up in; every "VERIFY" below is a thing to check on the first build.
 //
@@ -16,6 +16,14 @@ import PackageDescription
 
 // "core/deck/deck.hpp" and "windows/src/mouse.hpp" resolve from here in every C++ target
 let coreHeaders: [CXXSetting] = [.headerSearchPath("../DeckCore")]
+
+// The app menu's title (the bold word beside the Apple menu) is the main bundle's CFBundleName, and a program run
+// straight from .build has no bundle: macOS then shows the file's name, "ClaudeDeck". So the linker puts a small
+// Info.plist inside the program (mac/bare-info.plist: the name only, no identifier, so nothing else changes). The app
+// that tools/make-app.sh builds has an Info.plist of its own, which wins.
+let nameInTheProgram: LinkerSetting = .unsafeFlags([
+  "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", Context.packageDirectory + "/bare-info.plist",
+])
 
 let package = Package(
   name: "ClaudeDeckMac",
@@ -61,6 +69,7 @@ let package = Package(
       linkerSettings: [
         .linkedFramework("AppKit"), .linkedFramework("Metal"), .linkedFramework("MetalKit"), .linkedFramework("CoreText"),
         .linkedFramework("QuartzCore"), .linkedFramework("WebKit"), .linkedFramework("UserNotifications"),
+        nameInTheProgram,
       ]
     ),
   ],

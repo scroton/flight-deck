@@ -53,6 +53,8 @@ class WinFiles : public core::Files {
   bool write(const std::string& path, const std::string& bytes) override;
   bool truncate(const std::string& path) override;
   bool rename(const std::string& from, const std::string& to) override;   // MoveFileExW, replacing: atomic on one volume
+  bool isLink(const std::string& path) override;                          // a symbolic link or a junction (its reparse tag)
+  std::string realPath(const std::string& path) override;                 // GetFinalPathNameByHandleW, less its long-path prefix
 };
 class WinClock : public core::Clock {
  public:

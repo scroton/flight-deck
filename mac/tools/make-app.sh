@@ -1,41 +1,71 @@
 #!/usr/bin/env bash
-# mac/tools/make-app.sh — wrap the SwiftPM build in "Claude Deck Native.app" so it has a bundle identifier (toasts
-# need one), a Dock icon and its own name. UNRUN: written on Windows. The Electron deck's counterpart is
+# mac/tools/make-app.sh — wrap the SwiftPM build in "Flight Deck.app" so it has a bundle identifier (toasts
+# need one), a Dock icon and its own name. First run on a Mac: 2026-12-17. The Electron deck's counterpart is
 # tools/mac-make-app.sh (a launcher bundle); this one holds the real binary.
 #
-#   cd mac && swift build -c release && tools/make-app.sh            -> ~/Applications/Claude Deck Native.app
+#   cd mac && swift build -c release && tools/make-app.sh            -> ~/Applications/Flight Deck.app
 #   tools/make-app.sh /Applications
 #
 # The pages the deck serves to a phone or a remote desk (renderer/, lib/, assets/, node_modules/@xterm) are copied
 # into Contents/Resources: that folder is DBOptions.asset_root. bin/userswitch goes to Contents/Resources/bin.
 # The first-run setup goes to Contents/Resources/setup: open-setup-session.sh (the critical settings, then a Claude
-# Code session in Terminal; no admin) and setup/claude-setup-prompt.md beside it; the deck-triggers skill (a companion
-# that session installs into each account) to Contents/Resources/skills/deck-triggers, without its tests.
-# NOT signed, NOT notarised: it runs on the machine that built it. Distribution is a later step (mac/README.md).
+# Code session in Terminal; no admin) and setup/claude-setup-prompt.md beside it. The deck's skills, for each kind of
+# session (skills/, skills-gemini/, skills-codex/: every folder with a SKILL.md, without tests and caches), go to the same
+# names in Contents/Resources with their version (skills/shipped.json), and the two commands some of them run to
+# Contents/Resources/bin: core/deck/skills.hpp installs them from there.
+# Signed AD HOC, not notarised: it opens at once on the machine that built it; a downloaded copy has to be allowed once
+# (mac/INSTALL.md). DECK_APP_BIN=<program> wraps another build: tools/make-release.sh gives the two-processor one.
 set -euo pipefail
 [ "$(uname -s)" = Darwin ] || { echo "make-app: macOS only" >&2; exit 1; }
 MAC="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$MAC/.." && pwd)"
 DEST="${1:-$HOME/Applications}"
-# the names: the edition's (core/deck/edition.hpp: "Claude Deck Native", app.claude-deck.native in this copy)
+# the names: the edition's (core/deck/edition.hpp: "Flight Deck", app.claude-deck.native in this copy)
 edname() { sed -n "s/^#define DECK_EDITION_$1 \"\(.*\)\"/\1/p" "$REPO/core/deck/edition.hpp" | head -1; }
 APPNAME="$(edname MAC_APP)"; BUNDLE_ID="$(edname MAC_BUNDLE_ID)"; STATE_NAME="$(edname STATE_DIR)"; PRODUCT="$(edname PRODUCT)"
 [ -n "$APPNAME" ] && [ -n "$BUNDLE_ID" ] && [ -n "$STATE_NAME" ] || { echo "make-app: no edition names in core/deck/edition.hpp" >&2; exit 1; }
 APP="$DEST/$APPNAME.app"
-BIN="$MAC/.build/release/ClaudeDeck"
+BIN="${DECK_APP_BIN:-$MAC/.build/release/ClaudeDeck}"
 [ -x "$BIN" ] || { echo "make-app: build first:  (cd mac && swift build -c release)" >&2; exit 1; }
+# The phone page and the browser desk need two packages that git does not carry; without them both come up with no terminal
+for p in xterm-6.0.0 addon-fit-0.11.0; do
+  x="${p%-*}"; [ ! -f "$REPO/node_modules/@xterm/$x/package.json" ] || continue
+  echo "make-app: node_modules/@xterm/$x is missing. Get it with (no npm needed), then run this again:" >&2
+  echo "  mkdir -p \"$REPO/node_modules/@xterm/$x\" && curl -fsSL https://registry.npmjs.org/@xterm/$x/-/$p.tgz | tar -xzf - -C \"$REPO/node_modules/@xterm/$x\" --strip-components 1" >&2
+  MISSING=1
+done
+[ -z "${MISSING:-}" ] || exit 1
+BUILD="$(git -C "$REPO" log -1 --format=%cd --date=format:%Y%m%d 2>/dev/null || true)"; COMMIT="$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || true)"
 VERSION="$(sed -n 's/^#define CLAUDE_DECK_NATIVE_VERSION "\(.*\)"/\1/p' "$REPO/core/deck/version.hpp" | head -1)"
+# Another app of this name (the Electron deck's package installs a "Flight Deck.app" too) is never replaced
+if [ -e "$APP" ]; then
+  HAS="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+  [ "$HAS" = "$BUNDLE_ID" ] || { echo "make-app: $APP is another app (${HAS:-no identifier}): not touched. Give another folder:  tools/make-app.sh <folder>" >&2; exit 1; }
+fi
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 cp "$BIN" "$APP/Contents/MacOS/ClaudeDeck"
 for d in renderer lib assets; do [ -d "$REPO/$d" ] && cp -R "$REPO/$d" "$APP/Contents/Resources/$d"; done
-if [ -d "$REPO/node_modules/@xterm" ]; then mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"; fi
+mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"
 [ -f "$REPO/bin/userswitch" ] && cp "$REPO/bin/userswitch" "$APP/Contents/Resources/bin/userswitch"
-mkdir -p "$APP/Contents/Resources/setup" "$APP/Contents/Resources/skills/deck-triggers/scripts"
+for c in deck-link deck-tile-model; do [ ! -f "$REPO/bin/$c" ] || cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; done
+# (the public edition carries no setup/: its app goes without)
+if [ -f "$REPO/setup/claude-setup-prompt.md" ]; then
+mkdir -p "$APP/Contents/Resources/setup"
 cp "$REPO/setup/claude-setup-prompt.md" "$APP/Contents/Resources/setup/claude-setup-prompt.md"
 # (the edition's names in the copy: identity in this one)
-sed -e "s/claude-deck-native/$STATE_NAME/g" -e "s/Claude Deck Native/$APPNAME/g" "$MAC/tools/open-setup-session.sh" > "$APP/Contents/Resources/setup/open-setup-session.sh"
+sed -e "s/claude-deck-native/$STATE_NAME/g" -e "s/Flight Deck/$APPNAME/g" "$MAC/tools/open-setup-session.sh" > "$APP/Contents/Resources/setup/open-setup-session.sh"
 chmod +x "$APP/Contents/Resources/setup/open-setup-session.sh"
-cp "$REPO/skills/deck-triggers/SKILL.md" "$APP/Contents/Resources/skills/deck-triggers/SKILL.md"
-cp "$REPO/skills/deck-triggers/scripts/deck-trigger.js" "$REPO/skills/deck-triggers/scripts/README.md" "$APP/Contents/Resources/skills/deck-triggers/scripts/"
+fi
+# the deck's skills, by listing: a new one needs no change here (what is left out: core/deck/skills.cpp `ships`)
+for set in skills skills-gemini skills-codex; do
+  for d in "$REPO/$set"/*/; do
+    [ -f "${d}SKILL.md" ] || continue
+    to="$APP/Contents/Resources/$set/$(basename "$d")"; mkdir -p "$to"
+    (cd "$d" && find . -type f ! -path '*/test/*' ! -path '*/tests/*' ! -path '*/__pycache__/*' ! -path '*/.*' ! -name '*.pyc' ! -path './settings.json' -print) | while IFS= read -r f; do
+      f="${f#./}"; mkdir -p "$to/$(dirname "$f")"; cp "$d$f" "$to/$f"
+    done
+  done
+done
+[ ! -f "$REPO/skills/shipped.json" ] || cp "$REPO/skills/shipped.json" "$APP/Contents/Resources/skills/shipped.json"
 if [ -f "$REPO/assets/icon.png" ]; then
   ICONSET="$(mktemp -d)/icon.iconset"; mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do
@@ -55,11 +85,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION:-0.1.0}</string>
-  <key>CFBundleVersion</key><string>${VERSION:-0.1.0}</string>
+  <key>CFBundleVersion</key><string>${BUILD:-${VERSION:-0.1.0}}</string>
+  <key>DeckCommit</key><string>${COMMIT:-}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
+# An AD-HOC signature over the whole bundle (no identity, no Apple account): the linker signs only the binary, and macOS
+# wants the Info.plist sealed in before it gives an app notifications. Extended attributes (a download's quarantine mark,
+# copied in with the pages) would make codesign refuse. A real Developer ID signature replaces this one (mac/README.md).
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP"
 echo "built $APP"
-echo "first run (accounts, then the rest with Claude Code):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""
+[ ! -f "$APP/Contents/Resources/setup/open-setup-session.sh" ] || echo "first run (accounts, then the rest with Claude Code):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""

@@ -1,6 +1,7 @@
 // core/deck/rules.cpp — see rules.hpp. Ported from main.js, lib/accounts.js, lib/hibernate.js.
 #include "rules.hpp"
 #include "agy.hpp"
+#include "codex.hpp"
 #include "providers.hpp"
 #include "viewer.hpp"
 #include "../session/jsutil.hpp"
@@ -190,7 +191,7 @@ TileSpec newTileSpec(const json& spec) {
   static const json empty = json::object();
   const json& s = truthy(spec) ? spec : empty;
   if (get(s, "kind") == "cloud") throw std::runtime_error("not in the native local deck yet: cloud sessions");
-  // an unknown kind is refused, never started as a Claude session (kind 'agy' is the deck's, before this: deck.cpp newTile)
+  // an unknown kind is refused, never started as a Claude session (kinds 'agy' and 'codex' are the deck's, before this: deck.cpp newTile)
   const json& k = get(s, "kind");
   if (!k.is_null() && k != "claude" && k != "shell") throw std::runtime_error("unknown tile kind: " + (k.is_string() ? k.get<std::string>() : k.is_number() ? toString(k) : k.is_boolean() ? std::string(k.get<bool>() ? "true" : "false") : std::string("[object Object]")));
   TileSpec t;
@@ -281,6 +282,9 @@ json defaultSettings(const std::string& home, const std::string& cwdOverride) {
     // Gemini (agy) tiles (agy.hpp): on/off, the button's label, the start folder ('' = ~/gemini, else home), remote
     // control, and the environment variables agy never gets. Shown in Settings only when agy is installed.
     { "agy", agy::defaults() },
+    // Codex tiles (codex.hpp): on/off, the button's label, the start folder ('' = ~/codex, else home), the profile
+    // Codex starts with ('' = none), and the environment variables it never gets. Shown only when codex is installed.
+    { "codex", codex::defaults() },
   };
 }
 
@@ -471,6 +475,8 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   // Gemini (agy) tiles: agy.hpp settingsOf cleans every field (main.js `next.agy = Agy.settingsOf({ ...Agy.settingsOf(settings.agy), ...s.agy })`)
   // (agy.hpp mergeSaved: a view of an earlier build sends its list without the row in agy's standard place - it is kept)
   if (get(s, "agy").is_object()) next["agy"] = agy::mergeSaved(get(settings, "agy"), s["agy"]);
+  // Codex tiles: what is kept with what the view sent over it, every field cleaned (codex.hpp settingsOf)
+  if (get(s, "codex").is_object()) { json c = codex::settingsOf(get(settings, "codex")); for (auto it = s["codex"].begin(); it != s["codex"].end(); ++it) c[it.key()] = it.value(); next["codex"] = codex::settingsOf(c); }
   // Settings > Providers: the variables kept out of Claude sessions (providers.hpp; none by default). main.js:
   // `if (s.claude && typeof s.claude === 'object' && s.claude.stripEnv !== undefined) next.claude = { stripEnv: cleanStrip(...) }`
   if (get(s, "claude").is_object() && s["claude"].contains("stripEnv")) next["claude"] = { { "stripEnv", providers::cleanStrip(s["claude"]["stripEnv"], json::array()) } };

@@ -145,6 +145,7 @@ core::HostOptions toHostOptions(const LocalDeckOptions& opt) {
   core::HostOptions h;
   h.stateDir = opt.stateDir; h.home = opt.home; h.aliasFile = opt.aliasFile;
   h.allowClaude = opt.allowClaude; h.persistShells = opt.persistShells; h.allowAccountEdit = opt.allowAccountEdit;
+  h.installSkills = opt.installSkills;
   h.shellFile = narrow(opt.shellFile); h.shellArgs = narrowAll(opt.shellArgs); h.shellName = opt.shellName;
   h.claudeExe = opt.claudeExe;
   h.servePort = opt.servePort; h.assetRoot = opt.assetRoot;

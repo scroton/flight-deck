@@ -41,6 +41,15 @@ struct TailFacts {
   // the newest prompt a PERSON sent: "pause" | "resume" | "other", and when (ms) - lib/pause.js reads it
   std::optional<std::string> lastPromptKind;
   std::optional<double> lastPromptAt;
+  // WHEN THE SESSION'S OWN TURN ENDED (ms), null while one runs or none has been seen (lib/transcript.js noteTurn).
+  // Claude Code's live record says `busy` for as long as a background AGENT of the session runs, also when the session
+  // itself is back at its prompt; the transcript tells the two apart. core/deck/held.cpp reads it.
+  std::optional<double> turnOverAt;
+  // WHEN THE SESSION'S LAST /compact WAS DONE (ms), null = none seen: the command's output record (`<local-command-stdout>`)
+  // that follows a `compact_boundary` record (compactPending: the boundary was read, the output not yet). lib/transcript.js;
+  // core/deck/held.cpp afterCompact: the prompt that follows a compaction goes into a turn the session began by itself.
+  std::optional<double> compactedAt;
+  bool compactPending = false;
   // TranscriptTail.ultracodeSince(since)
   bool ultracodeSince(double since) const { return ultracode && (!(since != 0) || !ultracodeAt || *ultracodeAt >= since); }
 };
@@ -77,6 +86,7 @@ class TranscriptTail {
     void erase(const std::string& k) { for (size_t i = 0; i < items.size(); i++) if (items[i].first == k) { items.erase(items.begin() + (long long)i); return; } }
   };
   void noteBackground(const nlohmann::json& rec, double now);
+  void noteTurn(const nlohmann::json& rec, double now);
   void endNotified(const std::string& s);
   void setUltracode(bool on, const nlohmann::json& rec);
   void retitle();

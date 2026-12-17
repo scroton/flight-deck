@@ -52,10 +52,13 @@ void testDeskOpen(const std::string& fixtures);                                 
 void testLinksRules(const std::string& fixtures);                               // links_test.cpp (lib/links.js)
 void testTileModelRules(const std::string& fixtures);                           // tilemodel_test.cpp (lib/tilemodel.js)
 void testPauseRules(const std::string& fixtures);                              // pause_test.cpp     (lib/pause.js)
+void testPrompts(const std::string& fixtures);                                  // prompts_test.cpp   (core/deck/prompts: lib/prompts.js's twin), section prompts
+void testSkills();                                                               // skills_test.cpp    (core/deck/skills: lib/skills.js's twin, and the deck's two calls), section skills
 void testDiverge(const std::string& fixtures);                                    // diverge_test.cpp   (lib/diverge.js)
 void testTuiMode(const std::string& fixtures);                                  // tuimode_test.cpp   (lib/tuimode.js)
 void testCloud(const std::string& fixtures);                                    // cloud_test.cpp     (lib/cloud.js)
 void testAgy(const std::string& fixtures);                                      // agy_test.cpp       (lib/agy.js, lib/agyusage.js)
+void testCodex(const std::string& fixtures);                                    // codex_test.cpp     (core/deck/codex.cpp: no JS twin yet)
 void testProviders(const std::string& fixtures);                                // providers_test.cpp (lib/providers.js)
 void testAccountRules(const std::string& fixtures);                             // accountrules_test.cpp (lib/accountrules.js)
 void testRemoteRules(const std::string& fixtures);                              // remoterule_test.cpp: lib/remoterule.js, lib/driverrule.js, and the deck under them

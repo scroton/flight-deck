@@ -75,6 +75,13 @@ void testPauseRules(const std::string& fixtures) {
     check("pause Gemini texts name no Claude tool: " + k, rest.find("Claude") == std::string::npos && rest.find("claude") == std::string::npos && rest.find("Monitors") == std::string::npos, rest.substr(0, 200));
   }
   check("pause: no reason = the deck restart's texts", std::string(pausePromptText()) == pausePromptText("deck") && std::string(resumePromptText()) == resumePromptText("deck"));
+  // a Resume that cannot be typed (a blank RESUME text: a Codex tile in the public edition): the tile stays paused, and the
+  // PAUSE that is still its newest prompt does not mark it again
+  { Pauses ps; ps.pause("c", 1000, true, false, "", "C:/x.md", "sid", "deck"); ps.m["c"].state = "paused"; ps.resume("c", "", 2000, "C:/x.md", "sid");
+    Pauses::View v; v.id = "c"; v.running = v.ready = v.hasText = v.hasPrompt = true; v.status = "idle"; v.lastText = "PAUSED Codex - C:/x.md"; v.lastAssistantAt = 1500; v.promptKind = "pause"; v.promptAt = 1000; v.sid = "sid";
+    bool changed = false; const size_t first = ps.step({ v }, 3000, nullptr, changed).size(); ps.stay("c");
+    const size_t again = ps.step({ v }, 4000, nullptr, changed).size();
+    check("pause stay: a Resume that cannot be typed leaves the tile paused, asked once", first == 1 && again == 0 && !changed && ps.seen.empty() && ps.m["c"].state == "paused" && ps.canResume("c") && ps.fileOf("c") == "C:/x.md"); }
   for (const json& run : f["runs"]) {
     Pauses ps;
     const std::string name = run["name"].get<std::string>();

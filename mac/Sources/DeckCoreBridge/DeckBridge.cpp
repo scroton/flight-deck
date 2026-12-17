@@ -17,6 +17,7 @@
 #include "core/deck/deck.hpp"
 #include "core/deck/platform.hpp"
 #include "core/deck/server.hpp"
+#include "core/deck/skills.hpp"
 #include "core/deck/util.hpp"
 #include "core/deck/version.hpp"
 #include "core/input/keys.hpp"     // quotePath: a dropped file's path as typed
@@ -278,6 +279,10 @@ void buildOptions(const DBOptions& in, DBHost& h, core::DeckOptions& o, core::Se
   so.assetRoot = S(in.asset_root);
   so.forcePort = in.serve_port;
   o.userswitch = core::platform::userswitchPath(env, files, so.assetRoot, S(in.resources_dir));
+  // the deck's skills (core/deck/skills.hpp), from the app's Resources: written into the accounts' folders by the real app on
+  // its own state folder only, which is the same fact the account editor's switch carries (no field of its own in the ABI)
+  o.skillsRoot = so.assetRoot; o.skillsInstall = o.allowAccountEdit;
+  o.skillsRefresh = o.skillsInstall && core::skills::packaged(so.assetRoot, files);
 }
 }  // namespace
 
@@ -418,6 +423,12 @@ const char* db_deck_ask_downloads_json(DBDeck* d) {
   return d->scratch.c_str();
 }
 int db_deck_live_count(DBDeck* d) { if (!d || d->down) return 0; try { return (int)d->deck->livePids().size(); } catch (...) { return 0; } }
+void db_deck_live_tiles(DBDeck* d, int* come_back, int* terminals) {
+  std::pair<int, int> n{ 0, 0 };
+  if (d && !d->down) { try { n = d->deck->liveTiles(); } catch (...) {} }
+  if (come_back) *come_back = n.first;
+  if (terminals) *terminals = n.second;
+}
 int db_deck_allow_claude(const DBDeck* d) { return d && d->allowClaude ? 1 : 0; }
 void db_deck_pty_size(DBDeck* d, const char* tile_id, int* cols, int* rows) {
   std::pair<int, int> s{ 0, 0 };

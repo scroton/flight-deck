@@ -180,6 +180,31 @@ bool WinFiles::truncate(const std::string& path) {
   return ok;
 }
 bool WinFiles::rename(const std::string& from, const std::string& to) { stall::Scope doing("file rename", from); return MoveFileExW(W(from).c_str(), W(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
+// The reparse TAG decides, as Node's lstat has it: a OneDrive placeholder or a Store alias is a reparse point and no link.
+bool WinFiles::isLink(const std::string& path) {
+  stall::Scope doing("link check", path);
+  std::wstring p = W(path); while (p.size() > 3 && (p.back() == L'\\' || p.back() == L'/')) p.pop_back();
+  const DWORD a = GetFileAttributesW(p.c_str());
+  if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW(p.c_str(), &fd);                 // the link itself, not what it points to
+  if (h == INVALID_HANDLE_VALUE) return true;                // a reparse point that cannot be looked at: not ours to write to
+  FindClose(h);
+  return fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK || fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT;
+}
+std::string WinFiles::realPath(const std::string& path) {
+  stall::Scope doing("real path", path);
+  HANDLE h = CreateFileW(W(path).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return std::string();
+  std::wstring b(32768, L'\0');
+  const DWORD n = GetFinalPathNameByHandleW(h, &b[0], (DWORD)b.size(), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  CloseHandle(h);
+  if (!n || n >= b.size()) return path;                      // it is there; its other name cannot be had
+  b.resize(n);
+  if (b.compare(0, 8, L"\\\\?\\UNC\\") == 0) b = L"\\\\" + b.substr(8);
+  else if (b.compare(0, 4, L"\\\\?\\") == 0) b.erase(0, 4);
+  return narrow(b);
+}
 WinFiles& winFiles() { static WinFiles f; return f; }
 double WinClock::nowMs() { return host::nowMs(); }
 double WinClock::localOffsetMs(double utcMs) {

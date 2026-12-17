@@ -195,7 +195,7 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
       steps.push({ restart, b64: buf.toString('base64'), polled, after: {
         title: tail.title, aiTitle: tail.aiTitle, customTitle: tail.customTitle, forkedFrom: tail.forkedFrom, namedAsBranch: tail.namedAsBranch, lastText: tail.lastText, lastRole: tail.lastRole, lastAt: tail.lastAt,
         lastAssistantAt: tail.lastAssistantAt, lastModel: tail.lastModel, lastEffort: tail.lastEffort, lastContextTokens: tail.lastContextTokens,
-        ultracode: tail.ultracode, ultracodeAt: tail.ultracodeAt, cwd: tail.cwd, lastPromptKind: tail.lastPromptKind, lastPromptAt: tail.lastPromptAt, recap: tail.recap,
+        ultracode: tail.ultracode, ultracodeAt: tail.ultracodeAt, cwd: tail.cwd, lastPromptKind: tail.lastPromptKind, lastPromptAt: tail.lastPromptAt, recap: tail.recap, turnOverAt: tail.turnOverAt, compactedAt: tail.compactedAt,
         queries: queries.map(q => ({ since: q.since || 0, now: q.now || now, ultracodeSince: tail.ultracodeSince(q.since || 0), background: tail.background(q.since || 0, q.now || now) })),
       } });
     });
@@ -327,6 +327,36 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
     lines(user('<pasted_content id="a"', { timestamp: ts(44) }), user('\u00a0\u3000PAUSE: wide spaces', { timestamp: 'garbage' })),
     lines(user('please PAUSE: now', { timestamp: ts(45), origin: null }), user('<command-name>/effort</command-name>', { timestamp: ts(46), origin: [] })),
   ], { note: 'a person\'s prompts only; its kind after whitespace, markdown and the paste\'s tags; no timestamp = now' });
+
+  // the session's OWN turn (noteTurn; lib/queue.js sends a held prompt to a session that is busy only with a background agent)
+  const sys = (subtype, min, extra = {}) => ({ type: 'system', subtype, timestamp: ts(min), ...extra });
+  run('when the session\'s own turn ended', [
+    lines(user('do the thing', { timestamp: ts(1) })),
+    lines(asst([toolUse('tu_a', 'Agent', { description: 'helper', prompt: 'p' })], { timestamp: ts(2) }), toolResult('tu_a', { status: 'async_launched', agentId: 'agent_9', description: 'helper' })),
+    lines(asst([{ type: 'text', text: 'started a helper' }], { timestamp: ts(3), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'started a helper' }] } })),
+    lines(sys('stop_hook_summary', 3)),
+    lines(sys('turn_duration', 4)),                                                      // over
+    lines(sys('away_summary', 5, { content: 'a recap' }), { type: 'ai-title', aiTitle: 'T' }, user('meta', { isMeta: true, timestamp: ts(5) }),
+      user('side', { isSidechain: true, timestamp: ts(5) }), asst([{ type: 'text', text: 'the helper thinks' }], { isSidechain: true, timestamp: ts(5) }),
+      sys('turn_duration', 6, { isSidechain: true }), { type: 'queue-operation', operation: 'remove' }, { type: 'attachment', attachment: { type: 'ultra_effort_exit' } }),   // still over, at 4
+    lines({ type: 'queue-operation', operation: 'enqueue', timestamp: ts(7), content: note('agent_9', 'completed') }),   // the helper reports: a turn begins
+    lines(sys('turn_duration', 8)),
+    lines({ type: 'queue-operation', operation: 'dequeue', timestamp: ts(9) }),
+    lines(sys('turn_duration', 10)),
+    lines({ type: 'attachment', timestamp: ts(11), attachment: { type: 'queued_command', prompt: 'typed while busy' } }),
+    lines(sys('turn_duration', 12)),
+    lines(toolResult('tu_z', { stdout: '' }, { timestamp: ts(13) })),                    // a tool result: mid-turn
+    lines(sys('turn_duration', 14)),
+    lines(user('<command-name>/compact</command-name>', { timestamp: ts(15) })),         // a slash command begins
+    lines(sys('compact_boundary', 16), user('the summary', { isCompactSummary: true, timestamp: ts(16) }), user('<local-command-caveat>x', { isMeta: true, timestamp: ts(15) })),   // not over yet
+    lines(user('<local-command-stdout>Compacted', { timestamp: ts(17) })),              // the local command is done: over
+    lines(user('  <local-command-stdout>not at the start', { timestamp: ts(18) })),     // a prompt
+    lines(user('<local-command-stderr>failed', { timestamp: ts(19) })),                 // over
+    lines(user('<bash-stdout>x', { timestamp: ts(20) })),
+    lines({ type: 'system', subtype: 'turn_duration' }),                                 // no timestamp: now
+    lines({ type: 'system', subtype: 'turn_duration', timestamp: 'garbage' }, { type: 'attachment' }, { type: 'queue-operation' }),
+    lines(asst([{ type: 'text', text: 'again' }], { timestamp: ts(21) })),
+  ], { note: 'ends: system turn_duration, a local command\'s output; starts: an answer, a prompt, a tool result, a queued prompt; a helper agent\'s own records count for nothing' });
 
   run('background: odd shapes are ignored', [
     lines({ type: 'user', toolUseResult: 'a string' }, { type: 'user', toolUseResult: [1] }, { type: 'user', toolUseResult: { backgroundTaskId: 0 } },

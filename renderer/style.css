@@ -385,7 +385,7 @@ body.hide-bars .tile .t-bars { display: none !important; }
 #alias-rows { display: grid; grid-template-columns: 62px minmax(80px, 1.1fr) minmax(110px, 1.5fr) 44px minmax(60px, auto) 20px; gap: 5px 6px; align-items: center; font-size: 12px; }
 .acct-row .a-prov { color: var(--fg-dim); font-size: 11px; min-width: 0; width: 100%; }
 .acct-row select.a-prov { padding: 1px 2px; }
-#provider-settings h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
+#provider-settings h4, #deck-skills h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .acct-row { display: contents; }
 .acct-row input { min-width: 0; width: 100%; }
 .acct-row .a-who { color: var(--fg-dim); font-size: 11px; overflow-wrap: anywhere; min-width: 0; text-align: right; justify-self: end; }

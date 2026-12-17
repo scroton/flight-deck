@@ -278,6 +278,9 @@
     newTile: (spec) => call('newTile', spec),
     closeTile: (id) => call('closeTile', id),
     moveTile: (id, account, opts) => call('moveTile', id, account, opts),
+    // the three buttons of a move refused as DIVERGED (30-tiles.js renderDiverged): missing here until 2026-12-16, so a
+    // click on one threw in this page and nothing was chosen
+    divergedChoice: (id, choice) => call('divergedChoice', id, choice),
     restartTile: (id) => call('restartTile', id),
     bringHere: (id) => call('bringHere', id),
     sleepTile: (id) => call('sleepTile', id),
@@ -291,6 +294,10 @@
     // the stranded-drag rescue drives Electron's debugger from the main process; there is no debugger to
     // drive from a browser, and its drags are not the ones that strand. No-op.
     dragRescue: () => Promise.resolve(false),
+    // a file dropped on a pane (20-terminals.js): a browser never tells a page a file's path on disk, so there is none
+    // to type; '' lets the drop go on to what it can read (a dragged link's address). Missing here until 2026-12-16,
+    // so every file drop threw.
+    filePath: () => '',
     previewLeaving: (id, on) => sendRaw({ t: 'leaving', id, on: !!on }),
     onLeaving: on('layout:leaving'),
     onLayoutEvict: on('layout:evict'),
@@ -332,6 +339,8 @@
     triggerSet: (name, value) => call('triggerSet', name, value),
     triggerRemove: (name) => call('triggerRemove', name),
     saveAccounts: (rows) => call('saveAccounts', rows),
+    deckSkills: () => call('deckSkills'),
+    installDeckSkills: () => call('installDeckSkills'),
     toggleFullscreen: () => Promise.resolve(toggleFullscreen()),   // the browser's fullscreen, not the window's
     externalSessions: () => call('externalSessions'),
     pastSessions: () => call('pastSessions'),

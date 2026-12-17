@@ -125,7 +125,7 @@ void D::saveState(const json& extra) {
     const Tile& t = *tp;
     const bool claude = t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty();
     const bool cloudTile = t.s.kind == "cloud" && t.s.cloudId && !t.s.cloudId->empty();
-    if (!claude && !cloudTile && t.s.kind != "agy" && !(opt.persistShells && t.s.kind == "shell")) continue;
+    if (!claude && !cloudTile && !agentKind(t.s.kind) && !(opt.persistShells && t.s.kind == "shell")) continue;
     json o = { { "id", t.s.id }, { "kind", t.s.kind }, { "account", optJ(t.s.account) }, { "sessionId", optJ(t.s.sessionId) }, { "cwd", t.s.cwd },
       { "pinned", t.s.pinned }, { "group", optJ(t.s.group) }, { "createdAt", numJ(t.createdAt) }, { "title", optJ(t.s.knownTitle) }, { "userTitle", optJ(t.s.userTitle) },
       { "asleep", t.s.asleep }, { "sleptAt", t.s.sleptAt != 0 ? numJ(t.s.sleptAt) : json() }, { "browser", t.s.browser ? json(*t.s.browser) : json() } };
@@ -140,6 +140,8 @@ void D::saveState(const json& extra) {
       o["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);                                         // its Gemini account's id
       if (t.agyHomeKnown) o["agyHome"] = t.agyHome;                                                                 // ...and that account's home folder
       if (t.agyRemote) o["remoteControl"] = *t.agyRemote; }                                                          // its own remote control (none = as Settings)
+    if (t.s.kind == "codex") o["codexSession"] = t.codexSession.empty() ? json() : json(t.codexSession);           // a Codex tile: null = never prompted: starts afresh
+    if (t.s.kind == "codex" && t.codexAskAt > 0) o["codexAsked"] = { { "at", numJ(t.codexAskAt) }, { "question", t.codexAskText } };   // a question of its own still open
     if (!t.accountDir.empty()) o["accountDir"] = t.accountDir;                                                      // a Claude tile: its account's folder
     list.push_back(o);
   }
@@ -545,7 +547,7 @@ bool D::anyWindowFocused() { for (Entry* w : winEntries()) if (w->focused && w->
 void D::maybeNotify(Tile& t, const std::string& status, double turnMs) {
   if (!sm.notifier) return;
   const json& n = js::get(settings, "notify");
-  const bool isCloud = t.s.kind == "cloud", isAgy = t.s.kind == "agy";
+  const bool isCloud = t.s.kind == "cloud", isAgy = agentKind(t.s.kind);   // a Gemini or a Codex tile's turn ends too
   if (t.s.kind != "claude" && !isCloud && !isAgy) return;
   if (anyWindowFocused()) return;
   const bool waiting = status == "waiting" && !(js::get(n, "waiting").is_boolean() && !js::get(n, "waiting").get<bool>());
@@ -634,9 +636,27 @@ bool D::followTiles(const session::LiveMap& live) {
   return moved;
 }
 
+// The user's own prompts (prompts.hpp): <state folder>/prompts/<id>.txt. One listing, at most every 5 s (the Store
+// keeps the time), and a file is read again only when its size or its time changed. A line of the log for each
+// file that starts or stops counting, and ONE for a file that is too long.
+void D::promptsLook() {
+  struct Said : Log { Impl* d = nullptr; void line(const std::string& text) override { d->logEvent("prompts", text); } } said;
+  said.d = this;
+  promptStore.look(promptsDir(), *sm.files, now(), sm.log ? &said : nullptr);
+}
+// At the start: the reference copies - prompts/defaults/<id>.txt for every built-in and prompts/README.txt, each
+// written only when it differs - then the first look. A file of the user's (prompts/<id>.txt) is never written.
+void D::promptsStart() {
+  promptStore.writeDefaults(promptsDir(), *sm.files);
+  promptsLook();
+}
+
 json D::collectMeta() {
+  if (started) promptsLook();                  // the user's prompt files, at most every 5 s
   // a prompted Gemini tile takes its conversation (returns at once when none waits for one); its title, message and status
   if (!agyExePath.empty()) { agyClaimTick(); agyTileTick(); }
+  // a Codex tile takes its session file once its first prompt made one, and what the file says is read (deck_codex.cpp)
+  if (!codexExePath.empty()) { codexClaimTick(); codexTileTick(); }
   const double at = now();
   const session::LiveMap live = readLive();
   followTiles(live);   // before anything reads the tile's session id
@@ -693,6 +713,22 @@ json D::collectMeta() {
       if (lv) { ag.model = lv->model; ag.effort = lv->effort; ag.contextPct = lv->contextPct; ag.usage = agy::statusUsage(lv); }
       in.agy = &ag;
     }
+    // a Codex tile: the same slot (session/meta.hpp TileTick::Agy), filled from its session file (codex.hpp)
+    std::string cxTurn;
+    if (t.s.kind == "codex") {
+      cxTurn = codexTurn(t);
+      ag.conversationId = t.codexSession;
+      if (!t.codexTitle().empty()) ag.title = t.codexTitle();
+      else if (t.s.oscTitle) { const std::string plain = codex::plainTitle(*t.s.oscTitle); if (!plain.empty()) ag.title = plain; }   // (never "[ ! ] Action Required | ...")
+      if (t.codexHasView && !t.codexView.lastText.empty()) ag.lastText = t.codexView.lastText;
+      ag.live = !!t.pty;
+      if (t.pty) ag.state = codex::shownTurn(cxTurn, t.codexHasView ? &t.codexView : nullptr);   // (a question of its own still open = waiting)
+      if (t.codexHasView && !t.codexView.model.empty()) ag.model = t.codexView.model;
+      if (t.codexHasView && !t.codexView.effort.empty()) ag.effort = t.codexView.effort;
+      if (t.codexHasView) ag.usage = t.codexView.usage;
+      { const json c2 = codex::contextOf(t.codexHasView ? &t.codexView : nullptr); if (c2.is_object()) ag.contextPct = c2["used"].get<double>(); }   // percent USED, as a Claude tile's `context`
+      in.agy = &ag;
+    }
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
@@ -703,6 +739,13 @@ json D::collectMeta() {
     { const json hf = hiddenFeatures(t); if (!hf.empty()) t.meta["hiddenFeatures"] = hf; }   // the deck features an account rule hides from its account
     // the background tasks its agy started that are still open (their names: ["47"]); a restart would end them (2026-12-08)
     if (t.s.kind == "agy") t.meta["agyTasks"] = t.pty ? json(agyQuiet(t, at).tasks) : json::array();
+    // ...and what a Codex tile's commands left running after its turn, by Codex's own numbers; and the question it asked while
+    // it works on (null = none open): the tile says so beside "busy", and is waiting once its turn is over
+    if (t.s.kind == "codex") {
+      t.meta["codexTasks"] = t.pty ? json(codex::jobsOf(t.codexHasView ? &t.codexView : nullptr, t.s.startedAt)) : json::array();
+      t.meta["codexContext"] = t.pty ? codex::contextOf(t.codexHasView ? &t.codexView : nullptr) : json();   // the bar's colour is its `level`
+      t.meta["codexQuestion"] = t.codexHasView && t.codexView.asked ? json(t.codexView.question) : json();
+    }
     if (t.diverged.is_object()) t.meta["diverged"] = t.diverged;   // a move refused as DIVERGED: both copies, for the strip
     if (t.s.kind == "cloud") { const json over = cloudMeta(t, c); for (auto it = over.begin(); it != over.end(); ++it) t.meta[it.key()] = it.value(); }
     if (opt.driverClaim) {
@@ -760,6 +803,14 @@ json D::collectMeta() {
     meta["agyUsage"] = agyUsageView();
     meta["agyAccounts"] = agy::accountsView(js::get(settings, "agy"));   // Gemini accounts: [{ id, label }], one per row
   }
+  // Codex tiles (codex.hpp): offered only when codex is installed here and switched on (and this deck may start
+  // sessions); codexFound alone = Settings shows its section. codexUsage: the limits Codex wrote into a tile's session
+  // file (null until one was read). A deck that found no codex sends none of these keys.
+  if (!codexExePath.empty()) {
+    meta["codexFound"] = true; meta["codexOption"] = codexOn();
+    meta["codexLabel"] = js::get(codex::settingsOf(js::get(settings, "codex")), "label");
+    meta["codexUsage"] = codexUsageView();
+  }
   // every provider and every account of each (providers.hpp; main.js providersView / allAccountsView): the new-session
   // squares draw from these two. The keys before them stay as they were, for a remote or a phone page of an earlier build.
   meta["providers"] = providersView();
@@ -767,6 +818,11 @@ json D::collectMeta() {
   // where the user was last active, as the hosted sessions read it from deck-state.json
   if (presence) { const nlohmann::ordered_json s = presence->state(); meta["presence"] = { { "where", json(s["where"]) }, { "since", json(s["since"]) }, { "lastInputFrom", json(s["lastInputFrom"]) } }; }
   else meta["presence"] = nullptr;
+  // the prompts the user wrote over the built-ins (prompts.hpp): { "<id>": "<text>" } of ONLY the ids with a file in
+  // force - {} = none - and the folder those files live in (Settings' hint). A view's text for an id is
+  // prompts[id] when that is a non-empty string, else its own built-in; a deck of an earlier build sends neither key.
+  meta["prompts"] = promptStore.overrides();
+  meta["promptsDir"] = promptsDir();
   // the connected remote desk, for the driver button's words on every screen — with the claim only (deck.hpp)
   if (opt.driverClaim) meta["remoteDesk"] = remoteDesk();
   // the PUBLIC build only (core/deck/edition.hpp): the pages it serves (the Electron deck's renderer) name it from here;
@@ -866,6 +922,7 @@ static void envPut(EnvList& env, const std::string& k, const std::string& v) {
 std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const bool withAcct = spec.kind == "claude" || spec.kind == "cloud";
   if (spec.kind == "agy" && agyExePath.empty()) throw std::runtime_error("Gemini (agy) is not installed on this machine");
+  if (spec.kind == "codex" && codexExePath.empty()) throw std::runtime_error("Codex is not installed on this machine");
   const Account* acct = withAcct ? acctById(spec.account) : nullptr;
   if (withAcct && !acct) {
     if (existing && spec.account && !spec.account->empty()) existing->accountGone = true;   // kept, and it says so (meta accountGone)
@@ -896,6 +953,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const std::string settingsCwd = js::truthy(js::get(settings, "cwd")) ? js::toString(js::get(settings, "cwd")) : std::string();
   s.cwd = spec.cwd && !spec.cwd->empty() ? *spec.cwd
     : spec.kind == "agy" ? agy::startFolder(agy::settingsOf(js::get(settings, "agy")), home, *sm.files)   // ~/gemini, else home
+    : spec.kind == "codex" ? codex::startFolder(js::get(settings, "codex"), home, *sm.files)             // Settings' folder, else ~/codex, else home
     : (!settingsCwd.empty() ? settingsCwd : home);
   s.exited = false; s.exitCode.reset(); s.oscTitle.reset();
   tile->tail.reset(); tile->tailFile.clear(); tile->tailOffset = 0;
@@ -937,6 +995,14 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     tile->agyHome = js::str(ga["home"]); tile->agyHomeKnown = true;
   } else { tile->agyConversation.clear(); tile->agyAccount.clear(); tile->agyHome.clear(); tile->agyHomeKnown = false; }
   tile->agyHasSeen = false; tile->agySeen.clear(); tile->agySubmitAt = 0; tile->agyRc = false; tile->agyScanAt = 0;
+  // codex (codex.hpp): the session this tile resumes ("" until its first prompt made one); what its file said is kept
+  // through a refresh or restart of the same session, and read on from where it was
+  if (spec.kind == "codex") {
+    const std::string want = spec.codexSession && codex::isSessionId(*spec.codexSession) ? *spec.codexSession : codex::isSessionId(tile->codexSession) ? tile->codexSession : std::string();
+    if (want != tile->codexSession) { tile->codexAskAt = 0; tile->codexAskText.clear(); tile->codexFile.clear(); tile->codexHasView = false; tile->codexView = codex::View(); tile->codexName.clear(); }
+    tile->codexSession = want;
+  } else { tile->codexSession.clear(); tile->codexAskAt = 0; tile->codexAskText.clear(); tile->codexFile.clear(); tile->codexHasView = false; tile->codexView = codex::View(); tile->codexName.clear(); }
+  tile->codexHasSeen = false; tile->codexSeen.clear(); tile->codexEnters.clear(); tile->codexScanAt = 0; tile->codexRecent.clear(); tile->codexApproval = false;
   if (s.lastStoppedAt == 0) s.lastStoppedAt = at;
 
   auto adopt = [&] { if (fresh) tiles.push_back(std::move(fresh)); };
@@ -1028,6 +1094,23 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       tile->agyErrFile = joinPath(dir, s.id + ".log"); tile->agyErrCheckedAt = at; tile->agyErrRead = 0; tile->agyRcRefused = false;
       sm.files->makeDirs(dir); sm.files->truncate(tile->agyErrFile);
       ps.stderrFile = tile->agyErrFile; }
+  } else if (spec.kind == "codex") {
+    // `codex --no-daemon [-p <profile>] -C <folder>`, or the same after `resume <id>` (codex.hpp launch): the program
+    // of the npm install itself, the variables Settings keeps out of Codex sessions removed. No account, no
+    // CLAUDE_CONFIG_DIR, none of the Claude Code watchers; never a flag that lifts Codex's sandbox or its approvals:
+    // what the session may do is Codex's own configuration (the profile named in Settings).
+    const bool isWin = sm.env->os() == "win32";
+    const codex::Launch l = codex::launch(codexExePath, tile->codexSession, baseEnv(sm.env->environment()), js::get(settings, "codex"), isWin, sm.env->resolvePath(s.cwd));
+    ps.file = l.file; ps.args = l.args; ps.env = l.env;
+    for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
+    envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+    // the session files that are there now are never this tile's (its own is born at its first prompt: codexClaimTick)
+    if (tile->codexSession.empty()) {
+      codexKnown = codex::listRollouts(codex::sessionsDir(*sm.env, home), codexKnown, *sm.files);
+      tile->codexSeen = codex::seenIds(codexKnown); tile->codexHasSeen = true;
+    }
+    // a deck that may not start sessions starts no codex either (a --no-claude test deck)
+    if (!opt.allowClaude) { s.modes.reset(); return failed(l.file, "starting sessions is switched off in the native local deck (allowClaude)"); }
   } else {
     // THE SEAM. Everything main.js's Claude branches decide is decided here…
     ClaudeLaunch launch;
@@ -1186,7 +1269,7 @@ void D::watchStartup(Tile& t, uint64_t gen, const std::string& d) {
 void D::killPty(Tile& t, std::function<void()> then, double graceMs) {
   if (!t.pty) { if (then) then(); return; }
   const uint64_t gen = t.gen;
-  const bool gentle = t.s.kind == "claude" || t.s.kind == "agy";   // Ctrl+C first: agy saves its conversation as it goes
+  const bool gentle = t.s.kind == "claude" || agentKind(t.s.kind);   // Ctrl+C first: agy saves its conversation as it goes, and so does Codex
   dying.push_back({ std::move(t.pty), gen, false, std::move(then) });
   t.s.running = false;
   setTimer(graceMs + 4000, [this, gen] { finishKill(gen); });
@@ -1232,8 +1315,9 @@ void D::closeTile(const std::string& id, std::function<void()> done) {
 }
 SpawnSpec D::respawnSpec(const Tile& t, const json& opts) const {
   SpawnSpec sp;
-  sp.kind = t.s.kind == "shell" ? "shell" : t.s.kind == "agy" ? "agy" : "claude";
+  sp.kind = t.s.kind == "shell" ? "shell" : t.s.kind == "agy" ? "agy" : t.s.kind == "codex" ? "codex" : "claude";
   sp.cwd = t.s.cwd;
+  if (sp.kind == "codex" && !t.codexSession.empty()) sp.codexSession = t.codexSession;        // its session, resumed
   if (sp.kind == "agy" && !t.agyConversation.empty()) sp.conversationId = t.agyConversation;   // its conversation, resumed
   if (sp.kind == "claude") {
     sp.account = t.s.account; sp.sessionId = t.s.sessionId;
@@ -1489,6 +1573,7 @@ void D::writeTile(const std::string& id, const std::string& data) {
   if (t->s.kind == "agy" && t->agyWaiting) { t->agyWaiting = false; t->agyQuietUntil = now() + 2000; pushMetaSoon(); }
   // a Gemini tile's first Enter: its conversation file appears now (agyClaimTick)
   if (t->s.kind == "agy" && t->pty && t->agyConversation.empty() && t->agySubmitAt == 0 && data.find('\r') != std::string::npos) t->agySubmitAt = now();
+  codexNoteEnter(*t, data);                 // a Codex tile without a session yet: its Enters (codexClaimTick)
 }
 // ipcMain 'tile:input': a window's input, refused while a remote drives the tile (R10)
 void D::windowInput(Client& c, const std::string& id, const std::string& data) {
@@ -1760,6 +1845,9 @@ json D::getSettings(bool desktopShape) {
     out["ruleFeatures"] = accountrules::features(); out["accountWhy"] = accountsWhy();
     out["ruleOwn"] = json::array({ "CLAUDE_*", "CLAUDECODE*", "AI_AGENT", "NO_COLOR" });
     out["agy"] = st; }
+  // Codex (codex.hpp): looked for again as Settings opens; its section shows only when found
+  out["codexFound"] = codexRecheck();
+  out["codex"] = codex::settingsOf(js::get(settings, "codex"));
   out["aliasFile"] = aliasFile; out["userswitch"] = opt.userswitch; out["bash"] = opt.bash;
   out["phoneStatus"] = phoneStatus();
   return out;
@@ -1880,6 +1968,32 @@ void D::restore() {
       });
       continue;
     }
+    // a Codex tile comes back with its session resumed (codex.hpp); none when codex is not here
+    if (js::get(s, "kind") == "codex") {
+      if (codexExePath.empty() || !js::get(s, "id").is_string()) continue;
+      std::shared_ptr<std::unique_ptr<Tile>> base = std::make_shared<std::unique_ptr<Tile>>(new Tile());
+      Tile& b = **base;
+      b.s.id = js::get(s, "id"); b.createdAt = js::get(s, "createdAt").is_number() && js::truthy(js::get(s, "createdAt")) ? js::get(s, "createdAt").get<double>() : now();
+      b.s.kind = "codex";
+      b.s.pinned = js::truthy(js::get(s, "pinned"));
+      if (js::truthy(js::get(s, "group"))) b.s.group = js::toString(js::get(s, "group"));
+      if (js::truthy(js::get(s, "title"))) b.s.knownTitle = js::toString(js::get(s, "title"));
+      if (js::truthy(js::get(s, "userTitle"))) b.s.userTitle = js::toString(js::get(s, "userTitle"));
+      // paused before the restart (2026-12-16: Pause covers Codex tiles): as a Gemini tile's above, a Claude tile's below
+      pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));
+      SpawnSpec sp; sp.kind = "codex";
+      if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+      if (js::get(s, "codexSession").is_string() && codex::isSessionId(js::get(s, "codexSession").get<std::string>())) { b.codexSession = js::get(s, "codexSession").get<std::string>(); sp.codexSession = b.codexSession; }
+      { const json& q = js::get(s, "codexAsked"); if (!b.codexSession.empty() && js::get(q, "at").is_number()) { b.codexAskAt = js::get(q, "at").get<double>(); b.codexAskText = js::str(js::get(q, "question")); } }
+      queued++; restorePending++; restoredClaude.push_back(b.s.id);
+      queueSpawn([this, base, sp] {
+        Tile* raw = base->get();
+        try { tiles.push_back(std::move(*base)); spawnTile(sp, raw); }
+        catch (...) { for (size_t i = 0; i < tiles.size(); i++) if (tiles[i].get() == raw) { tiles.erase(tiles.begin() + (long long)i); break; } }
+        if (--restorePending == 0) restoringUntil = now() + 2000;
+      });
+      continue;
+    }
     const bool shell = opt.persistShells && js::get(s, "kind") == "shell";
     std::optional<std::string> account = js::get(s, "account").is_string() ? std::optional<std::string>(js::get(s, "account").get<std::string>()) : std::nullopt;
     // a cloud tile comes back as its session (no process; through the queue all the same, so the tiles keep their order)
@@ -1967,7 +2081,8 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "moveTile", "divergedChoice", "restartTile", "refreshTile", "renameTile", "pin", "setGroup", "setGroups", "viewHtml", "sessionHtml", "transcript", "externalSessions", "pastSessions",
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
-  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink" };
+  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink",
+  "deckSkills", "installDeckSkills" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
 // core has no temp folder of its own). "" + why when refused.
@@ -2017,6 +2132,15 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
       SpawnSpec sp; sp.kind = "agy";
       if (js::truthy(js::get(arg(0), "cwd"))) sp.cwd = js::toString(js::get(arg(0), "cwd"));
       if (js::get(arg(0), "agyAccount").is_string()) sp.agyAccount = js::get(arg(0), "agyAccount").get<std::string>();   // another Gemini account's install
+      reply(c, rid, spawnTile(sp, nullptr));
+      return;
+    }
+    // a Codex tile: only when codex is installed here and switched on
+    if (js::get(arg(0), "kind") == "codex") {
+      if (!codexOn()) throw std::runtime_error(codexExePath.empty() ? "Codex is not installed on this machine"
+        : !opt.allowClaude ? "starting sessions is switched off in the native local deck (allowClaude)" : "Codex tiles are switched off in Settings");
+      SpawnSpec sp; sp.kind = "codex";
+      if (js::truthy(js::get(arg(0), "cwd"))) sp.cwd = js::toString(js::get(arg(0), "cwd"));
       reply(c, rid, spawnTile(sp, nullptr));
       return;
     }
@@ -2102,6 +2226,10 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "divergedChoice") { divergedChoice(idArg(0), idArg(1), [later] { later(nullptr); }, laterErr);
   } else if (fn == "moveAll") { moveAll(idArg(0), idArg(1), js::truthy(arg(2)), arg(3), later, laterErr);
   } else if (fn == "saveAccounts") { const json out = saveAccountRows(arg(0)); pushMeta(); reply(c, rid, out);
+  } else if (fn == "deckSkills" || fn == "installDeckSkills") {
+    // Settings > Providers > "Deck skills" (deck_skills.cpp): files of the accounts of this PC, so a screen with that panel only
+    if (remote && !c.desk) throw std::runtime_error("not from the phone: the deck's skills are installed from its Settings on a desk");
+    skillsCall(fn == "installDeckSkills", later);
   } else if (fn == "transcript") {
     // the conversation itself, straight off disk, paged, for reading (the phone's text view)
     Tile* t = tileById(idArg(0));
@@ -2207,7 +2335,7 @@ int D::liveSessionCount() const {
   int n = restorePending;
   for (const auto& t : tiles) {
     if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && (t->pty || t->s.asleep || t->s.waking)) n++;
-    else if (t->s.kind == "agy" && t->pty) n++;       // a Gemini tile that runs is a live session too (2026-12-09)
+    else if (agentKind(t->s.kind) && t->pty) n++;     // a Gemini tile that runs is a live session too (2026-12-09), and a Codex tile
   }
   return n;
 }
@@ -2351,9 +2479,12 @@ void Deck::start() {
   // agy (agy.hpp): found once here (one stat a path), and looked for again when Settings opens (agyRecheck). "" = no
   // button, no palette entry, no settings section, no poller: the deck as it was before agy tiles.
   d->agyExePath = platform::agyExe(*d->sm.env, *d->sm.files, d->sm.env->get("CLAUDE_DECK_AGY"));
+  // codex (codex.hpp): the same; "" = no button, no settings section, the deck as it was before Codex tiles
+  d->codexExePath = platform::codexExe(*d->sm.env, *d->sm.files, d->sm.env->get("CLAUDE_DECK_CODEX"));
   d->loadSettings();
   d->explicitAccounts();                      // (before any tile is restored: their accounts are rows now)
   d->refreshAccounts();
+  d->promptsStart();                           // the prompts' reference copies, and the user's own files (prompts.hpp)
   d->initMore();                               // triggers and held prompts exist before the first meta
   d->initParity();                             // the ask feed (it needs the held prompts) and the cloud poller
   d->startPresence();                          // deck-state.json, before any tile is spawned: their environment names it
@@ -2380,6 +2511,7 @@ void Deck::start() {
   d->startTileModelInbox();
   d->startLinksInbox();
   d->startDeskInbox();                         // after the windows exist: a desk is placed in one
+  d->skillsStart();                            // an installed deck's own skills, brought to this version (deck_skills.cpp)
   if (d->sm.phone) d->sm.phone->sync(js::get(d->settings, "phone"));      // syncPhone()
   d->setTimer(META_INTERVAL_MS, [this] { d->pushMeta(); }, META_INTERVAL_MS);
   d->setTimer(ACCOUNT_REFRESH_MS, [this] { d->refreshAccounts(); }, ACCOUNT_REFRESH_MS);
@@ -2496,6 +2628,7 @@ void Deck::onPtyData(uint64_t token, const char* bytes, size_t n) {
   }
   if (Tile* again = d->tileByGen(token)) d->watchStartup(*again, token, s);
   if (Tile* again = d->tileByGen(token)) if (again->s.kind == "agy") d->agyWatch(*again, s);   // its permission prompt: waiting for its person
+  if (Tile* again = d->tileByGen(token)) if (again->s.kind == "codex") d->codexWatch(*again, s);   // its setup screen
 }
 void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
   if (d->down) return;
@@ -2543,6 +2676,13 @@ std::vector<uint32_t> Deck::livePids() const {
   for (const auto& t : d->tiles) if (t->pty) for (uint32_t p : t->pty->processTree()) out.push_back(p);
   for (const auto& x : d->dying) if (x.pty) for (uint32_t p : x.pty->processTree()) out.push_back(p);
   return out;
+}
+// what a quit stops, by what happens to it at the next start: first = the tiles that come back (Claude, Gemini, Codex; a
+// terminal only with persistShells), second = the terminals that do not. Tiles, not processes: a shell with vim in it is one.
+std::pair<int, int> Deck::liveTiles() const {
+  std::pair<int, int> n{ 0, 0 };
+  for (const auto& t : d->tiles) if (t->pty) (t->s.kind != "shell" || d->opt.persistShells ? n.first : n.second)++;
+  return n;
 }
 std::pair<int, int> Deck::ptySize(const std::string& tileId) const { Tile* t = d->tileById(tileId); return t && t->pty ? std::make_pair(t->pty->cols(), t->pty->rows()) : std::make_pair(0, 0); }
 const std::string& Deck::stateDir() const { return d->stateDir; }

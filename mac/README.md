@@ -5,9 +5,9 @@ runs** (`core/`: the deck itself, the terminal engine, the frame codec, the layo
 
 ## State — read this first
 
-**Since 2026-12-10 this shell compiles and RUNS on GitHub's macOS runners, driven by a test driver. No person has used
-it at a real Mac yet.** It was written on a Windows box with no Swift toolchain; the runners are the only Mac it has
-met. Feature-by-feature status is `PARITY.md`'s job, not this file's.
+**Since 2026-12-10 this shell compiles and RUNS on GitHub's macOS runners, driven by a test driver. Since
+2026-12-17 it runs on a real Mac too, with a person at it** (M4, macOS 26.7.1, Command Line Tools without Xcode; scratch
+decks only, no real session yet: `docs/work/active/2026-12-17-mac-bringup.md`). It was written on a Windows box. Feature-by-feature status is `PARITY.md`'s job, not this file's.
 
 | Part | Language | State |
 |---|---|---|
@@ -15,10 +15,11 @@ met. Feature-by-feature status is `PARITY.md`'s job, not this file's.
 | `Sources/DeckMacSeams/KeychainNames.hpp`, `MacMemory.hpp` — Keychain item names; the memory-pressure reading | C++17 | **tested on Windows** (`Tests/gen-keychain-names.js` vectors from the real `lib/platform.js`; `bridge_test.cpp`) |
 | `Sources/DeckMacSeams/MacSeams.hpp` — the seam classes' declarations | C++17 | checked on Windows: all 8 satisfy `core/deck/seams.hpp` (a `-fsyntax-only` probe in `Tests/build.ps1`) |
 | `Sources/DeckMacSeams/*.cpp`, `MacHttp.mm` — the macOS seams' bodies | C++ / Objective-C++ | **built and run on the runners** by `Tests/seams_smoke.cpp` (the workflow's `seams` step) |
-| `Sources/ClaudeDeck/*.swift` — the app | Swift | **compiles** (`swift build`), **launches**, and is **driven by `--do` scripts** on the runners ("How it is tested"). Not used by a person |
+| `Sources/ClaudeDeck/*.swift` — the app | Swift | **compiles** (`swift build`), **launches**, and is **driven by `--do` scripts** on the runners ("How it is tested"). Used by a person at a real Mac since 2026-12-17 (hand test part 2, scratch deck) |
 | `Sources/ClaudeDeck/AskHostPage.swift` — the ask pane's host document (JavaScript) | JS in a Swift string | **tested on Windows** in headless Edge against fake ask pages (`Tests/askhost-test/run.ps1`; Blink, not WebKit). No driven run opens the ask pane's web view |
 | `Package.swift`, the module maps | | work: `swift build` passes on the runners, symlinks followed |
-| `tools/make-app.sh`, `tools/open-setup-session.sh` | bash | **UNRUN** on a Mac: no workflow step calls them |
+| `tools/make-app.sh` | bash | **ran on a real Mac** 2026-12-17 (M4, macOS 26.7.1, Command Line Tools only): the app opens, `codesign --verify --deep --strict` OK |
+| `tools/open-setup-session.sh` | bash | **UNRUN** on a Mac: no workflow step calls it |
 
 Every line whose API shape was written from memory and was unsure carries `// VERIFY:` (`grep -rn VERIFY mac/Sources
 mac/Package.swift`: 112 lines today). Most were written before any compiler saw the code. A mark that compiled is not
@@ -226,9 +227,9 @@ Line counts are `wc -l` of the file as of 2026-12-10.
 | `Sources/ClaudeDeck/Groups.swift` | the grouped tile list, group bars and menus, the inline name prompt (M10) | 462 |
 | `Sources/ClaudeDeck/Prompts.swift` | the tile menu's auditor rows and held-prompt words (M11) | 126 |
 | `Sources/ClaudeDeck/SpecialPrompt.swift` | the Special prompt form (next turn, at a time, recurring, triggered) | 196 |
-| `Sources/ClaudeDeck/Compaction.swift` | Prepare for compaction (4 variants) and End session: texts, order, one call per prompt (M11) | 113 |
+| `Sources/ClaudeDeck/Compaction.swift` | Prepare for compaction (4 variants) and End session: texts (the user's own over them, from the meta's `prompts`), order, one call per prompt (M11) | 141 |
 | `Sources/ClaudeDeck/Pause.swift` | Pause / Resume / Pause until restart: words and calls | 97 |
-| `Sources/ClaudeDeck/SendMany.swift` | the Send to several sessions panel (M11) | 498 |
+| `Sources/ClaudeDeck/SendMany.swift` | the Send to several sessions panel (M11) | 499 |
 | `Sources/ClaudeDeck/PullPanels.swift` | Elsewhere and Past: two lists in one panel over the sidebar (M12) | 484 |
 | `Sources/ClaudeDeck/MoveAll.swift` | Move every session: one account's sessions opened as another (M13) | 443 |
 | `Sources/ClaudeDeck/RestartStrip.swift` | Restart when quiet: the button, the strip, the clock in the tool row (M14) | 384 |
@@ -250,7 +251,7 @@ Line counts are `wc -l` of the file as of 2026-12-10.
 | `Tests/TESTDRIVER.md` | the driver's options, step words and dumps | 130 |
 | `tools/ci-run.sh` | the driven runs: launch, shell, palette, menu, then `ci-runs/*.sh` | 113 |
 | `tools/ci-runs/*.sh` | one file per package, 18 files, sourced in name order (named in "How it is tested") | — |
-| `tools/make-app.sh` | wrap the build in `Claude Deck Native.app` (unsigned) — unrun | 65 |
+| `tools/make-app.sh` | wrap the build in `Flight Deck.app` (signed ad hoc: for the Mac that built it) | 65 |
 | `tools/open-setup-session.sh` | the first-run setup session in Terminal (settings, then "set up the rest with Claude Code") — unrun | 262 |
 | `PARITY.md` | the Windows parity rows, with this shell's status | 370 |
 | `../.github/workflows/mac.yml` | the workflow (by hand only) | see "How it is tested" |

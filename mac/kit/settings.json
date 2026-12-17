@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bash kit.sh *)",
+      "Read(./**)",
+      "Edit(./src/**)",
+      "Edit(./results/**)"
+    ],
+    "deny": [
+      "Bash(sudo *)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/Library/Keychains/**)"
+    ]
+  }
+}

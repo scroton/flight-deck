@@ -15,7 +15,7 @@
 //     are also looked for in ~/Downloads.
 //   - the names below: scroDeck.exe, %APPDATA%\scrodeck (~/Library/Application Support/scrodeck on a Mac), the
 //     toasts' AppUserModelID scroton.scrodeck, the Start-menu shortcut "scroDeck".
-//   - the self-update reads the releases of scroton/scrodeck and trusts ONLY the key below (KEYS: its public part).
+//   - the self-update reads the releases of scroton/flight-deck and trusts ONLY the key below (KEYS: its public part).
 //   - the cloud session list (it reads the same Claude Code sign-in): only when settings.json `cloudLive` is true
 //     (Settings: Cloud session list), OFF by default.
 //   - the pages the deck serves are told { name, moveAll: false } (meta.edition): no move-all button there.
@@ -57,7 +57,7 @@
 #define DECK_EDITION_MAC_APP "scroDeck"
 #define DECK_EDITION_MAC_BUNDLE_ID "io.github.scroton.scrodeck"
 // the GitHub repo whose releases the updater reads (windows/src/update.hpp)
-#define DECK_EDITION_RELEASES_REPO "scroton/scrodeck"
+#define DECK_EDITION_RELEASES_REPO "scroton/flight-deck"
 // the ONLY key fingerprint the updater trusts a release's SHA256SUMS.asc from (KEYS holds its public part)
 #define DECK_EDITION_RELEASE_KEY "29B24E6B7B4292A358EF2530F9EB954F459F2B02"
 

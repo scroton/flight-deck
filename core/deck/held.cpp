@@ -4,6 +4,7 @@
 #include "../session/replay.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <stdexcept>
 
@@ -12,6 +13,7 @@ namespace deck { namespace core {
 namespace js = deck::session::js;
 
 static const double HOLD_WINDOW = 6 * 3600 * 1000.0;
+static const double TURN_OVER_SETTLE = 3000.0;   // a busy session's own turn has been over this long before a held prompt goes in
 static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
 static const int DAY = 24 * 60;
@@ -79,22 +81,25 @@ void HeldPrompts::changed() {
   if (d_.save) d_.save(json{ { "items", items_ } }.dump(2, ' ', false, json::error_handler_t::replace));
   if (d_.onChange) d_.onChange();
 }
+static bool gateIs(const json& i, const char* what) { return js::get(i, "checkpoint") == what; }
 static bool oneShot(const json& i) { const std::string k = js::str(js::get(i, "kind")); return k == "timed" || k == "next" || k == "typed"; }
 double HeldPrompts::sortKey(const json& i) const { return oneShot(i) ? num(js::get(i, "at")) : num(js::get(i, "createdAt")); }
 
 json HeldPrompts::pub(const json& i) const {
   auto orNull = [&](const char* k) { const json& v = js::get(i, k); return js::truthy(v) ? v : json(); };
   auto keep = [&](const char* k) { return js::get(i, k); };                   // ?? null
-  return { { "id", js::get(i, "id") }, { "tileId", js::get(i, "tileId") }, { "kind", js::get(i, "kind") }, { "text", js::get(i, "text") },
+  json o = { { "id", js::get(i, "id") }, { "tileId", js::get(i, "tileId") }, { "kind", js::get(i, "kind") }, { "text", js::get(i, "text") },
     { "createdAt", js::get(i, "createdAt") }, { "state", js::get(i, "state") }, { "at", orNull("at") }, { "everyMin", orNull("everyMin") },
     { "startMin", keep("startMin") }, { "endMin", keep("endMin") }, { "trigger", orNull("trigger") }, { "sentAt", orNull("sentAt") },
-    { "lastSentAt", orNull("lastSentAt") }, { "note", orNull("note") } };
+    { "lastSentAt", orNull("lastSentAt") }, { "note", orNull("note") }, { "after", orNull("after") } };
+  if (js::truthy(js::get(i, "checkpoint"))) o["checkpoint"] = js::get(i, "checkpoint");   // (only on a prompt that has it)
+  return o;
 }
 
 json HeldPrompts::add(const std::string& tileId, const json& spec) {
   const HeldTile t = d_.tile(tileId);
   if (!t.exists) throw std::runtime_error("no such session");
-  if (t.kind != "claude" && t.kind != "agy") throw std::runtime_error("only a Claude or Gemini session takes a special prompt");   // a Gemini tile since 2026-12-03
+  if (t.kind != "claude" && t.kind != "agy" && t.kind != "codex") throw std::runtime_error("only a Claude or Gemini session takes a special prompt");   // a Gemini tile since 2026-12-03
   const json& rawText = js::get(spec, "text");
   std::string text = rawText.is_null() ? std::string() : js::toString(rawText);
   { std::string n; for (size_t k = 0; k < text.size(); k++) { if (text[k] == '\r') { n += '\n'; if (k + 1 < text.size() && text[k + 1] == '\n') k++; } else n += text[k]; } text = js::trim(n); }
@@ -112,6 +117,29 @@ json HeldPrompts::add(const std::string& tileId, const json& spec) {
     base["at"] = numJ(when);
   } else if (kind == "next" || kind == "typed") {
     base["at"] = numJ(now);
+    // a `next` prompt that FOLLOWS A COMPACTION (lib/queue.js add; afterCompact in tick): one queued while a `/compact`
+    // prompt of the same session still waits - Prepare for compaction's "Carry on", from every shell and the phone, and
+    // one queued by hand behind a /compact - or one whose spec says so
+    if (kind == "next") {
+      bool after = js::get(spec, "after") == "compact";
+      if (!after) for (const json& x : items_) {
+        if (js::get(x, "tileId") != tileId || !oneShot(x)) continue;
+        const std::string st = js::str(js::get(x, "state")); if (st == "sent" || st == "failed") continue;
+        const std::string tx = js::str(js::get(x, "text"));   // /^\/compact(\s|$)/ (a stored text is trimmed: what follows is its own white space)
+        if (tx.compare(0, 8, "/compact") == 0 && (tx.size() == 8 || std::strchr(" \t\n\v\f\r", tx[8]) || (tx.size() > 9 && tx[8] == '\xC2' && tx[9] == '\xA0'))) { after = true; break; }
+      }
+      if (after) base["after"] = "compact";
+    }
+    // a series that waits for a checkpoint (held.hpp): the deck's own views' field, a Codex tile's only
+    const json& gate = js::get(spec, "checkpoint");
+    if (t.kind == "codex" && gate == "ask") base["checkpoint"] = "ask";
+    else if (t.kind == "codex" && gate == "need") {
+      const json* ask = nullptr;
+      for (const json& x : items_) if (js::get(x, "tileId") == tileId && gateIs(x, "ask")) ask = &x;   // the newest
+      if (!ask) throw std::runtime_error("no checkpoint prompt before this one");
+      base["checkpoint"] = "need"; base["askId"] = js::get(*ask, "id"); base["askedAt"] = numJ(num(js::get(*ask, "askedAt")));
+      for (const json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == js::get(*ask, "id") && (js::get(x, "state") == "sending" || js::get(x, "state") == "sent")) base["free"] = true;
+    }
   } else if (kind == "recurring") {
     const double every = js::round(n("everyMin"));
     if (!(every >= 1)) throw std::runtime_error("no interval given (minutes, at least 1)");
@@ -169,11 +197,42 @@ bool HeldPrompts::due(const json& i, double now) const {
   return num(js::get(i, "at")) <= now;
 }
 
+// A prompt that needs the checkpoint before it (held.hpp "A SERIES THAT WAITS FOR A CHECKPOINT"): "" = it may go in now,
+// else what it waits for. A series whose checkpoint will never come is dropped here: each one of it that still waits
+// is "failed", with the reason.
+std::string HeldPrompts::checkpointHold(json& i, const HeldTile& t, double now) {
+  if (!gateIs(i, "need") || js::truthy(js::get(i, "free"))) return std::string();
+  std::string why;
+  const double askedAt = num(js::get(i, "askedAt"));
+  const json* ask = find(js::str(js::get(i, "askId")));
+  const std::string askState = ask ? js::str(js::get(*ask, "state")) : std::string();
+  if (askState == "failed") why = "the checkpoint prompt before it was not delivered";
+  else if (askedAt == 0 && !ask) why = "the checkpoint prompt before it was removed";
+  else if (askedAt == 0 || (ask && askState != "sent")) return "waiting for the checkpoint prompt before it";
+  else if (t.status != "idle" || !d_.checkpoint) return "waiting for the session's checkpoint";
+  else {
+    const HeldCheckpoint c = d_.checkpoint(js::str(js::get(i, "tileId")), askedAt);
+    if (c.state == HeldCheckpoint::Ready) return std::string();
+    if (c.state == HeldCheckpoint::Waiting) return "waiting for the session's checkpoint";
+    why = c.why;
+  }
+  const json askId = js::get(i, "askId");
+  int n = 0;
+  for (json& x : items_) {
+    const std::string st = js::str(js::get(x, "state"));
+    if (!gateIs(x, "need") || js::get(x, "askId") != askId || st == "sent" || st == "failed" || st == "sending") continue;
+    x["state"] = "failed"; x["note"] = "not sent: " + why; x["doneAt"] = numJ(now); n++;
+  }
+  if (d_.said) d_.said(js::str(js::get(i, "tileId")), "no checkpoint: " + why + "; " + std::to_string(n) + (n == 1 ? " prompt" : " prompts") + " behind it not sent");
+  return "not sent: " + why;
+}
+
 void HeldPrompts::tick() {
   const double now = d_.now();
   bool dirty = false;
   std::set<std::string> taken;
   for (const json& i : items_) if (js::get(i, "state") == "sending") taken.insert(js::str(js::get(i, "tileId")));
+  std::set<std::string> waiting;   // tiles with an earlier prompt of this pass still held (a prompt after a compaction never overtakes one)
   std::vector<std::string> order;
   { std::vector<const json*> v; for (const json& i : items_) v.push_back(&i);
     std::stable_sort(v.begin(), v.end(), [&](const json* a, const json* b) { return sortKey(*a) < sortKey(*b); });
@@ -210,16 +269,36 @@ void HeldPrompts::tick() {
       else if (t.status == "nostatus") reason = "Gemini reports no status (agy's statusLine bridge is not running)";
       else if (t.status != "busy" && t.status != "idle" && t.status != "shell") reason = "the session is " + t.status;
     }
-    else if (t.status == "busy") reason = "the session is busy";
+    // BUSY, BUT ITS OWN TURN IS OVER (lib/queue.js turnOver; 2026-12-15): Claude Code says busy for as long as a
+    // background agent of the session runs, also when the session is back at its prompt. Its transcript says when its
+    // own turn ended: the prompt goes in then, as at idle - once that end is TURN_OVER_SETTLE old and NEWER than the last
+    // thing typed into the tile (a prompt the deck has just sent, a /compact still running, a person typing: none has a
+    // turn end after it yet).
+    // ...AND A PROMPT THAT FOLLOWS A COMPACTION (`after: "compact"`; lib/queue.js afterCompact, 2026-12-16): a session
+    // can begin a turn BY ITSELF as its compaction ends (a task notification that was waiting; agy simply goes on), and
+    // `next` would hold the prompt until that turn ends, after the work it was meant to start. Once the transcript says
+    // the compaction is done - NEWER than the last thing typed into the tile (the deck's /compact line) and than the
+    // prompt, and TURN_OVER_SETTLE old - it goes in as if typed. Never ahead of an earlier prompt of the tile that still
+    // waits (`waiting`), never into a question (the tests after this one are not reached: busy is not waiting).
+    else if (t.status == "busy" && !(t.turnOverAt > 0 && t.turnOverAt > t.lastInputAt && now - t.turnOverAt >= TURN_OVER_SETTLE)) {
+      const bool afterCompact = js::get(i, "after") == "compact" && !waiting.count(tileId) && t.compactedAt > 0 && t.compactedAt > t.lastInputAt
+        && t.compactedAt >= num(js::get(i, "createdAt")) && now - t.compactedAt >= TURN_OVER_SETTLE;
+      if (!afterCompact) reason = "the session is busy";
+    }
     else if (t.status == "waiting") reason = "the session is waiting for you (a question is up)";
     else if (t.status == "starting") reason = "the session is still starting";
     else if (t.status == "asleep") reason = "the session is asleep";
     else if (t.status == "nostatus") reason = "Gemini reports no status (agy's statusLine bridge is not running)";
-    else if (t.status != "idle") reason = "the session is " + t.status;
+    else if (t.status != "idle" && t.status != "busy") reason = "the session is " + t.status;
     else if (!(t.promptSeen >= 0 ? t.promptSeen == 1 : promptVisible(d_.recentOutput(tileId)))) reason = "no prompt on the screen yet";
+    if (reason.empty()) {
+      reason = checkpointHold(i, t, now);
+      if (js::get(i, "state") == "failed") { dirty = true; continue; }   // its series was dropped
+    }
     if (!reason.empty()) {
       if (oneShot(i) && now - at > HOLD_WINDOW) fail(i, "not delivered: " + reason + " for 6 hours after its time");
       else hold(i, reason);
+      waiting.insert(tileId);
       dirty = true; continue;
     }
     deliver(id, now);
@@ -234,10 +313,19 @@ void HeldPrompts::deliver(const std::string& id, double now) {
   json& i = *ip;
   const std::string tileId = js::str(js::get(i, "tileId"));
   i["state"] = "sending"; i["tries"] = (int)num(js::get(i, "tries")) + 1; i["note"] = nullptr;
+  // a checkpoint asked for: the prompts behind it count its answer from now; the first of those in: the rest are free
+  if (gateIs(i, "ask")) { i["askedAt"] = numJ(now); for (json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == id) x["askedAt"] = numJ(now); }
+  else if (gateIs(i, "need")) for (json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == js::get(i, "askId")) x["free"] = true;
   d_.write(tileId, "\x1b[200~" + js::str(js::get(i, "text")) + "\x1b[201~");
   if (d_.noteInput) d_.noteInput(tileId);
-  auto enter = [this, tileId] { const HeldTile t = d_.tile(tileId); if (t.exists && t.hasPty) d_.write(tileId, "\r"); };
-  if (d_.confirmMs == 0) { enter(); finishSent(id, now, confirmedNow(tileId)); changed(); return; }
+  // (never an Enter into a Codex tile whose approval prompt came up since: it would be the person's "yes")
+  auto enter = [this, id, tileId] {
+    const HeldTile t = d_.tile(tileId);
+    if (!t.exists || !t.hasPty) return;
+    if (t.kind == "codex" && t.status == "waiting") { noEnter_.insert(id); return; }
+    d_.write(tileId, "\r");
+  };
+  if (d_.confirmMs == 0) { enter(); if (enterHeldBack(id, now)) return; finishSent(id, now, confirmedNow(tileId)); changed(); return; }
   d_.later(150, enter);
   d_.later(d_.confirmMs, [this, id, tileId, now] { confirm(id, tileId, now, 0); });
 }
@@ -256,7 +344,16 @@ void HeldPrompts::finishSent(const std::string& id, double now, bool confirmed) 
   else { it["state"] = "sent"; it["sentAt"] = numJ(now); it["doneAt"] = numJ(now); it["note"] = nullptr; }
   if (!confirmed && oneShot(it)) it["note"] = "typed, but the session did not turn busy \xE2\x80\x94 check it";
 }
+// The text stands in the composer, not sent: say so (a one-shot is done with; a standing kind comes round again)
+bool HeldPrompts::enterHeldBack(const std::string& id, double now) {
+  if (!noEnter_.erase(id)) return false;
+  finishSent(id, now, false);
+  if (json* p = find(id)) (*p)["note"] = "typed, but not sent: the session asked for your yes or no just then \xE2\x80\x94 press Enter there once that is answered";
+  changed();
+  return true;
+}
 void HeldPrompts::confirm(const std::string& id, const std::string& tileId, double now, int tries) {
+  if (enterHeldBack(id, now)) return;
   if (confirmedNow(tileId)) { finishSent(id, now, true); changed(); return; }
   const HeldTile t = d_.tile(tileId);
   if (tries < 2 && t.exists && t.hasPty) { d_.write(tileId, "\r"); d_.later(d_.confirmMs, [this, id, tileId, now, tries] { confirm(id, tileId, now, tries + 1); }); return; }

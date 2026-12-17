@@ -11,7 +11,7 @@ sessions until the last part, and that part says so.
 - Optional, only for the phone page and the remote desk: Node, then once in the repo root
   `npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0`.
 
-## 1. Build, and let the scripted checks run on YOUR screen (5 minutes)
+## 1. Build, and let the scripted checks run on YOUR screen (about 25 minutes)
 ```
 cd mac
 swift build 2>&1 | tail -20
@@ -34,7 +34,7 @@ Space, then click the window).
 |---|---|
 | The window | sidebar left, an empty terminal area, a row of tool icons at the bottom of the sidebar; every icon has a tooltip |
 | `>_` (New terminal) | a tile, and a pane with your shell's prompt; the letters sit on their line, not upside down or cut |
-| Type, arrows, Ctrl+C, Option+B, a dead key (Option+E then E) | what Terminal.app would do |
+| Type, arrows, Ctrl+C, Option+B | what Terminal.app would do with "Use Option as Meta key" on: Option+B goes back a word, Option+E then E types no accent |
 | `ls -la /usr/bin` then scroll (trackpad, then the scrollbar on the pane's right) | smooth; the scrollbar thumb follows |
 | Select with the mouse; double-click a word; triple-click a line; drag past the bottom edge | the selection follows, the pane scrolls while you hold; Cmd+C copies, Cmd+V pastes |
 | `vim` or `less somefile`, then quit | the full-screen program draws and leaves cleanly |

@@ -617,7 +617,7 @@ function paintPaneNames(fontPx) {
     const abbr = gem ? (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || '' : a && a.abbr ? a.abbr : '';   // 30-tiles.js
     const cloudy = !!t && t.kind === 'cloud';
     const text = t ? tileTitle(t) : '';
-    const busy = !!t && (t.status === 'busy' || t.agyState === 'busy');
+    const busy = !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy');
     const askS = t && typeof askIdOf === 'function' ? askSession(askIdOf(t)) : null;   // 49-asks.js: a Claude tile's page, or a Gemini tile's (by its conversation id)
     const ask = askS && typeof askMarkInfo === 'function' ? askMarkInfo(askS.sessionId) : null;
     const sig = `${abbr}|${gem ? 1 : 0}|${cloudy ? 1 : 0}|${busy ? 1 : 0}|${text}|${ask ? ask.kind + ask.text : ''}`;

@@ -8,7 +8,7 @@
 //   - forkpty with node-pty's termios (UTF-8 input, ICANON / ECHO / ISIG, ONLCR, 38400 baud) and the winsize;
 //   - the child is a session and process-group leader with the pty as its controlling terminal (forkpty does
 //     login_tty), so kill(-pid, sig) reaches everything it started;
-//   - the child's environment is spec.env AND NOTHING ELSE; its folder is spec.cwd; a bare file name is looked up
+//   - the child's environment is spec.env and TERM (xterm-256color, as node-pty's `name`), nothing else; its folder is spec.cwd; a bare file name is looked up
 //     on the PATH of spec.env (execvp's rule, done before the fork so a miss is an error message, not a dead child);
 //   - 'exit' is delivered after the last 'data'.
 // Threads: ONE per pty. It polls the master (reads -> Inbox::ptyData; flushes queued writes), reaps the child, and
@@ -37,7 +37,10 @@
 namespace deck { namespace mac {
 
 namespace {
-std::mutex gLiveM; std::set<int> gLive;                 // children not yet reaped (the exit watchdog's list)
+// children not yet reaped (the exit watchdog's list). Never destroyed, on purpose: a reader thread can still be reaping its
+// child while exit() runs the globals' destructors, and it then freed a node of a set that was gone ("quit unexpectedly" at
+// a quit, seen on a runner 2026-12-17)
+std::mutex& gLiveM = *new std::mutex; std::set<int>& gLive = *new std::set<int>;
 
 struct State {                                          // shared by the Pty (deck thread) and its reader thread
   std::shared_ptr<db::Inbox> inbox;
@@ -173,7 +176,10 @@ std::unique_ptr<core::Pty> MacPtyHost::spawn(const core::PtySpawn& spec, uint64_
   std::vector<std::string> argStore; argStore.push_back(spec.file);
   for (const std::string& a : spec.args) argStore.push_back(a);
   std::vector<char*> argv; for (std::string& s : argStore) argv.push_back(&s[0]); argv.push_back(nullptr);
-  std::vector<std::string> envStore; for (const auto& kv : spec.env) envStore.push_back(kv.first + "=" + kv.second);
+  // TERM is the terminal's own to say: node-pty sets it from main.js's `name: 'xterm-256color'`, whatever the deck inherited.
+  // An app opened from the Finder inherits none ("TERM environment variable not set." from clear, vim and less; 2026-12-15).
+  std::vector<std::string> envStore; for (const auto& kv : spec.env) if (kv.first != "TERM") envStore.push_back(kv.first + "=" + kv.second);
+  envStore.push_back("TERM=xterm-256color");
   std::vector<char*> envp; for (std::string& s : envStore) envp.push_back(&s[0]); envp.push_back(nullptr);
 
   // node-pty's termios (src/unix/pty.cc PtyFork)

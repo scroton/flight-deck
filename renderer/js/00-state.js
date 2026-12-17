@@ -18,6 +18,8 @@ const state = {
   platform: {},       // filled by deck.init(): os, isMac, keyHelp, fontStack, shellName
   windowIndex: 0,     // which deck window this renderer is (F5); tiles carry `inWindow` for R5's mark
   triggers: [],       // named booleans for triggered special prompts (R17), from meta
+  prompts: null,      // the user's own prompt texts in force, { id: text }, from meta (35-groups.js promptText); null = none sent
+  promptsDir: '',     // the folder those files are in, from meta (the hint in Settings); '' = a deck that reads none
 };
 // The "New terminal" tile runs PowerShell on Windows and the login shell on a Mac (lib/platform.js
 // shellCommand). Every view asks here rather than spelling "PowerShell" into a Mac user's face.

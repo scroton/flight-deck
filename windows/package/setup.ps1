@@ -323,7 +323,7 @@ if (Test-Path -LiteralPath $settingsFile) {
 $receipt.accountList = @($accountList | ForEach-Object { [ordered]@{ email = $_.Email; label = $_.Label; folder = $_.Folder; keyword = $_.Keyword; from = $_.From } })
 $receipt.labels = $labels
 Note 'The installer did NOT create account folders, write the alias file or the PowerShell profile, or sign in to any account (a script cannot sign in for you): step 2.'
-Note 'The installer did NOT check the companion files (userswitch, the deck-triggers skill, Git for Windows, Node.js): step 3.'
+Note 'The installer did NOT check the companion files (userswitch, the deck''s skills, Git for Windows, Node.js): step 3.'
 
 # ---------------------------------------------------------------- 2. Claude Code
 Say "`n2. Claude Code"

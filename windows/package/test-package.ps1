@@ -77,12 +77,12 @@ if (-not $stage -or -not $zip -or -not (Test-Path -LiteralPath $zip)) { Write-Ho
 Check ([bool]($made | Where-Object { $_ -match 'sha256 [0-9a-f]{64}$' })) 'it printed the zip''s sha256'
 $rel = @([IO.Directory]::GetFiles($stage, '*', 'AllDirectories') | ForEach-Object { $_.Substring($stage.Length + 1) })
 $top = @($rel | ForEach-Object { ($_ -split '\\')[0] } | Sort-Object -Unique)
-$allowedTop = $DeckEdition.Exe, [string]$DeckEdition.LegacyExe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'bin'
+$allowedTop = $DeckEdition.Exe, [string]$DeckEdition.LegacyExe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'skills-gemini', 'skills-codex', 'bin'
 Check (-not @($top | Where-Object { $allowedTop -notcontains $_ }).Count) 'the top level holds only what PACKAGING.md lists' (($top | Where-Object { $allowedTop -notcontains $_ }) -join ', ')
 Check ((@($rel | Where-Object { $_ -like 'lib\*' } | Sort-Object) -join ',') -eq 'lib\layout.js,lib\trustprompt.js') 'lib\ is layout.js and trustprompt.js and nothing else'
 $nm = @($rel | Where-Object { $_ -like 'node_modules\*' } | Sort-Object)
 Check (($nm -join ',') -eq 'node_modules\@xterm\addon-fit\lib\addon-fit.js,node_modules\@xterm\addon-fit\LICENSE,node_modules\@xterm\xterm\css\xterm.css,node_modules\@xterm\xterm\lib\xterm.js,node_modules\@xterm\xterm\LICENSE' -or $nm.Count -eq 5) 'node_modules\ is the three xterm files and their two licences' ($nm -join ', ')
-Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests|docs)\\' }).Count) 'no main.js, preload.js, package.json, source map, test or doc'
+Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests)\\|^(?!skills).*(^|\\)docs\\' }).Count) 'no main.js, preload.js, package.json, source map, test or doc'
 $rendererExtra = @($rel | Where-Object { $_ -like 'renderer\*' -and $_ -notmatch '^renderer\\(index\.html|style\.css|desk\\bridge\.js|js\\[\w.-]+\.js|phone\\[^\\]+)$' })
 Check (-not $rendererExtra.Count) 'renderer\ is the desk page''s files and the phone page''s folder' ($rendererExtra -join ', ')
 $lacks = @()
@@ -137,7 +137,27 @@ Check ($script:code -eq 0 -and @((Get-Content -LiteralPath (Join-Path $dest 'ins
 Write-Host '--- 2b. setup.ps1 with -NoStart against temp folders'
 $u8 = New-Object Text.UTF8Encoding $false
 Check (($rel -contains 'setup\claude-setup-prompt.md') -and (Get-FileHash -LiteralPath (Join-Path $stage 'setup\claude-setup-prompt.md')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'setup\claude-setup-prompt.md')).Hash) 'the setup prompt is in the package, as in the repo'
-Check (-not @('setup.ps1', 'skills\deck-triggers\SKILL.md', 'skills\deck-triggers\scripts\deck-trigger.js', 'skills\deck-triggers\scripts\README.md', 'skills\deck-tile-model\SKILL.md', 'bin\deck-tile-model', 'skills\deck-link\SKILL.md', 'bin\deck-link' | Where-Object { $rel -notcontains $_ }).Count -and -not @($rel | Where-Object { $_ -like 'skills\*\tests\*' }).Count) 'setup.ps1, the deck-triggers skill (without its tests) and the deck-tile-model skill + command are in it'
+Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
+# the deck's skills (2026-12-16): every skill folder of the repo, for each kind of session, whole - and nothing that is not
+# part of a skill. By listing, as make-package.ps1 does it: a skill added later needs no change here
+$skillsMissing = @(); $skillsSeen = @{}
+foreach ($set in 'skills', 'skills-gemini', 'skills-codex') {
+  $setDir = Join-Path $root $set
+  if (-not (Test-Path -LiteralPath $setDir -PathType Container)) { continue }
+  foreach ($d in [IO.Directory]::GetDirectories($setDir)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $d 'SKILL.md') -PathType Leaf)) { continue }
+    $skillsSeen[$set] = 1 + [int]$skillsSeen[$set]
+    foreach ($f in [IO.Directory]::GetFiles($d, '*', 'AllDirectories')) {
+      $r = $f.Substring($d.Length + 1)
+      if ($r -match '(^|\\)(tests?|__pycache__|\.[^\\]*)(\\|$)|\.pyc$|^settings\.json$') { continue }
+      $p = $set + '\' + [IO.Path]::GetFileName($d) + '\' + $r
+      if ($rel -notcontains $p -or (Sha256Of (Join-Path $stage $p)) -ne (Sha256Of $f)) { $skillsMissing += $p }
+    }
+  }
+}
+Check ($skillsSeen['skills'] -ge 6 -and -not $skillsMissing.Count) "every skill of the repo is in it, for each kind of session ($((@($skillsSeen.Keys) | Sort-Object | ForEach-Object { "$_ $($skillsSeen[$_])" }) -join ', '))" ($skillsMissing -join ', ')
+$skillsExtra = @($rel | Where-Object { $_ -like 'skills*' -and ($_ -match '\\(tests?|__pycache__|\.[^\\]*)(\\|$)|\.pyc$|^skills[^\\]*\\[^\\]+\\settings\.json$' -or ($_ -notmatch '^skills[^\\]*\\[^\\]+\\' -and $_ -ne 'skills\shipped.json')) })
+Check (-not $skillsExtra.Count) 'no test, cache or settings file of a skill is in it' ($skillsExtra -join ', ')
 Check (-not @([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'setup.ps1')) | Where-Object { $_ -gt 127 }).Count) 'setup.ps1 is plain ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)'
 $su = Join-Path $dest 'setup.ps1'
 $sw = Join-Path $Work 'setup'

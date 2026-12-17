@@ -30,7 +30,7 @@
 #include "../../core/deck/version.hpp"
 #include "../../core/deck/hash.hpp"
 #include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
-#include "../../core/deck/gemini_prompts.hpp"       // a Gemini tile's own Prepare for compaction / End session texts
+#include "../../core/deck/prompts.hpp"              // the ONE table of the deck's built-in prompts, every provider's (prompts::builtin); App::promptText puts the user's own files over it
 #include "update.hpp"
 #include "rename.hpp"                           // an installed deck named the older way is renamed in place at its first start (Flight Deck, 2026-12-09)
 #include "../../core/model/layout.hpp"
@@ -374,7 +374,7 @@ class App {
     if (!title.empty()) return title;
     std::string kind = str(t, "kind");
     if (kind == "shell") { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "PowerShell" : s; }
-    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : "New session";
+    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : kind == "codex" ? "Codex" : "New session";
   }
   std::string acctAbbr(const json& t) const {
     std::string kind = str(t, "kind"); if (kind != "claude" && kind != "cloud") return "";
@@ -383,7 +383,8 @@ class App {
     return "";
   }
   // the pane name's account word (20-terminals.js paintPaneNames): a Gemini pane wears its Gemini account's label
-  std::string paneAbbr(const json& t) const { return str(t, "kind") == "agy" ? agyAccountLabel(str(t, "agyAccount")) : acctAbbr(t); }
+  // (a Codex pane, 2026-12-16: its square's label, meta codexLabel)
+  std::string paneAbbr(const json& t) const { return str(t, "kind") == "agy" ? agyAccountLabel(str(t, "agyAccount")) : str(t, "kind") == "codex" ? codexLabel() : acctAbbr(t); }
   // 20-terminals.js mirrorOf: the size somebody else owns, or none
   bool mirrorOf(const std::string& id, int& cols, int& rows) const {
     const json* t = tile(id); if (!t) return false;
@@ -508,7 +509,7 @@ class App {
   // A headless run (a test) never sends a call that would start, move or adopt a Claude session, restart the deck
   // or rewrite its accounts or settings: the button can be pressed and the log read, nothing more happens.
   static bool blockedInTests(const std::string& fn, const json& args) {
-    static const char* never[] = { "adoptSession", "moveAll", "moveTile", "divergedChoice", "restartNow", "restartWhenQuiet", "updateLater", "saveAccounts", "saveSettings", "askDone", "askClear" };
+    static const char* never[] = { "adoptSession", "moveAll", "moveTile", "divergedChoice", "restartNow", "restartWhenQuiet", "updateLater", "saveAccounts", "saveSettings", "askDone", "askClear", "installDeckSkills" };
     for (const char* n : never) if (fn == n) return true;
     if (fn == "newTile") { const json a = args.is_array() && !args.empty() ? args[0] : json(); return !(a.is_object() && a.value("kind", std::string()) == "shell"); }
     return false;
@@ -2209,7 +2210,7 @@ class App {
     std::string o = b; o += narrow(monoFamily); o += '|';
     o += cloudPanes.sig(id); o += (st.hoverPart == "cloud-link" && st.hover == id) ? "h|" : "|";
     if (t) {
-      o += tileTitle(*t); o += '\x1'; o += paneAbbr(*t); o += '\x1'; o += str(*t, "status"); o += str(*t, "agyState"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
+      o += tileTitle(*t); o += '\x1'; o += paneAbbr(*t); o += '\x1'; o += str(*t, "status"); o += str(*t, "agyState"); o += str(*t, "codexState"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
       // (the attention frame pulses with the animation clock, desk-attn-pulse: its colour is part of what the pane is
       // drawn from, so a pane under attention is drawn again as the colour moves; no other pane is)
       if (t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>()) { o += "\x1!"; o += std::to_string(rgbKey(attnColor())); } else o += "\x1.";
@@ -2460,8 +2461,8 @@ class App {
     const json* t = tile(id);
     if (t) {
       std::wstring abbr = widen(paneAbbr(*t)), title = widen(tileTitle(*t));
-      const bool gem = str(*t, "kind") == "agy";
-      bool busy = str(*t, "status") == "busy" || str(*t, "agyState") == "busy";
+      const bool gem = str(*t, "kind") == "agy", cdx = str(*t, "kind") == "codex";
+      bool busy = str(*t, "status") == "busy" || str(*t, "agyState") == "busy" || (cdx && str(*t, "codexState") == "busy");
       bool attn = t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>();
       Font f; f.family = monoFamily; f.size = pn;
       if (growingId == id) {                              // css .term.growing .pane-name: bold, stepping up to the console size and back
@@ -2487,7 +2488,7 @@ class App {
       float x = lr.x + 8;
       RectF tr(x, lr.y + 1, w - 15, h - 3);
       // css .pane-name .abbr.agy / .abbr.claude: the provider's colour, as on its tile (2026-12-09)
-      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : gem ? Rgba::hex(0x8ab4f8) : Rgba::hex(0xc39a86), Align::Left, false);
+      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : gem ? Rgba::hex(0x8ab4f8) : cdx ? Rgba::hex(0xb39acf) : Rgba::hex(0xc39a86), Align::Left, false);
       if (cloudy) ui::drawCloudMark(gfx, std::round(tr.x + (abbr.empty() ? 0 : gfx.textWidth(abbr, fb)) + 3), std::round(lr.y + (h - pn) / 2), pn, busy ? Rgba::hex(0x3ecf5a) : Rgba::hex(0x8fb8e8));
       tr.x += wa; tr.w -= wa;
       gfx.text(title, RectF(tr.x, tr.y, std::max(0.f, tr.w - wz), tr.h), f, col);
@@ -2643,6 +2644,10 @@ class App {
   static std::vector<std::string> wordsOf(const std::string& s) { std::vector<std::string> out; std::istringstream is(lowerA(s)); std::string w; while (is >> w) out.push_back(w); return out; }
   std::string shellName() const { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "terminal" : s; }
   std::string agyLabel() const { const std::string l = str(meta, "agyLabel"); return l.empty() ? std::string("gm") : l; }   // meta agyLabel: the gm square's words
+  // Codex (kind "codex", 2026-12-16): its square's words (meta codexLabel), and whether the deck offers it (meta
+  // codexOption: Codex installed here, switched on, and this deck may start sessions)
+  std::string codexLabel() const { const std::string l = str(meta, "codexLabel"); return l.empty() ? std::string("cx") : l; }
+  bool codexOption() const { return meta.is_object() && meta.contains("codexOption") && meta["codexOption"].is_boolean() && meta["codexOption"].get<bool>(); }
   // a Gemini account's label (meta agyAccounts; sidebar.cpp agyAccountLabel says the same): a deck of an earlier build
   // names its built-in account "" / "default"; a tile whose account is not in Settings shows the id it carries
   std::string agyAccountLabel(const std::string& id) const {
@@ -2672,14 +2677,18 @@ class App {
       const std::string id = str(t, "id"), status = str(t, "status");
       const std::string label = str(t, "kind") == "shell" ? shellName()
         : str(t, "kind") == "agy" ? agyLabel() + "  " + (str(t, "title").empty() ? "Gemini" : str(t, "title"))   // a Gemini tile: its button's label
+        : str(t, "kind") == "codex" ? codexLabel() + "  " + (str(t, "title").empty() ? "Codex" : str(t, "title"))   // a Codex tile: its square's label
         : acctLabelOf(str(t, "account")) + " " + (str(t, "title").empty() ? "New session" : str(t, "title"));
-      items.push_back(pi("sessions", widen(label), status == "busy" ? L"busy" : status == "waiting" ? L"waiting for you" : L"", [this, id] { activate(id, true); }));
+      const bool cdxBusy = str(t, "kind") == "codex" && str(t, "codexState") == "busy";   // (a Codex tile's status is "shell": its turn is codexState)
+      items.push_back(pi("sessions", widen(label), status == "busy" || cdxBusy ? L"busy" : status == "waiting" ? L"waiting for you" : L"", [this, id] { activate(id, true); }));
     }
     for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New Claude session: " + str(a, "label")), widen(str(a, "email").empty() ? aid : str(a, "email")), [this, aid] { newTile({ { "kind", "claude" }, { "account", aid } }); })); }
     if (meta.value("browserOption", false)) for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New Claude session with the browser: " + str(a, "label")), widen(str(a, "email").empty() ? aid : str(a, "email")), [this, aid] { newTile({ { "kind", "claude" }, { "account", aid }, { "browser", true } }); })); }
     if (meta.value("cloudOption", false)) for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New cloud session: " + str(a, "label")), L"runs on claude.ai", [this, aid] { openCloudDialog(aid); })); }
     // Gemini (agy): only when the deck offers it (agy installed here and switched on)
     if (meta.value("agyOption", false)) items.push_back(pi("new", L"New Gemini session (agy)", widen(agyLabel()), [this] { newTile({ { "kind", "agy" } }); }));
+    // Codex: only when the deck offers it (Codex installed here and switched on)
+    if (codexOption()) items.push_back(pi("new", L"New Codex session", widen(codexLabel()), [this] { newTile({ { "kind", "codex" } }); }));
     items.push_back(pi("new", widen("New " + shellName()), L"", [this] { newTile({ { "kind", "shell" } }); }));
     const json* curp = tile(st.selected);
     if (curp) {
@@ -2726,14 +2735,16 @@ class App {
     // one row per reason (pauseKindRows; 2026-12-01); "Resume every session" reaches the ones not paused too
     { bool canPause = false, canResumeAny = false; int paused = 0;
       for (const auto& t : tiles) {
-        if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
+        const std::string tk = str(t, "kind");   // (a Codex tile counts where it has the text: pauseAll / resumeAll reach it too, 2026-12-16)
+        if ((tk != "claude" && tk != "agy" && tk != "codex") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
+        const bool hasP = hasPausePrompt(tk, "pause"), hasR = hasPausePrompt(tk, "resume");
         const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
         const std::string ps = p.is_object() ? str(p, "state") : std::string(), status = str(t, "status");
         const bool want = p.is_object() && p.contains("want") && p["want"].is_boolean() && p["want"].get<bool>();
         const bool awake = status != "asleep" && status != "off";
-        if (awake && (ps.empty() || ps == "resuming")) canPause = true;
-        if ((ps == "pausing" || ps == "paused") && !want) paused++;
-        if (awake && !(ps == "resuming" || want)) canResumeAny = true;
+        if (hasP && awake && (ps.empty() || ps == "resuming")) canPause = true;
+        if (hasR && (ps == "pausing" || ps == "paused") && !want) paused++;
+        if (hasR && awake && !(ps == "resuming" || want)) canResumeAny = true;
       }
       if (canPause) {
         for (const PauseKind& k : pauseKindRows()) { const std::string kd = k.kind; items.push_back(pi("deck", L"Pause every session: " + k.why, L"Esc, then the PAUSE prompt, in each", [this, none, kd] { call("pauseAll", json::array({ json{ { "kind", kd } } }), none); })); }
@@ -3062,19 +3073,33 @@ class App {
   std::wstring smWhy(const json& t) {
     const std::string kind = str(t, "kind"), a = sm.action;
     const bool exited = t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>();
-    if (a == "prompt") { if (kind != "claude" && kind != "agy") return L"not a Claude or Gemini session"; return exited ? L"the session has exited" : L""; }
+    if (a == "prompt") { if (kind != "claude" && kind != "agy" && kind != "codex") return L"not a Claude, Gemini or Codex session"; return exited ? L"the session has exited" : L""; }   // a Codex tile takes a prompt of one's own (2026-12-16)
     const bool pauseAct = a == "pause" || a == "pauseRestart" || a == "resume";   // these reach a Gemini tile too (2026-12-08)
-    // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09; geminiHasPrompts)
-    const bool gemAct = pauseAct || ((a == "compact" || a == "end") && geminiHasPrompts());
-    if (kind != "claude" && !(gemAct && kind == "agy")) return gemAct ? L"not a Claude or Gemini session" : L"not a Claude session";
+    // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09). Per ROW (2026-12-16,
+    // the prompts read from files): the chosen variant's own text for that kind of tile, the user's file or the
+    // built-in (hasPrepCompact / hasEndSession) - not blank = the tile can take it
+    const bool lifeAct = a == "compact" || a == "end";
+    const std::string variant = a == "compact" ? smSubValue() : std::string();
+    auto has = [&](const std::string& k) { return a == "compact" ? hasPrepCompact(k, variant) : hasEndSession(k); };
+    const bool gemAct = pauseAct || (lifeAct && has("agy"));
+    // a Codex tile (2026-12-16) takes each of them where its own text for the chosen sub-choice is not blank (none in
+    // the public edition, until the user writes a file)
+    const bool cdxAct = pauseAct ? hasPausePrompt("codex", a == "resume" ? "resume" : "pause", smSubValue()) : lifeAct && has("codex");
+    if (kind != "claude" && !(gemAct && kind == "agy") && !(cdxAct && kind == "codex")) return gemAct ? L"not a Claude or Gemini session" : L"not a Claude session";
     if (exited) return L"the session has exited";
-    if (a == "compact" || a == "end") return L"";
+    if (lifeAct) return has(kind) ? L"" : L"no such prompt for this session";   // (a Claude tile always has its built-in)
     const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
     for (const PauseItem& p : pauseItems(t)) if (p.label == label) return L"";
     if (a == "resume") return L"already resuming";
     const std::string s = str(t, "status");
     return s == "asleep" || s == "off" ? L"asleep or off" : L"already paused";
   }
+  // The panel's list: Claude sessions, Gemini tiles, and Codex tiles (2026-12-16: the restart strip lists a Codex tile
+  // mid-turn, so its "Pause these..." must reach one). A quick pick's id: the Claude account's, "g:<id>" a Gemini
+  // account's, "c:codex" the Codex tiles (Codex has one sign-in, its own).
+  static bool smKind(const std::string& kind) { return kind == "claude" || kind == "agy" || kind == "codex"; }
+  static std::string smAcct(const json& t) { const std::string k = str(t, "kind"); return k == "agy" ? "g:" + str(t, "agyAccount") : k == "codex" ? std::string("c:codex") : str(t, "account"); }
+  std::wstring smAcctLabel(const json& t) const { const std::string k = str(t, "kind"); return widen(k == "agy" ? agyAccountLabel(str(t, "agyAccount")) : k == "codex" ? codexLabel() : acctLabelOf(str(t, "account"))); }
   void smRebuild() {
     sm.rows.clear(); sm.accts.clear(); sm.anyPaused = false;
     int n = 0;
@@ -3084,16 +3109,16 @@ class App {
     { const json r = meta.contains("restart") ? meta["restart"] : json(); if (r.is_object() && r.contains("blockers") && r["blockers"].is_array()) for (const auto& b : r["blockers"]) if (b.is_object()) busyOf[str(b, "id")].push_back(str(b, "reason")); }
     if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) {
       if (!t.is_object()) continue;
-      const std::string kind = str(t, "kind"); if (kind != "claude" && kind != "agy") continue;
+      const std::string kind = str(t, "kind"); if (!smKind(kind)) continue;
       if (featureHidden(t, "send")) continue;   // an account rule hides "Send to several" from its account (meta hiddenFeatures)
       ui::SendManyRow r; r.id = str(t, "id");
-      r.name = (kind == "agy" ? widen(agyAccountLabel(str(t, "agyAccount"))) : widen(acctLabelOf(str(t, "account")))) + L"  " + (str(t, "title").empty() ? std::wstring(L"New session") : widen(str(t, "title")));
+      r.name = smAcctLabel(t) + L"  " + (str(t, "title").empty() ? std::wstring(L"New session") : widen(str(t, "title")));
       r.why = smWhy(t); r.on = r.why.empty() && sm.want.count(r.id) > 0; if (r.on) n++;
       { auto b = busyOf.find(r.id); if (b != busyOf.end() && !b->second.empty()) r.busy = widen(b->second[0]) + (b->second.size() > 1 ? L"  +" + std::to_wstring(b->second.size() - 1) + L" more" : std::wstring()); }
       sm.rows.push_back(r);
-      // one quick pick per account that has a session here, of either provider ("g:<id>": a Gemini account; 2026-12-08: "can we also add gm to this")
-      { const std::string a = kind == "claude" ? str(t, "account") : "g:" + str(t, "agyAccount"); bool have = false; for (auto& x : sm.accts) if (x.first == a) have = true;
-        if (!have) sm.accts.push_back({ a, kind == "claude" ? widen(acctLabelOf(a)) : widen(agyAccountLabel(str(t, "agyAccount"))) }); }
+      // one quick pick per account that has a session here, of any provider (smAcct; 2026-12-08: "can we also add gm to this")
+      { const std::string a = smAcct(t); bool have = false; for (auto& x : sm.accts) if (x.first == a) have = true;
+        if (!have) sm.accts.push_back({ a, smAcctLabel(t) }); }
       { const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json(); const std::string ps = p.is_object() ? str(p, "state") : std::string(); if ((ps == "pausing" || ps == "paused") && str(p, "by") != "resume") sm.anyPaused = true; }
     }
     sm.actionLabel = smActionName(sm.action);
@@ -3105,7 +3130,7 @@ class App {
   void openSendMany() {
     closeMoveMenu();
     sm.want.clear();
-    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && (str(t, "kind") == "claude" || str(t, "kind") == "agy") && !featureHidden(t, "send") && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session and Gemini tile (one the action cannot reach is dimmed)   // every running Claude session
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && smKind(str(t, "kind")) && !featureHidden(t, "send") && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session, Gemini and Codex tile (one the action cannot reach is dimmed)
     sm.status.clear(); sm.question.clear(); sm.asking = sm.busy = false; sm.refused.clear(); sm.text.set(L""); sm.typed = false; sm.pickScroll = 0;
     sm.open = true; smRebuild(); invalidate();
   }
@@ -3133,7 +3158,7 @@ class App {
         if (!((ps == "pausing" || ps == "paused") && str(p, "by") != "resume")) continue; }
       if (id.rfind("acct:", 0) == 0) {
         const json* t = tile(r.id); const std::string a = id.substr(5);
-        const bool mine = t && (a.rfind("g:", 0) == 0 ? str(*t, "kind") == "agy" && str(*t, "agyAccount") == a.substr(2) : str(*t, "kind") == "claude" && str(*t, "account") == a);
+        const bool mine = t && smAcct(*t) == a;
         if (!mine) continue;
       }
       sm.want.insert(r.id);
@@ -3585,6 +3610,9 @@ class App {
       ui::settingsFill(sset, s);
       sset.toolHide = st.toolHide;                      // this PC's own, not the deck's (Tiles -> Narrow sidebar)
       sset.open = true; invalidate();
+      // Providers -> Deck skills: what is installed, asked apart (the deck reads a hundred small files for it); a deck of
+      // an earlier build does not know the call, and the block is not there
+      call("deckSkills", json::array(), [this](bool known, const json& r) { if (known && sset.open) { sset.skills = r; invalidate(); } });
     });
     invalidate();
   }
@@ -3663,6 +3691,11 @@ class App {
     for (auto& kv : sset.checks) o << "  check " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.selects) o << "  select " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.edits) if (kv.first != "set-phone-url") o << "  edit " << kv.first << " '" << narrow(kv.second.text) << "'\n";   // never the link: it carries the token
+    if (sset.skills.is_object()) {                       // Providers -> Deck skills: the deck's lines, and the answer of the last click
+      const auto l = sset.skills.find("lines");
+      if (l != sset.skills.end() && l->is_array()) for (const auto& x : *l) if (x.is_string()) o << "  skills " << x.get<std::string>() << "\n";
+      if (!sset.skillsSaid.empty()) o << "  skills said " << narrow(sset.skillsSaid) << "\n";
+    }
     for (auto& z : sset.boxes) { char b[128]; snprintf(b, sizeof b, "[%.1f,%.1f %.1fx%.1f]", z.rect.x, z.rect.y, z.rect.w, z.rect.h); o << "  box " << z.kind << " " << (z.id.empty() ? std::string("-") : z.id) << " " << b << "\n"; }
   }
   void settingsMeta() {}
@@ -3805,6 +3838,17 @@ class App {
         const bool up = h.id.rfind("toolhide-up:", 0) == 0;
         if (ui::toolHideMove(sset.toolHide, h.id.substr(up ? 12 : 14), up ? -1 : 1)) st.toolHide = sset.toolHide;
         if (testRun()) logLine("tool hide order: " + ui::toolHideText(sset.toolHide));
+      }
+      else if (h.id == "skills-install") {              // Providers -> Deck skills: the missing ones (core/deck/deck_skills.cpp); the answer names what was left alone
+        if (!sset.skillsBusy) {
+          sset.skillsBusy = true; sset.skillsSaid.clear();
+          call("installDeckSkills", json::array(), [this](bool ok, const json& r) {
+            sset.skillsBusy = false;
+            if (ok) { sset.skills = r; sset.skillsSaid = widen(str(r, "said")); } else sset.skillsSaid = widen("Not installed: " + errText(r));
+            invalidate();
+          });
+          if (testRun() && blockedHere("installDeckSkills", json::array())) sset.skillsBusy = false;
+        }
       }
       else if (h.id == "acct-add") sset.accts.push_back(std::unique_ptr<ui::SettingsAcct>(new ui::SettingsAcct()));
       // What each account sees (settings.hpp; 50-settings.js ruleRow): an account's "why" view, and the rules table's rows
@@ -4367,8 +4411,11 @@ class App {
   struct PauseItem { std::wstring label, palette, hint; std::vector<PauseSub> sub; };
   std::vector<PauseItem> pauseItems(const json& t) {
     std::vector<PauseItem> out;
-    // a Claude session, or a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is "shell" while it runs)
-    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
+    // a Claude session, a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is "shell" while it runs) or a
+    // Codex tile (2026-12-16, the same). A reason is listed only where its text is not blank (hasPausePrompt: a Codex
+    // tile has none in the public edition), and a row with no reason left is not shown
+    const std::string tk = str(t, "kind");
+    if ((tk != "claude" && tk != "agy" && tk != "codex") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
     const std::string id = str(t, "id"), status = str(t, "status");
     const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
     const std::string ps = p.is_object() ? str(p, "state") : std::string(), by = p.is_object() ? str(p, "by") : std::string();
@@ -4377,16 +4424,18 @@ class App {
     if (status != "asleep" && status != "off" && (ps.empty() || ps == "resuming")) {
       PauseItem a{ L"Pause", L"Pause session", L"Esc, then the PAUSE prompt", {} }, b{ L"Pause until restart", L"Pause session until restart", L"resumed by itself at the next deck start", {} };
       for (const PauseKind& k : pauseKindRows()) {
+        if (!hasPausePrompt(tk, "pause", k.kind)) continue;
         a.sub.push_back({ k.label, k.why, "pauseTile", json::array({ id, json{ { "kind", k.kind } } }) });
         if (k.kind == "deck" || k.kind == "pc") b.sub.push_back({ k.label, k.why, "pauseTile", json::array({ id, json{ { "untilRestart", true }, { "kind", k.kind } } }) });
       }
-      out.push_back(a); out.push_back(b);
+      if (!a.sub.empty()) out.push_back(a);
+      if (!b.sub.empty()) out.push_back(b);
     }
     const bool paused = (ps == "pausing" || ps == "paused") && by != "resume";
     if (!(ps == "resuming" || want)) {
       PauseItem r{ L"Resume", L"Resume session", paused ? L"when its turn ends" : L"not paused: the RESUME prompt when its turn ends", {} };
-      for (const PauseKind& k : pauseKindRows()) r.sub.push_back({ k.resume, k.after, "resumeTile", json::array({ id, json{ { "kind", k.kind } } }), paused && pk == k.kind });
-      out.push_back(r);
+      for (const PauseKind& k : pauseKindRows()) if (hasPausePrompt(tk, "resume", k.kind)) r.sub.push_back({ k.resume, k.after, "resumeTile", json::array({ id, json{ { "kind", k.kind } } }), paused && pk == k.kind });
+      if (!r.sub.empty()) out.push_back(r);
     }
     return out;
   }
@@ -4625,76 +4674,117 @@ class App {
     ui::MenuItem rm = mi(std::wstring(on ? L"Remote control: on" : L"Remote control: off") + (ownSet ? L" (this tile)" : L""), nullptr); rm.sub = rows;
     return rm;
   }
-  // Prepare for compaction's held prompts, in ONE place (35-groups.js prepCompactTexts; 2026-12-07: "it doesn't resume on its
-  // own"): the skill, the /compact line, and - for every variant but park, which stays stopped - a carry-on that makes the session
-  // pick its work up again. The tile menu and the Send-to-several panel both queue exactly these, each only after the deck took the one before.
-  static std::vector<std::string> prepCompactTexts(const std::string& variant) {
-    static const char* const kLine = "/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; then summarise the rest briefly.";
-    static const char* const kCarryOn = "Carry on: open the \"Read first\" file named in the CHECKPOINT block at the top of your summary, then continue with its Next step. If you are a long-running desk, take up your standing duties again.";
-    std::vector<std::string> o = { "/prep-compact " + variant, kLine };
-    if (variant != "park") o.push_back(kCarryOn);
-    return o;
-  }
-  // The ONE decision (35-groups.js prepCompactSpecs; 2026-12-07): a session BUSY at the click (its meta status) gets its first prompt as
-  // kind `typed` and as plain words (a slash command typed mid-turn is not expanded until the turn ends); the rest stay `next`.
-  // Not busy: the slash command and all `next`, as before. The tile menu and the Send-to-several panel both go through prepCompactQueue.
-  static std::string prepCompactBusyText(const std::string& variant) {
-    return "Asked while you are working: run the prep-compact skill now with the argument \"" + variant + "\" (the same as /prep-compact " + variant + "). Do what it says, then end your turn.";
-  }
-  static std::vector<std::pair<std::string, std::string>> prepCompactSpecs(const std::string& variant, bool busy) {
-    std::vector<std::pair<std::string, std::string>> o;
-    const std::vector<std::string> texts = prepCompactTexts(variant);
-    for (size_t i = 0; i < texts.size(); i++) {
-      if (busy && i == 0) o.push_back({ "typed", prepCompactBusyText(variant) });
-      else o.push_back({ "next", texts[i] });
+  // THE TEXT OF A PROMPT (2026-12-16: "the prompts are read from a file rather than hardcoded, in case people want
+  // to use different prompts"). An id is <provider>.<name>[.<variant>] (claude | gemini | codex: prep.<variant>,
+  // prep-busy.<variant>, compact, carry-on, end, end-busy, and the deck's own pause.<kind> / resume.<kind>). Its text is
+  // the user's own file when the deck has one in force - meta `prompts`, an object { id: text } holding only those - else
+  // the built-in this exe was compiled with (core/deck/prompts.hpp, the ONE table; the shell keeps no copy of a text).
+  // A deck of an earlier build sends no `prompts`: every text is then the built-in, as before - but none for a Codex
+  // tile, which had no such rows there (that deck refuses its Pause, and has no CHECKPOINT READY gate before /compact).
+  // "" = this provider has
+  // no such prompt: nothing is sent and the row that would send it is not shown.
+  std::string promptText(const std::string& id) const {
+    bool given = false;
+    if (meta.is_object()) {
+      const auto ps = meta.find("prompts");
+      given = ps != meta.end() && ps->is_object();
+      if (given) { const auto v = ps->find(id); if (v != ps->end() && v->is_string() && !v->get_ref<const std::string&>().empty()) return v->get<std::string>(); }
     }
+    if (!given && id.compare(0, 6, "codex.") == 0) return std::string();
+    return deck::core::prompts::builtin(id);
+  }
+  // "Has this prompt", per ROW (it was all or nothing for a Gemini tile: geminiHasPrompts): a tile of this kind gets
+  // Prepare for compaction's variant / End session - on its menu and in the Send-to-several panel - only where the text
+  // the row sends at an idle prompt is not blank. A Claude tile: always. A Gemini tile: with Gemini's own texts (none in
+  // the public edition), or the user's file for that row.
+  bool hasPrepCompact(const std::string& kind, const std::string& variant) const {
+    const std::string p = deck::core::prompts::providerOf(kind);
+    return !p.empty() && !promptText(p + ".prep." + variant).empty();
+  }
+  bool hasEndSession(const std::string& kind) const {
+    const std::string p = deck::core::prompts::providerOf(kind);
+    return !p.empty() && !promptText(p + ".end").empty();
+  }
+  // Pause / Resume likewise (the deck types these itself, so the rows only ask): `name` is "pause" or "resume", `why` the
+  // reason (pauseKindRows), "" = any of them. Claude and Gemini always have theirs; Codex too, in both editions.
+  bool hasPausePrompt(const std::string& kind, const std::string& name, const std::string& why = std::string()) const {
+    const std::string p = deck::core::prompts::providerOf(kind);
+    if (p.empty()) return false;
+    for (const PauseKind& k : pauseKindRows()) if ((why.empty() || why == k.kind) && !promptText(p + "." + name + "." + k.kind).empty()) return true;
+    return false;
+  }
+  // Prepare for compaction's held prompts for a tile of one PROVIDER, in ONE place (35-groups.js prepCompactTexts /
+  // prepCompactSpecs / geminiPrepCompactSpecs; 2026-12-07: "it doesn't resume on its own"): <p>.prep.<variant> (a
+  // Claude tile: the skill), <p>.compact (the /compact line) and - for every variant but park, which stays stopped -
+  // <p>.carry-on, which makes the session pick its work up again. The tile menu and the Send-to-several panel both
+  // queue exactly these through prepCompactQueue, each only after the deck took the one before.
+  // The ONE decision (2026-12-07): a session BUSY at the click (its meta status) gets its first prompt as kind
+  // `typed` and in plain words, <p>.prep-busy.<variant> (a slash command typed mid-turn is not expanded until the turn
+  // ends); the rest stay `next`. A provider with no such words - Gemini (2026-12-09), Codex - gets `next` prompts only,
+  // busy or not: the queue sends one at a time, each only when the session is idle at its prompt, so the /compact line
+  // can never go in before the save turn has ended. No <p>.prep.<variant> = nothing at all; a blank text is never sent.
+  // A CODEX tile's series also waits for its checkpoint (2026-12-16; core/deck/held.hpp "A SERIES THAT WAITS FOR A
+  // CHECKPOINT"): its first prompt carries `checkpoint: "ask"`, the ones behind it `checkpoint: "need"`, and the deck sends
+  // those only after an answer that ends with CHECKPOINT READY - anything else drops them, and the tile says why. Said by
+  // the view because nothing else can tell this series from a /compact the user queued himself. Never on another
+  // provider's prompts, on End session, or on a prompt of the user's own.
+  struct HoldSpec { std::string kind, text, checkpoint = std::string(); };
+  std::vector<HoldSpec> prepCompactSpecs(const std::string& provider, const std::string& variant, bool busy) const {
+    std::vector<HoldSpec> o;
+    if (provider.empty()) return o;
+    const std::string first = promptText(provider + ".prep." + variant);
+    if (first.empty()) return o;
+    const std::string typed = busy ? promptText(provider + ".prep-busy." + variant) : std::string();
+    if (!typed.empty()) o.push_back({ "typed", typed }); else o.push_back({ "next", first });
+    const std::string line = promptText(provider + ".compact");
+    if (!line.empty()) o.push_back({ "next", line });
+    if (variant != "park") { const std::string carryOn = promptText(provider + ".carry-on"); if (!carryOn.empty()) o.push_back({ "next", carryOn }); }
+    if (provider == "codex") for (size_t i = 0; i < o.size(); i++) o[i].checkpoint = i ? "need" : "ask";
     return o;
   }
-  void holdQueueFrom(const std::string& id, const std::shared_ptr<std::vector<std::pair<std::string, std::string>>>& specs, size_t i, const std::function<void(bool, const json&)>& done) {
+  void holdQueueFrom(const std::string& id, const std::shared_ptr<std::vector<HoldSpec>>& specs, size_t i, const std::function<void(bool, const json&)>& done) {
     if (i >= specs->size()) { if (done) done(true, json()); return; }
-    call("holdAdd", json::array({ id, json{ { "kind", (*specs)[i].first }, { "text", (*specs)[i].second } } }), [this, id, specs, i, done](bool ok, const json& e) {
+    const HoldSpec& s = (*specs)[i];
+    json spec = { { "kind", s.kind }, { "text", s.text } };
+    if (!s.checkpoint.empty()) spec["checkpoint"] = s.checkpoint;
+    call("holdAdd", json::array({ id, spec }), [this, id, specs, i, done](bool ok, const json& e) {
       if (!ok) { if (done) done(false, e); return; }
       holdQueueFrom(id, specs, i + 1, done);
     });
   }
-  // A GEMINI (agy) tile has none of Claude Code's skills: it gets plain prompts of its own (35-groups.js
-  // geminiPrepCompactSpecs, core/deck/gemini_prompts.hpp; 2026-12-09). Every one is held for its NEXT TURN, busy or
-  // not: the queue sends one at a time, each only when the session is idle at its prompt, so the /compact line can never
-  // go in before the save turn has ended. What follows the first is the same as for Claude.
-  static bool geminiHasPrompts() { return !deck::edition::kPublic && *deck::core::geminiprompts::end() != 0; }
-  static std::vector<std::pair<std::string, std::string>> geminiPrepCompactSpecs(const std::string& variant, bool busy) {
-    std::vector<std::pair<std::string, std::string>> o;
-    const std::string first = geminiHasPrompts() ? deck::core::geminiprompts::prep(variant) : "";
-    if (first.empty()) return o;
-    const std::vector<std::string> claude = prepCompactTexts(variant);   // [the skill, the /compact line, the carry-on]: all but the first
-    (void)busy; o.push_back({ "next", first });
-    for (size_t i = 1; i < claude.size(); i++) o.push_back({ "next", claude[i] });
-    return o;
-  }
-  static std::vector<std::pair<std::string, std::string>> geminiEndSessionSpecs(bool busy) {
-    if (!geminiHasPrompts()) return {};
-    (void)busy; return { { "next", deck::core::geminiprompts::end() } };
+  // The tile's provider, as the prompt ids name it (prompts::providerOf: a Claude tile -> claude, a Gemini (agy) tile ->
+  // gemini, a Codex tile -> codex). A tile that is gone is asked as a Claude tile, as before: the deck refuses the holdAdd.
+  std::string promptProviderOf(const json* tp) const { return deck::core::prompts::providerOf(tp ? str(*tp, "kind") : std::string("claude")); }
+  // Queue a row's prompts. None at all - the row's text went blank between the menu and the click (the user's file was
+  // deleted), or the tile's kind has no provider - is said, never a silent "sent".
+  void holdQueue(const std::string& id, const std::vector<HoldSpec>& specs, const std::function<void(bool, const json&)>& done) {
+    if (specs.empty()) { if (done) done(false, json("no such prompt for this session")); return; }
+    holdQueueFrom(id, std::make_shared<std::vector<HoldSpec>>(specs), 0, done);
   }
   void prepCompactQueue(const std::string& id, const std::string& variant, const std::function<void(bool, const json&)>& done) {
     const json* tp = tile(id);
-    const bool busy = tp && str(*tp, "status") == "busy", gem = tp && str(*tp, "kind") == "agy";
-    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(gem ? geminiPrepCompactSpecs(variant, busy) : prepCompactSpecs(variant, busy)), 0, done);
+    const bool busy = tp && str(*tp, "status") == "busy";
+    holdQueue(id, prepCompactSpecs(promptProviderOf(tp), variant, busy), done);
   }
-  // End session (35-groups.js endSessionSpecs; 2026-12-08): the end-session skill (scroton/session-lifecycle-skills),
-  // sent the way Prepare for compaction sends /prep-compact - ONE prompt: the slash command at the next turn when the
-  // session is idle, the plain-words form entered at once ("typed") when it is busy. Nothing follows it: the session
-  // closes itself out and stops. The tile menu and the Send-to-several panel both go through endSessionQueue.
-  static std::string endSessionBusyText() {
-    return "Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.";
-  }
-  static std::vector<std::pair<std::string, std::string>> endSessionSpecs(bool busy) {
-    if (busy) return { { "typed", endSessionBusyText() } };
-    return { { "next", "/end-session" } };
+  // End session (35-groups.js endSessionSpecs / geminiEndSessionSpecs; 2026-12-08): for a Claude tile the
+  // end-session skill (scroton/session-lifecycle-skills), sent the way Prepare for compaction sends /prep-compact - ONE
+  // prompt: <p>.end at the next turn when the session is idle, the plain-words form <p>.end-busy entered at once
+  // ("typed") when it is busy. A provider with no such words (Gemini, Codex): <p>.end at its next turn, busy or not.
+  // Nothing follows it: the session closes itself out and stops. No <p>.end = nothing at all. The tile menu and the
+  // Send-to-several panel both go through endSessionQueue.
+  std::vector<HoldSpec> endSessionSpecs(const std::string& provider, bool busy) const {
+    std::vector<HoldSpec> o;
+    if (provider.empty()) return o;
+    const std::string idle = promptText(provider + ".end");
+    if (idle.empty()) return o;
+    const std::string typed = busy ? promptText(provider + ".end-busy") : std::string();
+    if (!typed.empty()) o.push_back({ "typed", typed }); else o.push_back({ "next", idle });
+    return o;
   }
   void endSessionQueue(const std::string& id, const std::function<void(bool, const json&)>& done) {
     const json* tp = tile(id);
-    const bool busy = tp && str(*tp, "status") == "busy", gem = tp && str(*tp, "kind") == "agy";
-    holdQueueFrom(id, std::make_shared<std::vector<std::pair<std::string, std::string>>>(gem ? geminiEndSessionSpecs(busy) : endSessionSpecs(busy)), 0, done);
+    const bool busy = tp && str(*tp, "status") == "busy";
+    holdQueue(id, endSessionSpecs(promptProviderOf(tp), busy), done);
   }
   void openTileMenu(float x, float y, const std::string& id) {
     const json* tp = tile(id); if (!tp) return;
@@ -4707,19 +4797,21 @@ class App {
     items.push_back(mi(L"Rename", [this, id] { startRename(id); }));
     items.push_back(mi(pinned ? L"Unpin" : L"Pin", [this, id, pinned, none] { call("pin", json::array({ id, !pinned }), none); }));
     // the Special prompt (no longer a button on the strip, 2026-11-23)
-    if ((kind == "claude" || kind == "agy") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));
+    if ((kind == "claude" || kind == "agy" || kind == "codex") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));   // a Codex tile too (2026-12-16)
     // Prepare for compaction (35-groups.js prepCompactItems, 2026-12-02): the prep-compact skill with a variant, then
     // the /compact line, as two Next-turn special prompts; the deck's queue sends the second only after the first turn ends.
-    if ((kind == "claude" || (kind == "agy" && geminiHasPrompts())) && !exited) {   // a Gemini tile too, with its own texts (2026-12-09)
+    // Each row only where its own text is not blank (hasPrepCompact / hasEndSession: the user's file, else the built-in).
+    if ((kind == "claude" || kind == "agy" || kind == "codex") && !exited) {   // a Gemini tile too, with its own texts (2026-12-09); a Codex tile with Codex's (2026-12-16)
       static const char* const kVariants[][2] = { { "Continue", "continue" }, { "Park", "park" }, { "Desk", "desk" }, { "Quick", "quick" } };
       ui::MenuItem pc = mi(L"Prepare for compaction", nullptr);
       for (const auto& v : kVariants) {
         const std::string variant = v[1];
-        pc.sub.push_back(mi(widen(v[0]), [this, id, variant, none] { prepCompactQueue(id, variant, none); }));   // two or three held prompts (prepCompactTexts)
+        if (!hasPrepCompact(kind, variant)) continue;
+        pc.sub.push_back(mi(widen(v[0]), [this, id, variant, none] { prepCompactQueue(id, variant, none); }));   // two or three held prompts (prepCompactSpecs)
       }
-      items.push_back(pc);
+      if (!pc.sub.empty()) items.push_back(pc);
       // End session, beside it (2026-12-08): the end-session skill, one prompt (endSessionSpecs)
-      items.push_back(mi(L"End session", [this, id, none] { endSessionQueue(id, none); }));
+      if (hasEndSession(kind)) items.push_back(mi(L"End session", [this, id, none] { endSessionQueue(id, none); }));
     }
     // Prompts (35-groups.js): Pause / Resume / Pause until restart, then the auditors and their children ("Set as child
     // of…" a submenu of its own)
@@ -4751,7 +4843,7 @@ class App {
     // null). LOCAL: 35-groups.js `openInNewWindow(id, ev.screenX, ev.screenY)` — where the menu was opened.
     items.push_back(mi(L"Open in a new window", [this, id, x, y] { POINT p = screenPoint(x, y); openInNewWindow(id, true, p.x, p.y); }));
     if (kind == "cloud" && !str(t, "cloudUrl").empty()) items.push_back(mi(L"Open on claude.ai in the browser", [this, id] { const json* c = tile(id); if (c) openCloudOutside(*c); }));
-    if (kind == "claude" || kind == "cloud" || kind == "agy") {   // a Gemini tile too (2026-12-09)
+    if (kind == "claude" || kind == "cloud" || kind == "agy" || kind == "codex") {   // a Gemini tile too (2026-12-09); a Codex tile (2026-12-16)
       items.push_back(sep());
       const std::vector<std::string> groups = groupNames();
       for (const auto& g : groups) { const bool on = group == g; items.push_back(mi(widen(g), [this, id, g, on, none] { call("setGroup", json::array({ id, on ? json() : json(g) }), none); }, on)); }
@@ -5378,7 +5470,7 @@ class App {
     return true;
   }
   void newTile(const json& spec, bool inNewWindow = false) {
-    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : "Starting a Claude session")) return;
+    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : spec.value("kind", std::string()) == "codex" ? "Starting a Codex session" : "Starting a Claude session")) return;
     call("newTile", json::array({ spec }), [this, inNewWindow](bool ok, const json& r) {
       if (!ok) { refused("", r); return; }
       if (!r.is_string()) return;
@@ -5435,6 +5527,8 @@ class App {
     // Gemini (agy): the deck refuses it when agy is off or absent. The zone's id is "agy" for the install the deck
     // found, else another Gemini account's id (sidebar.cpp layoutAccts): that account's agy install starts.
     if (k == "new-agy") { json spec = { { "kind", "agy" } }; if (h.id != "agy" && h.id != "default" && !h.id.empty()) spec["agyAccount"] = h.id; newTile(spec); return; }
+    // Codex: its one square (sidebar.cpp layoutAccts, meta codexOption); the deck refuses it when Codex is off or absent
+    if (k == "new-codex") { newTile({ { "kind", "codex" } }); return; }
     if (k == "tool") {
       if (h.id == "tools-more") { if (ctx.open && ctx.owner == "toolsmore") closeCtxMenu(); else openToolsMore(h.rect); st.focusInTerminal = false; return; }
       toolAction(h.id);
@@ -7507,6 +7601,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (rc.stateDirGiven) rc.sharedDir = o.stateDir + L"\\local\\onedeck-shared";
     else { const std::wstring cd = configDir(); const size_t sl = cd.find_last_of(L"\\/"); rc.sharedDir = (sl == std::wstring::npos ? cd : cd.substr(0, sl)) + L"\\" DECK_EDITION_SHARED_DIR; }
     if (deck::rename::migrate(rc) == deck::rename::Result::Migrated) return 0;
+    deck::rename::repairPin(rc);          // a taskbar pin release 33's rename left without its file (rename.hpp)
   }
   // the link may also come from the environment, so a test never puts a token on a command line
   if (o.link.empty() && !o.local) { wchar_t buf[2048]; DWORD n = GetEnvironmentVariableW(L"CLAUDE_DECK_LINK", buf, 2048); if (n > 0 && n < 2048) o.link = buf; }

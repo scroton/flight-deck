@@ -125,6 +125,7 @@ static void fillPhone(Settings& m, const json& ph) {
 // openSettings(): every control takes the deck's value (and its default where the deck has none)
 void settingsFill(Settings& m, const json& s) {
   m.accts.clear(); m.rules.clear(); m.checks.clear(); m.selects.clear(); m.edits.clear(); m.colors.clear(); m.status.clear(); m.scroll = 0;
+  m.skills = json(); m.skillsSaid.clear(); m.skillsBusy = false;   // (asked for apart: app.cpp openSettings)
   const json& aliases = O(s, "aliases");
   // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
   // 2026-12-07). A deck of an earlier build sends only its Claude rows (accountRows, below).
@@ -226,6 +227,16 @@ void settingsFill(Settings& m, const json& s) {
       if (O(a, "accounts").is_array()) for (auto& x : O(a, "accounts")) row(S(x, "id"), S(x, "label").empty() ? S(x, "id") : S(x, "label"), S(x, "exe"), S(x, "home"), false);
     }
   }
+  // Codex tiles (OpenAI's Codex CLI; 2026-12-16), only while the deck found Codex (getSettings codexFound): whether it is
+  // offered, its session folder, its profile (codex -p <name>) and the variables kept out of its sessions
+  m.codexFound = truthy(s, "codexFound");
+  if (m.codexFound) {
+    const json& c = O(s, "codex");
+    m.checks["set-codex-on"] = boolOr(c, "enabled", true);
+    E("set-codex-cwd", W(S(c, "cwd"))); E("set-codex-profile", W(S(c, "profile")));
+    std::string strip; if (O(c, "stripEnv").is_array()) for (auto& n : O(c, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += ", "; strip += n.get<std::string>(); }
+    E("set-codex-strip", W(strip));
+  }
   // Settings > Providers: the variables kept out of Claude sessions (settings.claude.stripEnv; none by default)
   { std::string strip; const json& cs = O(O(s, "claude"), "stripEnv"); if (cs.is_array()) for (auto& n : cs) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
     E("set-claude-strip", W(strip)); }
@@ -295,6 +306,9 @@ json settingsPayload(const Settings& m) {
       out["agy"]["accounts"] = list; if (!label.empty()) out["agy"]["label"] = label;
     } else if (split["gemini"].is_object()) { out["agy"]["accounts"] = split["gemini"]["accounts"]; out["agy"]["listed"] = true; }
   }
+  // Codex's block of Settings > Providers, only while it is shown (the deck cleans the values: the variables split on
+  // blanks and commas). Codex has no accounts table and no rows in the rules table: its list is always sent as typed.
+  if (m.codexFound) out["codex"] = { { "enabled", C("set-codex-on") }, { "cwd", V("set-codex-cwd") }, { "profile", V("set-codex-profile") }, { "stripEnv", V("set-codex-strip") } };
   // the rows' places, for the squares and the table (the deck keeps them as settings.accountOrder)
   out["accountOrder"] = split["order"];
   // claudeSettingsToSave: Claude's strip list, when the deck showed Settings > Providers
@@ -595,8 +609,13 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     // Settings > Providers (50-settings.js paintAgySettings): what each provider's sessions get. Claude: the variables
     // kept out of its sessions. Gemini (agy): the same, whether it is offered, its remote control, its session folder -
     // only while the deck found agy. A deck of an earlier build sends no `providers`: then only Gemini's block, if any.
-    if (m.providersSent || m.agyFound) {
+    // The user's own prompts (2026-12-16): the deck reads one file per prompt from a folder of its state folder and says
+    // where it is (meta `promptsDir`; a deck of an earlier build sends none: no line). Only the hint - the files are
+    // edited outside the deck, and it looks at the folder again by itself.
+    const std::string promptsDir = S(meta, "promptsDir");
+    if (m.providersSent || m.agyFound || m.codexFound || !promptsDir.empty()) {
       h3(L"Providers");
+      if (!promptsDir.empty()) hint(L"Your own prompts (Pause, Resume, Prepare for compaction, End session): one file per prompt in " + W(promptsDir) + L" (copy one from its defaults folder and edit it; delete it to go back). README.txt there lists them.");
       if (m.providersSent) {
         subhead(L"Claude");
         // a deck with the rules table: what is kept out of a provider's sessions is rows of that table now
@@ -619,6 +638,26 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
         }
         hint(L"Gemini accounts are rows of the Accounts table, one per Google account's own agy install (its home folder, and its own agy if it has one; both blank = the agy the deck found, in your own home). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install.");
         hint(L"A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps. Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs.");
+      }
+      // Codex (OpenAI's Codex CLI; 2026-12-16): only while the deck found it. One install, no accounts table.
+      if (m.codexFound) {
+        subhead(L"Codex");
+        checkField(L"Offer Codex sessions (its square beside the accounts, and the palette)", "set-codex-on");
+        textField(L"Codex session folder", "set-codex-cwd", L"blank = ~/codex if it exists, else your home folder");
+        textField(L"Codex profile", "set-codex-profile", L"blank = none; a name starts Codex with ~/.codex/<name>.config.toml (codex -p <name>)");
+        textField(L"Kept out of Codex sessions (removed from their environment)", "set-codex-strip");
+        hint(L"Variable names, separated by blanks or commas. The deck starts Codex without them, so a Codex session never sees those values.");
+        hint(L"A Codex tile runs OpenAI's Codex CLI in its session folder, with the profile named here: the profile's file says what Codex may write and whether its commands reach the network. The deck keeps its session once Codex has made it: a refresh or a deck restart resumes it (codex resume). It never sleeps. Its bars show Codex's own limits (5 hours and the week), as its session file last said them.");
+      }
+      // Deck skills (2026-12-16; 50-settings.js paintDeckSkills): the skills the deck's menus and prompts ask a session
+      // to run, shipped with it for each kind of session. The lines and the answer are the deck's own words
+      // (core/deck/skills.hpp); a deck that ships none, or an earlier one, shows nothing here.
+      if (truthy(m.skills, "available")) {
+        subhead(L"Deck skills");
+        for (const json& l : O(m.skills, "lines")) if (l.is_string()) hint(W(l.get<std::string>()));
+        gap(); y += 2; smallBtn("skills-install", m.skillsBusy ? L"Installing\x2026" : L"Install the missing ones", bx, y, false, false, 17); y += 17;
+        if (!m.skillsSaid.empty()) hint(m.skillsSaid, Rgba::hex(0xb4b4b4));
+        hint(L"What the deck's menus and prompts ask a session to run, shipped with the deck for each kind of session. A skill of your own, or one you changed, is never touched; nothing is deleted.");
       }
     }
     h3(L"Tiles");

@@ -927,7 +927,7 @@ class AskPane {
   const json* askLastLog(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& e : askLog_) if (lc(str(e, "sessionId")) == w) return &e; return nullptr; }
   static std::string tileTitle(const json& t) {   // 30-tiles.js tileTitle (a claude tile)
     const std::string ti = str(t, "title"); if (!ti.empty()) return ti;
-    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : k == "agy" ? "Gemini" : "New session";
+    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : k == "agy" ? "Gemini" : k == "codex" ? "Codex" : "New session";
   }
   std::string askName(const json& s) const { const json* t = askTileOf(str(s, "sessionId")); if (t) return tileTitle(*t); const std::string ti = str(s, "title"); return ti.empty() ? str(s, "name") : ti; }
   std::string abbrOfTile(const json* t) const {
@@ -1510,7 +1510,9 @@ class AskPane {
         const bool tileId = truthy(obj(res, "tileId"));
         std::string msg;
         // every Done saves the answers file next to the page; a session in this deck (res.tileId) also gets ONE line naming it
-        const std::string status = !t ? std::string() : (str(*t, "kind") == "agy" && !str(*t, "agyState").empty() && str(*t, "agyState") != "idle") ? str(*t, "agyState") : str(*t, "status");
+        // (a Gemini tile's turn is agyState, a Codex tile's codexState: their status is "shell" while they run)
+        const std::string turnKey = !t ? std::string() : str(*t, "kind") == "agy" ? std::string("agyState") : str(*t, "kind") == "codex" ? std::string("codexState") : std::string();
+        const std::string status = !t ? std::string() : (!turnKey.empty() && !str(*t, turnKey.c_str()).empty() && str(*t, turnKey.c_str()) != "idle") ? str(*t, turnKey.c_str()) : str(*t, "status");
         if (!tileId && s && truthy(obj(*s, "ended"))) msg = "Saved the answers file for " + str(*s, "name") + ". Its session has ended, so it is read when the session is resumed.";
         else if (!tileId) msg = "Saved the answers file for " + (s ? str(*s, "name") : std::string("it")) + " (it runs outside the deck); it picks it up if it is watching.";
         else if (truthy(obj(res, "esc"))) msg = "Done: saved the answers file, pressed Esc on its picker, then told it where the file is.";

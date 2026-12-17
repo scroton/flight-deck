@@ -1,0 +1,26 @@
+THE MAC TEST - what you do
+
+1. Move this folder (deck-mac-test) from Downloads to your home folder.
+2. Open Terminal and paste this line, then Return:
+
+      cd ~/deck-mac-test && claude "Read START-HERE.md and follow it"
+
+3. Claude Code asks if you trust this folder: choose Yes.
+4. Claude then tells you what is left for you to click. It skips what your Mac already has. At most:
+      - install Apple's developer tools (one click, then a wait)
+      - let Terminal control the Mac and record the screen (two switches in System Settings)
+      - say yes or no to two short test sessions on your own Claude account
+      - let it send the results by mail
+      - click Allow when the test app asks to send notifications
+5. When it says you can go: leave the Mac plugged in, open and unlocked, and don't use it. About 2 to 4 hours.
+   Windows will open and close and the mouse will move by itself.
+
+You can say no to any of it, or stop whenever you like: press Ctrl+C twice in Terminal, then paste
+
+      bash ~/deck-mac-test/kit.sh finish
+
+What it does: downloads the open-source code of the app from github.com/scroton/flight-deck, builds it inside this folder,
+tests it, tries to fix what fails, and mails the results.
+What leaves your Mac: that mail only (test results, logs, pictures of the test app, code changes). If the test stops
+halfway, what there is gets mailed after an hour.
+What stays: nothing but this folder, which you can put in the Trash. You can switch the two permissions off again.

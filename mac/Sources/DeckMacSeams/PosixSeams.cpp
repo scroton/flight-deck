@@ -147,6 +147,16 @@ bool PosixFiles::writeAtomic(const std::string& path, const std::string& text) {
   return true;
 }
 bool PosixFiles::rename(const std::string& from, const std::string& to) { return ::rename(from.c_str(), to.c_str()) == 0; }
+bool PosixFiles::isLink(const std::string& path) {
+  std::string p = path; while (p.size() > 1 && p.back() == '/') p.pop_back();      // (a trailing '/' would follow the link)
+  struct stat st; return ::lstat(p.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
+}
+std::string PosixFiles::realPath(const std::string& path) {
+  char* r = ::realpath(path.c_str(), nullptr);
+  if (!r) return std::string();
+  const std::string out = r; ::free(r); return out;
+}
+bool PosixFiles::makeExecutable(const std::string& path) { return ::chmod(path.c_str(), 0755) == 0; }
 
 // ------------------------------------------------------------------------------------------------ random
 namespace { std::string toHex(const unsigned char* b, size_t n) { static const char* H = "0123456789abcdef"; std::string s; s.reserve(n * 2); for (size_t i = 0; i < n; i++) { s.push_back(H[b[i] >> 4]); s.push_back(H[b[i] & 15]); } return s; } }

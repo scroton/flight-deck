@@ -245,7 +245,8 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
     const tiles = {}; const writes = []; const risen = {}; let changes = 0;
     const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '',
       write: (t, d) => { writes.push([t.id, d]); if (d === '\r' && t.busyOnEnter) t.status = 'busy'; },   // busyOnEnter: the send is confirmed
-      noteInput: t => { t.noted = (t.noted || 0) + 1; }, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
+      noteInput: t => { t.noted = (t.noted || 0) + 1; if (t.stampInput) t.lastInputAt = clock; },   // stampInput: the deck's own typing is the tile's newest input
+      turnOverAt: t => t.turnOverAt == null ? null : t.turnOverAt, compactedAt: t => t.compactedAt == null ? null : t.compactedAt, lastInputAt: t => t.lastInputAt || 0, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
     let q = new Q.HeldPrompts(deps);
     const out = [];
     for (const s of steps) {
@@ -315,6 +316,49 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'add', now: 5000, tileId: 't1', spec: { kind: 'typed', text: 'at a plain prompt' } },
       { op: 'tile', id: 't1', tile: { kind: 'shell', pty: true, status: 'shell' } },
       { op: 'reload' }, { op: 'tick', now: 5100, tileId: 't1' },
+    ]),
+    scenario('busy-turn-over', [   // 2026-12-15: busy only because a background agent runs - the session's own turn is over
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 5000, stampInput: true } },
+      { op: 'add', now: 6000, tileId: 't1', spec: { kind: 'next', text: '/compact keep the checkpoint' } },
+      { op: 'add', now: 6000, tileId: 't1', spec: { kind: 'next', text: 'carry on' } },
+      { op: 'tick', now: 7999, tileId: 't1' },                                     // the end is not 3 s old yet
+      { op: 'tick', now: 8000, tileId: 't1' },                                     // the first goes in; the second waits its turn
+      { op: 'tick', now: 20000, tileId: 't1' },                                    // nothing ended since the deck typed: the second waits
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 60000, lastInputAt: 8000, stampInput: true } },
+      { op: 'tick', now: 62000, tileId: 't1' }, { op: 'tick', now: 63000, tileId: 't1' },   // the compaction is done: after 3 s the second goes in
+      { op: 'add', now: 70000, tileId: 't1', spec: { kind: 'next', text: 'third' } },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: null, lastInputAt: 63000 } }, { op: 'tick', now: 80000, tileId: 't1' },   // a turn is running
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 90000, lastInputAt: 95000 } }, { op: 'tick', now: 99000, tileId: 't1' },   // a person typed after the end
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 90000, lastInputAt: 90000 } }, { op: 'tick', now: 99000, tileId: 't1' },   // typed at the same instant: not newer
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 90000, recent: 'working, no prompt drawn' } }, { op: 'tick', now: 99000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'waiting', turnOverAt: 90000 } }, { op: 'tick', now: 99000, tileId: 't1' },   // a question is up: never
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'odd', turnOverAt: 90000 } }, { op: 'tick', now: 99000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', turnOverAt: 90000, lastInputAt: 63000 } }, { op: 'tick', now: 99000, tileId: 't1' },   // over, at its prompt: it goes in
+    ]),
+    scenario('after-compact', [   // 2026-12-16: the Carry on stood "waiting" behind a turn the session began by itself after its compaction
+      { op: 'tile', id: 't1', tile: { ...idle, stampInput: true, busyOnEnter: true } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: '/compact\tkeep the checkpoint' } },
+      { op: 'add', now: 1001, tileId: 't1', spec: { kind: 'next', text: 'carry on' } },                       // queued behind a /compact: marked by itself
+      { op: 'add', now: 1002, tileId: 't1', spec: { kind: 'typed', after: 'compact', text: 'typed never takes the mark' } }, { op: 'remove', qid: 'id-3' },
+      { op: 'tick', now: 2000, tileId: 't1' },                                                                 // idle: the /compact line goes in (the tile turns busy)
+      { op: 'tick', now: 30000, tileId: 't1' },                                                                // compacting: nothing newer than the deck's input
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy', lastInputAt: 2000, compactedAt: 60000, recent: 'working, no prompt drawn' } },
+      { op: 'tick', now: 62999, tileId: 't1' },                                                                // the compaction is not 3 s old
+      { op: 'tick', now: 63000, tileId: 't1' },                                                                // a turn of its own runs: as if typed, no prompt on the screen
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy', compactedAt: 60000 } },
+      { op: 'add', now: 70000, tileId: 't2', spec: { kind: 'next', text: 'no mark: no /compact prompt waits' } },
+      { op: 'add', now: 70001, tileId: 't2', spec: { kind: 'next', after: 'compact', text: 'marked by its spec, but the compaction is older than the prompt' } },
+      { op: 'tick', now: 80000, tileId: 't2' },
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy', compactedAt: 90000 } },
+      { op: 'tick', now: 95000, tileId: 't2' },                                                                // an earlier prompt of the tile still waits: never ahead of it
+      { op: 'remove', qid: 'id-4' },
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy', compactedAt: 90000, lastInputAt: 91000 } }, { op: 'tick', now: 96000, tileId: 't2' },   // typed into since
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'waiting', compactedAt: 90000 } }, { op: 'tick', now: 97000, tileId: 't2' },                  // a question is up: never
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', status: 'busy', compactedAt: null } }, { op: 'tick', now: 98000, tileId: 't2' },                      // no compaction known
+      { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', kind: 'agy', status: 'busy', compactedAt: 90000, recent: '' } }, { op: 'tick', now: 99000, tileId: 't2' },   // a Gemini tile: it goes in
+      { op: 'add', now: 100000, tileId: 't1', spec: { kind: 'next', text: '/compaction is not the command' } },
+      { op: 'add', now: 100001, tileId: 't1', spec: { kind: 'next', text: 'so this one has no mark' } },
+      { op: 'reload' }, { op: 'tick', now: 100002, tileId: 't1' },
     ]),
     scenario('gives-up', [
       { op: 'tile', id: 't1', tile: { ...idle, status: 'busy' } },
@@ -514,7 +558,7 @@ async function routes() {
   const list = [
     ['GET', '/'], ['GET', '/' + T], ['GET', '/', C], ['GET', '/index.html', C], ['HEAD', '/', C], ['GET', '/app.js', C], ['GET', '/style.css', C], ['GET', '/sw.js', C], ['GET', '/nope.js', C],
     ['GET', '/manifest.webmanifest'], ['GET', '/icon-192.png'], ['GET', '/icon-512.png'], ['GET', '/icon-512.png', C], ['GET', '/manifest.webmanifest' + T], ['GET', '/%6danifest.webmanifest'],
-    ['GET', '/vendor/xterm.js', C], ['GET', '/vendor/xterm.css', C], ['GET', '/vendor/addon-fit.js', C], ['GET', '/vendor/nope.js', C], ['GET', '/vendor/xterm.js'],
+    ['GET', '/vendor/xterm.js', C], ['GET', '/vendor/xterm.css', C], ['GET', '/vendor/addon-fit.js', C], ['GET', '/vendor/nope.js', C], ['GET', '/vendor/xterm.js'], ['GET', '/geminiprompts.js', C], ['GET', '/geminiprompts.js'], ['HEAD', '/geminiprompts.js', C],
     ['GET', '/desk/' + T], ['GET', '/desk', C], ['GET', '/desk/', C], ['GET', '/desk/index.html', C], ['GET', '/desk/renderer/', C], ['GET', '/desk/renderer/index.html', C], ['GET', '/desk/'],
     ['GET', '/desk/renderer/style.css', C], ['GET', '/desk/renderer/desk/bridge.js', C], ['GET', '/desk/lib/layout.js', C], ['GET', '/desk/lib/phone.js', C], ['GET', '/desk/main.js', C],
     ['GET', '/desk/renderer/js/10-state.js', C], ['GET', '/desk/renderer/js/nope.js', C], ['GET', '/desk/node_modules/@xterm/xterm/lib/xterm.js', C], ['GET', '/desk/node_modules/@xterm/xterm/css/xterm.css', C],

@@ -371,6 +371,8 @@ void Server::onRequest(Conn& c, const HttpRequest& req) {
   if (pathname == "/vendor/xterm.js") { serveFile(c, req, join({ "node_modules", "@xterm", "xterm", "lib", "xterm.js" }), headers, "max-age=300"); return; }
   if (pathname == "/vendor/xterm.css") { serveFile(c, req, join({ "node_modules", "@xterm", "xterm", "css", "xterm.css" }), headers, "max-age=300"); return; }
   if (pathname == "/vendor/addon-fit.js") { serveFile(c, req, join({ "node_modules", "@xterm", "addon-fit", "lib", "addon-fit.js" }), headers, "max-age=300"); return; }
+  // the texts a Gemini tile gets, for the phone page's own Prepare for compaction / End session (lib/phone.js vendor)
+  if (pathname == "/geminiprompts.js") { serveFile(c, req, join({ "renderer", "js", "34-geminiprompts.js" }), headers, "max-age=300"); return; }
   // never serve outside the page's folder
   std::vector<std::string> parts;
   if (!safeRelative(pathname, parts)) { respond(c, req, 403, headers, ""); return; }

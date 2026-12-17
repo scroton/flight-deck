@@ -268,7 +268,9 @@ F6 / F9 from a page, the reload and browser buttons, a resize, the ask pane over
 card); `-Dpi 144` the same at 150 %; `-Runtime <a folder that is no runtime>` a machine without WebView2. The dialog:
 `cloud.ps1 -Name cdlg -Shot -Script windows/test/cloud-dialog.txt` (its Start is BLOCKED and logged), and
 `cloud-dialog-truth.ps1` renders the real css + js for the same state. Animations: `cloud.ps1 -Name anim -Shot -Script
-windows/test/anim.txt` (`anim <ms>` sets the clock; every shot is checked against a whole redraw). Fonts:
+windows/test/anim.txt` (`anim <ms>` sets the clock; every shot is checked against a whole redraw); and
+`cloud.ps1 -Name animasks -Shot -Size 1400x460 -Script windows/test/anim-asks-over-tiles.txt` (the asks tile pulsing
+while the list is scrolled under its bottom edge: its ring must not wipe the tile beneath; no `SCENE MISMATCH`). Fonts:
 `local.ps1 -Extra '--fonts-dir "<repo>\assets\fonts"'` with `call saveSettings [{'fontFamily':'JetBrains Mono'}]`
 and `dump fonts`. The ask pane's Discard, a legacy page, a replaced page, minimise and a deck switch:
 `asks.ps1 -Mode legacy -Script windows/test/asks-more.txt`.

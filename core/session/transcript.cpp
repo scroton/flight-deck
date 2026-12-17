@@ -259,6 +259,30 @@ std::vector<BackgroundWork> TranscriptTail::background(double since, double now)
   return out;
 }
 
+// lib/transcript.js noteTurn: the session's own turn, read off the MAIN thread's records (a helper agent's are
+// isSidechain). It ENDS with `system turn_duration` (written at every turn end, after the answer and the stop hooks'
+// summary) and with a LOCAL command's output (`<local-command-stdout>`: /compact's "Compacted", written when it is
+// done); it STARTS with any answer record, a prompt or a tool result, a slash command's `<command-name>` record, a
+// queued prompt or task notification. A meta record, a compaction's summary and every other record type: neither
+// (`compact_boundary` too: it opens compactPending, and the command's output record after it is compactedAt).
+void TranscriptTail::noteTurn(const json& rec, double now) {
+  if (truthy(get(rec, "isSidechain"))) return;
+  const json& type = get(rec, "type");
+  if (!type.is_string()) return;
+  const std::string& t = str(type);
+  auto at = [&]() { const json& ts = get(rec, "timestamp"); const double a = ts.is_string() ? dateParse(str(ts)) : kNaN; return (std::isnan(a) || a == 0) ? now : a; };
+  if (t == "system") { if (get(rec, "subtype") == "turn_duration") f_.turnOverAt = at(); else if (get(rec, "subtype") == "compact_boundary") f_.compactPending = true; return; }
+  if (t == "assistant") { f_.turnOverAt = std::nullopt; return; }
+  if (t == "queue-operation") { const json& op = get(rec, "operation"); if (op == "enqueue" || op == "dequeue") f_.turnOverAt = std::nullopt; return; }
+  if (t == "attachment") { if (get(get(rec, "attachment"), "type") == "queued_command") f_.turnOverAt = std::nullopt; return; }
+  if (t != "user" || truthy(get(rec, "isMeta")) || truthy(get(rec, "isCompactSummary"))) return;
+  const json& c = get(get(rec, "message"), "content");
+  if (c.is_string() && (startsWith(str(c), "<local-command-stdout>") || startsWith(str(c), "<local-command-stderr>"))) {
+    f_.turnOverAt = at();
+    if (f_.compactPending && startsWith(str(c), "<local-command-stdout>")) { f_.compactedAt = at(); f_.compactPending = false; }
+  } else f_.turnOverAt = std::nullopt;
+}
+
 void TranscriptTail::restart() { rest_.clear(); decoder_.reset(); }
 
 // lib/transcript.js `get title()` / `get namedAsBranch()`
@@ -313,6 +337,7 @@ void TranscriptTail::ingest(const std::string& line, double now) {
   if (!forkedFrom) { const json& from = get(get(rec, "forkedFrom"), "sessionId"); if (from.is_string() && !str(from).empty()) { forkedFrom = str(from); retitle(); } }
   const json& type = get(rec, "type");
   if (type == "user" || type == "assistant" || type == "queue-operation" || type == "attachment") noteBackground(rec, now);
+  noteTurn(rec, now);
   if (!type.is_string()) return;
   const std::string& t = str(type);
   if (t == "user" || t == "attachment") {

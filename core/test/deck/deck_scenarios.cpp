@@ -7,12 +7,14 @@
 #include "rig.hpp"
 #include "../../deck/deck.hpp"
 #include "../../deck/agy.hpp"
+#include "../../deck/codex.hpp"
 #include "../../deck/accountrules.hpp"
 #include "../../deck/startup.hpp"
 #include "../../deck/auditors.hpp"
 #include "../../deck/links.hpp"
 #include "../../deck/edition.hpp"
 #include "../../deck/pause.hpp"
+#include "../../deck/prompts.hpp"
 #include "../../deck/remoterule.hpp"
 #include "../../session/jsutil.hpp"
 
@@ -436,6 +438,70 @@ void testClaude(const std::string& fx) {
     check("typed: ... and goes in when the session is idle at its prompt", p->writes.size() > w2 && p->writes[w2] == "\x1b[200~after the turn\x1b[201~");
     r.advance(4000); r.record(T_DIR, p->pid(), sid, "busy"); r.advance(4000);
     r.res(w, "holdRemove", { str(r.tile(id)["held"][0]["id"]) }); }
+  // ---- busy ONLY with a background agent (2026-12-15, a session whose Prepare for compaction "appears hung"): Claude Code's
+  // record says busy without a break while a helper agent runs; the transcript says when the session's OWN turn ended
+  { const std::string TRF = r.transcriptPath(T_DIR, sid);
+    const double t0 = r.clock.t;   // (the checks after this block were written against the periodic timers' phase: it is kept, see the end)
+    auto rec = [&](const json& j) { r.files.put(TRF, r.files.get(TRF) + j.dump() + "\n"); };   // (no timestamp: stamped with the time it is read)
+    r.record(T_DIR, p->pid(), sid, "busy"); r.feed(p, "\r\n\xE2\x9D\xAF ");
+    rec({ { "type", "assistant" }, { "message", { { "role", "assistant" }, { "stop_reason", "tool_use" }, { "content", json::array({ { { "type", "text" }, { "text", "working" } } }) } } } });
+    r.advance(6000);
+    r.res(w, "holdAdd", { id, { { "kind", "next" }, { "text", "/compact keep the checkpoint" } } });
+    r.res(w, "holdAdd", { id, { { "kind", "next" }, { "text", "carry on" } } });
+    const size_t w0 = p->writes.size();
+    r.advance(12000);
+    check("turn over: mid-turn (the newest turn record is an answer) nothing is typed", p->writes.size() == w0 && r.tile(id)["held"][0]["note"] == "the session is busy", r.tile(id)["held"].dump());
+    rec({ { "type", "system" }, { "subtype", "turn_duration" }, { "isSidechain", true } });
+    r.advance(12000);
+    check("turn over: a helper agent's own turn end counts for nothing", p->writes.size() == w0);
+    rec({ { "type", "system" }, { "subtype", "stop_hook_summary" } }); rec({ { "type", "system" }, { "subtype", "turn_duration" } });
+    for (int i = 0; i < 300 && p->writes.size() == w0; i++) r.advance(100);
+    check("turn over: the session's own turn ended (system turn_duration) while Claude Code still says busy: the first prompt goes in", p->writes.size() == w0 + 1 && p->writes[w0] == "\x1b[200~/compact keep the checkpoint\x1b[201~" && r.tile(id)["status"] == "busy", p->typed());
+    r.advance(150);
+    check("turn over: then Enter", p->writes.size() == w0 + 2 && p->writes[w0 + 1] == "\r");
+    r.advance(30000);
+    { const json hs = r.tile(id)["held"]; json second; for (const json& h : hs) if (h["text"] == "carry on") second = h;
+      check("turn over: the second waits - nothing has ended since the deck typed (a compaction writes nothing while it runs)", p->writes.size() == w0 + 2 && second["note"] == "the session is busy", hs.dump()); }
+    rec({ { "type", "system" }, { "subtype", "compact_boundary" } }); rec({ { "type", "user" }, { "isCompactSummary", true }, { "message", { { "role", "user" }, { "content", "the summary" } } } });
+    rec({ { "type", "user" }, { "message", { { "role", "user" }, { "content", "<command-name>/compact</command-name>" } } } });
+    r.advance(12000);
+    check("turn over: the summary and the command's own record are not an end", p->writes.size() == w0 + 2);
+    rec({ { "type", "user" }, { "message", { { "role", "user" }, { "content", "<local-command-stdout>Compacted" } } } });
+    const size_t w1 = p->writes.size();
+    for (int i = 0; i < 300 && p->writes.size() == w1; i++) r.advance(100);
+    check("turn over: the compaction is done (its output record): the second prompt goes in", p->writes.size() == w1 + 1 && p->writes[w1] == "\x1b[200~carry on\x1b[201~", p->typed());
+    r.advance(4000);
+    check("turn over: a restart still sees the session mid-turn (busy is busy for everything else)", r.tile(id)["status"] == "busy" && r.tile(id)["sleepBlocker"] != nullptr, r.tile(id).dump());
+    rec({ { "type", "assistant" }, { "message", { { "role", "assistant" }, { "stop_reason", "tool_use" }, { "content", json::array() } } } });
+    r.advance(8000);
+    for (const json& h : r.tile(id)["held"]) r.res(w, "holdRemove", { str(h["id"]) });
+    // ---- ...and a session that begins a turn BY ITSELF as its compaction ends (2026-12-16: the Carry on stood
+    // "waiting" while the session worked): a task notification that was waiting starts a turn the moment the /compact
+    // is done. The prompt queued behind the /compact line is marked by the deck and goes into that turn as if typed.
+    { rec({ { "type", "system" }, { "subtype", "turn_duration" } });
+      r.res(w, "holdAdd", { id, { { "kind", "next" }, { "text", "/compact once more" } } });
+      const json second = r.res(w, "holdAdd", { id, { { "kind", "next" }, { "text", "carry on again" } } });
+      check("after compact: a Next-turn prompt queued while a /compact prompt of the session waits is marked (after: compact), the /compact one is not",
+        second["after"] == "compact" && r.tile(id)["held"][0]["after"] == nullptr, r.tile(id)["held"].dump());
+      const size_t a0 = p->writes.size();
+      for (int i = 0; i < 300 && p->writes.size() == a0; i++) r.advance(100);
+      r.advance(150);
+      check("after compact: its own turn over, the /compact line goes in", p->writes.size() == a0 + 2 && p->writes[a0] == "\x1b[200~/compact once more\x1b[201~", p->typed());
+      r.advance(20000);
+      rec({ { "type", "system" }, { "subtype", "compact_boundary" } }); rec({ { "type", "user" }, { "isCompactSummary", true }, { "message", { { "role", "user" }, { "content", "the summary" } } } });
+      r.advance(12000);
+      check("after compact: the boundary record is not the end of the /compact: the second waits", p->writes.size() == a0 + 2);
+      rec({ { "type", "user" }, { "message", { { "role", "user" }, { "content", "<local-command-stdout>Compacted" } } } });
+      rec({ { "type", "user" }, { "message", { { "role", "user" }, { "content", "<task-notification>\n<task-id>b1</task-id>" } } } });
+      rec({ { "type", "assistant" }, { "message", { { "role", "assistant" }, { "stop_reason", "tool_use" }, { "content", json::array() } } } });
+      const size_t a1 = p->writes.size(); const double c0 = r.clock.t;
+      for (int i = 0; i < 300 && p->writes.size() == a1; i++) r.advance(100);
+      check("after compact: the session is in a turn it began by itself (the newest record an answer): the second goes in as if typed, 3 s after the compaction",
+        p->writes.size() == a1 + 1 && p->writes[a1] == "\x1b[200~carry on again\x1b[201~" && r.clock.t - c0 >= 3000 && r.tile(id)["status"] == "busy", p->typed());
+      r.advance(8000);
+      for (const json& h : r.tile(id)["held"]) r.res(w, "holdRemove", { str(h["id"]) }); }
+    r.record(T_DIR, p->pid(), sid, "busy"); r.advance(2000);
+    r.advance(60000 - std::fmod(r.clock.t - t0, 60000.0)); }   // a whole number of minutes in all
   // ---- triggers, and a prompt gated on one
   { check("triggers: declare, set, list", r.res(w, "triggerDeclare", { "ci_green" })["value"] == false && r.res(w, "triggersList").size() == 1 && r.call(w, "triggerSet", { "bad name", true })["error"] == "bad trigger name (letters, digits, . _ - only; 64 max)");
     r.res(w, "holdAdd", { id, { { "kind", "triggered" }, { "text", "the build is green" }, { "trigger", "ci_green" } } });
@@ -3192,6 +3258,549 @@ static void testAgyNoClaude() {
   r.deck->shutdown();
 }
 
+// ---- Codex tiles on the fakes (2026-12-16; core/deck/codex.hpp, deck_codex.cpp): found by CLAUDE_DECK_CODEX (a fake
+// file), its session files under CLAUDE_DECK_CODEX_SESSIONS. The rules underneath are codex_test.cpp's; here: the deck
+// around them - the square's request, the launch, the claim, the meta, a special prompt, refresh, restore, absent.
+static const char* const CX_A = "01a280aa-56ef-7611-a979-192c5aa24d2e";
+static const char* const CX_OLD = "01a28089-bd59-77d0-9f53-4a4111370607";
+static std::string cxExe() { return P("C:\\fake\\codex.exe"); }
+static std::string cxDir() { return P("C:\\cx\\sessions"); }
+static std::string cxFile(const std::string& id) { return cxDir() + P("\\2026\\12\\16\\rollout-2026-12-16T16-02-56-") + id + ".jsonl"; }
+static std::string cxMeta(const std::string& id, const std::string& cwd) {
+  return "{\"timestamp\":\"" + isoTime(0) + "\",\"type\":\"session_meta\",\"payload\":{\"id\":\"" + id + "\",\"cwd\":" + json(cwd).dump() + ",\"base_instructions\":\"" + std::string(9000, 'x') + "\"}}\n";
+}
+static std::string cxEv(Rig& r, const json& payload) { return json{ { "timestamp", isoTime(r.clock.t) }, { "type", "event_msg" }, { "payload", payload } }.dump() + "\n"; }
+static void cxAppend(Rig& r, const std::string& id, const std::string& text) { const std::string f = cxFile(id); const double born = r.files.files[fake::norm(f)].birth; r.files.put(f, r.files.get(f) + text); r.files.files[fake::norm(f)].birth = born; }
+static void cxBorn(Rig& r, const std::string& id, const std::string& cwd, double born) { const std::string f = cxFile(id); r.files.put(f, cxMeta(id, cwd), born); r.files.files[fake::norm(f)].birth = born; }
+static void cxInstall(Rig& r) {
+  r.env.env.emplace_back("CLAUDE_DECK_CODEX", cxExe());
+  r.env.env.emplace_back("CLAUDE_DECK_CODEX_SESSIONS", cxDir());
+  r.env.env.emplace_back("SLACK_MCP_TOKEN", "secret-x"); r.env.env.emplace_back("KEEP", "k");
+  r.files.put(cxExe(), "MZ");
+}
+static json cxTileJson(const std::string& id, const std::string& session) {
+  return { { "id", id }, { "kind", "codex" }, { "account", nullptr }, { "sessionId", nullptr }, { "cwd", P("C:\\home\\codex") }, { "pinned", true }, { "group", nullptr },
+    { "createdAt", 1 }, { "title", nullptr }, { "userTitle", nullptr }, { "codexSession", session.empty() ? json() : json(session) } };
+}
+
+static void testCodexPresent() {
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  const std::string EXE = cxExe(), CWD = P("C:\\home\\codex");
+  r.files.dirs.insert(fake::norm(CWD));
+  cxBorn(r, CX_OLD, CWD, r.clock.t - 3600e3);                      // a session of before: never claimed
+  const ClientId w = r.boot();
+  json m = r.fresh();
+  check("codex: found -> the meta offers it (codexFound, codexOption, codexLabel cx, codexUsage null)", m["codexFound"] == true && m["codexOption"] == true && m["codexLabel"] == "cx" && m["codexUsage"].is_null(), m.value("codexLabel", json()).dump());
+  check("codex: no Codex tile = no process, and nothing is ever polled", r.runner.calls.empty() && r.ptys.spawned.empty());
+
+  // ---- the cx square: a new Codex tile
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  const PtySpawn sp = r.ptys.spawned.back();
+  check("codex: newTile {kind:'codex'} starts codex itself: `codex --no-daemon -C <folder>` in ~/codex (it exists)", r.ptys.spawned.size() == 1 && sp.file == EXE
+    && sp.args == std::vector<std::string>{ "--no-daemon", "-C", CWD } && sp.cwd == CWD, js::toString(json(sp.args)));
+  bool bad = false; for (const std::string& a : sp.args) if (a.find("dangerously") != std::string::npos || a == "--approve-for-me" || a == "-s" || a == "--sandbox") bad = true;
+  check("codex: never a flag that lifts its sandbox or its approvals", !bad);
+  check("codex: its environment - the deck's tile and state names; the secret variables gone; no Claude account, none of Claude Code's own variables",
+    hasEnv(sp.env, "CLAUDE_DECK_TILE", id) && hasEnv(sp.env, "CLAUDE_DECK_USERDATA", P("C:\\state")) && noEnv(sp.env, "SLACK_MCP_TOKEN") && noEnv(sp.env, "CLAUDE_CONFIG_DIR") && noEnv(sp.env, "CLAUDECODE") && hasEnv(sp.env, "KEEP", "k"));
+  json t = r.tile(id);
+  check("codex: its meta - kind codex, status shell (it never sleeps), title Codex, no session yet, starting", t["kind"] == "codex" && t["status"] == "shell" && t["title"] == "Codex"
+    && t.contains("codexSession") && t["codexSession"].is_null() && t["codexState"] == "starting" && t["codexModel"].is_null() && t["codexUsage"].is_null() && t["account"].is_null() && t["cwd"] == CWD, t.dump().substr(0, 600));
+  { const json tf = r.tilesFile()["tiles"];
+    check("codex: saved in tiles.json at once, codexSession null (never prompted: starts afresh)", tf.size() == 1 && tf[0]["kind"] == "codex" && tf[0]["id"] == id && tf[0].contains("codexSession") && tf[0]["codexSession"].is_null(), tf.dump()); }
+  check("codex: nothing is polled for a Codex tile (its limits are in its own session file)", r.runner.calls.empty());
+  r.advance(4100);
+  check("codex: up for four seconds and never prompted - idle", r.tile(id)["codexState"] == "idle", r.tile(id).value("codexState", json()).dump());
+  check("codex: the session that was there before the tile is never taken", r.tile(id)["codexSession"].is_null());
+
+  // ---- its own setup screen (Windows: "Input disabled until setup completes.")
+  r.feed(r.ptys.last(), "\r\n  Set up the Codex agent sandbox to protect your files and control network access.\r\n  Input disabled until setup completes.\r\n");
+  check("codex: its setup screen is up - codexState setup", r.tile(id)["codexState"] == "setup", r.tile(id).value("codexState", json()).dump());
+  r.feed(r.ptys.last(), "\x1b[2J\x1b[H> Ask Codex to do anything\r\n  100% context left\r\n");
+  check("codex: its composer is drawn - idle again", r.tile(id)["codexState"] == "idle");
+
+  // ---- the first prompt: Codex makes its session file now, and the tile takes it
+  r.send(w, { { "t", "input" }, { "id", id }, { "d", "Check the access\r" } });
+  cxBorn(r, CX_A, CWD, r.clock.t + 800);
+  cxBorn(r, "0e0e0e0e-0000-7000-8000-00000000000e", P("C:\\elsewhere"), r.clock.t + 900);   // another program's session, another folder
+  r.advance(2100);
+  t = r.tile(id);
+  check("codex claim: the tile takes the session file born after its start in its own folder", t["codexSession"] == CX_A, t.value("codexSession", json()).dump());
+  check("codex claim: logged once, and saved", r.log.count(std::string("holds session ") + CX_A) == 1 && r.tilesFile()["tiles"][0]["codexSession"] == CX_A, r.log.all().substr(0, 400));
+
+  // ---- what the session file says: the turn, the title, the model, the limits
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } })
+    + json{ { "timestamp", isoTime(r.clock.t) }, { "type", "turn_context" }, { "payload", { { "model", "gpt-6.3-astra" }, { "effort", "high" } } } }.dump() + "\n"
+    + cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "UserMessage" }, { "content", json::array({ { { "type", "text" }, { "text", "Check the access\nand more" } } }) } } } })
+    + cxEv(r, { { "type", "token_count" }, { "rate_limits", { { "primary", { { "used_percent", 3.0 }, { "resets_at", 1797470059 } } }, { "secondary", { { "used_percent", 12.5 }, { "resets_at", 1798056859 } } }, { "plan_type", "plus" } } } }));
+  t = r.tile(id); m = r.fresh();
+  check("codex: a turn runs - codexState busy, the title is the first prompt's first line, its model and effort", t["codexState"] == "busy" && t["title"] == "Check the access" && t["codexModel"] == "gpt-6.3-astra" && t["effort"] == "high" && t["status"] == "shell", t.dump().substr(0, 500));
+  check("codex: its limits on the tile and in the deck's meta, in the shape the bars take", t["codexUsage"]["session"]["used"] == 3.0 && t["codexUsage"]["week"]["used"] == 12.5 && t["codexUsage"]["plan"] == "plus"
+    && m["codexUsage"]["session"]["used"] == 3.0 && m["codexUsage"]["session"]["resetsAt"] == isoTime(1797470059000.0), m.value("codexUsage", json()).dump());
+  // the session's own name, a few seconds later
+  r.files.put(P("C:\\cx\\session_index.jsonl"), json{ { "id", CX_A }, { "thread_name", "Check workspace access" } }.dump() + "\n");
+  r.advance(2100);
+  check("codex: the session's own name (Codex's index) replaces the prompt's first line", r.tile(id)["title"] == "Check workspace access", r.tile(id).value("title", json()).dump());
+  r.call(w, "renameTile", { id, "the user's name" });
+  check("codex: a rename in the deck beats it", r.tile(id)["title"] == "the user's name");
+  r.call(w, "renameTile", { id, "" });
+
+  // ---- a special prompt waits for the turn to end, then is typed (a paste, then Enter)
+  const size_t writes0 = r.ptys.last()->writes.size();
+  { const json item = r.res(w, "holdAdd", { id, { { "kind", "next" }, { "text", "then render it" } } });
+    check("codex: a special prompt is accepted on a Codex tile", item.is_object() && item["kind"] == "next", item.dump()); }
+  r.advance(12000);
+  check("codex: held while its turn runs - nothing typed", r.ptys.last()->writes.size() == writes0);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "All requested access checks passed." } }));
+  r.advance(12000);
+  t = r.tile(id);
+  { std::string typed; for (size_t i = writes0; i < r.ptys.last()->writes.size(); i++) typed += r.ptys.last()->writes[i];
+    check("codex: the turn ended - idle, its last answer shown, and the held prompt is typed (bracketed paste, then Enter)", t["codexState"] == "idle" && t["lastText"] == "All requested access checks passed."
+      && typed.find("\x1b[200~then render it\x1b[201~") != std::string::npos && typed.find('\r') != std::string::npos, typed.substr(0, 200)); }
+
+  // ---- what is not built for a Codex tile is refused, the tile is counted as a live session, a refresh resumes its session
+  // (Pause / Resume are built since the next level, 2026-12-16: the scenario "codex pause")
+  { const json e = r.call(w, "makeAuditor", { id, "auditor 1" });
+    check("codex: an auditor is refused for a Codex tile, by name (not built for this kind)", e["t"] == "err" && str(e["error"]) == "only a Claude or Gemini session can be an auditor", e.dump()); }
+  r.call(w, "saveSettings", json::array({ { { "codex", { { "profile", "vine" }, { "stripEnv", "SLACK_MCP_TOKEN KEEP" } } } } }));
+  { const json s = r.res(w, "getSettings");
+    check("codex: getSettings says codexFound and the settings as they apply (the profile saved, the strip list split, the rest kept)", s["codexFound"] == true && s["codex"]["profile"] == "vine" && s["codex"]["enabled"] == true
+      && s["codex"]["label"] == "cx" && s["codex"]["stripEnv"] == json::array({ "SLACK_MCP_TOKEN", "KEEP" }), s.value("codex", json()).dump()); }
+  r.call(w, "refreshTile", { id, json::object() }, 9000);
+  { const PtySpawn s2 = r.ptys.spawned.back();
+    check("codex: a refresh starts it again with its session and the profile: `codex resume <id> --no-daemon -p vine -C <folder>`", r.ptys.spawned.size() == 2
+      && s2.args == std::vector<std::string>{ "resume", CX_A, "--no-daemon", "-p", "vine", "-C", CWD } && noEnv(s2.env, "KEEP") && noEnv(s2.env, "SLACK_MCP_TOKEN"), js::toString(json(s2.args))); }
+  t = r.tile(id);
+  check("codex: after the refresh it keeps its session, its title and its last answer", t["codexSession"] == CX_A && t["title"] == "Check workspace access" && t["lastText"] == "All requested access checks passed.", t.dump().substr(0, 400));
+  // switched off in Settings: not offered, a new one refused, the running tile stays
+  r.call(w, "saveSettings", json::array({ { { "codex", { { "enabled", false } } } } }));
+  m = r.fresh();
+  { const json e = r.call(w, "newTile", json::array({ { { "kind", "codex" } } }));
+    check("codex: switched off in Settings - found, not offered, a new tile refused by name; the running one stays", m["codexFound"] == true && m["codexOption"] == false && e["t"] == "err" && str(e["error"]) == "Codex tiles are switched off in Settings"
+      && r.ptys.spawned.size() == 2 && r.tile(id)["kind"] == "codex", e.dump()); }
+  r.deck->shutdown();
+}
+
+static void testCodexRestore() {
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  const std::string CWD = P("C:\\home\\codex");
+  cxBorn(r, CX_A, CWD, 1000);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "UserMessage" }, { "content", json::array({ { { "type", "text" }, { "text", "An old prompt" } } }) } } } }));
+  r.clock.t += 600000;                         // ...ten minutes before this deck starts: the turn it left open is the last process's
+  r.files.put(P("C:\\state\\settings.json"), "{\"codex\":{\"profile\":\"vine\"}}");
+  r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ cxTileJson("c1", CX_A), cxTileJson("c2", "") }) } }.dump());
+  r.boot();
+  r.advance(6000);
+  check("codex restore: both tiles come back; the one with a session resumes it, the one never prompted starts afresh", r.ptys.spawned.size() == 2
+    && r.ptys.spawned[0].args == std::vector<std::string>{ "resume", CX_A, "--no-daemon", "-p", "vine", "-C", CWD } && r.ptys.spawned[1].args == std::vector<std::string>{ "--no-daemon", "-p", "vine", "-C", CWD },
+    r.ptys.spawned.empty() ? std::string("none") : js::toString(json(r.ptys.spawned[0].args)));
+  const json t = r.tile("c1");
+  check("codex restore: its session file is found by its id and read; a turn the LAST process left open is not busy now", t["codexSession"] == CX_A && t["title"] == "An old prompt" && t["pinned"] == true && t["codexState"] == "idle", t.dump().substr(0, 400));
+  check("codex restore: the other tile does not take the first one's session", r.tile("c2")["codexSession"].is_null());
+  r.deck->shutdown();
+}
+
+static void testCodexAbsent() {
+  Rig r; r.opt.allowClaude = true;
+  r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ cxTileJson("c1", CX_A) }) } }.dump());
+  const ClientId w = r.boot();
+  const json m = r.fresh();
+  check("codex absent: the meta has none of its keys (no button, no palette entry, no settings section)", !m.contains("codexFound") && !m.contains("codexOption") && !m.contains("codexLabel") && !m.contains("codexUsage"));
+  check("codex absent: a saved Codex tile is not started", r.ptys.spawned.empty() && r.tile("c1").is_null());
+  const json e = r.call(w, "newTile", json::array({ { { "kind", "codex" } } }));
+  check("codex absent: newTile {kind:'codex'} is refused by name, nothing started", e["t"] == "err" && str(e["error"]) == "Codex is not installed on this machine" && r.ptys.spawned.empty(), e.dump());
+  const json s = r.res(w, "getSettings");
+  check("codex absent: getSettings says codexFound false (its section hidden); the settings keep the defaults", s["codexFound"] == false && s["codex"] == codex::settingsOf(json()), s.value("codex", json()).dump());
+  r.deck->shutdown();
+}
+
+static void testCodexNoClaude() {
+  Rig r; cxInstall(r);                         // allowClaude off: a test deck
+  r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ cxTileJson("c1", CX_A) }) } }.dump());
+  const ClientId w = r.boot();
+  const json m = r.fresh();
+  check("codex (no-claude deck): found, not offered", m["codexFound"] == true && m["codexOption"] == false);
+  r.send(w, { { "t", "attach" }, { "id", "c1" } });
+  check("codex (no-claude deck): a saved Codex tile is not started: its pane says why, the tile is kept", r.ptys.spawned.empty() && r.tile("c1")["exited"] == true
+    && r.data(w, "c1").find("allowClaude") != std::string::npos && r.tilesFile()["tiles"].size() == 1);
+  const json e = r.call(w, "newTile", json::array({ { { "kind", "codex" } } }));
+  check("codex (no-claude deck): newTile refused", e["t"] == "err" && str(e["error"]).find("allowClaude") != std::string::npos && r.ptys.spawned.empty(), e.dump());
+  r.deck->shutdown();
+}
+
+// ---- Pause / Resume / Pause until restart on a Codex tile (2026-12-16, the Codex tile's next level), as a Gemini tile
+// has them, but for its pause file: that is in the tile's own start folder, <folder>/.flight-deck/pause (Codex may write
+// only inside its folders), made by the deck as the PAUSE goes in, named for its Codex session (else "codex-<tile id>");
+// the text is the Store's for codex.pause.<kind> / codex.resume.<kind> - Codex's own words (codex_prompts.hpp; none in
+// the public edition, where Pause is refused until the user writes a file), or the user's file; PAUSED / RESUMED are
+// read off the last answer in its session file. Never typed into its setup screen, never while it starts.
+static std::string cxUser(Rig& r, const std::string& text) { return cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "UserMessage" }, { "content", json::array({ { { "type", "text" }, { "text", text } } }) } } } }); }
+static std::string cxPauseDir(const std::string& cwd) { return cwd + P("\\.flight-deck\\pause"); }
+static void testCodexPause() {
+  const std::string CWD = P("C:\\home\\codex"), PD = P("C:\\state\\prompts"), S(1, fake::sep());
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  r.files.dirs.insert(fake::norm(CWD));
+  const ClientId w = r.boot();
+  const std::string textP = prompts::builtin("codex.pause.deck"), textR = prompts::builtin("codex.resume.deck");
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  fake::Pty* p = r.ptys.last();
+  const std::string t8 = id.substr(0, 8), CXPD = cxPauseDir(CWD), IGN = CWD + P("\\.flight-deck\\.gitignore"), file0 = CXPD + S + "codex-" + id + ".md", file = CXPD + S + CX_A + ".md";
+
+  // ---- never while it starts, never into its setup screen, never with no text to type
+  { const json e = r.call(w, "pauseTile", json::array({ id, json::object() }));
+    check("codex pause: refused while Codex is still starting - nothing typed, nothing marked", e["t"] == "err" && str(e["error"]) == "the Codex session is still starting" && p->typed().empty() && r.tile(id)["pause"].is_null(), e.dump()); }
+  r.advance(4100);
+  r.feed(p, "\r\n  Set up the Codex agent sandbox to protect your files and control network access.\r\n  Input disabled until setup completes.\r\n");
+  { const json e = r.call(w, "pauseTile", json::array({ id, json::object() }));
+    check("codex pause: refused while its own setup screen is up (nothing typed reaches the session there)", e["t"] == "err" && str(e["error"]).find("setup screen") != std::string::npos && p->typed().empty(), e.dump()); }
+  r.feed(p, "\x1b[2J\x1b[H> Ask Codex to do anything\r\n  100% context left\r\n");
+
+  // ---- Pause on a tile that is idle and was never prompted: no Esc (nothing runs), the text with its pause file filled
+  // in, the file named for the TILE (it holds no session yet)
+  size_t n0 = p->typed().size();
+  check("codex pause: a Pause that was refused made no folder", !r.files.isDir(CXPD) && !r.files.has(IGN));
+  check("codex pause: Pause is taken on a running Codex tile", r.res(w, "pauseTile", json::array({ id, json::object() })) == true && r.tile(id)["pause"]["state"] == "pausing", r.tile(id)["pause"].dump());
+  r.advance(1000);
+  { const std::string typed = p->typed().substr(n0);
+    check("codex pause: the codex.pause.deck text as one paste, then Enter - its pause file <start folder>/.flight-deck/pause/codex-<tile id>.md filled in, no Esc into an idle composer",
+      typed.compare(0, 6, "\x1b[200~") == 0 && typed.find("\x1b[200~" + pauseFill(textP, file0, "") + "\x1b[201~") != std::string::npos && typed.find("PAUSED Codex - " + file0) != std::string::npos
+      && typed.find("{pauseFile}") == std::string::npos && typed.find('\r') != std::string::npos, json(typed).dump().substr(0, 300));
+    check("codex pause: the deck made that folder, and beside it a .gitignore that hides it from the folder's repository; nothing else there, nothing beside the deck's own folder",
+      r.files.isDir(CXPD) && r.files.get(IGN) == "*\n" && r.files.list(CWD + S + ".flight-deck") == std::vector<std::string>{ ".gitignore", "pause" } && !r.files.isDir(P("C:\\flight-deck-pause")) && !r.files.isDir(AGY_PD()), json(r.files.list(CWD + S + ".flight-deck")).dump()); }
+  r.files.put(IGN, "*\n# mine\n");               // (a .gitignore that is there is never written again)
+  // that prompt is its first: Codex makes its session file now, the tile takes it, and the pause is kept under it
+  cxBorn(r, CX_A, CWD, r.clock.t);
+  cxAppend(r, CX_A, cxUser(r, pauseFill(textP, file0, "")) + cxEv(r, { { "type", "task_started" } }));
+  r.advance(4100);
+  check("codex pause: its turn runs - still pausing, the session it made is the tile's", r.tile(id)["codexSession"] == CX_A && r.tile(id)["codexState"] == "busy" && r.tile(id)["pause"]["state"] == "pausing", r.tile(id).dump().substr(0, 300));
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Wrote it.\nPAUSED Codex - " + file0 } }));
+  r.advance(4100);
+  check("codex pause: its answer's line \"PAUSED Codex - <file>\", its turn over -> paused", r.tile(id)["pause"]["state"] == "paused" && r.tile(id)["codexState"] == "idle", r.tile(id)["pause"].dump());
+  { const json saved = r.tilesFile()["tiles"][0]["pause"];
+    check("codex pause: kept in tiles.json with its file and its Codex session", saved["state"] == "paused" && saved["file"] == file0 && saved["sid"] == CX_A, saved.dump()); }
+  check("codex pause: logged as a Codex tile's", r.log.count("[pause] " + t8 + " (codex): PAUSE sent (" + file0 + ")") == 1 && r.log.count("[pause] " + t8 + ": pausing -> paused") == 1, r.log.all().substr(0, 600));
+  check("codex pause: paused already -> not paused twice by pauseAll", r.res(w, "pauseAll", json::array({ json::object() })) == 0);
+
+  // ---- Resume: codex.resume.deck at its idle prompt, no Esc, the pause's own file; RESUMED Codex ends it
+  n0 = p->typed().size();
+  check("codex resume: Resume is taken", r.res(w, "resumeTile", json::array({ id })) == true);
+  r.advance(1000);
+  { const std::string typed = p->typed().substr(n0);
+    const size_t at = textR.find("{restartedAt}");
+    check("codex resume: the codex.resume.deck text as one paste, no Esc - the same file, the deck's start filled in",
+      typed.compare(0, 6, "\x1b[200~") == 0 && at != std::string::npos && typed.find("\x1b[200~" + pauseFill(textR.substr(0, at), file0, "") + "2027-01-15 ") != std::string::npos
+      && typed.find("{pauseFile}") == std::string::npos && typed.find("{restartedAt}") == std::string::npos && typed.find("\"" + file0 + "\"") != std::string::npos && r.tile(id)["pause"]["state"] == "resuming", json(typed).dump().substr(0, 300)); }
+  cxAppend(r, CX_A, cxUser(r, "RESUME: the deck is back.") + cxEv(r, { { "type", "task_started" } }));
+  r.advance(2700);
+  check("codex resume: while its RESUME turn runs it stays resuming", r.tile(id)["pause"]["state"] == "resuming", r.tile(id)["pause"].dump());
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "RESUMED Codex" } }));
+  r.advance(4100);
+  check("codex resume: its answer's line \"RESUMED Codex\" -> plain again", r.tile(id)["pause"].is_null(), r.tile(id)["pause"].dump());
+  check("codex resume: logged as a Codex tile's", r.log.count("[pause] resuming " + t8 + " (codex) (" + file0 + ")") == 1, r.log.all().substr(0, 600));
+
+  // ---- any other prompt of the person's after a pause ends it (read off the session file: the prompt's kind)
+  n0 = p->typed().size();
+  r.res(w, "pauseTile", json::array({ id, json::object() })); r.advance(1000);
+  check("codex pause: with a session, its pause file is named for the session", p->typed().substr(n0).find("\x1b[200~" + pauseFill(textP, file, "") + "\x1b[201~") != std::string::npos, json(p->typed().substr(n0)).dump().substr(0, 200));
+  cxAppend(r, CX_A, cxUser(r, pauseFill(textP, file, "")) + cxEv(r, { { "type", "task_started" } }));
+  r.advance(2700);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Wrote it.\nPAUSED Codex - " + file } }));
+  r.advance(4100);
+  check("codex pause: paused again", r.tile(id)["pause"]["state"] == "paused", r.tile(id)["pause"].dump());
+  check("codex pause: a .gitignore that is there already is left as it is", r.files.get(IGN) == "*\n# mine\n");
+  cxAppend(r, CX_A, cxUser(r, "Go on with the level") + cxEv(r, { { "type", "task_started" } }));
+  r.advance(4100);
+  check("codex pause: another prompt after the pause -> no longer paused, and its turn runs", r.tile(id)["pause"].is_null() && r.tile(id)["codexState"] == "busy", r.tile(id)["pause"].dump());
+
+  // ---- the user's own files win (prompts/codex.pause.deck.txt), and a turn in flight gets the Esc first
+  const std::string mineP2 = "PAUSE: Codex, in my own words. Write \"{pauseFile}\" and end with PAUSED Codex - {pauseFile}", mineR2 = "RESUME: the deck is back since {restartedAt}. Read \"{pauseFile}\", then say RESUMED Codex.";
+  r.files.put(PD + S + "codex.pause.deck.txt", mineP2); r.files.put(PD + S + "codex.resume.deck.txt", mineR2);
+  r.files.put(PD + S + "claude.pause.deck.txt", "PAUSE: for a Claude session only.");
+  r.advance(7000);
+  n0 = p->typed().size();
+  check("codex pause: Pause until restart is taken mid-turn", r.res(w, "pauseTile", json::array({ id, { { "untilRestart", true } } })) == true && r.tile(id)["pause"]["untilRestart"] == true, r.tile(id)["pause"].dump());
+  r.advance(1200);
+  { const std::string typed = p->typed().substr(n0);
+    check("codex pause: a user's file prompts/codex.pause.deck.txt wins - Esc first (a turn runs), then THE USER'S text with the file filled in; not the built-in, not Claude's file",
+      typed.compare(0, 1, "\x1b") == 0 && typed.find("\x1b[200~PAUSE: Codex, in my own words. Write \"" + file + "\" and end with PAUSED Codex - " + file + "\x1b[201~") != std::string::npos
+      && typed.find(pauseFill(textP, file, "")) == std::string::npos && typed.find("for a Claude session only") == std::string::npos, json(typed).dump().substr(0, 300)); }
+  cxAppend(r, CX_A, cxEv(r, { { "type", "turn_aborted" } }) + cxUser(r, pauseFill(mineP2, file, "")) + cxEv(r, { { "type", "task_started" } }));
+  r.advance(2700);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "AgentMessage" }, { "content", json::array({ { { "type", "text" }, { "text", "Stopped the render.\nPAUSED Codex - " + file } } }) } } } }));
+  r.advance(4100);
+  check("codex pause: its PAUSED line while its turn still runs -> still pausing", r.tile(id)["pause"]["state"] == "pausing" && r.tile(id)["codexState"] == "busy", r.tile(id)["pause"].dump());
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Stopped the render.\nPAUSED Codex - " + file } }));
+  r.advance(4100);
+  { const json saved = r.tilesFile()["tiles"][0]["pause"];
+    check("codex pause: the turn over -> paused, until restart; kept with its file and its session", r.tile(id)["pause"]["state"] == "paused" && r.tile(id)["pause"]["untilRestart"] == true
+      && saved["state"] == "paused" && saved["untilRestart"] == true && saved["file"] == file && saved["sid"] == CX_A, saved.dump()); }
+
+  // ---- the deck restarts: the tile resumes its session and gets the user's RESUME once it is idle - not into its setup screen
+  r.deck->shutdown();
+  Rig b; b.opt.allowClaude = true; cxInstall(b); b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
+  b.make();
+  const ClientId w2 = b.deck->addWindow();
+  b.deck->start(); b.call(w2, "deskInit");
+  b.advance(1000);
+  fake::Pty* p2 = b.ptys.last();
+  check("codex pause: after the restart the tile resumes its session, still paused, a Resume queued", !b.ptys.spawned.empty() && b.ptys.spawned[0].args == std::vector<std::string>{ "resume", CX_A, "--no-daemon", "-C", CWD }
+    && b.tile(id)["pause"]["state"] == "paused" && b.tile(id)["pause"]["want"] == true, b.tile(id)["pause"].dump());
+  b.feed(p2, "\r\n  Set up the Codex agent sandbox to protect your files and control network access.\r\n  Input disabled until setup completes.\r\n");
+  b.advance(12000);
+  check("codex pause: no RESUME while its setup screen is up", p2->typed().find("RESUME:") == std::string::npos && b.tile(id)["pause"]["state"] == "paused", json(p2->typed()).dump().substr(0, 200));
+  b.feed(p2, "\x1b[2J\x1b[H> Ask Codex to do anything\r\n  100% context left\r\n");
+  b.advance(4100);
+  check("codex pause: idle -> RESUME typed, no Esc: the user's codex.resume.deck text, the same file, the deck's start",
+    p2->typed().find("\x1b[200~RESUME: the deck is back since 2027-01-15 ") != std::string::npos && p2->typed().find(". Read \"" + file + "\", then say RESUMED Codex.\x1b[201~") != std::string::npos
+    && p2->typed().find("\x1b\x1b[200~") == std::string::npos && p2->typed().find("{restartedAt}") == std::string::npos && b.tile(id)["pause"]["state"] == "resuming", json(p2->typed()).dump().substr(0, 300));
+  cxAppend(b, CX_A, cxUser(b, "RESUME: the deck is back.") + cxEv(b, { { "type", "task_started" } }));
+  b.advance(2700);
+  cxAppend(b, CX_A, cxEv(b, { { "type", "task_complete" }, { "last_agent_message", "Renamed it.\nRESUMED Codex" } }));
+  b.advance(4100);
+  check("codex pause: its RESUMED turn ended -> plain again", b.tile(id)["pause"].is_null() && b.tilesFile()["tiles"][0].value("pause", json()).is_null(), b.tile(id)["pause"].dump());
+
+  // ---- Resume on a Codex tile that is not paused; an exited one takes neither
+  check("codex pause: Resume on a tile that is not paused is queued like a Claude session's", b.res(w2, "resumeTile", json::array({ id })) == true && b.tile(id)["pause"]["by"] == "resume", b.tile(id)["pause"].dump());
+  b.ptys.exits.emplace_back(p2->token, 0); b.advance(200);
+  check("codex pause: an exited Codex tile cannot be paused or resumed", b.call(w2, "pauseTile", json::array({ id, json::object() }))["error"] == "only a running Claude or Gemini session can be paused"
+    && b.call(w2, "resumeTile", json::array({ id }))["error"] == "only a Claude or Gemini session can be resumed");
+  b.deck->shutdown();
+}
+
+// A pause that gets no PAUSED line (Codex may not write there, or says "PAUSE BLOCKED") is never called paused: the tile
+// stays at "pausing", as a Gemini tile's does - nothing else times it out - until its Resume or another prompt. Then
+// Prepare for compaction as the shell queues it (codex.prep.<variant>, codex.compact, codex.carry-on, all `next`).
+static void testCodexBlockedAndPrep() {
+  const std::string CWD = P("C:\\home\\codex"), PD = P("C:\\state\\prompts"), S(1, fake::sep());
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  r.files.dirs.insert(fake::norm(CWD));
+  r.files.put(PD + S + "codex.pause.deck.txt", "PAUSE: stop. Write \"{pauseFile}\"."); r.files.put(PD + S + "codex.resume.deck.txt", "RESUME: go on.");
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  fake::Pty* p = r.ptys.last();
+  r.advance(4100);
+  cxBorn(r, CX_A, CWD, r.clock.t);
+  cxAppend(r, CX_A, cxUser(r, "Check the access") + cxEv(r, { { "type", "task_started" } }) + cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } }));
+  r.advance(4100);
+  check("codex blocked: the tile has its session, idle", r.tile(id)["codexSession"] == CX_A && r.tile(id)["codexState"] == "idle", r.tile(id).dump().substr(0, 300));
+  // (its folder cannot be made this time: said in the log, and the PAUSE goes in all the same, the same file named)
+  r.files.shut = fake::norm(CWD + S + ".flight-deck");
+  const bool taken = r.res(w, "pauseTile", json::array({ id, json::object() })) == true; r.advance(1000);
+  check("codex blocked: a pause folder that cannot be made is logged, and the PAUSE goes in all the same", taken && p->typed().find("\x1b[200~PAUSE: stop. Write \"" + cxPauseDir(CWD) + S + CX_A + ".md\".\x1b[201~") != std::string::npos
+    && r.log.count("(codex): the folder of its pause file could not be made: " + cxPauseDir(CWD)) == 1 && !r.files.has(CWD + S + ".flight-deck" + S + ".gitignore"), r.log.all().substr(0, 600));
+  r.files.shut.clear();
+  cxAppend(r, CX_A, cxUser(r, "PAUSE: stop.") + cxEv(r, { { "type", "task_started" } }));
+  r.advance(2700);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "PAUSE BLOCKED: the file is outside my writable folders." } }));
+  r.advance(600000);
+  check("codex blocked: an answer with no PAUSED line, ten minutes on -> still pausing, never paused", r.tile(id)["pause"]["state"] == "pausing" && r.tile(id)["codexState"] == "idle", r.tile(id)["pause"].dump());
+  size_t n0 = p->typed().size();
+  check("codex blocked: its Resume is taken all the same", r.res(w, "resumeTile", json::array({ id })) == true);
+  r.advance(1000);
+  check("codex blocked: ...and typed", p->typed().substr(n0).find("\x1b[200~RESUME: go on.\x1b[201~") != std::string::npos && r.tile(id)["pause"]["state"] == "resuming", json(p->typed().substr(n0)).dump().substr(0, 200));
+  cxAppend(r, CX_A, cxUser(r, "RESUME: go on.") + cxEv(r, { { "type", "task_started" } }));
+  r.advance(2700);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "RESUME BLOCKED: both files exist." } }));
+  r.advance(4100);
+  check("codex blocked: the RESUME's turn over, whatever it answered -> plain again", r.tile(id)["pause"].is_null(), r.tile(id)["pause"].dump());
+
+  // ---- Prepare for compaction's three held prompts with no `checkpoint` on them (an earlier shell, or a person who
+  // queued the same words himself): one at a time, each at the idle prompt, whatever the answers say
+  const std::string prep = "Prepare for compaction (continue).", line = "/compact", on = "Carry on from the checkpoint.";
+  n0 = p->typed().size();
+  for (const std::string& text : { prep, line, on }) r.res(w, "holdAdd", json::array({ id, { { "kind", "next" }, { "text", text } } }));
+  auto went = [&](const std::string& text) { return p->typed().substr(n0).find("\x1b[200~" + text + "\x1b[201~") != std::string::npos; };
+  // (the queue is looked at every few seconds: step until it typed this one, then let Codex's turn begin)
+  auto until = [&](const std::string& text) { for (int i = 0; i < 80 && !went(text); i++) r.advance(250); r.advance(250); return went(text); };
+  const bool first = until(prep) && !went(line);
+  cxAppend(r, CX_A, cxUser(r, prep) + cxEv(r, { { "type", "task_started" } }));
+  r.advance(60000);
+  check("codex prep: the save prompt goes first; while its turn runs the /compact line is held", first && !went(line) && !went(on), json(p->typed().substr(n0)).dump().substr(0, 300));
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Saved. Go ahead." } }));
+  check("codex prep: that turn over -> /compact, alone", until(line) && !went(on), json(p->typed().substr(n0)).dump().substr(0, 300));
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }));
+  r.advance(30000);
+  const bool held = !went(on);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "context_compacted" } }) + cxEv(r, { { "type", "task_complete" } }));
+  check("codex prep: the carry-on waits for the compaction, then goes in", held && until(on), json(p->typed().substr(n0)).dump().substr(0, 300));
+  r.deck->shutdown();
+}
+
+// ---- Prepare for compaction on a Codex tile as the deck's own shell queues it: the first prompt says `checkpoint: ask`, the
+// /compact and the carry-on `checkpoint: need` (held.hpp). They go in only when the answer to the first ends with the
+// line CHECKPOINT READY; any other end of that turn drops both, the tile says why, and what a person queued is untouched.
+// A Codex tile that waits for its person, and the commands it left running (2026-12-16: "put all three in release 39")
+static void testCodexWaiting() {
+  const std::string CWD = P("C:\\home\\codex"), bell = "\x07";
+  const std::string ask = "\x1b]0;[ ! ] Action Required | Check | codex" + bell, dot = "\x1b]0;[ . ] Action Required | Check | codex" + bell, over = "\x1b]0;\xE2\xA0\xB8 Check | codex" + bell;
+  auto item = [](Rig& x, const json& p) { return json{ { "timestamp", isoTime(x.clock.t) }, { "type", "response_item" }, { "payload", p } }.dump() + "\n"; };
+  Rig r; r.opt.allowClaude = true; cxInstall(r); r.files.dirs.insert(fake::norm(CWD));
+  r.files.put(P("C:\\state\\prompts") + std::string(1, fake::sep()) + "codex.pause.deck.txt", "PAUSE: stop. Then say PAUSED Codex - {pauseFile}");
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  fake::Pty* p = r.ptys.last();
+  r.feed(p, "\x1b[?1049h\x1b[?1007l\x1b[?1003;1006h> Ask Codex to do anything\r\n");
+  r.advance(5000);
+  { const json t = r.tile(id); check("codex mouse: the modes it switches on in ONE sequence are read (?1003;1006h): mouseOn and sgrMouse, so every view sends it the wheel as the wheel", t["mouseOn"] == true && t["sgrMouse"] == true, t.dump().substr(0, 400)); }
+  // its session file, born with its first prompt
+  r.res(w, "holdAdd", json::array({ id, { { "kind", "next" }, { "text", "Check the access" } } })); r.advance(9000);
+  cxBorn(r, CX_A, CWD, r.clock.t); r.advance(2500);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "Check the access")); r.advance(2500);
+  check("codex waiting: a turn runs, nothing is asked", r.tile(id)["codexState"] == "busy" && r.tile(id)["codexQuestion"].is_null() && r.tile(id)["codexTasks"] == json::array(), r.tile(id).dump().substr(0, 300));
+
+  // ---- its approval prompt: only the window title says so
+  r.res(w, "holdAdd", json::array({ id, { { "kind", "next" }, { "text", "and then this" } } }));
+  r.feed(p, ask.substr(0, 14)); r.feed(p, ask.substr(14));          // (the title in two pieces)
+  r.advance(1200);
+  const size_t n0 = p->typed().size();
+  { const json t = r.tile(id); bool said = false; const json m = r.fresh(); for (const json& b : m["restart"]["blockers"]) if (b["id"] == id && str(b["reason"]).find("waiting for you") == 0) said = true;
+    check("codex waiting: its approval prompt makes the tile wait for its person, in the restart strip too; its name is not the title's \"Action Required\"", t["codexState"] == "waiting" && said && str(t["title"]).find("Action Required") == std::string::npos, t["title"].dump() + m["restart"].dump()); }
+  { const json e = r.call(w, "pauseTile", json::array({ id, json::object() }));
+    check("codex waiting: Pause is refused there - its Esc would be the person's \"no\" - and says why", e["t"] == "err" && str(e["error"]).find("yes or no to a command") != std::string::npos && r.tile(id)["pause"].is_null(), e.dump()); }
+  r.feed(p, dot); r.advance(60000);
+  check("codex waiting: the held prompt stays held, and NOTHING is typed while the prompt is up (its keys are the answer)", p->typed().size() == n0 && r.tile(id)["codexState"] == "waiting" && r.tile(id)["held"].size() >= 1, json(p->typed().substr(n0)).dump());
+  r.feed(p, over); r.advance(1500);
+  check("codex waiting: answered (the title is an ordinary one again) = the turn runs on", r.tile(id)["codexState"] == "busy" && p->typed().size() == n0, r.tile(id)["codexState"].dump());
+  // ---- the prompt that comes up between the deck's paste and its Enter gets no Enter
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } }));
+  for (int i = 0; i < 400 && p->typed().find("and then this") == std::string::npos; i++) r.advance(50);
+  const size_t pasted = p->typed().size();
+  r.feed(p, ask); r.advance(1000);
+  check("codex waiting: an approval prompt that comes up after the deck's paste gets no Enter of the deck's", p->typed().find("and then this") != std::string::npos && p->typed().find('\r', pasted) == std::string::npos, json(p->typed().substr(pasted)).dump());
+  r.advance(9000);
+  { bool told = false; const json ht = r.tile(id)["held"]; for (const json& h : ht) if (str(h["note"]).find("typed, but not sent") == 0) told = true;
+    check("codex waiting: ...and the tile says the text was typed and not sent; still no Enter", told && p->typed().find('\r', pasted) == std::string::npos, json(p->typed().substr(pasted)).dump() + r.tile(id)["held"].back().dump()); }
+  r.feed(p, over); cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "and then this")); r.advance(8000);
+
+  // ---- a question it asks and works on; a command it leaves running
+  cxAppend(r, CX_A, item(r, { { "type", "function_call" }, { "name", "request_user_input_async" }, { "call_id", "q1" }, { "arguments", "{\"questions\":[{\"title\":\"Which scope?\"}]}" } }) + item(r, { { "type", "function_call_output" }, { "call_id", "q1" }, { "output", "{\"accepted\":true}" } })
+    + item(r, { { "type", "custom_tool_call_output" }, { "call_id", "e1" }, { "output", json::array({ { { "type", "input_text" }, { "text", "Script completed\n" } }, { { "type", "input_text" }, { "text", "{\"chunk_id\":\"4c\",\"session_id\":18562,\"output\":\"\"}" } } }) } }));
+  r.advance(2500);
+  check("codex question: the tile is busy and carries the question", r.tile(id)["codexState"] == "busy" && r.tile(id)["codexQuestion"] == "Which scope?", r.tile(id)["codexQuestion"].dump());
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "I asked you one thing." } })); r.advance(2500);
+  { const json t = r.tile(id), m = r.fresh(); bool job = false; for (const json& b : m["restart"]["blockers"]) if (b["id"] == id) job = true;
+    check("codex question + job: the turn over, it waits for its person, and its running command stands in the way of a restart", t["codexState"] == "waiting" && t["codexTasks"] == json::array({ "18562" }) && job, t["codexTasks"].dump() + m["restart"].dump()); }
+  cxAppend(r, CX_A, cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "CommandExecution" }, { "process_id", "18562" }, { "status", "completed" } } } })); r.advance(2500);
+  check("codex job: ended after the turn, it is gone from the tile and the strip", r.tile(id)["codexTasks"].empty() && r.fresh()["restart"]["blockers"].empty(), r.fresh()["restart"].dump());
+
+  check("codex question: saved with the tile (tiles.json codexAsked)", r.files.get(P("C:\\state\\tiles.json")).find("\"codexAsked\"") != std::string::npos && r.files.get(P("C:\\state\\tiles.json")).find("Which scope?") != std::string::npos);
+  // ---- a restart of the deck: the question is still open, a command of the process before is not counted
+  cxAppend(r, CX_A, item(r, { { "type", "custom_tool_call_output" }, { "call_id", "e2" }, { "output", json::array({ { { "type", "input_text" }, { "text", "{\"chunk_id\":\"4d\",\"session_id\":7,\"output\":\"\"}" } } }) } })); r.advance(2500);
+  r.deck->shutdown();
+  Rig b; b.opt.allowClaude = true; cxInstall(b); b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
+  const ClientId w2 = b.boot(); b.advance(14000);
+  check("codex question: after a deck restart the tile still waits for its person", b.tile(id)["codexState"] == "waiting" && b.tile(id)["codexQuestion"] == "Which scope?" && b.tile(id)["codexTasks"].empty(), b.tile(id).dump().substr(0, 400));
+  cxAppend(b, CX_A, cxEv(b, { { "type", "task_started" } }) + cxUser(b, "This project only") + cxEv(b, { { "type", "task_complete" }, { "last_agent_message", "Done." } })); b.advance(2500);
+  check("codex question: answered = idle", b.tile(id)["codexState"] == "idle" && b.tile(id)["codexQuestion"].is_null(), b.tile(id)["codexState"].dump());
+  (void)w2; b.deck->shutdown();
+  // ---- ...and of a file whose beginning is not read again (over 4 MB): the saved question stands until it is answered
+  { Rig c; c.opt.allowClaude = true; cxInstall(c); c.files.files = r.files.files; c.files.dirs = r.files.dirs; c.clock.t = r.clock.t + 60000;
+    const std::string pad = cxEv(c, { { "type", "token_count" }, { "pad", std::string(60000, 'x') } }); std::string big; for (int i = 0; i < 75; i++) big += pad;
+    cxAppend(c, CX_A, big);
+    c.boot(); c.advance(14000);
+    check("codex question: a long session's question, asked before the part that is read, is still open after a restart", c.tile(id)["codexState"] == "waiting" && c.tile(id)["codexQuestion"] == "Which scope?", c.tile(id)["codexState"].dump() + c.tile(id)["codexQuestion"].dump());
+    cxAppend(c, CX_A, cxEv(c, { { "type", "task_started" } }) + cxUser(c, "This project") + cxEv(c, { { "type", "task_complete" }, { "last_agent_message", "Done." } })); c.advance(2500);
+    check("codex question: ...and is gone once answered, from tiles.json too", c.tile(id)["codexState"] == "idle" && c.files.get(P("C:\\state\\tiles.json")).find("codexAsked") == std::string::npos, c.tile(id)["codexState"].dump());
+    c.deck->shutdown(); }
+}
+
+static void testCodexCheckpoint() {
+  const std::string CWD = P("C:\\home\\codex"), prep = "Prepare for compaction (continue).", line = "/compact", on = "Carry on from the checkpoint.";
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  r.files.dirs.insert(fake::norm(CWD));
+  const ClientId w = r.boot();
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  fake::Pty* p = r.ptys.last();
+  r.advance(4100);
+  cxBorn(r, CX_A, CWD, r.clock.t);
+  // an OLD answer that ends with the line: never taken for a later checkpoint's
+  auto turn = [&](const std::string& prompt, const json& end) { cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, prompt)); r.advance(6000); cxAppend(r, CX_A, cxEv(r, end)); };
+  auto done = [](const std::string& text) { return json{ { "type", "task_complete" }, { "last_agent_message", text } }; };
+  turn("Check the access", done("Done before.\nCHECKPOINT READY")); r.advance(4100);
+  size_t n0 = 0;
+  auto went = [&](const std::string& text) { return p->typed().find("\x1b[200~" + text + "\x1b[201~", n0) != std::string::npos; };
+  auto until = [&](const std::string& text) { for (int i = 0; i < 80 && !went(text); i++) r.advance(250); r.advance(250); return went(text); };
+  auto hold = [&](const std::string& kind, const std::string& text, const std::string& gate) { json s = { { "kind", kind }, { "text", text } }; if (!gate.empty()) s["checkpoint"] = gate; return r.call(w, "holdAdd", json::array({ id, s })); };
+  auto series = [&](const std::string& variant = std::string()) { n0 = p->typed().size(); hold("next", prep, "ask"); hold("next", line, "need"); if (variant != "park") hold("next", on, "need"); };
+  auto heldOf = [&](const std::string& text) { const json all = r.tile(id)["held"]; for (const json& h : all) if (h["text"] == text && h["state"] != "sent") return h; return json(); };
+  auto clear = [&] { const json all = r.tile(id)["held"]; for (const json& h : all) r.res(w, "holdRemove", json::array({ h["id"] })); };
+
+  { const json e = hold("next", line, "need");
+    check("codex checkpoint: a prompt that needs a checkpoint, with none asked for before it, is refused", e["t"] == "err" && str(e["error"]) == "no checkpoint prompt before this one" && r.tile(id)["held"].empty(), e.dump()); }
+
+  // ---- READY: /compact, then the carry-on, as ever (the answer to the /compact is no checkpoint: the rest is free by then)
+  series();
+  check("codex checkpoint: the tile's held prompts carry the field", heldOf(prep)["checkpoint"] == "ask" && heldOf(line)["checkpoint"] == "need" && heldOf(on)["checkpoint"] == "need" && heldOf(on)["after"] == "compact", r.tile(id)["held"].dump());
+  check("codex checkpoint: the first prompt goes in; the /compact not on the OLD answer's line, the new prompt not in the session file yet", until(prep) && !went(line), json(p->typed().substr(n0)).dump().substr(0, 300));
+  r.advance(20000);
+  check("codex checkpoint: ...it waits for this one's answer, and says so", !went(line) && heldOf(line)["state"] == "due" && str(heldOf(line)["note"]) == "waiting for the session's checkpoint", heldOf(line).dump());
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, prep)); r.advance(70000);
+  check("codex checkpoint: ...while its turn runs, held as busy", !went(line) && str(heldOf(line)["note"]) == "the session is busy" && str(heldOf(on)["note"]) == "the session is busy", r.tile(id)["held"].dump());
+  cxAppend(r, CX_A, cxEv(r, done("CHECKPOINT 2027-01-15\nRead first: x.md\n\n**CHECKPOINT READY**\n")));
+  check("codex checkpoint: the answer ends with the line CHECKPOINT READY (its marks aside) -> /compact, alone", until(line) && !went(on), json(p->typed().substr(n0)).dump().substr(0, 300));
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } })); r.advance(9000);
+  const bool waits = !went(on);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "context_compacted" } }) + cxEv(r, done("Compacted.")));
+  check("codex checkpoint: ...and the compaction over, the carry-on, whatever that turn's own answer was", waits && until(on), json(p->typed().substr(n0)).dump().substr(0, 300));
+  turn(on, done("On it.")); r.advance(70000);
+  // (the first prompt stays listed with its "typed, but ..." note: its turn was held back above)
+  check("codex checkpoint: nothing of it still waits", heldOf(line).is_null() && heldOf(on).is_null() && r.log.count("no checkpoint") == 0, r.tile(id)["held"].dump());
+  clear();
+
+  // ---- BLOCKED: both dropped, with the reason; the person's own prompts, a bare /compact among them, go in as ever
+  series();
+  hold("next", "/compact mine", ""); hold("next", "And then the tests.", "");
+  until(prep);
+  turn(prep, done("I could not find my task record.\nCHECKPOINT BLOCKED: no task record in this workspace."));
+  check("codex checkpoint: CHECKPOINT BLOCKED -> the person's own /compact goes in", until("/compact mine"), json(p->typed().substr(n0)).dump().substr(0, 300));
+  const std::string why = "not sent: the session answered \"CHECKPOINT BLOCKED: no task record in this workspace.\"";
+  check("codex checkpoint: ...the series' /compact and carry-on do not: both failed, the tile says why, the log once", !went(line) && !went(on) && heldOf(line)["state"] == "failed" && heldOf(on)["state"] == "failed" && str(heldOf(line)["note"]) == why && str(heldOf(on)["note"]) == why
+    && r.log.count("[prompts] " + id.substr(0, 8) + ": no checkpoint: the session answered \"CHECKPOINT BLOCKED: no task record in this workspace.\"; 2 prompts behind it not sent") == 1, r.tile(id)["held"].dump() + r.log.all().substr(0, 400));
+  turn("/compact mine", done("Compacted."));
+  check("codex checkpoint: ...and so does the person's next one", until("And then the tests."), json(p->typed().substr(n0)).dump().substr(0, 300));
+  turn("And then the tests.", done("Ran them.\nCHECKPOINT READY")); r.advance(30000);
+  check("codex checkpoint: what was dropped stays dropped", !went(line) && !went(on) && heldOf(line)["state"] == "failed", r.tile(id)["held"].dump());
+  clear();
+
+  // ---- any other end of that turn
+  struct End { const char* name; json end; const char* why; };
+  for (const End& e : std::vector<End>{
+      { "an answer that only speaks of the line", done("I will say CHECKPOINT READY when it is.\nCHECKPOINT READY is not true yet."), "not sent: its last answer does not end with the line CHECKPOINT READY" },
+      { "the line, then more", done("CHECKPOINT READY\nOne more thing: the build is red."), "not sent: its last answer does not end with the line CHECKPOINT READY" },
+      { "the turn interrupted (an older answer ended with the line)", { { "type", "turn_aborted" } }, "not sent: its turn ended without an answer" } }) {
+    turn("Before it.", done("CHECKPOINT READY")); r.advance(4100);
+    series("park");
+    until(prep);
+    turn(prep, e.end); r.advance(6000);
+    check(std::string("codex checkpoint: ") + e.name + " -> the /compact is dropped (park: no carry-on)", !went(line) && heldOf(line)["state"] == "failed" && str(heldOf(line)["note"]) == e.why, r.tile(id)["held"].dump());
+    clear();
+  }
+
+  // ---- the first prompt taken off the list before it went in: what needs its answer is dropped with it
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "A long job")); r.advance(4100);
+  series();
+  r.res(w, "holdRemove", json::array({ heldOf(prep)["id"] }));
+  cxAppend(r, CX_A, cxEv(r, done("Done.\nCHECKPOINT READY"))); r.advance(9000);
+  check("codex checkpoint: the checkpoint prompt removed before it was sent -> nothing of its series goes in, and the tile says so", !went(prep) && !went(line) && !went(on) && str(heldOf(line)["note"]) == "not sent: the checkpoint prompt before it was removed" && heldOf(on)["state"] == "failed", r.tile(id)["held"].dump());
+  clear();
+
+  // ---- a deck restart between the question and the answer: the series is kept, and still waits for its answer
+  series();
+  until(prep); cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, prep)); r.advance(70000);
+  r.deck->shutdown();
+  Rig b; b.opt.allowClaude = true; cxInstall(b); b.files.files = r.files.files; b.files.dirs = r.files.dirs; b.clock.t = r.clock.t + 60000;
+  b.make(); const ClientId w2 = b.deck->addWindow(); b.deck->start(); b.call(w2, "deskInit"); b.advance(20000);
+  fake::Pty* p2 = b.ptys.last();
+  check("codex checkpoint: the deck restarted mid-turn (that turn is over, without an answer) -> dropped, not sent", p2->typed().find("/compact") == std::string::npos && p2->typed().find(on) == std::string::npos
+    && b.tile(id)["held"].size() == 2 && b.tile(id)["held"][0]["state"] == "failed" && str(b.tile(id)["held"][0]["note"]) == "not sent: its turn ended without an answer", b.tile(id)["held"].dump());
+  b.deck->shutdown();
+  // ---- on another kind of tile the field means nothing
+  Rig c; c.opt.allowClaude = true; const ClientId wc = c.boot();
+  const std::string c1 = c.claude(wc);
+  const json answer = c.call(wc, "holdAdd", json::array({ c1, { { "kind", "next" }, { "text", "/compact" }, { "checkpoint", "need" } } })), held = answer.value("result", json::object());
+  check("codex checkpoint: a Claude tile's prompt never has it", held.value("state", std::string()) == "held" && !held.contains("checkpoint"), answer.dump());
+  c.deck->shutdown();
+}
+
 // ---- a long transcript is read and parsed on the shell's worker, not on the deck's thread (the stall logger's first real
 // lines, 2026-12-07: 5.1 s at a start of 22 tiles, all of it in pollTail). The fake worker runs a job when the test says so.
 static void appendLong(Rig& r, const std::string& sid, const std::string& text) {
@@ -3542,12 +4151,172 @@ static void testAccountRulesDeck() {
     u.deck->shutdown(); }
 }
 
+// ---- the prompts from files (prompts.hpp; 2026-12-16: "the prompts are read from a file rather than hardcoded,
+// in case people want to use different prompts"). <state folder>/prompts/<id>.txt is the user's own text for one
+// prompt; the deck reads the folder at its start and looks again at most every 5 s on its meta pass. Every meta
+// carries the texts in force (`prompts`, {} = none) and the folder (`promptsDir`); Pause and Resume type the user's
+// text when there is one, its placeholders filled as the built-in's are; a removed file gives the built-in back.
+// The rules of a file, one by one, are prompts_test.cpp's.
+static void testPromptsFromFiles() {
+  const std::string PD = P("C:\\state\\prompts"), S(1, fake::sep()), DEF = PD + S + "defaults";
+  Rig r; r.opt.allowClaude = true; r.clock.offset = -5 * 3600000.0;
+  const ClientId w = r.boot();
+  { const json m = r.fresh(), first = r.lastOf(w, "init")["meta"];
+    check("prompts: no folder, no file - every meta has prompts {} (an object) and promptsDir, the folder's full path; the window's first meta too",
+      m["prompts"].is_object() && m["prompts"].empty() && m["promptsDir"] == PD && first["prompts"] == json::object() && first["promptsDir"] == PD && r.meta(w)["prompts"] == json::object(), m.value("prompts", json()).dump() + " " + m.value("promptsDir", json()).dump());
+    check("prompts: the reference copies are written at the start - prompts/defaults/<id>.txt for the built-ins and prompts/README.txt - and nothing else under prompts/",
+      r.files.get(DEF + S + "claude.pause.deck.txt") == prompts::builtinTemplate("claude.pause.deck") && r.files.get(DEF + S + "gemini.resume.wifi.txt") == prompts::builtinTemplate("gemini.resume.wifi") && r.files.get(DEF + S + "claude.end.txt") == "/end-session"
+      && !r.files.has(DEF + S + "gemini.end-busy.txt") && r.files.get(PD + S + "README.txt") == prompts::readme() && r.files.list(PD) == std::vector<std::string>{ "README.txt", "defaults" }, json(r.files.list(PD)).dump()); }
+
+  const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+  r.transcript(T_DIR, sid, "Long job", "x"); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(2000);
+  const std::string file = P("C:\\state\\pause\\") + sid + ".md";
+  // the user's own PAUSE and RESUME for a deck restart, as an editor on Windows saves them (a BOM, CR LF, blank lines around)
+  const std::string rawPause = "\xEF\xBB\xBF\r\n  PAUSE: my own words.\r\nWrite {pauseFile} now, then answer PAUSED <name> - {pauseFile}\r\n\r\n";
+  const std::string minePause = "PAUSE: my own words.\nWrite {pauseFile} now, then answer PAUSED <name> - {pauseFile}", mineResume = "RESUME: back since {restartedAt}. Read {pauseFile}, then answer RESUMED <name>.";
+  r.files.put(PD + S + "claude.pause.deck.txt", rawPause); r.files.put(PD + S + "claude.resume.deck.txt", mineResume + "\n");
+  r.files.put(PD + S + "my notes.txt", "not a prompt");
+  const double putAt = r.clock.t;
+  r.advance(7000);                             // (a look is at most every 5 s, on a meta pass: with the 2 s meta timer alone that is every 6 s)
+  check("prompts: a user's file is seen within 5 s, with no restart - the meta's prompts holds the ids with a file in force, and only those (pushed to the window as well)",
+    r.fresh()["prompts"] == json{ { "claude.pause.deck", minePause }, { "claude.resume.deck", mineResume } } && r.meta(w)["prompts"] == r.fresh()["prompts"], r.fresh()["prompts"].dump());
+  size_t n0 = p->typed().size();
+  check("prompts: Pause is taken", r.res(w, "pauseTile", { id, json::object() }) == true && r.tile(id)["pause"]["state"] == "pausing");
+  r.advance(1000);
+  { const std::string typed = p->typed().substr(n0);
+    check("prompts: Pause types THE USER'S text - Esc, then one paste with {pauseFile} filled in both places - and not the built-in",
+      typed.compare(0, 1, "\x1b") == 0 && typed.find("\x1b[200~PAUSE: my own words.\nWrite " + file + " now, then answer PAUSED <name> - " + file + "\x1b[201~") != std::string::npos
+      && typed.find("is about to restart") == std::string::npos && typed.find("{pauseFile}") == std::string::npos && p->writes.back() == "\r", json(typed).dump().substr(0, 300)); }
+  r.record(T_DIR, p->pid(), sid, "busy"); r.advance(2000); answer(r, sid, "Wrote it.\nPAUSED t-1 - " + file); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(4000);
+  check("prompts: ...and the pause is followed as ever: its PAUSED line -> paused", r.tile(id)["pause"]["state"] == "paused", r.tile(id)["pause"].dump());
+  n0 = p->typed().size();
+  check("prompts: Resume is taken", r.res(w, "resumeTile", { id }) == true);
+  r.advance(4000);
+  { const std::string typed = p->typed().substr(n0);
+    check("prompts: Resume types the user's RESUME, with {restartedAt} (the deck's start, local time) and {pauseFile} filled",
+      typed.find("\x1b[200~RESUME: back since 2027-01-15 03:00:") != std::string::npos && typed.find(" -05:00. Read " + file + ", then answer RESUMED <name>.\x1b[201~") != std::string::npos
+      && typed.find("If you are already working again") == std::string::npos && r.tile(id)["pause"]["state"] == "resuming", json(typed).dump().substr(0, 300)); }
+  r.record(T_DIR, p->pid(), sid, "busy"); r.advance(2000); answer(r, sid, "RESUMED t-1"); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(4000);
+  check("prompts: ...its turn ended: plain again", r.tile(id)["pause"].is_null(), r.tile(id)["pause"].dump());
+  // a reason the user has no file for: the built-in, while the other files are in force
+  n0 = p->typed().size();
+  r.res(w, "pauseTile", json::array({ id, { { "kind", "wifi" } } })); r.advance(1000);
+  check("prompts: a reason with no file of the user's is still the built-in", p->typed().substr(n0).find("\x1b[200~" + pauseFill(pausePromptText("wifi"), file, "") + "\x1b[201~") != std::string::npos, json(p->typed().substr(n0)).dump().substr(0, 200));
+  check("prompts: the deck never writes a file of the user's (the bytes and the time are the user's), and what is not <id>.txt is left alone",
+    r.files.get(PD + S + "claude.pause.deck.txt") == rawPause && r.files.files[fake::norm(PD + S + "claude.pause.deck.txt")].mtime == putAt && r.files.get(PD + S + "my notes.txt") == "not a prompt"
+    && r.files.list(PD) == std::vector<std::string>{ "README.txt", "claude.pause.deck.txt", "claude.resume.deck.txt", "defaults", "my notes.txt" }, json(r.files.list(PD)).dump());
+
+  // a file over 20,000 characters is ignored, and the log says so ONCE however many looks follow
+  r.files.put(PD + S + "claude.end.txt", std::string(20001, 'x'));
+  r.advance(21000);
+  check("prompts: a file that is too long is ignored - not in the meta - and the deck's log says so once",
+    !r.fresh()["prompts"].contains("claude.end") && r.fresh()["prompts"].size() == 2 && r.log.count("[prompts] claude.end.txt is too long (20001 characters; 20000 at most): ignored, the built-in text is used") == 1, r.log.all().substr(0, 600));
+
+  // the files removed: the built-ins again at the next look
+  r.files.remove(PD + S + "claude.pause.deck.txt"); r.files.remove(PD + S + "claude.resume.deck.txt"); r.files.remove(PD + S + "claude.end.txt");
+  r.advance(7000);
+  check("prompts: the files removed -> prompts is {} again at the next look", r.fresh()["prompts"] == json::object() && r.meta(w)["prompts"] == json::object(), r.fresh()["prompts"].dump());
+  n0 = p->typed().size();
+  r.res(w, "pauseTile", { id, json::object() }); r.advance(1000);
+  check("prompts: ...and Pause types the built-in text again, byte for byte", p->typed().substr(n0).find("\x1b[200~" + pauseFill(pausePromptText("deck"), file, "") + "\x1b[201~") != std::string::npos
+    && p->typed().substr(n0).find("my own words") == std::string::npos, json(p->typed().substr(n0)).dump().substr(0, 200));
+  check("log: a file that starts counting and one that stops, once each",
+    r.log.count("[prompts] claude.pause.deck.txt found: the user's own text is used for claude.pause.deck (" + std::to_string(minePause.size()) + " characters)") == 1
+    && r.log.count("[prompts] claude.pause.deck.txt is gone: the built-in text is used") == 1 && r.log.count("[prompts] claude.resume.deck.txt is gone") == 1, r.log.all().substr(0, 900));
+  r.deck->shutdown();
+
+  // ---- a restart: the user's files are read AT the start (the first meta has them); a start that changes nothing
+  // writes no reference copy again, and never the user's file
+  { Rig a; const ClientId wa = a.boot(); (void)wa;
+    a.files.put(PD + S + "claude.pause.pc.txt", "PAUSE: the PC restarts.\r\n", 77);
+    const double born = a.files.files[fake::norm(DEF + S + "claude.pause.deck.txt")].mtime, readmeAt = a.files.files[fake::norm(PD + S + "README.txt")].mtime;
+    a.files.put(DEF + S + "claude.end.txt", "/edited by hand");
+    a.deck->shutdown();
+    Rig b; b.files.files = a.files.files; b.files.dirs = a.files.dirs; b.clock.t = a.clock.t + 60000;
+    const ClientId wb = b.boot();
+    check("prompts: at a start the user's files are read before the first meta", b.lastOf(wb, "init")["meta"]["prompts"] == json{ { "claude.pause.pc", "PAUSE: the PC restarts." } }, b.lastOf(wb, "init")["meta"].value("prompts", json()).dump());
+    check("prompts: a start writes only the reference copies that differ (one edited by hand is put back); the user's file is as it was",
+      b.files.files[fake::norm(DEF + S + "claude.pause.deck.txt")].mtime == born && b.files.files[fake::norm(PD + S + "README.txt")].mtime == readmeAt && b.files.get(DEF + S + "claude.end.txt") == "/end-session"
+      && b.files.get(PD + S + "claude.pause.pc.txt") == "PAUSE: the PC restarts.\r\n" && b.files.files[fake::norm(PD + S + "claude.pause.pc.txt")].mtime == 77);
+    b.deck->shutdown(); }
+
+  // ---- the three lists (prompts.hpp): a file for a LIST changes every prompt of its provider that the list stands in, as
+  // finished text in the meta and in what the deck types; never a placeholder, never a list id
+  { Rig c; c.opt.allowClaude = true;
+    const std::string mine = "each Teams chat you were reading, and how far", builtIn = std::string(DECK_PAUSE_CLAIMS) + "; " + DECK_PAUSE_SLACK_TS;
+    c.files.put(PD + S + "claude.list.note.txt", mine + "\r\n");
+    const ClientId wc = c.boot();
+    const std::string cid = c.claude(wc); fake::Pty* cp = c.ptys.last(); const std::string csid = str(c.tile(cid)["sessionId"]);
+    c.transcript(T_DIR, csid, "Long job", "x"); c.record(T_DIR, cp->pid(), csid, "idle"); c.advance(2000);
+    const json m = c.fresh()["prompts"];
+    auto with = [&](const std::string& kind) { std::string t = pausePromptText(kind); t.replace(t.find(builtIn), builtIn.size(), mine); return t; };
+    check("prompts lists: a user's claude.list.note is in the meta as the four finished Claude pause texts - the built-in ones with that phrase alone changed - and nothing else, no list id",
+      m.size() == 4 && m["claude.pause.deck"] == with("deck") && m["claude.pause.pc"] == with("pc") && m["claude.pause.account"] == with("account") && m["claude.pause.wifi"] == with("wifi"), m.dump().substr(0, 300));
+    size_t c0 = cp->typed().size();
+    c.res(wc, "pauseTile", json::array({ cid, { { "kind", "pc" } } })); c.advance(1000);
+    check("prompts lists: ...and Pause types it, its pause file filled in, no placeholder left", cp->typed().substr(c0).find("\x1b[200~" + pauseFill(with("pc"), P("C:\\state\\pause\\") + csid + ".md", "") + "\x1b[201~") != std::string::npos
+      && cp->typed().find("List}") == std::string::npos, json(cp->typed().substr(c0)).dump().substr(0, 300));
+    c.deck->shutdown(); }
+  // Slack for Codex (2026-12-16: "so that its easy to add slack to codex for instance"): three list files of a line each
+  { Rig x; x.opt.allowClaude = true; cxInstall(x);
+    const std::string CWD = P("C:\\home\\codex"), stop = "jobs, watchers, delegated work and Slack watches", note = "for each Slack channel you were watching, the timestamp of the newest message you had read", restore = "for each Slack channel listed, read only the messages after its timestamp";
+    x.files.dirs.insert(fake::norm(CWD));
+    const ClientId wx = x.boot();
+    const std::string xid = str(x.res(wx, "newTile", json::array({ { { "kind", "codex" } } })));
+    fake::Pty* xp = x.ptys.last();
+    x.advance(4100);
+    x.feed(xp, "\x1b[2J\x1b[H> Ask Codex to do anything\r\n  100% context left\r\n");
+    check("prompts lists (codex): with no list of the user's, no line and no placeholder of an empty one is in the meta", x.fresh()["prompts"].dump().find("List}") == std::string::npos && x.fresh()["prompts"].empty(), x.fresh()["prompts"].dump().substr(0, 300));
+    x.files.put(PD + S + "codex.list.stop.txt", stop); x.files.put(PD + S + "codex.list.note.txt", note); x.files.put(PD + S + "codex.list.restore.txt", restore);
+    x.advance(7000);
+    const json m = x.fresh()["prompts"];
+    bool all = true;
+    for (const std::string& k : pauseKinds()) {
+      const std::string a = m.value("codex.pause." + k, std::string()), b = m.value("codex.resume." + k, std::string());
+      if (a.find(stop) == std::string::npos || a.find("\n" + note + "\n") == std::string::npos || b.find("\n" + restore + "\n") == std::string::npos) all = false;
+    }
+    check("prompts lists (codex): three list files change every Codex pause and resume text, in the meta as finished text", all && m.dump().find("List}") == std::string::npos && m.dump().find("\"codex.list.") == std::string::npos, m.dump().substr(0, 300));
+    size_t x0 = xp->typed().size();
+    x.res(wx, "pauseTile", json::array({ xid, json::object() })); x.advance(1200);
+    const std::string xfile = cxPauseDir(CWD) + S + "codex-" + xid + ".md";
+    check("prompts lists (codex): ...and Pause types it: Slack in the stop step, and the line that says what to write down", xp->typed().substr(x0).find("\x1b[200~" + pauseFill(str(m["codex.pause.deck"]), xfile, "") + "\x1b[201~") != std::string::npos
+      && xp->typed().find(note) != std::string::npos && xp->typed().find("List}") == std::string::npos, json(xp->typed().substr(x0)).dump().substr(0, 300));
+    x0 = xp->typed().size();
+    x.res(wx, "resumeTile", json::array({ xid })); x.advance(4100);
+    check("prompts lists (codex): Resume likewise", xp->typed().substr(x0).find("\n" + restore + "\n") != std::string::npos && xp->typed().find("List}") == std::string::npos, json(xp->typed().substr(x0)).dump().substr(0, 300));
+    x.deck->shutdown(); }
+
+  // ---- a Gemini tile likewise: gemini.pause.<kind>, never Claude's file
+  { Rig g; g.opt.allowClaude = true; agyInstall(g);
+    g.files.dirs.insert(P("C:\\home\\gemini")); g.files.dirs.insert(agyStatusDir());
+    g.files.put(PD + S + "gemini.pause.deck.txt", "PAUSE: Gemini, in my words. Write {pauseFile}.");
+    g.files.put(PD + S + "claude.pause.deck.txt", "PAUSE: for a Claude session only.");
+    const ClientId wg = g.boot();
+    const std::string g1 = str(g.res(wg, "newTile", json::array({ { { "kind", "agy" } } })));
+    fake::Pty* gp = g.ptys.last();
+    const std::string gfile = AGY_PD() + P("\\") + "gemini-" + g1 + ".md";
+    size_t g0 = gp->typed().size();
+    check("prompts (gemini): Pause is taken", g.res(wg, "pauseTile", json::array({ g1, json::object() })) == true);
+    g.advance(1200);
+    check("prompts (gemini): a Gemini tile's Pause types the user's gemini.pause.deck text, its pause file filled in - not Claude's file, not the built-in",
+      gp->typed().substr(g0).find("\x1b[200~PAUSE: Gemini, in my words. Write " + gfile + ".\x1b[201~") != std::string::npos && gp->typed().find("for a Claude session only") == std::string::npos
+      && gp->typed().find("is about to restart") == std::string::npos, json(gp->typed().substr(g0)).dump().substr(0, 300));
+    g.files.remove(PD + S + "gemini.pause.deck.txt");
+    g.advance(7000);
+    g0 = gp->typed().size();
+    g.res(wg, "pauseTile", json::array({ g1, json::object() })); g.advance(1200);
+    check("prompts (gemini): the file removed -> the built-in a Gemini tile always got", g.fresh()["prompts"] == json{ { "claude.pause.deck", "PAUSE: for a Claude session only." } }
+      && gp->typed().substr(g0).find("\x1b[200~" + pauseFill(pauseGeminiText("deck"), gfile, "") + "\x1b[201~") != std::string::npos, json(gp->typed().substr(g0)).dump().substr(0, 300));
+    g.deck->shutdown(); }
+}
+
 void testScenarios(const std::string& fx, const std::string&) {
   if (!want("deck")) return;
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
-  scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("follow", testFollow);
+  scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

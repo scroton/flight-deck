@@ -177,9 +177,26 @@ const tk5 = tk4 + ask(11, 11, 'RESUME: the deck restarted.') + run(12, 51, 12) +
 // a step larger than the tail window: read from where the last read ended, so the finish in the middle is not missed
 const pad = line({ step_index: 20, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: AT(20), content: 'y'.repeat(150 * 1024) });
 const tk6 = tk5 + fin(16, 53, 16) + pad + say(21, 21, 'All done.');
+// a TIMER (agy's schedule tool; 2026-12-16): no "finished" row is ever written for one. It ends when it fires (a
+// message with sender=<its id>), and it carries `due`; a message from a task that is not a timer closes nothing
+const timer = (i, n, at, len) => line({ step_index: i, source: 'MODEL', type: 'GENERIC', status: 'RUNNING', created_at: AT(at), content: `Created At: x\nTool is running as a background task with task id: ${TK(n)}\nTask Description: Timer: ${len}, Prompt: wave ${n} wakeup` });
+const fired = (i, n, at) => line({ step_index: i, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: AT(at), content: `<SYSTEM_MESSAGE>\n[Message] timestamp=x sender=${TK(n)} priority=MESSAGE_PRIORITY_HIGH content=wave ${n} wakeup` });
+const tm1 = ask(0, 0, 'Wake me at each reset') + timer(1, 60, 1, '2h 42m 30s') + timer(2, 61, 2, '30s') + timer(3, 62, 3, '1d 0h 5m') + run(4, 63, 4) + timer(5, 64, 5, 'soon') + timer(6, 65, 6, '3 minutes')
+  + line({ step_index: 7, source: 'MODEL', type: 'GENERIC', status: 'RUNNING', created_at: 'no date', content: `Tool is running as a background task with task id: ${TK(66)}\nTask Description:\tTimer:\t5m0s` });
+const tm2 = tm1 + fired(8, 60, 8) + fired(9, 63, 9) + fired(10, 99, 10) + say(11, 11, 'Wave 60 is up.');
+const tm3 = tm2 + timer(12, 61, 12, '1h') + fired(13, 62, 13) + fin(14, 63, 14);
+views.push({ text: tm1, prev: null }, { text: tm2, prev: 'last' }, { text: tm3, prev: 'last' }, { text: tm3, prev: null });
 views.push({ text: tk1, prev: null }, { text: tk2, prev: 'last' }, { text: tk3, prev: 'last' }, { text: tk4, prev: 'last' }, { text: tk5, prev: 'last' }, { text: tk6, prev: 'last' },
   { text: tk6, prev: null }, { text: tk1, prev: 'last' },
   { text: line({ type: 'USER_INPUT', created_at: 'not a date', content: 7 }) + line({ source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [] }) + line({ type: 'SYSTEM_MESSAGE', content: 'Task id "" finished Task id "a b" finishing Task id "q" timed out' }), prev: null });
+// a COMPACTION (2026-12-16): agy answers /compact with a SYSTEM row of type CHECKPOINT, then the MODEL goes on by
+// itself; the first MODEL row after the CHECKPOINT row is when (compactedAt). The CHECKPOINT row alone: `checkpoint`.
+const ckpt = (i, at) => line({ step_index: i, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE', created_at: AT(at), content: '# Resuming from a compaction\n\nYou are continuing work on the task described above', input_tokens: 9 });
+const tool = (i, at) => line({ step_index: i, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: AT(at), content: 'Showing lines 1-104 of 104' });
+const cp1 = ask(0, 0, 'Build the lane') + say(1, 1, 'State saved.') + ask(2, 34, '/compact Lead the summary with the CHECKPOINT block') + ckpt(3, 34);
+const cp2 = cp1 + say(4, 87, null, [{ name: 'view_file', args: {} }]) + tool(5, 96) + say(6, 97, 'Read it; carrying on.');
+const cp3 = cp2 + ask(7, 200, '/compact again') + ckpt(8, 200) + tool(9, 260) + ckpt(10, 300);
+views.push({ text: cp1, prev: null }, { text: cp2, prev: 'last' }, { text: cp3, prev: 'last' }, { text: cp3, prev: null }, { text: cp2, prev: null });
 out.transcriptPath = { conv: CONV, id: ID, out: TR };
 out.transcriptView = [];
 let lastView = null;
@@ -382,6 +399,9 @@ out.quiet = [];
   for (const last of ['work', 'user', 'answer', '']) for (const ago of [5000, 119999, 120000, 400000]) cases.push({ turn: 'nostatus', view: vw({ last, lastAt: NOW - ago }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
   cases.push({ turn: 'nostatus', view: vw({ last: 'work', lastAt: NOW - 5000 }), startedAt: 0, now: NOW, screenBusy: false });
   cases.push({ turn: 'idle', view: vw({ tasks: [{ id: TK(1), at: NOW - 300999 }, { id: TK(2), at: NOW - 301001 }] }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
+  // a timer whose time has passed is over (2026-12-16); one still to fire is open; `due` 0 or missing is no timer
+  for (const turn of ['idle', 'nostatus']) cases.push({ turn, view: vw({ tasks: [{ id: TK(5), at: NOW - 60000, due: NOW - 1 }, { id: TK(6), at: NOW - 60000, due: NOW }, { id: TK(7), at: NOW - 60000, due: NOW + 1 },
+    { id: TK(8), at: NOW - 400000, due: NOW + 9000 }, { id: TK(9), at: NOW - 60000, due: 0 }, { id: TK(10), at: NOW - 60000 }] }), startedAt: NOW - 300000, now: NOW, screenBusy: false });
   for (const c of cases) out.quiet.push({ ...c, out: Agy.quiet(c) });
 }
 out.busyVisible = ['', 'Generating...   esc to cancel', '? for shortcuts', 'esc to cancel\n? for shortcuts', '? for shortcuts\nThinking  esc to cancel', `${E}[2J? for shortcuts${E}[5;1Hesc${E}[1mto${E}[0m  cancel`,

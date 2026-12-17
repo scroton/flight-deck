@@ -20,6 +20,11 @@
 #   M5 a failure half-way (relaunch.json cannot be replaced): everything put back byte for byte, ONE FAILED line, the deck runs on
 #      under the old name, and the next start does not try again
 #   M6 another process of the same install running: not renamed now, the deck runs on
+#   M7 a taskbar pin release 33 left without its file (it wrote the new-named shortcut as a NEW file and deleted the old one;
+#      Explorer's list of pins went on naming the old file): the shortcut is renamed to the name the list holds and back,
+#      the same file throughout (CLAUDE_DECK_TEST_PINDIR = a scratch pinned folder, CLAUDE_DECK_TEST_TASKBAND = a FILE with a
+#      copy of the list: the real folder and HKCU ...\Explorer\Taskband are never read); not when the list already names
+#      the new file, not for a shortcut that starts something else, and at most 3 times
 param([string]$Exe = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -30,10 +35,20 @@ if (-not $legacyName) { 'this edition has no older exe name: nothing to test'; e
 $exe = if ($Exe) { (Resolve-Path $Exe).Path } else { Join-Path $root ('windows\build\' + $exeName) }
 $env:CLAUDE_DECK_LINK = $null
 $env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-ren-no-agy\agy.exe'
+$env:CLAUDE_DECK_CODEX = Join-Path $env:TEMP 'cdn-ren-no-codex\codex.exe'   # this PC's own codex is never found either
 $script:pass = 0; $script:fail = 0; $script:temps = @(); $script:keys = @(); $script:started = @()
 function Check([string]$what, $cond) { if ($cond) { $script:pass++; "  ok    $what" } else { $script:fail++; "  FAIL  $what" } }
 function New-Temp([string]$tag) { $d = Join-Path $env:TEMP ("cdn-ren-$tag-" + [guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory -Force $d | Out-Null; $script:temps += $d; $d }
 function Sha([string]$p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() }
+# the file's identity on its volume: the same after a rename, another one for a file written anew
+Add-Type -TypeDefinition @'
+using System; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class DeckFileId {
+  [StructLayout(LayoutKind.Sequential)] struct INFO { public uint attrs; public long c, a, w; public uint serial, sizeHigh, sizeLow, links, indexHigh, indexLow; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(SafeFileHandle h, out INFO i);
+  public static string Of(string path) { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { INFO i; if (!GetFileInformationByHandle(f.SafeFileHandle, out i)) return ""; return i.serial.ToString("x8") + ":" + i.indexHigh.ToString("x8") + i.indexLow.ToString("x8"); } }
+}
+'@
 $exeSha = Sha $exe
 $legacyLnk = $DeckEdition.LegacyShortcut + '.lnk'; $freshLnk = $DeckEdition.Shortcut + '.lnk'
 
@@ -108,6 +123,7 @@ try {
   $m1 = New-LegacyInstall -StaleNew
   $runKey = New-RunKey $m1.old
   $lnkStartBefore = Sha (Join-Path $m1.start $freshLnk)
+  $idStartupBefore = [DeckFileId]::Of((Join-Path $m1.startup $legacyLnk)); $idRemoteBefore = [DeckFileId]::Of((Join-Path $m1.scan ($DeckEdition.LegacyRemoteName + '.lnk')))
   $r = Start-Deck $m1 $m1.old 'm1' $true $runKey
   $log = Log $m1; $lines = RenameLines $m1
   $lines | ForEach-Object { "        $_" }
@@ -118,6 +134,8 @@ try {
   $sUp = Join-Path $m1.startup $freshLnk
   Check 'Startup: "Flight Deck.lnk" replaces "Claude Deck Native.lnk"' ((Test-Path -LiteralPath $sUp) -and -not (Test-Path -LiteralPath (Join-Path $m1.startup $legacyLnk)))
   if (Test-Path -LiteralPath $sUp) { $s = Read-DeckShortcut $sUp; Check 'Startup: it starts the new exe with --local and carries the AppUserModelID' ((Test-SamePath $s.Target $m1.new) -and ($s.Arguments -eq '--local') -and ($s.AppId -eq $DeckAppId)) }
+  Check 'Startup: it is the SAME file under the new name (renamed, not written anew and the old one deleted: a taskbar pin of it keeps its place), and the log says renamed' ((Test-Path -LiteralPath $sUp) -and $idStartupBefore -and ([DeckFileId]::Of($sUp) -eq $idStartupBefore) -and ($log -match ('\[rename\] renamed .*' + [regex]::Escape($legacyLnk) + ' -> ' + [regex]::Escape($freshLnk))))
+  Check 'Startup: no half-way file is left beside it (.new)' (@(Get-ChildItem -LiteralPath $m1.startup -Force | Where-Object { $_.Name -ne $freshLnk }).Count -eq 0)
   $sSt = Read-DeckShortcut (Join-Path $m1.start $freshLnk)
   Check 'Start menu: the "Flight Deck.lnk" that was somebody else''s is untouched (notepad, the other app''s id)' (($sSt.Target -eq 'C:\Windows\notepad.exe') -and ($sSt.AppId -eq 'app.test.electron') -and ((Sha (Join-Path $m1.start $freshLnk)) -eq $lnkStartBefore))
   $sKept = Join-Path $m1.start $legacyLnk
@@ -126,6 +144,7 @@ try {
   Check 'a user''s own shortcut that started the exe (not in the manifest) is retargeted at the new exe, name kept; so is one a folder deep' ((Test-SamePath (Read-DeckShortcut $uRem).Target $m1.new) -and ((Read-DeckShortcut $uRem).Arguments -eq '--local') -and (Test-SamePath (Read-DeckShortcut $uSub).Target $m1.new))
   $uOld = Join-Path $m1.scan ($DeckEdition.LegacyRemoteName + '.lnk'); $uNew = Join-Path $m1.scan ($DeckEdition.RemoteName + '.lnk')
   Check '"Claude Deck Remote.lnk" became "Flight Deck Remote.lnk" (target the new exe)' ((-not (Test-Path -LiteralPath $uOld)) -and (Test-Path -LiteralPath $uNew) -and (Test-SamePath (Read-DeckShortcut $uNew).Target $m1.new))
+  Check '"Flight Deck Remote.lnk" is the same file "Claude Deck Remote.lnk" was' ((Test-Path -LiteralPath $uNew) -and $idRemoteBefore -and ([DeckFileId]::Of($uNew) -eq $idRemoteBefore))
   Check 'a shortcut that starts something else is left alone' ((Read-DeckShortcut (Join-Path $m1.scan 'Notepad.lnk')).Target -eq 'C:\Windows\notepad.exe')
   $m = Get-Content -LiteralPath (Join-Path $m1.dir 'install-manifest.json') -Raw | ConvertFrom-Json
   Check 'the extra shortcuts are not written into the manifest' (@($m.shortcuts | Where-Object { $_ -like "$($m1.scan)*" }).Count -eq 0)
@@ -192,6 +211,42 @@ try {
   Check 'it said "not now" naming the other process, and renamed nothing' (((Log $m6) -match '\[rename\] not now: another process of this install is running') -and (Test-Path -LiteralPath $m6.old) -and -not (Test-Path -LiteralPath $m6.new))
   Check 'it went on as a deck (shot) and the files are as they were' ((Test-Path -LiteralPath $r6.png) -and (Test-Path -LiteralPath (Join-Path $m6.startup $legacyLnk)))
   if (-not $first.proc.HasExited) { Stop-Process -Id $first.proc.Id -Force -ErrorAction SilentlyContinue }   # the one this script started
+
+  # ---------------------------------------------------------------- M7
+  '== M7. a taskbar pin release 33 left without its file'
+  # the migrated install of M1; a scratch "pinned" folder holding the new-named shortcut (as release 33 wrote it), and a
+  # copy of Explorer's list that still names the older file
+  $pin = New-Temp 'pin'; $pinF = Join-Path $pin $freshLnk; $pinOld = Join-Path $pin $legacyLnk
+  Write-DeckShortcut $pinF $m1.new '--local'
+  $junk = [byte[]](1..40 | ForEach-Object { 7 })
+  $behind = Join-Path $pin 'list-behind.bin'; [IO.File]::WriteAllBytes($behind, [byte[]]($junk + [Text.Encoding]::Unicode.GetBytes('Excel.lnk') + $junk + [Text.Encoding]::Unicode.GetBytes($legacyLnk) + $junk))
+  $follows = Join-Path $pin 'list-follows.bin'; [IO.File]::WriteAllBytes($follows, [byte[]]($junk + [Text.Encoding]::Unicode.GetBytes($freshLnk) + $junk))
+  function Start-Pinned([string]$tag, [string]$list) {
+    $env:CLAUDE_DECK_TEST_PINDIR = $pin; $env:CLAUDE_DECK_TEST_TASKBAND = $list
+    try { Start-Deck $m1 $m1.new $tag $true $runKey } finally { $env:CLAUDE_DECK_TEST_PINDIR = $null; $env:CLAUDE_DECK_TEST_TASKBAND = $null }
+  }
+  function PinLines { @((Log $m1) -split "`n" | Where-Object { $_ -match '\[rename\] taskbar pin: ' }) }
+  $idPin = [DeckFileId]::Of($pinF)
+  $r7 = Start-Pinned 'm7a' $follows
+  Check 'the list already names the new file: nothing is done, nothing is logged' ((@(PinLines).Count -eq 0) -and ([DeckFileId]::Of($pinF) -eq $idPin) -and -not (Test-Path -LiteralPath (Join-Path $m1.st 'pin-repair.json')) -and (Test-Path -LiteralPath $r7.png))
+  $r7 = Start-Pinned 'm7b' $behind
+  @(PinLines) | ForEach-Object { "        $_" }
+  Check 'the list names the older file: ONE [rename] taskbar pin line, saying the shortcut was renamed to that name and back' ((@(PinLines).Count -eq 1) -and (@(PinLines)[0] -match 'renamed to that name and back'))
+  Check 'the shortcut is there under the new name, the SAME file (renamed twice, never written anew), nothing under the older name' ((Test-Path -LiteralPath $pinF) -and ([DeckFileId]::Of($pinF) -eq $idPin) -and -not (Test-Path -LiteralPath $pinOld))
+  Check 'it still starts the new exe with --local and carries the AppUserModelID' ((Test-SamePath ($s7 = Read-DeckShortcut $pinF).Target $m1.new) -and ($s7.Arguments -eq '--local') -and ($s7.AppId -eq $DeckAppId))
+  Check 'the deck went on and ran (shot); the try is counted (pin-repair.json: 1)' ((Test-Path -LiteralPath $r7.png) -and ((Get-Content -LiteralPath (Join-Path $m1.st 'pin-repair.json') -Raw | ConvertFrom-Json).tries -eq 1))
+  [void](Start-Pinned 'm7c' $behind); [void](Start-Pinned 'm7d' $behind); [void](Start-Pinned 'm7e' $behind)
+  Check 'a list that never follows (no Explorer): tried 3 times in all, then no more' ((@(PinLines).Count -eq 3) -and ((Get-Content -LiteralPath (Join-Path $m1.st 'pin-repair.json') -Raw | ConvertFrom-Json).tries -eq 3) -and (Test-Path -LiteralPath $pinF) -and -not (Test-Path -LiteralPath $pinOld))
+  # a shortcut under the new name that starts something else is nobody's to rename
+  Remove-Item -LiteralPath (Join-Path $m1.st 'pin-repair.json') -Force
+  [DeckPkg.Shortcut]::Write($pinF, 'C:\Windows\notepad.exe', '', 'C:\Windows', 'not ours', '')
+  $idOther = [DeckFileId]::Of($pinF); $n7 = @(PinLines).Count
+  [void](Start-Pinned 'm7f' $behind)
+  Check 'a new-named shortcut that starts something else is left alone (no line, the same file, no try counted)' ((@(PinLines).Count -eq $n7) -and ([DeckFileId]::Of($pinF) -eq $idOther) -and -not (Test-Path -LiteralPath (Join-Path $m1.st 'pin-repair.json')))
+  # the older-named shortcut is there too (a deck that renamed itself with THIS code is in the middle of it, or the user has both): nothing
+  Write-DeckShortcut $pinF $m1.new '--local'; Write-DeckShortcut $pinOld $m1.new '--local'
+  [void](Start-Pinned 'm7g' $behind)
+  Check 'both names there: nothing is done' ((@(PinLines).Count -eq $n7) -and (Test-Path -LiteralPath $pinF) -and (Test-Path -LiteralPath $pinOld))
 } finally {
   Start-Sleep -Milliseconds 500
   foreach ($p in $script:started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }

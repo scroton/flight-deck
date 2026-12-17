@@ -195,8 +195,10 @@ function applyBars(bars, accountId, opts = {}) {
       const used = Math.max(0, Math.min(100, seg.used));
       if (l) setText(l, fmt(seg.resetsAt));
       f.style.width = `${used}%`;
-      f.style.background = rampColor(cfg, used);
-      row.title = `${cfg.name}: ${Math.round(used)}%`;
+      // a Codex tile's context has three levels of its own (core/deck/codex.hpp contextOf)
+      const cx = key === 'context' && opts.codexContext;
+      f.style.background = cx ? ({ red: '#ef4444', yellow: '#fbbf24' }[cx.level] || '#22c55e') : rampColor(cfg, used);
+      row.title = `${cfg.name}: ${Math.round(used)}%` + (cx ? ` used (${Math.round(cx.tokens / 1000)}k of ${Math.round(cx.window / 1000)}k tokens)${cx.level === 'red' ? ': compact at the next safe moment' : cx.level === 'yellow' ? ': prepare for compaction' : ''}` : '');
     } else { if (l) setText(l, '—'); f.style.width = '0%'; row.title = cfg.name; }
   };
   setBar('session', '.s-lbl', '.s-fill', u && u.session, fmtSession);
@@ -227,7 +229,7 @@ const BARS_HTML = `
 function updateTile(t, el) {
   const isActive = t.id === state.active;
   const a = hasAcct(t) ? acct(t.account) : null;
-  const busy = t.status === 'busy' || t.agyState === 'busy';   // a Gemini tile: agy's statusLine (main.js agyLive)
+  const busy = t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy';   // a Gemini tile: agy's statusLine (main.js agyLive); a native deck's Codex tile: its session file
   const isCloud = t.kind === 'cloud';
   el.classList.toggle('active', isActive);
   el.classList.toggle('cloud', isCloud);
@@ -313,11 +315,14 @@ function updateTile(t, el) {
   else if (t.exited && t.accountGone) statusText = `account ${t.accountGone.id} is not in Settings`;
   else if (t.exited) statusText = isCloud && !t.cloudId ? 'no cloud session made' : t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
   else if (t.status === 'asleep') statusText = 'asleep';
-  else if (t.status === 'waiting' || t.agyState === 'waiting') statusText = 'waiting for you';   // a Gemini tile: agy's statusLine bridge
+  else if (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting') statusText = 'waiting for you';   // a Gemini tile: agy's statusLine bridge
   else if (t.status === 'starting') statusText = isCloud ? 'making the cloud session' : 'starting';
   else if (t.status === 'archived') statusText = 'archived';
   // a Gemini tile at its prompt with a background task it started still open (meta agyTasks, 2026-12-08): a restart would end it
   else if (t.kind === 'agy' && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
+  // a Codex tile (native deck, 2026-12-16): it asked its person something and works on; or its turn is over and a command of its still runs
+  else if (t.kind === 'codex' && busy && typeof t.codexQuestion === 'string') statusText = 'asked you something';
+  else if (t.kind === 'codex' && !busy && Array.isArray(t.codexTasks) && t.codexTasks.length) statusText = t.codexTasks.length === 1 ? '1 job still running' : `${t.codexTasks.length} jobs still running`;
   // Pause / Resume (main.js, lib/pause.js): the deck's word goes first
   const pw = pauseWords(t);
   if (pw) statusText = statusText ? `${pw} · ${statusText}` : pw;
@@ -337,7 +342,7 @@ function updateTile(t, el) {
   setText(st, statusText && showName ? `· ${statusText}` : statusText);
   st.classList.toggle('exited', !!t.exited);
   st.classList.toggle('asleep', t.status === 'asleep');
-  st.classList.toggle('waiting', !t.exited && (t.status === 'waiting' || t.agyState === 'waiting'));
+  st.classList.toggle('waiting', !t.exited && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting'));
   st.classList.toggle('paused', !!pw);
   const pauseTip = pw ? pauseTipOf(t) : '';
   if (st.title !== pauseTip) st.title = pauseTip;
@@ -368,9 +373,11 @@ function updateTile(t, el) {
   // a Gemini tile: agy's quota, its Gemini models' 5 h and week: from its own statusLine when the bridge runs (t.agyUsage),
   // else from the deck's `agy usage --json` poll (main.js syncAgyUsage); its context from the statusLine
   const agyU = t.kind === 'agy' ? (t.agyUsage || state.agyUsage) : null;
-  bars.hidden = !hasAcct(t) && !agyU;
+  const cxU = t.kind === 'codex' && (t.codexUsage || t.context != null);   // a native deck's Codex tile: its own limits and context
+  bars.hidden = !hasAcct(t) && !agyU && !cxU;
   if (hasAcct(t)) applyBars(bars, t.account, { fable: /fable/i.test(t.model || ''), context: t.context });
   else if (agyU) applyBars(bars, null, { usage: agyU.error ? { state: 'error', error: agyU.error } : agyU, context: t.context });
+  else if (cxU) applyBars(bars, null, { usage: t.codexUsage || null, context: t.context, codexContext: t.codexContext });
   // effort as colour: a class per level (styled only when body.effort-color is set)
   for (const c of [...el.classList]) if (c.startsWith('effort-')) el.classList.remove(c);
   if ((t.kind === 'claude' || t.kind === 'agy') && t.effort) el.classList.add(`effort-${String(t.effort).toLowerCase()}`);

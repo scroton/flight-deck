@@ -250,6 +250,7 @@ the browser's own, no wire.
 | `externalSessions()` `pastSessions()` `adoptSession(s)` `moveAll(from, to, continueIfUsage, onlyIds)` | call | sessions |
 | `holdAdd(id, item)` `holdRemove(qid)` `triggersList()` `triggerDeclare(name)` `triggerSet(name, value)` `triggerRemove(name)` | call | special prompts / triggers |
 | `getSettings()` `saveSettings(s)` `setDriver(mode)` `saveAccounts(rows)` `refreshUsage()` | call | a desk's `getSettings` answers the desktop shape (alias file, phone status and link); `saveSettings` from any remote never changes the phone block |
+| `deckSkills()` `installDeckSkills()` | call | Settings > Providers > "Deck skills" (2026-12-16, below); a window's and a remote desk's, refused for a phone |
 | `restartWhenQuiet(on, why)` `restartNow()` `updateLater()` | call | restart when quiet: arm (`why` `'manual'` or `'update'`) or cancel; restart at once; dismiss the update offer. The state rides in `meta.restart` (`armed`, `blockers[]`, `settleLeftMs`, `shells`, `update`). A remote can arm or trigger a restart, never name the command that relaunches (`relaunch.json`) |
 | `readClipboard()` `writeClipboard(t)` | local | `navigator.clipboard` (reads need a secure context AND the user's permission), a textarea + `execCommand('copy')` fallback for writes. **Paste from a remote client (2026-11-18)**: the client pastes ITS OWN machine's clipboard as ordinary `input` - bracketed (`ESC[200~` … `ESC[201~`) when the tile's stream asked for it (`?2004h`), line ends as CR - plus a `userInput`; it never sends `0x16` for a paste and sends nothing when its clipboard holds no text (either makes Claude Code read the clipboard of the DECK's PC). The browser desk does it by leaving Ctrl+V / Ctrl+Shift+V / Shift+Insert to the browser's own `paste` event |
 | `toggleFullscreen()` | local | the browser's Fullscreen API |
@@ -273,6 +274,83 @@ kind `agy`: `status` 'shell' while it runs (never sleeps, takes no held prompt),
 `agyState` ('busy' / 'idle' / 'waiting' or null: its statusLine, else the permission watcher), `agyModel`, `agyUsage`
 (the status file's quota, the same shape, or null), and `title` / `lastText` / `effort` / `contextPct` from agy's
 transcript and status file.
+
+**Codex tiles (2026-12-16; the core's `codex.{hpp,cpp}` and `deck_codex.cpp`; NOT in main.js yet: the Electron deck
+refuses the kind as unknown).** `newTile({ kind: 'codex', cwd? })` starts OpenAI's Codex CLI; it is refused with "Codex
+is not installed on this machine", "Codex tiles are switched off in Settings", (a native local deck) "starting sessions
+is switched off in the native local deck (allowClaude)". `getSettings()` answers `codexFound` (looked for again on each
+call) and `settings.codex` `{ enabled, label, cwd, profile, stripEnv }`; `saveSettings({ codex })` takes the same
+(stripEnv as a list or a string split on spaces and commas; the label cut to 8; a profile is a file name's worth of
+characters). **meta**, only while codex is found (absent = no key at all): `codexFound: true`, `codexOption` (found,
+switched on, and the deck may start sessions: the cx square and the palette entry), `codexLabel` ("cx"), `codexUsage`
+(`{ session: { used, resetsAt }, week: { used, resetsAt }, plan, at }`, the shape of `agyUsage`'s two windows: the
+newest limits any Codex tile's session file carries; `null` until one was read; nothing is polled). **meta.tiles[]**
+of kind `codex`: `status` 'shell' while it runs (never sleeps), `codexSession` (null until its first prompt made a
+session file and the tile took it), `codexState` ('starting' / 'setup' = Codex's own sandbox setup screen is up /
+'busy' / 'waiting' / 'idle', or null when it does not run; 'waiting' = its approval prompt is up, read off its window
+title "[ ! ] Action Required", or it stands still on a question, or its turn is over with a question of its own still
+open), `codexQuestion` (that question's title while it is open, also while the turn works on; null = none), `codexTasks`
+(what its commands left running, by Codex's own numbers: `["18562"]`, `["cell 15"]`; `[]` = nothing; they are in the
+restart strip's reasons as a Gemini tile's `agyTasks` are), `codexModel`, `codexUsage` (its own file's limits or null),
+`context` (percent used, as on any tile) with `codexContext` (`{ used, tokens, window, level }`, level 'green' /
+'yellow' / 'red'; null = not known),
+`effort`, and `title` (the session's own name from Codex's index, else its first prompt's first line, else "Codex") /
+`lastText` from its session file. It takes held prompts (`holdAdd`), so Prepare for compaction and End session reach it
+as they reach a Gemini tile (a view sends them, each held for its next turn, where `codex.prep.<variant>` /
+`codex.end` is not blank), and it is in Send to several sessions. `pauseTile` / `resumeTile` and the calls over all
+tiles take it: `pause` on its tile is what it is on any other, PAUSED / RESUMED are read from its session file's last
+answer. They refuse it while it starts, while its setup screen is up, while it waits for its person (an Esc or an Enter would be
+the answer to its approval prompt; held prompts wait too), and where it has no text for that reason. Its pause file is `<the tile's start folder>/.flight-deck/pause/<its Codex
+session, else codex-<tile id>>.md` (Codex may write only inside its own folders; the deck makes the folder, with a
+`.gitignore` holding `*`, when it sends the PAUSE); Claude's and Gemini's stay where they were. **A blocked
+checkpoint:** a view marks the prompts of a Prepare for compaction it queues on a Codex tile with one more field of the
+`holdAdd` spec, `checkpoint`: `"ask"` on the first (`codex.prep.<variant>`), `"need"` on those behind it
+(`codex.compact`, `codex.carry-on`). A "need" goes in only when the session's answer to that "ask" ends with the line
+`CHECKPOINT READY`; any other end of that turn drops them, with the state `failed` and the reason in `note`, as a prompt
+that could not be delivered. A prompt without the field (every one a person queues) is never held or dropped by this,
+and on any other kind of tile the field is left out. Connections, auditors and ask pages are not for this kind yet.
+
+**The user's own prompts (2026-12-16; main.js with `lib/prompts.js`; the core's `prompts.{hpp,cpp}`).** Every prompt the
+deck or a view sends by itself has an id, `<provider>.<name>[.<variant>]`, lower case: provider `claude` | `gemini` |
+`codex`; name `pause.<kind>` / `resume.<kind>` (kind `deck` | `pc` | `account` | `wifi`), `prep.<variant>` /
+`prep-busy.<variant>` (variant `continue` | `park` | `desk` | `quick`), `compact`, `carry-on`, `end`, `end-busy`, and
+the three lists `list.stop` / `list.note` / `list.restore`: 23 ids a provider, 69 in all. The text of an id is the
+user's file `<state folder>/prompts/<id>.txt` when there is one in force (UTF-8, trimmed, not empty, at most 20,000
+UTF-16 units), else the deck's built-in; the deck looks at the folder at most every 5 s, on its meta pass. A text may
+hold `{stopList}`, `{noteList}`, `{restoreList}`: the deck fills in its provider's three lists (each the user's file,
+else the built-in), and leaves out a line whose list is empty; what crosses the wire is always the finished text, so a
+view knows nothing of the lists. Two keys ride on every **meta** (no call, nothing to subscribe to):
+
+| key | value |
+|---|---|
+| `prompts` | an object `{ "<id>": "<text>" }` holding ONLY the ids whose finished text is not the deck's built-in one: a prompt with a file of the user's, and every prompt that a list with a file stands in (its lists filled in; `{pauseFile}` / `{restartedAt}` still open). Never a list id. None = the key is there with `{}`. A deck of an earlier build sends no such key |
+| `promptsDir` | the full path of that `prompts` folder on the deck's box (the hint in Settings) |
+
+A view that composes a prompt itself (Prepare for compaction and End session are `holdAdd` calls a view makes with
+its own text) takes `meta.prompts[id]` when that is a non-empty string, else ITS OWN compiled built-in, so a view
+talking to an earlier deck behaves as it did. A view never sends an empty prompt, and "does this provider have this
+prompt" is that resolved text not being empty, asked per menu row. The prompts the deck types itself (`pauseTile`,
+`resumeTile` and the calls over all tiles) follow the same rule on the deck's side, with `{pauseFile}` and
+`{restartedAt}` filled as before; a view sends no text for those.
+
+**The deck's skills (2026-12-16; main.js with `lib/skills.js`; the core's `skills.{hpp,cpp}` and `deck_skills.cpp`).** The
+deck ships the skills its menus and prompts ask a session to run, one set for each kind of session, and installs them
+into the accounts' own folders on the deck's PC. Two calls, neither with an argument, both for a screen that has the
+Settings panel (a window, a remote desk): a phone gets `err` "not from the phone: ...", a deck of an earlier build its
+"unknown action". `deckSkills()` answers
+
+| field | value |
+|---|---|
+| `available` | false: no skills are shipped beside this deck; a view then shows nothing |
+| `lines` | one finished sentence for each kind of session, and one for the two commands: "Claude: 28 of 30 installed (6 skills, 5 accounts), 2 of them not the deck's copy". A view prints them as they are |
+| `missing`, `older` | how many the button would install, and how many it would bring to this version |
+| `version` | of the shipped set (`skills/shipped.json`) |
+
+`installDeckSkills()` copies the missing ones, updates those the deck installed itself and nobody changed, leaves
+everything else alone, and answers the same fields as they are afterwards with `installed`, `updated` (counts), `done`
+(the paths), `left` and `failed` (`[{ kind, name, label, path, state }]`, state `different` | `linked` for `left`) and `said`,
+the sentence to show. It is refused ("this deck runs on a scratch state folder: ...") where the deck does not run on its
+own state folder. Nothing about skills is in the meta.
 
 Phone-only calls, also in the table main keeps (`PHONE_ACTIONS`): `transcript(id, opts)` (the text view's
 reader) and `POST /upload` (a file for the session; HTTP, not the socket).

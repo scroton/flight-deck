@@ -99,7 +99,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   if (t.asleep) status = "asleep";
   else if (t.waking) status = "starting";
   else if (t.running) {
-    if (t.kind == "shell" || t.kind == "agy") status = "shell";   // agy: the deck reads nothing from its screen yet
+    if (t.kind == "shell" || t.kind == "agy" || t.kind == "codex") status = "shell";   // agy, codex: their turn is their own field (agyState / codexState)
     else status = live ? (l->status.is_string() ? l->statusText() : toString(l->status)) : "starting";
   }
   else if (t.kind == "cloud" && has(t.cloudId)) status = (in.cloud && in.cloud->is_object()) ? toString(get(*in.cloud, "status")) : "idle";   // busy / waiting / idle / archived
@@ -123,9 +123,11 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   // A Gemini tile's turn, from agy's statusLine: its own field `agyState`, with the end of a turn stamped and toasted
   // like a Claude session's. Its status stays 'shell', so nothing that acts on an idle Claude session (sleep, held
   // prompts, auditors) acts on it.
-  const TileTick::Agy* ag = t.kind == "agy" ? in.agy : nullptr;
+  // A Codex tile (kind "codex", 2026-12-16) rides the same slot: its turn is read off its session file (core/deck/codex.hpp).
+  const bool agent = t.kind == "agy" || t.kind == "codex";
+  const TileTick::Agy* ag = agent ? in.agy : nullptr;
   const std::optional<std::string> agState = ag ? ag->state : std::nullopt;
-  if (t.kind == "agy") {
+  if (agent) {
     auto inTurn = [](const std::optional<std::string>& s) { return s && (*s == "busy" || *s == "waiting"); };
     if (inTurn(agState) && !inTurn(t.agyLast)) t.busySince = now;
     if (inTurn(t.agyLast) && agState && *agState == "idle") {
@@ -143,9 +145,10 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else if (f && has(f->title)) title = *f->title;
   else if (has(t.knownTitle)) title = *t.knownTitle;
   else if (ag && has(ag->title)) title = *ag->title;
-  else if (osc) title = *osc;
+  else if (osc && t.kind != "codex") title = *osc;   // (a Codex tile's comes cleaned in ag->title: its raw one can be "[ ! ] Action Required")
   else if (l && truthy(l->name)) title = l->name;
   else if (t.kind == "agy") title = "Gemini";
+  else if (t.kind == "codex") title = "Codex";
 
   json lastAt;
   if (live && l->statusUpdatedAt != 0) lastAt = num(l->statusUpdatedAt);
@@ -153,7 +156,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else lastAt = num(t.startedAt);
 
   // hibernateView(t).status, after lastStatus was stamped above
-  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || t.kind == "agy" ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
+  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || agent ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
   const int background = (t.running && t.kind == "claude" && tail) ? (int)tail->background(t.startedAt, now).size() : 0;
 
   json m = json::object();
@@ -169,6 +172,12 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
     m["agyState"] = orNull(agState);
     m["agyModel"] = ag && ag->live ? orNull(ag->model) : json();
     m["agyUsage"] = ag && ag->live && !ag->usage.is_null() ? ag->usage : json();
+  }
+  if (t.kind == "codex") {                   // codexSession, codexState, codexModel, codexUsage: a Codex tile's only
+    m["codexSession"] = ag && !ag->conversationId.empty() ? json(ag->conversationId) : json();
+    m["codexState"] = orNull(agState);
+    m["codexModel"] = ag ? orNull(ag->model) : json();
+    m["codexUsage"] = ag && !ag->usage.is_null() ? ag->usage : json();
   }
   m["lastText"] = (f && has(f->lastText)) ? json(*f->lastText) : (ag && has(ag->lastText)) ? json(*ag->lastText) : json();
   // where the conversation stands (core/session/stateline: DECIDE, WAITING, the recap, the last paragraph), only with

@@ -147,7 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     let x = b.double("x") ?? 120, y = b.double("y") ?? 120
     return CGRect(x: x, y: Double(screen.frame.height) - y - h, width: w, height: h)
   }
-  func windowClosed(_ w: DeckWindowController) { windows.removeAll { $0 === w } }
+  func windowClosed(_ w: DeckWindowController) { windows.removeAll { $0 === w }; windows.first.map { $0.relayout() } }
+  /// the deck's main window: the first one open. A window opened again from the Dock has a new number in the core (as in
+  /// main.js), so the number alone called the only window "auxiliary" (found on a real Mac, 2026-12-17)
+  func isMainWindow(_ w: DeckWindowController) -> Bool { windows.first.map { $0 === w } ?? true }
   /// F5 / "Open in a new window": the tile leaves wherever it was and fills a new window
   func openWindow(holding tileId: String, at screenPoint: NSPoint?) {
     var b: JSONObject = ["width": 1200, "height": 800]
@@ -183,16 +186,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
   /// run (main.js `before-quit` on a Mac; Terminal.app does the same). A restart that was asked for does not ask.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let host = localHost, !restarting, !quitConfirmed else { return .terminateNow }
-    let running = host.liveCount                             // (main.js counts Claude tiles only; this counts every live process: PARITY)
-    if running == 0 { return .terminateNow }
+    let live = host.liveTiles                                // (main.js counts sessions only; a terminal is asked about here too: PARITY)
+    if live.comeBack + live.terminals == 0 { return .terminateNow }
     let a = NSAlert()
     a.alertStyle = .warning
     a.messageText = "Quit \(Edition.productName)?"
-    a.informativeText = "\(running) session\(running == 1 ? "" : "s") will be stopped. They resume when the deck opens again."
+    a.informativeText = AppDelegate.quitText(sessions: live.comeBack, terminals: live.terminals)
     a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Quit")       // Cancel is the default (Return)
     if a.runModal() != .alertSecondButtonReturn { return .terminateCancel }
     quitConfirmed = true
     return .terminateNow
+  }
+  /// the sheet's words: only what comes back is said to come back (a plain terminal does not, unless persistShells keeps it)
+  static func quitText(sessions n: Int, terminals m: Int) -> String {
+    var out: [String] = []
+    if n > 0 { out.append(n == 1 ? "1 session will be stopped. It resumes when the deck opens again." : "\(n) sessions will be stopped. They resume when the deck opens again.") }
+    if m > 0 { out.append(m == 1 ? "1 terminal will be closed. It does not come back." : "\(m) terminals will be closed. They do not come back.") }
+    return out.joined(separator: "\n")
   }
   func applicationWillTerminate(_ notification: Notification) {
     dms_arm_exit_watchdog(8000)                              // whatever holds the exit, the process is gone in 8 s (main.js armExitWatchdog)

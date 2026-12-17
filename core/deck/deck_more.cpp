@@ -130,13 +130,30 @@ void D::initMore() {
     h.exists = true; h.kind = t->s.kind; h.sessionId = optJ(t->s.sessionId); h.exited = t->s.exited; h.hasPty = !!t->pty;
     h.status = t->pty ? (t->s.asleep ? "asleep" : (t->s.lastStatus && !t->s.lastStatus->empty() ? *t->s.lastStatus : "starting")) : "off";
     // a Gemini tile: its own turn and its own prompt (agy.hpp turnOf / promptVisible)
-    if (t->s.kind == "agy") { h.status = agyTurn(*t, true); h.promptSeen = agy::promptVisible(t->replay.all()) ? 1 : 0; }
+    if (t->s.kind == "agy") { h.status = agyTurn(*t, true); h.promptSeen = agy::promptVisible(t->replay.all()) ? 1 : 0; h.compactedAt = t->agyHasView ? t->agyView.compactedAt : 0; }
+    // a Codex tile: its turn is its session file's (codex.hpp turnOf); its own setup screen counts as still starting,
+    // and its prompt is taken as up whenever it is idle (what its composer draws is not read)
+    else if (t->s.kind == "codex") { const std::string turn = codexTurn(*t); h.status = turn == "setup" ? std::string("starting") : turn; h.promptSeen = turn == "idle" ? 1 : 0; h.compactedAt = t->codexHasView ? t->codexView.compactedAt : 0; }
+    // a session Claude Code calls busy only because a background agent of it runs: when its own turn ended (main.js held deps)
+    // (not while the tail's first read is still on the worker: it knows nothing of the file's history yet)
+    // ...and when its last compaction was done (held.cpp afterCompact)
+    else if (t->tail && !tailUnread(*t)) { const std::optional<double> over = t->tail->facts().turnOverAt; h.turnOverAt = over ? *over : 0; const std::optional<double> comp = t->tail->facts().compactedAt; h.compactedAt = comp ? *comp : 0; }
+    h.lastInputAt = t->s.lastInputAt;
     return h;
   };
   hd.recentOutput = [this](const std::string& id) { Tile* t = tileById(id); return t ? t->replay.all() : std::string(); };
-  hd.write = [this](const std::string& id, const std::string& data) { Tile* t = tileById(id); if (t && t->pty) t->pty->write(data); };
+  hd.write = [this](const std::string& id, const std::string& data) { Tile* t = tileById(id); if (t && t->pty) { t->pty->write(data); codexNoteEnter(*t, data); } };
   hd.noteInput = [this](const std::string& id) { if (Tile* t = tileById(id)) { t->s.hadInput = true; t->s.lastInputFrom = "deck"; t->s.lastInputAt = now(); } };
   hd.triggerRisenAt = [this](const std::string& name) { return triggerRisenAt(name); };
+  // Prepare for compaction on a Codex tile: what its answer to the checkpoint prompt says (codex.hpp checkpointOf)
+  hd.checkpoint = [this](const std::string& id, double askedAt) {
+    HeldCheckpoint c; Tile* t = tileById(id);
+    if (!t || t->s.kind != "codex") return c;
+    const codex::Checkpoint is = codex::checkpointOf(t->codexHasView ? &t->codexView : nullptr, askedAt, c.why);
+    c.state = is == codex::Checkpoint::Ready ? HeldCheckpoint::Ready : is == codex::Checkpoint::NotReady ? HeldCheckpoint::NotReady : HeldCheckpoint::Waiting;
+    return c;
+  };
+  hd.said = [this](const std::string& id, const std::string& line) { logEvent("prompts", id8(id) + ": " + line); };
   hd.onChange = [this] { pushMeta(); };
   hd.later = [this](double ms, std::function<void()> fn) { setTimer(ms, std::move(fn)); };
   held.reset(new HeldPrompts(std::move(hd)));
@@ -163,7 +180,7 @@ void D::initMore() {
 D::HView D::hibernateView(Tile& t, double at) {
   HView v;
   v.id = t.s.id; v.kind = t.s.kind; v.hasSession = t.s.sessionId && !t.s.sessionId->empty();
-  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || t.s.kind == "agy" ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
+  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || agentKind(t.s.kind) ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
   v.running = !!t.pty; v.resumable = isResumable(t, at); v.asleep = t.s.asleep; v.pinned = t.s.pinned;
   v.shownBy = shownBy(t);
   v.held = held ? (int)held->countFor(t.s.id) : 0;
@@ -243,6 +260,15 @@ std::vector<session::QuietView> D::quietViews(double at) {
       if (!(t->s.agyLast && (*t->s.agyLast == "busy" || *t->s.agyLast == "waiting"))) v.busySince = 0;   // a turn read off its transcript or screen: no start time
       v.waitingFor = json();
       for (const std::string& name : q.tasks) { session::BackgroundWork b; b.id = name; b.kind = "task"; b.label = name; v.background.push_back(b); }
+    }
+    // a Codex tile counts too: a turn in flight, a question inside it, its start (its setup screen with it)
+    if (t->s.kind == "codex" && t->pty) {
+      const std::string turn = codexTurn(*t);
+      v.status = turn == "setup" ? std::string("starting") : turn;
+      if (!(t->s.agyLast && (*t->s.agyLast == "busy" || *t->s.agyLast == "waiting"))) v.busySince = 0;
+      v.waitingFor = t->codexApproval ? json("a yes or no to a command") : json();
+      // ...and each command of its that still runs after the turn (a question it asked is no reason: it is asked again, or kept)
+      for (const std::string& name : codex::jobsOf(t->codexHasView ? &t->codexView : nullptr, t->s.startedAt)) { session::BackgroundWork b; b.id = name; b.kind = "task"; b.label = name; v.background.push_back(b); }
     }
     out.push_back(v);
   }
@@ -807,7 +833,7 @@ void D::restoreRefreshTick() {
     RestoreRefresh::View v;
     v.id = t->s.id; v.kind = t->s.kind; v.asleep = t->s.asleep; v.exited = t->s.exited; v.running = !!t->pty;
     // agy writes no status record: its screen is taken as drawn agy::UP_MS after its start (main.js AGY_UP_MS)
-    v.up = t->s.kind == "agy" ? (!!t->pty && at - t->s.startedAt > agy::UP_MS) : upAfterStart(*t, live);
+    v.up = agentKind(t->s.kind) ? (!!t->pty && at - t->s.startedAt > agy::UP_MS) : upAfterStart(*t, live);   // (Codex writes none either)
     views.push_back(v);
   }
   std::vector<std::string> ids;
@@ -843,16 +869,22 @@ void D::typePrompt(const std::string& id, const std::string& text, bool esc) {
   auto same = [this, id, gen]() -> Tile* { Tile* x = tileById(id); return x && x->pty && x->gen == gen ? x : nullptr; };
   auto paste = [this, id, text, same] {
     Tile* a = same(); if (!a) return;
+    // Codex's approval prompt came up since: its keys ARE the answer, so neither the text nor the Enter goes in
+    if (a->s.kind == "codex" && a->codexApproval) { logEvent("codex", id8(id) + ": a prompt of the deck was not typed: it waits for a yes or no to a command"); return; }
     a->pty->write("\x1b[200~" + text + "\x1b[201~");
     setTimer(150, [this, id, same] {
       Tile* b = same(); if (!b) return;
+      if (b->s.kind == "codex" && b->codexApproval) { logEvent("codex", id8(id) + ": no Enter after the deck's prompt: it waits for a yes or no to a command"); return; }
       b->pty->write("\r");
+      codexNoteEnter(*b, "\r");                 // a Codex tile without a session yet: this Enter makes its session file (codexClaimTick)
       b->s.lastInputFrom = "deck"; b->s.lastInputAt = now();
       // Enter once more if it did not turn busy (a paste still being read)
       setTimer(2500, [this, same] {
         Tile* c = same(); if (!c) return;
         // a Gemini tile: its own turn (a text ending in `\` made the first Enter a newline there: this one sends it)
         if (c->s.kind == "agy") { const std::string st = agyTurn(*c, true); if (st != "busy" && st != "waiting") c->pty->write("\r"); return; }
+        // a Codex tile: its turn as its session file says it now (an Enter into its empty composer does nothing)
+        if (c->s.kind == "codex") { codexReadNow(*c); if (codexTurn(*c) == "idle") { c->pty->write("\r"); codexNoteEnter(*c, "\r"); } return; }
         if (!c->s.sessionId) return;
         const session::LiveMap live = readLive();
         const session::LiveRecord* l = live.get(*c->s.sessionId);
@@ -866,38 +898,65 @@ void D::typePrompt(const std::string& id, const std::string& text, bool esc) {
 bool D::pauseTile(const std::string& id, bool untilRestart, std::string& why, const std::string& kindIn) {
   Tile* t = tileById(id);
   if (!t || !pausable(*t)) { why = "only a running Claude or Gemini session can be paused"; return false; }
-  sm.files->makeDirs(pauseDir());
   const std::string kind = pauseCleanKind(kindIn);
   const bool gem = t->s.kind == "agy";       // a Gemini tile: its last answer is its transcript's (agyView), its wording its own
-  if (!gem) readTailNow(*t);                 // the text it ends on NOW is what "it has answered" is measured against
-  const bool hasText = gem ? t->agyHasView && !t->agyView.lastText.empty() : t->tail && t->tail->facts().lastText;
-  const std::string before = !hasText ? std::string() : gem ? t->agyView.lastText : *t->tail->facts().lastText;
+  const bool cdx = t->s.kind == "codex";     // a Codex tile (2026-12-16): its last answer is its session file's (codexView), its wording Codex's own
+  // the text: the user's own file for this provider and reason when there is one, else the built-in (prompts.hpp:
+  // claude.pause.<kind> / gemini.pause.<kind> - a Gemini tile's own wording - / codex.pause.<kind>). Blank = this
+  // provider has no such prompt (none of the three kinds today): nothing is typed
+  const std::string textId = prompts::providerOf(t->s.kind) + ".pause." + kind, text = promptText(textId);
+  if (text.empty()) { why = std::string("there is no Pause prompt for a ") + (cdx ? "Codex" : gem ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; }
+  // a Codex tile is typed into only once its composer is up: never into its setup screen (nothing typed reaches the
+  // session there), never while it is still starting, and never at a question of its own (its approval prompt above all:
+  // Esc there is the person's "no" to the command, Enter the "yes"). A turn in flight gets the Esc first.
+  std::string cxTurn;
+  if (cdx) {
+    codexReadNow(*t);                        // the answer it ends on NOW is what "it has answered" is measured against
+    cxTurn = codexTurn(*t);
+    if (cxTurn == "setup") { why = "Codex's own setup screen is up: nothing typed reaches the session until it is done"; return false; }
+    if (cxTurn == "waiting") { why = t->codexApproval ? "Codex waits for your yes or no to a command: answer it first (a key typed now would be the answer)" : "Codex waits for your answer to its question: answer it first"; return false; }
+    if (cxTurn != "idle" && cxTurn != "busy") { why = "the Codex session is still starting"; return false; }
+  }
+  if (!cdx) sm.files->makeDirs(pauseDir());
+  if (!gem && !cdx) readTailNow(*t);         // the text it ends on NOW is what "it has answered" is measured against
+  const bool hasText = gem ? t->agyHasView && !t->agyView.lastText.empty() : cdx ? t->codexHasView && !t->codexView.lastText.empty() : t->tail && t->tail->facts().lastText;
+  const std::string before = !hasText ? std::string() : gem ? t->agyView.lastText : cdx ? t->codexView.lastText : *t->tail->facts().lastText;
   const std::string file = pauseFileFor(*t);   // kept with the pause (Resume names it); a /clear ends the pause
-  sm.files->makeDirs(dirName(file));          // (a Gemini tile's is in its own folder: agyPauseDir)
+  if (cdx) codexPauseFolder(*t, file);        // (a Codex tile's is in its own start folder)
+  else sm.files->makeDirs(dirName(file));     // (a Gemini tile's is in its own folder: agyPauseDir)
   pauses.pause(id, now(), untilRestart, hasText, before, file, pauseSidOf(*t), kind);   // a /clear (a new session id) ends it
   saveState(); pushMeta();
-  logEvent("pause", id8(id) + (gem ? " (gemini)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
-  typePrompt(id, pauseFill(gem ? pauseGeminiText(kind) : std::string(pausePromptText(kind)), file, ""), true);   // a Gemini tile: its own wording
+  logEvent("pause", id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
+  // its placeholders are filled as ever. Esc first, to interrupt the turn - but not into an idle Codex composer (there
+  // is nothing to interrupt, and Esc is a key of its own there)
+  typePrompt(id, pauseFill(text, file, ""), !cdx || cxTurn != "idle");
   return true;
 }
 // a paused tile, or one that is not (2026-12-01: "allow the resume to be picked even if they haven't been paused")
 bool D::resumeTile(const std::string& id, std::string& why, const std::string& kind) {
   Tile* t = tileById(id);
   if (!t || !resumable(*t)) { why = "only a Claude or Gemini session can be resumed"; return false; }
+  // (a provider with no RESUME text for this reason - none of the three kinds today, until the user writes a
+  // file - is told so here: a Resume that could type nothing is never queued)
+  { const std::string textId = prompts::providerOf(t->s.kind) + ".resume." + (kind.empty() ? pauses.kindOf(id) : pauseCleanKind(kind));
+    if (promptText(textId).empty()) { why = std::string("there is no Resume prompt for a ") + (t->s.kind == "codex" ? "Codex" : t->s.kind == "agy" ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; } }
   const std::string file = pauses.fileOf(id);
   const bool was = pauses.canResume(id);
   if (!pauses.resume(id, kind.empty() ? std::string() : pauseCleanKind(kind), now(), file.empty() ? pauseFileFor(*t) : file, pauseSidOf(*t))) { why = "a RESUME is going in already"; return false; }
-  logEvent("pause", id8(id) + (t->s.kind == "agy" ? " (gemini)" : "") + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
+  logEvent("pause", id8(id) + (t->s.kind == "agy" ? " (gemini)" : t->s.kind == "codex" ? " (codex)" : "") + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
   if (t->s.asleep) wakeTile(id, "resume");
   saveState(); pushMeta(); pauseTick();
   return true;
 }
-// every running Claude session and Gemini tile not paused already (each its own Esc + prompt; the timers keep them apart)
+// every running Claude session, Gemini tile and Codex tile not paused already (each its own Esc + prompt; the timers
+// keep them apart). The count is of the ones that took it: a Codex tile still starting, or one with no Pause text, is
+// refused (pauseTile) and logged.
 int D::pauseAll(bool untilRestart, const std::string& kind) {
   std::vector<std::string> ids;
   for (auto& t : tiles) if (pausable(*t) && !pauses.canResume(t->s.id)) ids.push_back(t->s.id);
-  for (const std::string& id : ids) { std::string why; pauseTile(id, untilRestart, why, kind); }
-  return (int)ids.size();
+  int n = 0;
+  for (const std::string& id : ids) { std::string why; if (pauseTile(id, untilRestart, why, kind)) n++; else logEvent("pause", id8(id) + ": not paused with the others: " + why); }
+  return n;
 }
 // every paused tile (its own reason, or `kind`); all: every running Claude session, paused or not (an asleep one is left
 // asleep: it had nothing running), each with `kind`
@@ -921,7 +980,8 @@ void D::pauseTick() {
   for (auto& t : tiles) if (tailUnread(*t)) return;
   if (pauses.m.empty()) {
     bool any = false;
-    for (auto& t : tiles) if ((t->tail && t->tail->facts().lastPromptKind && *t->tail->facts().lastPromptKind == "pause") || (t->s.kind == "agy" && t->agyHasView && t->agyView.hasPrompt && t->agyView.promptKind == "pause")) any = true;
+    for (auto& t : tiles) if ((t->tail && t->tail->facts().lastPromptKind && *t->tail->facts().lastPromptKind == "pause") || (t->s.kind == "agy" && t->agyHasView && t->agyView.hasPrompt && t->agyView.promptKind == "pause")
+      || (t->s.kind == "codex" && t->codexHasView && t->codexView.hasPrompt && t->codexView.promptKind == "pause")) any = true;
     if (!any) return;
   }
   // a Resume waiting for a session that is asleep (hibernated while paused): wake it, so the Resume can go
@@ -955,6 +1015,22 @@ void D::pauseTick() {
       v.hasPrompt = t->agyHasView && t->agyView.hasPrompt; v.promptKind = v.hasPrompt ? t->agyView.promptKind : std::string(); v.promptAt = v.hasPrompt ? t->agyView.promptAt : 0;
       v.sid = t->agyConversation;
     }
+    // a Codex tile (2026-12-16): the same, from its session file (codexView) - its turn (codex.hpp turnOf; its setup
+    // screen counts as still starting), the answer it ends on and when, its newest prompt and that prompt's kind. It
+    // is "paused" only once its turn is over (hold), and a RESUME goes in when it is idle - never into its setup
+    // screen, never while it starts. Codex names no background tasks in its file: none is waited for.
+    if (t->s.kind == "codex") {
+      const std::string turn = codexTurn(*t);
+      const codex::View* cv = t->codexHasView ? &t->codexView : nullptr;
+      const auto rec = pauses.m.find(t->s.id);
+      v.running = !!t->pty; v.status = turn == "setup" ? std::string("starting") : turn; v.statusAt = cv ? cv->doneAt : 0;
+      v.hold = turn != "idle";
+      v.ready = rec != pauses.m.end() && rec->second.want && turn == "idle";
+      v.hasText = cv && !cv->lastText.empty(); v.lastText = v.hasText ? cv->lastText : std::string();
+      v.lastAssistantAt = cv ? cv->textAt : 0;
+      v.hasPrompt = cv && cv->hasPrompt; v.promptKind = v.hasPrompt ? cv->promptKind : std::string(); v.promptAt = v.hasPrompt ? cv->promptAt : 0;
+      v.sid = t->codexSession;
+    }
     views.push_back(v);
   }
   bool changed = false;
@@ -975,12 +1051,19 @@ void D::pauseTick() {
   for (const std::string& id : pauses.cleared) { logEvent("pause", id8(id) + ": another prompt after the pause, or a /clear (a new session id): no longer paused"); was.erase(id); }
   for (const std::string& id : resume) {
     Tile* t = tileById(id);
-    const bool gem = t && t->s.kind == "agy";
-    if (!t || (!gem && !t->s.sessionId)) continue;
+    const bool gem = t && t->s.kind == "agy", cdx = t && t->s.kind == "codex";
+    if (!t || (!gem && !cdx && !t->s.sessionId)) continue;
     const std::string saved = pauses.fileOf(id), file = saved.empty() ? pauseFileFor(*t) : saved;
     const std::string kind = pauses.kindOf(id);
-    logEvent("pause", "resuming " + id8(id) + (gem ? " (gemini)" : "") + (kind != "deck" ? " (" + kind + ")" : "") + " (" + file + ")");
-    typePrompt(id, pauseFill(gem ? resumeGeminiText(kind) : std::string(resumePromptText(kind)), file, pauseLocalStamp(deckStartedAt, sm.clock->localOffsetMs(deckStartedAt))), false);
+    // (the user's own file when there is one, else the built-in: prompts.hpp claude.resume.<kind> / gemini.resume.<kind>
+    // / codex.resume.<kind>)
+    const std::string textId = prompts::providerOf(t->s.kind) + ".resume." + kind, text = promptText(textId);
+    // no such prompt (a pause read back, or one seen in its transcript, on a Codex tile whose RESUME text is blank -
+    // the public edition, or the user's file went): nothing is typed and the tile stays paused, said in the log
+    // (forgotten, it would be marked again from its own transcript, whose newest prompt is still the PAUSE)
+    if (text.empty()) { logEvent("pause", id8(id) + (cdx ? " (codex)" : gem ? " (gemini)" : "") + ": no Resume prompt (" + textId + "): nothing typed, it stays paused"); pauses.stay(id); changed = true; continue; }
+    logEvent("pause", "resuming " + id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : "") + (kind != "deck" ? " (" + kind + ")" : "") + " (" + file + ")");
+    typePrompt(id, pauseFill(text, file, pauseLocalStamp(deckStartedAt, sm.clock->localOffsetMs(deckStartedAt))), false);
   }
   for (const auto& kv : was) {                    // pausing -> paused (its PAUSED line); resuming -> done; a closed tile
     auto it = pauses.m.find(kv.first);

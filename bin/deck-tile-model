@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+'use strict';
+// deck-tile-model - a session asks the Claude Deck to change ITS OWN tile's model and/or effort.
+//
+//   deck-tile-model --model sonnet --effort medium     both
+//   deck-tile-model --model opus                       model only (effort stays as it is)
+//   deck-tile-model --effort low
+//   deck-tile-model --default                          back to the account's default model and effort
+//   deck-tile-model --model default                    only the model back to the default
+//   deck-tile-model --show                             print the request, write nothing (also: --dry-run)
+//   deck-tile-model --help
+//
+// models: opus, sonnet, haiku, fable (or the full id: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2)
+// efforts: low, medium, high, xhigh, max
+//
+// The Deck gives every tile's process CLAUDE_DECK_TILE and CLAUDE_DECK_STATE (the state file's path); this writes
+// <folder of that file>/tile-model/<id>.request.json. The Deck (Electron or native, same format) applies it at THIS tile's next
+// idle - never mid-turn - by resuming the same session with `--model <id> --effort <level>` (this session only: no settings.json
+// is touched). The first answer afterwards re-reads the whole context at full price once (the prompt cache is dropped).
+// Outside the Deck (no CLAUDE_DECK_TILE) it refuses and says so. Exit: 0 asked / 2 usage / 3 not in a Deck / 4 the Deck refused.
+// Twin of lib/tilemodel.js: node test/tilemodel-unit.js checks the two lists agree. No console window: no child is started.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const MODELS = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const DEFAULT_WORDS = ['default', 'account', 'account-default', 'none', 'clear'];
+const USAGE = 'usage: deck-tile-model [--model opus|sonnet|haiku|fable|default] [--effort low|medium|high|xhigh|max|default] [--default] [--show]';
+
+function parse(argv) {
+  const out = { model: undefined, effort: undefined, dflt: false, show: false, help: false, errors: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const val = () => { const v = argv[++i]; if (v === undefined) out.errors.push(`${a} needs a value`); return v; };
+    if (a === '--help' || a === '-h') out.help = true;
+    else if (a === '--default') out.dflt = true;
+    else if (a === '--show' || a === '--dry-run') out.show = true;
+    else if (a === '--model' || a === '-m') { const v = val(); if (v !== undefined) out.model = v; }
+    else if (a === '--effort' || a === '-e') { const v = val(); if (v !== undefined) out.effort = v; }
+    else if (a.startsWith('--model=')) out.model = a.slice(8);
+    else if (a.startsWith('--effort=')) out.effort = a.slice(9);
+    else out.errors.push(`unknown argument ${a}`);
+  }
+  return out;
+}
+function model(v) {
+  const s = String(v).trim().toLowerCase();
+  if (DEFAULT_WORDS.includes(s)) return 'default';
+  if (MODELS[s]) return MODELS[s];
+  if (Object.values(MODELS).includes(s)) return s;
+  throw new Error(`unknown model "${v}" (${Object.keys(MODELS).join(', ')}, default)`);
+}
+function effort(v) {
+  const s = String(v).trim().toLowerCase();
+  if (DEFAULT_WORDS.includes(s)) return 'default';
+  if (EFFORTS.includes(s)) return s;
+  throw new Error(`unknown effort "${v}" (${EFFORTS.join(', ')}, default)`);
+}
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function main(argv, env) {
+  const a = parse(argv);
+  if (a.help) { console.log(USAGE); return 0; }
+  if (a.errors.length) { console.error(`deck-tile-model: ${a.errors.join('; ')}\n${USAGE}`); return 2; }
+  if (!a.dflt && a.model === undefined && a.effort === undefined) { console.error(`deck-tile-model: nothing asked.\n${USAGE}`); return 2; }
+  const req = { v: 1, kind: 'tile-model' };
+  try {
+    if (a.dflt) req.default = true;
+    if (a.model !== undefined) req.model = model(a.model);
+    if (a.effort !== undefined) req.effort = effort(a.effort);
+  } catch (e) { console.error(`deck-tile-model: ${e.message}`); return 2; }
+  const tile = env.CLAUDE_DECK_TILE, state = env.CLAUDE_DECK_STATE;
+  if (!tile || !state) {
+    console.error('deck-tile-model: this session is not running in a Claude Deck tile (CLAUDE_DECK_TILE / CLAUDE_DECK_STATE are not set), so there is no tile to change. Nothing was written. Do not type /model or /effort here (they rewrite the account default): start the session with `claude --model <name>` instead.');
+    return 3;
+  }
+  const id = `tm-${stamp()}-${crypto.randomBytes(2).toString('hex')}`;
+  const full = { ...req, id, tile, by: `session:${path.basename(process.cwd())}`, at: new Date().toISOString(), expiresAt: new Date(Date.now() + 10 * 60e3).toISOString() };
+  const dir = path.join(path.dirname(state), 'tile-model');
+  if (a.show) { console.log(`would write ${JSON.stringify(full)} to ${path.join(dir, id + '.request.json')}`); return 0; }
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${id}.request.json`), tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(full));
+  fs.renameSync(tmp, file);
+  // the Deck answers within a couple of seconds (it applies at the next idle, which is after this turn)
+  const ack = path.join(dir, `${id}.ack.json`);
+  const until = Date.now() + 8000;
+  while (Date.now() < until) {
+    if (fs.existsSync(ack)) {
+      let j = null;
+      try { j = JSON.parse(fs.readFileSync(ack, 'utf8')); } catch { j = null; }
+      if (!j) { nap(100); continue; }
+      try { fs.unlinkSync(ack); } catch { /* gone */ }
+      if (!j.ok) { console.error(`deck-tile-model: the Deck refused: ${j.error}`); return 4; }
+      console.log(`asked: model ${j.model || 'account default'}, effort ${j.effort || 'account default'}; applies ${j.applies}. This tile restarts (same session) when it is idle, so finish your turn; the first answer after re-reads the context once.`);
+      return 0;
+    }
+    nap(100);
+  }
+  console.log(`asked, but no Deck answered within 8 s (request ${id}). A running Deck applies it at this tile's next idle; a stopped one refuses it as expired once it is over 10 minutes old.`);
+  return 0;
+}
+
+if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
+module.exports = { main, parse, model, effort, MODELS, EFFORTS };
