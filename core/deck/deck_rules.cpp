@@ -106,8 +106,9 @@ void D::rulesFirstStart() {
     settings["accountRules"] = rules;
     return;
   }
-  const bool kept = js::get(js::get(settings, "agy"), "stripEnv").is_array() || js::get(js::get(settings, "claude"), "stripEnv").is_array();
-  json rules = R::fromLists(lists);
+  const bool kept = lists["gemini"] != json(agy::secretEnv()) || !lists["claude"].empty();      // (a settings file always has them: the defaults are not a choice somebody made)
+  // (the default names are the maintainer's own variables: the public build starts with an empty table)
+  json rules = edition::kPublic && !kept ? json::array() : R::fromLists(lists);
   for (const json& r : R::cleanRules(js::get(settings, "accountRules"), ruleAccounts())) rules.push_back(r);
   settings["accountRules"] = rules;
   settings["accountLabels"] = R::cleanLabelMap(js::get(settings, "accountLabels"));

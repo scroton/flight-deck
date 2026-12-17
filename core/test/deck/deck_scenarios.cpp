@@ -4004,6 +4004,17 @@ static void testTailOffThread() {
 static void testAccountRulesDeck() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   r.env.env.emplace_back("FLOOR_DB_URL", "db-x");
+  if (deck::edition::kPublic) {      // its new deck starts with no rows; below, one whose table has them
+    Rig n; n.opt.allowClaude = true; agyInstall(n);
+    const ClientId wn = n.boot();
+    check("account rules (public build): a new deck starts with an empty table", n.res(wn, "getSettings")["accountRules"] == json::array(), n.res(wn, "getSettings").value("accountRules", json()).dump().substr(0, 200));
+    n.deck->shutdown();
+    json kept = r.files.getJson(P("C:\\state\\settings.json")); if (!kept.is_object()) kept = json::object();
+    if (!kept["agy"].is_object()) kept["agy"] = json::object();
+    kept["agy"]["stripEnv"] = agy::secretEnv();
+    kept["accountRules"] = accountrules::fromLists({ { "claude", json::array() }, { "gemini", agy::secretEnv() } }); kept["rulesMade"] = true;
+    r.files.put(P("C:\\state\\settings.json"), kept.dump());
+  }
   const ClientId w = r.boot();
   auto ruleNames = [](const json& rules) { std::string o; for (const json& x : rules) o += (o.empty() ? "" : " ") + str(x["kind"]).substr(0, 1) + ":" + str(x["name"]) + (x["way"] == "keep" ? "<" : ">") + str(x["who"][0]); return o; };
   json st = r.res(w, "getSettings");

@@ -4,13 +4,17 @@ Needs macOS 13 or later, Apple silicon or Intel, and Claude Code installed and s
 (`scroDeck.app` in the public build; use that name below).
 
 1. Download the `...-mac-universal.zip` of the release and double-click it: the app appears beside it.
-2. Drag the app into Applications (your own `~/Applications` works too, and needs no admin).
-3. Open it. **The first time, macOS refuses and says it cannot verify the developer.** That is expected: the app is signed,
-   but not with a paid Apple certificate. Once:
+2. Drag the app into Applications (your own `~/Applications` works too, and needs no admin). Do this before opening it: opened
+   from Downloads, macOS runs it from a temporary place.
+3. Open it. **The first time, macOS refuses:** "Flight Deck" Not Opened. Apple could not verify "Flight Deck" is free of malware
+   that may harm your Mac or compromise your privacy. That is expected: the app is signed, but not with a paid Apple
+   certificate. **Click Done, not Move to Trash.** Then, once:
    - open **System Settings, Privacy & Security**, scroll down to the line about the app, click **Open Anyway**, and confirm;
-   - or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Flight Deck.app"`.
+   - or, in Terminal, with the path where you put it:
+     `xattr -dr com.apple.quarantine "/Applications/Flight Deck.app"` (or `"$HOME/Applications/Flight Deck.app"`).
 
-   (Right-click, Open no longer gets past this on recent macOS.) After that it opens normally.
+   (Right-click, Open no longer gets past this on recent macOS.) After that it opens normally. `spctl` goes on calling the app
+   "rejected" even then: that says only that it has no paid certificate.
 4. macOS asks whether the app may send notifications: that is how the deck says a session is waiting for you. The first
    time it reads a Claude Code sign-in from the Keychain, macOS asks for that too.
 
