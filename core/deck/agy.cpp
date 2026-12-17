@@ -350,6 +350,39 @@ static std::vector<std::string> tasksEnded(const std::string& c) {
   }
   return out;
 }
+// TASK_TIMER_RE + timerMs: /Task Description:[ \t]*Timer:[ \t]*((?:\d+[ \t]*[dhms][ \t]*)+)/ -> the length in ms, 0 = no timer
+static double timerLength(const std::string& c) {
+  static const std::string k = "Task Description:";
+  const auto blank = [](char ch) { return ch == ' ' || ch == '\t'; };
+  for (size_t a = c.find(k); a != std::string::npos; a = c.find(k, a + 1)) {
+    size_t i = a + k.size(); while (i < c.size() && blank(c[i])) i++;
+    if (c.compare(i, 6, "Timer:") != 0) continue;
+    i += 6; while (i < c.size() && blank(c[i])) i++;
+    double ms = 0; bool any = false;
+    for (;;) {
+      size_t j = i; double n = 0; while (j < c.size() && c[j] >= '0' && c[j] <= '9') { n = n * 10 + (c[j] - '0'); j++; }
+      if (j == i) break;
+      size_t u = j; while (u < c.size() && blank(c[u])) u++;
+      if (u >= c.size()) break;
+      const char unit = c[u];
+      if (unit != 'd' && unit != 'h' && unit != 'm' && unit != 's') break;
+      ms += n * (unit == 'd' ? 86400000.0 : unit == 'h' ? 3600000.0 : unit == 'm' ? 60000.0 : 1000.0); any = true;
+      i = u + 1; while (i < c.size() && blank(c[i])) i++;
+    }
+    if (any) return ms;
+  }
+  return 0;
+}
+// TASK_SENDER_RE: /sender=([^ \t\r\n]+)/g
+static std::vector<std::string> senders(const std::string& c) {
+  static const std::string k = "sender=";
+  std::vector<std::string> out;
+  for (size_t a = c.find(k); a != std::string::npos; a = c.find(k, a + k.size())) {
+    const size_t i = a + k.size(); size_t j = i; while (j < c.size() && !rowSpace(c[j])) j++;
+    if (j > i) out.push_back(c.substr(i, j - i));
+  }
+  return out;
+}
 std::string titlePath(const std::string& convDir, const std::string& id) {
   return joinPath(joinPath(joinPath(joinPath(dirName(convDir), "brain"), id), "scratch"), "tile-title.txt");
 }
@@ -382,6 +415,7 @@ View transcriptView(const std::string& file, const View* prev, Files& files) {
   std::string last = grew ? prev->last : std::string(); double lastAt = grew ? prev->lastAt : 0;
   bool hasPrompt = grew && prev->hasPrompt; std::string pKind = grew ? prev->promptKind : std::string(); double pAt = grew ? prev->promptAt : 0;
   std::vector<Task> tasks; if (grew) tasks = prev->tasks;
+  double compactedAt = grew ? prev->compactedAt : 0; bool checkpoint = grew && prev->checkpoint;
   if (title.empty()) {
     std::string head;
     if (!files.readRange(file, 0, std::min<uint64_t>(TRANSCRIPT_HEAD, st.size), head)) return prev ? *prev : View();
@@ -401,6 +435,8 @@ View transcriptView(const std::string& file, const View* prev, Files& files) {
     const json& cj = js::get(r, "content");
     const std::string c = cj.is_string() ? cj.get<std::string>() : std::string();
     const json& type = js::get(r, "type");
+    if (type == "CHECKPOINT") checkpoint = true;                                   // agy's answer to /compact; the MODEL goes on after it
+    else if (js::get(r, "source") == "MODEL" && checkpoint) { checkpoint = false; if (at > compactedAt) compactedAt = at; }
     if (type == "USER_INPUT") { hasPrompt = true; pKind = session::promptKind(promptText(cj)); pAt = at; last = "user"; lastAt = at; }
     else if (js::get(r, "source") == "MODEL" && type == "PLANNER_RESPONSE") {
       const json& tc = js::get(r, "tool_calls");
@@ -409,13 +445,15 @@ View transcriptView(const std::string& file, const View* prev, Files& files) {
       last = "work"; lastAt = at;
       std::string id;
       if (js::get(r, "status") == "RUNNING" && taskRun(c, id)) {
-        bool known = false; for (Task& t : tasks) if (t.id == id) { t.at = at; known = true; }
-        if (!known) tasks.push_back({ id, at });
+        const double len = timerLength(c), due = len > 0 && at > 0 ? at + len : 0;
+        bool known = false; for (Task& t : tasks) if (t.id == id) { t.at = at; t.due = due; known = true; }
+        if (!known) tasks.push_back({ id, at, due });
       }
     } else if (type == "SYSTEM_MESSAGE") {
       last = "work"; lastAt = at;
       if (c.find("background tasks have been stopped") != std::string::npos) tasks.clear();
       for (const std::string& id : tasksEnded(c)) tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const Task& t) { return t.id == id; }), tasks.end());
+      for (const std::string& id : senders(c)) tasks.erase(std::remove_if(tasks.begin(), tasks.end(), [&](const Task& t) { return t.due > 0 && t.id == id; }), tasks.end());   // a timer fired
     }
   }
   for (size_t k = tail.size(); k-- > 0;) {
@@ -427,7 +465,7 @@ View transcriptView(const std::string& file, const View* prev, Files& files) {
   }
   if (tasks.size() > TASKS_MAX) tasks.erase(tasks.begin(), tasks.end() - TASKS_MAX);
   View v; v.size = (double)st.size; v.title = title; v.lastText = lastText; v.textAt = textAt; v.last = last; v.lastAt = lastAt;
-  v.hasPrompt = hasPrompt; v.promptKind = pKind; v.promptAt = pAt; v.tasks = tasks;
+  v.hasPrompt = hasPrompt; v.promptKind = pKind; v.promptAt = pAt; v.tasks = tasks; v.compactedAt = compactedAt; v.checkpoint = checkpoint;
   return v;
 }
 std::string taskName(const std::string& id) {
@@ -439,7 +477,7 @@ std::string taskName(const std::string& id) {
 Quiet quiet(const std::string& turn, const View* view, double startedAt, double now, bool screenBusy) {
   const double since = startedAt - 1000;
   Quiet q; q.status = turn;
-  if (view) for (const Task& t : view->tasks) if (t.at >= since) q.tasks.push_back(taskName(t.id));
+  if (view) for (const Task& t : view->tasks) if (t.at >= since && !(t.due > 0 && now > t.due)) q.tasks.push_back(taskName(t.id));
   if (turn == "nostatus") {
     const bool mid = view && (view->last == "work" || view->last == "user") && view->lastAt >= since && now - view->lastAt < 120000;
     q.status = screenBusy || mid ? "busy" : "idle";

@@ -45,6 +45,12 @@ struct DeckOptions {
   // Settings -> Accounts writes the alias file (main.js writeAliasFile). Off: saveAccounts is refused. The
   // alias file is the owner's own (userswitch reads it too), so a shell turns this on only on their word.
   bool allowAccountEdit = false;
+  // THE DECK'S SKILLS (skills.hpp). `skillsRoot`: the folder they are shipped in, beside the deck ("" = none: the two
+  // calls answer "not available"). `skillsInstall`: the button may write them into the accounts' skill folders, the
+  // owner's own; `skillsRefresh`: the start of this deck updates the ones an earlier version of it installed. Both off
+  // for a throwaway deck; a shell turns them on through buildDeckOptions (options.hpp installSkills).
+  std::string skillsRoot;
+  bool skillsInstall = false, skillsRefresh = false;
   std::string shellFile = "powershell.exe";             // platform.shellCommand()
   std::vector<std::string> shellArgs = { "-NoLogo" };
   std::string shellName = "PowerShell";
@@ -218,6 +224,7 @@ class Deck {
   json collectMeta();                                     // one pass, with its stamping, as main.js
   ClaudeLaunch lastClaudeLaunch(const std::string& tileId) const;
   std::vector<uint32_t> livePids() const;
+  std::pair<int, int> liveTiles() const;        // what a quit stops: { tiles that come back at the next start, terminals that do not }
   std::pair<int, int> ptySize(const std::string& tileId) const;
   const std::string& stateDir() const;
   bool restoring() const;

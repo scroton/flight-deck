@@ -742,6 +742,21 @@ static void testSeams() {
     && std::abs(files.stat(joinPath(root, "a\\b\\x.txt")).mtimeMs - winClock().nowMs()) < 60000 && files.stat(joinPath(root, "a")).isDir && !files.stat(joinPath(root, "nope")).exists
     && ([&] { std::string s; return files.readRange(joinPath(root, "a\\b\\x.txt"), 3, 4, s) && s == "3456"; })() && ([&] { std::string s; uint64_t n = 0; return files.readFrom(joinPath(root, "a\\b\\x.txt"), 7, s, &n) && s == "789" && n == 10; })()
     && files.copy(joinPath(root, "a\\b\\x.txt"), joinPath(root, "a\\b\\y.txt")) && files.list(joinPath(root, "a\\b")) == std::vector<std::string>{ "x.txt", "y.txt" } && files.remove(joinPath(root, "a\\b\\y.txt")) && files.isFile(joinPath(root, "a\\b\\x.txt")));
+  // links (core/deck/skills.hpp: a linked skill is never written over): a real junction, made hidden and taken away again
+  // before the folder is (a tree is never removed through one)
+  { const std::string real = joinPath(root, "a"), link = joinPath(root, "to-a"), gone = joinPath(root, "to-gone");
+    files.makeDirs(joinPath(root, "gone"));
+    auto mklink = [](const std::string& at, const std::string& to) {
+      std::wstring cmd = L"cmd.exe /d /c mklink /J \"" + widen(at) + L"\" \"" + widen(to) + L"\"";
+      STARTUPINFOW si; ZeroMemory(&si, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
+      if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
+      WaitForSingleObject(pi.hProcess, 10000); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return true; };
+    const bool made = mklink(link, real) && mklink(gone, joinPath(root, "gone")) && RemoveDirectoryW(widen(joinPath(root, "gone")).c_str());
+    auto low = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; };
+    check("seams: a junction is a link, what it points to and what is under it are not", made && files.isLink(link) && !files.isLink(real) && !files.isLink(joinPath(link, "b")) && !files.isLink(joinPath(root, "nope")));
+    check("seams: the real path goes through it; a junction to nowhere is a link with none", !files.realPath(real).empty() && low(files.realPath(joinPath(link, "b"))) == low(files.realPath(joinPath(real, "b"))) && files.realPath(real).compare(0, 2, "\\\\") != 0
+      && files.isLink(gone) && files.realPath(gone).empty() && files.realPath(joinPath(root, "nope")).empty(), files.realPath(joinPath(link, "b")));
+    RemoveDirectoryW(widen(link).c_str()); RemoveDirectoryW(widen(gone).c_str()); }
   removeTree(root);
   // the shipping default of allowClaude: on in the app's own real run, off everywhere else unless it is named
   { const std::wstring app = L"C:\\Program Files\\Claude Deck\\" + kApp, test = L"C:\\Temp\\deck-host-test.exe";
@@ -749,7 +764,8 @@ static void testSeams() {
       shippingAllowClaude(app, {}) && shippingAllowClaude(appOtherCase(), { L"--local", L"--serve", L"8812" }) && !shippingAllowClaude(app, { L"--local", L"--state-dir", L"C:\\t" })
       && shippingAllowClaude(app, { L"--state-dir", L"C:\\t", L"--allow-claude" }) && !shippingAllowClaude(app, { L"--no-claude" }) && !shippingAllowClaude(test, {}) && !shippingAllowClaude(L"", {})
       && shippingAllowClaude(test, { L"--allow-claude" }) && shippingAllowClaude(app, { L"--no-claude", L"--allow-claude" }) && !shippingAllowClaude(app, { L"--allow-claude", L"--no-claude" }));
-    check("seams: THIS exe is not the app: a LocalDeck made here starts no Claude session unless the test says so", !shippingAllowClaudeHere() && !LocalDeckOptions().allowClaude); }
+    check("seams: THIS exe is not the app: a LocalDeck made here starts no Claude session unless the test says so", !shippingAllowClaudeHere() && !LocalDeckOptions().allowClaude);
+    check("seams: ...nor installs a skill into an account's folder", !LocalDeckOptions().installSkills); }
   const double off = winClock().localOffsetMs(winClock().nowMs());
   check("seams: the local time offset is a whole number of quarter hours", std::fmod(std::fabs(off), 900000.0) == 0 && std::fabs(off) <= 14 * 3600000.0, std::to_string(off));
 

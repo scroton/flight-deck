@@ -228,6 +228,18 @@ function tileButtonsFromForm() {
   return out;
 }
 
+// Where the user's own prompt files go (2026-12-16: "the prompts are read from a file rather than hardcoded"):
+// one line, only from a deck that reads them (meta promptsDir, kept by 70-meta.js; lib/prompts.js writes the README
+// and the defaults the line names). A deck of an earlier build sends no folder: no line.
+function promptsHintText(dir) {
+  return dir ? `Your own prompts: each text the deck sends for Pause, Resume, Prepare for compaction and End session can be replaced by a file of yours in ${dir} (on the deck's PC). Copy one from its defaults folder up one level and edit it; delete it to go back. README.txt there lists them.` : '';
+}
+function paintPromptsHint() {
+  const el = $('#prompts-hint'); if (!el) return;
+  const text = promptsHintText(state.promptsDir);
+  el.textContent = text; el.hidden = !text;
+}
+
 async function openSettings() {
   placeSettingsPanel();
   widenForSettings();
@@ -299,6 +311,8 @@ async function openSettings() {
   $('#set-sessions-connect').checked = s.sessionsMayConnect !== false;   // lib/links.js: off = only the deck's Connect with… opens a connection
   $('#set-resume-after-restart').checked = s.resumeAfterRestart !== false;   // lib/pause.js: off = only "Pause until restart" resumes by itself   // auditors (lib/auditors.js): off = Send on the child's tile
   paintAgySettings(s);   // Gemini (agy): its section exists only while agy is installed (main.js agyRecheck)
+  paintPromptsHint();
+  paintDeckSkills();
   const ph = s.phoneStatus || {};
   $('#set-phone-on').checked = !!ph.enabled;
   $('#set-phone-port').value = ph.port || 8788;
@@ -356,6 +370,37 @@ function paintAgySettings(s) {
 const agySettingsToSave = gem => document.getElementById('agy-settings')
   ? { agy: { enabled: $('#set-agy-on').checked, remoteControl: $('#set-agy-rc').checked, fullScreen: $('#set-agy-full').checked, cwd: $('#set-agy-cwd').value, ...($('#set-agy-strip') ? { stripEnv: $('#set-agy-strip').value } : {}), ...(gem ? { accounts: gem.accounts, listed: true } : {}) } } : {};
 const claudeSettingsToSave = () => $('#set-claude-strip') ? { claude: { stripEnv: $('#set-claude-strip').value } } : {};
+
+// Settings > Providers > "Deck skills" (2026-12-16): the skills the deck's menus and prompts use (prep-compact,
+// end-session, ask-page ...), shipped with it for each kind of session; main says how many are installed (lib/skills.js
+// view: the words are its own) and the button installs the missing ones. A deck of an earlier build knows no such call,
+// and one that ships none says so: then nothing is shown.
+async function paintDeckSkills(done) {
+  let r = done || null;
+  if (!r) { try { r = await deck.deckSkills(); } catch { r = null; } }
+  let box = document.getElementById('deck-skills');
+  const after = document.getElementById('provider-settings');
+  if (!r || !r.available || !after) { if (box) box.remove(); return; }
+  if (!box) {
+    box = document.createElement('div'); box.id = 'deck-skills';
+    box.innerHTML = `<h4>Deck skills</h4><div id="deck-skills-lines"></div>
+      <button type="button" id="deck-skills-install" class="small-btn">Install the missing ones</button><p class="hint" id="deck-skills-said" hidden></p>
+      <p class="hint">What the deck's menus and prompts ask a session to run, shipped with the deck for each kind of session. A skill of your own, or one you changed, is never touched; nothing is deleted.</p>`;
+    box.querySelector('#deck-skills-install').addEventListener('click', installSkillsNow);
+  }
+  if (after.nextElementSibling !== box) after.after(box);
+  const lines = box.querySelector('#deck-skills-lines'); lines.innerHTML = '';
+  for (const l of r.lines || []) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = l; lines.appendChild(p); }
+  const said = box.querySelector('#deck-skills-said');
+  said.textContent = r.said || ''; said.hidden = !r.said;
+}
+async function installSkillsNow() {
+  const btn = document.getElementById('deck-skills-install'), said = document.getElementById('deck-skills-said');
+  btn.disabled = true; said.hidden = false; said.textContent = 'Installing\u2026';
+  try { await paintDeckSkills(await deck.installDeckSkills()); }
+  catch (e) { said.hidden = false; said.textContent = `Not installed: ${e.message || e}`; }
+  btn.disabled = false;
+}
 
 // "Pages on the phone": one `Label = path` a line (a line with no '=' is a bare path, labelled by its file name)
 function pagesFromText(text) {

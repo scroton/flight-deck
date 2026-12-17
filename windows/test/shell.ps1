@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -17,6 +17,7 @@ $outDir = Join-Path $root 'windows\test\out'
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $env:CLAUDE_DECK_LINK = $null
 $env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-shell-no-agy\agy.exe'   # this PC's own agy is never found (the agy test names a fake one; the deck as before agy)
+$env:CLAUDE_DECK_CODEX = Join-Path $env:TEMP 'cdn-shell-no-codex\codex.exe'   # ...nor its own codex (the codex test names a fake one)
 $script:pass = 0; $script:fail = 0; $script:pids = @(); $script:temps = @(); $script:procs = @{}
 # Every deck this suite starts is KEPT (its Process object, so its handle) until the end: Windows does not hand a
 # process id to another process while a handle to it is open. Dropped, a dead deck's id went to some other process on
@@ -389,6 +390,78 @@ if (Want 'agy') {
     $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"agy":' -and $log0 -notmatch 'settings payload .*"claude":\{' -and $log0 -match 'settings payload .*"accountRules":\[')
   Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|cloud))')
   Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10b3. Codex tiles (2026-12-16; core/deck/codex.hpp)
+# CLAUDE_DECK_CODEX names the codex the deck finds: an empty file here (found: nothing ever runs it, a test's newTile for
+# a Codex tile is blocked), a missing one there (absent: the deck as before Codex tiles).
+if (Want 'codex') {
+  '== codex: its square only while codex is found and sessions may start; its block in Settings > Providers; what Save sends'
+  $hm = New-Temp 'home'; $cxDir = New-Temp 'codex'; $fakeCx = Join-Path $cxDir 'codex.exe'; [IO.File]::WriteAllText($fakeCx, '')
+  $settingsTop = 'zone tool settings-btn; wait 600'
+  $savedCx = $env:CLAUDE_DECK_CODEX
+  $cxFill = '\e[2J\e[H' + (('x' * 100) + '\r\n') * 60
+  try {
+    $env:CLAUDE_DECK_CODEX = $fakeCx
+    $log = Run 'codex-on' ("click 60 800; wait 1200; move 700 450; shot shell-codex-square; dump zones; zone new-codex codex; wait 300; $settingsTop; shot shell-codex-settings; dump ozones; " +
+      "hozone set-check set-codex-on; hozone edit set:set-codex-cwd; hozone edit set:set-codex-profile; wheel 300 400 -300; wait 200; hozone edit set:set-codex-strip; ozone edit set:set-codex-profile; text vine; wait 100; dump settings; " +
+      "call saveSettings [{'codex':{'label':'cdx','profile':'vine'}}]; wait 900; move 700 450; shot shell-codex-label; dump zones; zone tool settings-btn; wait 400; " +
+      "faketile kind 'codex'; faketile codexState 'busy'; faketile title 'Compose E1M8'; wait 150; shot shell-codex-tile; " +
+      # what it says of its person and its jobs (meta codexQuestion / codexTasks, 2026-12-16): pictures, looked at
+      "faketile codexQuestion 'Which scope?'; wait 150; shot shell-codex-asked; faketile codexState 'waiting'; wait 150; shot shell-codex-waiting; faketile codexQuestion null; faketile codexTasks ['18562']; faketile codexState 'idle'; faketile codexUsage {'session':{'used':50,'resetsAt':null},'week':{'used':12,'resetsAt':null}}; faketile context 74; faketile codexContext {'used':74,'tokens':191000,'window':258400,'level':'yellow'}; wait 600; shot shell-codex-job; dump zones; faketile codexTasks []; faketile codexState 'busy'; wait 100; " +
+      "feed $cxFill; wait 300; dbl 700 200; wait 200; dump selection; shot shell-codex-copysel; rzone tile sel; wait 150; dump ozones; shot shell-codex-menu; menu Prompts; wait 150; dump ozones") (New-Temp 'st') $hm '--allow-claude'
+    $logN = Run 'codex-noclaude' "click 60 800; wait 1200; move 700 450; dump zones; zone new-codex codex; wait 300" (New-Temp 'st') $hm '--no-claude'
+    $env:CLAUDE_DECK_CODEX = Join-Path $cxDir 'missing.exe'
+    $log0 = Run 'codex-off' "click 60 800; wait 1200; move 700 450; dump zones; zone new-codex codex; wait 300; $settingsTop; dump ozones; hozone set-check set-codex-on; hozone edit set:set-codex-profile; dump settings" (New-Temp 'st') $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CODEX = $savedCx }
+  Check 'found: the cx square is drawn (its zone new-codex, id codex)' ($log -match '(?m)^zone new-codex codex ')
+  Check 'found: a click asks the deck for a Codex tile (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"kind":"codex"\}\]')
+  Check 'Settings > Providers has Codex''s block: its switch (on), its folder, its profile and its kept-out list' (
+    $log -notmatch 'NO ZONE: hozone set-check set-codex-on' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-cwd' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-profile' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-strip' -and $log -match '(?m)^  check set-codex-on 1')
+  Check '...and Save would send it: enabled, the folder, the profile typed, the list as text' ($log -match 'settings payload .*"codex":\{"cwd":"","enabled":true,"profile":"vine","stripEnv":"SLACK_MCP_TOKEN, FLOOR_DB_URL, SSOT_DB_URL, GV_SHARED_SECRET, PLAN_PROD_WEBAPP_TOKEN, PLAN_PROD_WEBAPP_URL"\}')
+  $after = $log.Substring([Math]::Max(0, $log.IndexOf('n-shell-codex-label.png')))
+  Check 'a label saved in Settings: the square stays (its word is drawn from the deck''s meta)' ($after -match '(?m)^zone new-codex codex ')
+  $menu = $log.Substring([Math]::Max(0, $log.IndexOf('n-shell-codex-tile.png')))
+  Check 'a Codex tile: a selection is copied as it is made (copy on select, as in a terminal or Gemini tile; 2026-12-16)' (([regex]::Matches($menu, 'copy on select: \d+ chars')).Count -eq 1)
+  # Pause, Prepare for compaction and End session with Codex's own texts (core/deck/codex_prompts.hpp), in both editions
+  $cxRows = @('Prepare for compaction \(sub\)', 'End session', 'Prompts \(sub\)', 'Pause \(sub\)', 'Pause until restart \(sub\)', 'Resume \(sub\)' | Where-Object { $menu -match "(?m)^  $_ " })
+  Check 'a Codex tile''s menu has Special prompt, Prepare for compaction, End session and (under Prompts) Pause / Pause until restart / Resume - and not what is not built for it (Connect, Model)' (
+    $menu -match '(?m)^ctx ' -and $menu -match 'Special prompt' -and $cxRows.Count -eq 6 -and $menu -notmatch 'Connect with' -and $menu -notmatch '(?m)^  Model')
+  Check 'found, Claude off (--no-claude): no cx square (codexOption needs a deck that may start sessions)' ($logN -match 'NO ZONE: zone new-codex codex' -and $logN -notmatch '(?m)^zone new-codex')
+  Check 'absent: no cx square, no Codex block in Settings, and Save would send no codex' ($log0 -match 'NO ZONE: zone new-codex codex' -and $log0 -notmatch '(?m)^zone new-codex' -and $log0 -match 'NO ZONE: hozone set-check set-codex-on' -and
+    $log0 -match 'NO ZONE: hozone edit set:set-codex-profile' -and $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"codex":')
+  Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|cloud))')
+  Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10b4. the deck's skills (2026-12-16; core/deck/skills.hpp, deck_skills.cpp)
+# Every deck here runs on a scratch state folder, so its button must install NOTHING; the home is a temp one all the same,
+# and CODEX_HOME is cleared. The skills shown are this checkout's own (--assets).
+if (Want 'skills') {
+  '== skills: Settings > Providers > Deck skills - a line for each kind of session, the button, and no install from a scratch deck'
+  $hm = New-Temp 'home'; $u8 = New-Object Text.UTF8Encoding $false
+  foreach ($d in '.claude-aa\skills\prep-compact', '.claude-bb', '.codex') { New-Item -ItemType Directory -Force (Join-Path $hm $d) | Out-Null }
+  [IO.File]::WriteAllText((Join-Path $hm '.claude-aa\skills\prep-compact\SKILL.md'), 'a skill of the person''s own', $u8)
+  [IO.File]::WriteAllText((Join-Path $hm '.claude-code-account-aliases'), "alias claudeaa='CLAUDE_CONFIG_DIR=`"`$HOME/.claude-aa`" claude'`nalias claudebb='CLAUDE_CONFIG_DIR=`"`$HOME/.claude-bb`" claude'`n", $u8)
+  $setOf = { param($n) $d = Join-Path $root $n; if (Test-Path -LiteralPath $d) { @([IO.Directory]::GetDirectories($d) | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'SKILL.md') }).Count } else { 0 } }
+  $nc = & $setOf 'skills'; $nx = & $setOf 'skills-codex'
+  $savedHome = $env:CODEX_HOME
+  try {
+    $env:CODEX_HOME = $null
+    # (a tall window: the block is below the accounts, the rules and Claude's own, and a zone is there only where it is drawn)
+    $log = Run 'skills' ("wait 1500; zone tool settings-btn; wait 1500; dump ozones; hozone set-btn skills-install; wait 100; shot shell-skills; " +
+      "ozone set-btn skills-install; wait 900; dump ozones; shot shell-skills-said") (New-Temp 'st') $hm "--assets `"$root`"" -Size '1400x1500'
+  } finally { $env:CODEX_HOME = $savedHome }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'Settings asks the deck what is installed (deckSkills)' ($log -match '(?m)^.*call deckSkills \[\]')
+  Check "Claude's line: two accounts, one skill there, and that one is not the deck's copy" ($log -match "(?m)^  skills Claude: 1 of $(2 * $nc) installed \($nc skills, 2 accounts\), 1 of them not the deck's copy")
+  Check "Codex's line where its home folder is; none for a Gemini that is not on this PC" ($(if ($nx) { $log -match "(?m)^  skills Codex: 0 of $nx installed " } else { $log -notmatch '(?m)^  skills Codex' }) -and $log -notmatch '(?m)^  skills Gemini')
+  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 2 installed')
+  Check 'the button is there, and a click asks the deck (installDeckSkills)' ($log -notmatch 'NO ZONE: hozone set-btn skills-install' -and $log -match 'call installDeckSkills \[\]')
+  Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
+  Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and
+    @([IO.Directory]::GetFiles((Join-Path $hm '.claude-aa\skills'), '*', 'AllDirectories')).Count -eq 1)
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
 # ---------------------------------------------------------------- 10b2. what each account sees: the rules table (settings.hpp; core/deck/deck_rules.cpp)
@@ -836,7 +909,7 @@ if (Want 'tilebuttons') {
   $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'tb-s1'; faketile status 'idle'; wait 300; dump zones; shot shell-tb-default; " +
     "fakeset settings.tileButtons $mine; wait 300; dump zones; dump tips; shot shell-tb-mine; zone tile-action sel special; wait 200; dump ozones; " +
     "fakeset settings.tileButtons $none; wait 300; dump zones; shot shell-tb-none; " +
-    "zone tool settings-btn; wait 600; wheel 300 400 -540; wait 200; dump settings; hozone set-check tb-on:sleep; ozone set-fold set-tb; wait 200; shot shell-tb-settings; dump ozones; " +
+    "zone tool settings-btn; wait 600; wheel 300 400 -1000; wait 200; dump settings; hozone set-check tb-on:sleep; ozone set-fold set-tb; wait 200; shot shell-tb-settings; dump ozones; " +
     "ozone set-check tb-on:sleep; wait 100; ozone set-check tb-on:close; wait 100; ozone edit set:tb-label:refresh; text 1234567890123456789012345678; wait 100; dump settings; " +
     "ozone set-fold set-tb; wait 200; hozone set-check tb-on:sleep"
   $log = Run 'tilebuttons' $do $st $hm
@@ -1709,7 +1782,7 @@ if (Want 'narrowbar') {
   Check 'narrowbar order: no overlap, every icon at its natural 26px' ((& $overlapOf $row1) -eq 0 -and (& $smallOf $row1) -eq 0 -and (& $overlapOf $row2) -eq 0 -and (& $smallOf $row2) -eq 0)
   # Settings -> Tiles: the folding list with up / down buttons (the user's pick of the mockup). This PC's own: not in the payload the deck is sent
   $stS = New-Temp 'st'
-  $log = Run 'narrowbar-setting' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -540; wait 200; ozone set-fold set-toolhide; wait 200; dump ozones; shot narrowbar-setting; ' +
+  $log = Run 'narrowbar-setting' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; ozone set-fold set-toolhide; wait 200; dump ozones; shot narrowbar-setting; ' +
     'ozone set-btn toolhide-up:sendmany-btn; ozone set-btn toolhide-down:search-btn; ' +
     'ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-down:sendmany-btn; wait 100; ' +
     'shot narrowbar-setting-moved; dump settings; ozone set-btn save; wait 600') $stS $hm -Size '1400x900'
@@ -1720,8 +1793,8 @@ if (Want 'narrowbar') {
   Check 'narrowbar order: up three times and down once moves the rows one step each' ($log -match '(?m)^tool hide order: restart, move, send, drive, groups, messages, bars, search\s*$')
   Check 'narrowbar order: Save keeps it on this PC' ($log -match '(?m)^tool hide order kept: restart, move, send, drive, groups, messages, bars, search\s*$')
   Check 'narrowbar order: ...and it is not part of what the deck is sent' ($log -match '(?m)^settings payload ' -and $log -notmatch '(?m)^settings payload .*(?i)toolhide')
-  $log = Run 'narrowbar-setting-cancel' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -540; wait 200; ozone set-fold set-toolhide; wait 200; ozone set-btn toolhide-up:search-btn; wait 100; ozone set-btn cancel; wait 300; ' +
-    'zone tool settings-btn; wait 700; wheel 300 400 -540; wait 200; dump ozones; ozone set-btn toolhide-down:search-btn; wait 100') (New-Temp 'st') $hm -Size '1400x900'
+  $log = Run 'narrowbar-setting-cancel' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; ozone set-fold set-toolhide; wait 200; ozone set-btn toolhide-up:search-btn; wait 100; ozone set-btn cancel; wait 300; ' +
+    'zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; dump ozones; ozone set-btn toolhide-down:search-btn; wait 100') (New-Temp 'st') $hm -Size '1400x900'
   Check 'narrowbar order: closing the panel without Save forgets the move (search is last again: it has no down)' ($log -match '(?m)^exit 0' -and $log -match '(?m)^tool hide order: send, move, drive, restart, groups, messages, search, bars\s*$' -and
     $log -notmatch 'tool hide order kept' -and $log -match 'NO ZONE: ozone set-btn toolhide-down:search-btn')
 
@@ -1747,9 +1820,8 @@ if (Want 'sendmany') {
   $st = New-Temp 'st'; $hm = New-Temp 'home'
   $mk = { param($t, $extra) "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'sm-$t'; faketile status 'idle'; faketile title '$t'; $extra wait 200; " }
   # 2026-12-09: a Gemini tile takes Prepare for compaction and End session too, with its own texts (gemini_prompts.hpp).
-  # The public edition has no such texts and refuses it as before: $g is how many more sessions each count holds here.
-  $g = if ($publicEdition) { 0 } else { 1 }
-  $pickDelta = if ($publicEdition) { 'ozone sm-pick title:delta; wait 100; ' } else { '' }   # (already ticked where it can take compaction)
+  # (the public edition too since 2026-12-16, with neutral ones); $g is how many more sessions each count holds for it
+  $g = 1; $pickDelta = ''
   $do = (& $mk 'alpha' '') + (& $mk 'bravo' "faketile status 'asleep'; ") + (& $mk 'charlie' "faketile pause {'state':'paused','kind':'pc'}; ") + "click 60 800; wait 1400; faketile kind 'agy'; faketile title 'delta'; wait 300; " +
     "zone tool sendmany-btn; wait 300; shot shell-sm-open; dump ozones; " +
     "ozone sm-quick none; wait 100; shot shell-sm-none; dump ozones; ozone sm-quick all; wait 100; shot shell-sm-all; dump ozones; " +
@@ -1779,13 +1851,13 @@ if (Want 'sendmany') {
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'the sidebar button opens the panel: Prepare for compaction, every session that can take it ticked (the Gemini one too, but in the public edition), "Send to N sessions"' ((& $head $o) -match "action compact sub continue ticked $(3 + $g) canSend 1 send 'Send to $(3 + $g) sessions'")
   Check 'the list: the three Claude sessions and the Gemini one, with the account label and title' ((@([regex]::Matches($o, '(?m)^  row ')).Count -eq 4) -and $o -match "alpha'" -and $o -match "delta'")
-  Check 'compaction: the Gemini session can take it with its own texts; the public edition dims it with its reason (listed, not hidden)' ($(if ($publicEdition) { (& $offs $o) -contains 'delta:not a Claude session' } else { ((& $offs $o) -join ',') -notmatch 'delta:' }))
+  Check 'compaction: the Gemini session can take it with its own texts' (((& $offs $o) -join ',') -notmatch 'delta:')
   Check 'None: nothing ticked, Send disabled ("Send to 0 sessions", no send zone)' ((& $ticked $n) -eq 0 -and (& $head $n) -match 'canSend 0' -and (& $head $n) -match 'Send to 0 sessions' -and $n -notmatch '(?m)^  sm-send ')
   Check 'All: every tile that can act is ticked again' ((& $ticked $a) -eq (3 + $g))
   Check 'the quick picks: All, None and one per account are zones' ($o -match '(?m)^  sm-quick all ' -and $o -match '(?m)^  sm-quick none ' -and $o -match '(?m)^  sm-quick acct:')
   Check 'the action select lists the six choices (End session beside Prepare for compaction, 2026-12-08)' (($mn -match '(?s)Prepare for compaction.*End session.*Pause.*Pause until restart.*Resume.*A prompt of my own'))
   # (2026-12-08: Pause, Pause until restart and Resume reach a Gemini tile; compaction and End session stay Claude's)
-  Check 'Pause dims the asleep and the paused tile (with reasons) and unticks them; the Gemini tile can take it like a Claude one (no reason against it; ticked where "All" under compaction took it)' (((& $offs $p) -join ',') -match 'bravo:asleep or off' -and ((& $offs $p) -join ',') -match 'charlie:already paused' -and ((& $offs $p) -join ',') -notmatch 'delta:' -and $p -match "(?m)^  row \S+ $(if ($publicEdition) { 'off' } else { 'on' }) 'gm  delta'\s*$" -and (& $ticked $p) -eq (1 + $g))
+  Check 'Pause dims the asleep and the paused tile (with reasons) and unticks them; the Gemini tile can take it like a Claude one (no reason against it; ticked where "All" under compaction took it)' (((& $offs $p) -join ',') -match 'bravo:asleep or off' -and ((& $offs $p) -join ',') -match 'charlie:already paused' -and ((& $offs $p) -join ',') -notmatch 'delta:' -and $p -match "(?m)^  row \S+ on 'gm  delta'\s*$" -and (& $ticked $p) -eq (1 + $g))
   Check 'Resume: every one can take it, the paused one and the Gemini tile too (no row has a reason against it)' ((& $ticked $r) -eq (3 + $g) -and @(& $offs $r).Count -eq 0)
   Check 'a prompt of my own: every tile can take it, the Gemini one is ticked by hand: "Send to 4 sessions"' ((& $ticked $pr) -eq 4 -and @(& $offs $pr).Count -eq 0)
   Check 'Send asks once in the panel: "Send your prompt to 4 sessions?" with Yes / No, and no call is made yet' ((& $head $ask) -match "asking 1 'Send your prompt to 4 sessions\? '" -and $ask -match '(?m)^  sm-yes ' -and $ask -match '(?m)^  sm-no ' -and $ask -notmatch 'call holdAdd')
@@ -1802,7 +1874,7 @@ if (Want 'sendmany') {
   $cont = @($hold | Where-Object { $_.Json -match '/prep-compact continue"' })
   Check 'Continue with alpha unticked: the others are asked ("Send Prepare for compaction: Continue to N sessions?")' ((& $head $ca) -match "'Send Prepare for compaction: Continue to $(2 + $g) sessions\? '")
   Check '... and nothing at all is sent to the unticked session' ($cont.Count -eq 2 -and $alpha -and (@($cont | Where-Object { $_.Id -eq $alpha }).Count -eq 0))
-  if (-not $publicEdition) {
+  if ($true) {   # both editions: their texts start the same way
     $gpark = @($hold | Where-Object { $_.Json -match '"kind":"next","text":"PREPARE FOR COMPACTION \(park\): ' }); $gcont = @($hold | Where-Object { $_.Json -match '"kind":"next","text":"PREPARE FOR COMPACTION \(continue\): ' })
     Check 'the Gemini session gets its OWN text for Park and for Continue, held for its next turn (never the slash command)' ($gpark.Count -eq 1 -and $gcont.Count -eq 1 -and $gpark[0].Id -eq $gcont[0].Id -and (@($park3 + $cont | Where-Object { $_.Id -eq $gpark[0].Id }).Count -eq 0))
   }
@@ -1810,11 +1882,11 @@ if (Want 'sendmany') {
   Check 'Pause until restart / PC restart: pauseTile {untilRestart, kind pc} for the two that can take it (a Claude session and the Gemini tile)' ($pt.Count -eq 2 -and (@($pt | Where-Object { $_.Json -match 'untilRestart' -and $_.Json -match '"kind":"pc"' }).Count -eq 2) -and (@($pt | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -eq 2))
   $rt = @(& $calls 'resumeTile')
   Check 'Resume / After a PC restart: resumeTile {kind pc} per ticked session (four, the Gemini tile among them)' ($rt.Count -eq 4 -and (@($rt | Where-Object { $_.Json -match '"kind":"pc"' }).Count -eq 4))
-  Check 'End session: every session that can take it ticked (the Gemini one too, but in the public edition, which dims it), and no sub-choice to pick' ((& $head $en) -match "action end sub  ticked $(3 + $g) " -and $(if ($publicEdition) { (& $offs $en) -contains 'delta:not a Claude session' } else { ((& $offs $en) -join ',') -notmatch 'delta:' }) -and $en -notmatch '(?m)^  sm-select sub ' -and $en -match '(?m)^  sm-select action ')
+  Check 'End session: every session that can take it ticked (the Gemini one too), and no sub-choice to pick' ((& $head $en) -match "action end sub  ticked $(3 + $g) " -and ((& $offs $en) -join ',') -notmatch 'delta:' -and $en -notmatch '(?m)^  sm-select sub ' -and $en -match '(?m)^  sm-select action ')
   Check '...Send asks once: "Send End session to N sessions?"' ((& $head $ea) -match "asking 1 'Send End session to $(3 + $g) sessions\? '")
   $es = @($hold | Where-Object { $_.Json -eq '{"kind":"next","text":"/end-session"}' })
   Check '...Yes: one holdAdd per ticked session, /end-session at its next turn, each its own tile' ($es.Count -eq 3 -and (@($es | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -eq 3))
-  if (-not $publicEdition) { Check '...and the Gemini session its OWN End session text, one prompt' (@($hold | Where-Object { $_.Json -match '"kind":"next","text":"END SESSION \(fast close\): ' }).Count -eq 1) }
+  if ($true) { Check '...and the Gemini session its OWN End session text, one prompt' (@($hold | Where-Object { $_.Json -match '"kind":"next","text":"END SESSION \(fast close\): ' }).Count -eq 1) }
   # the quick picks of 2026-12-08: "Paused" (the paused sessions, with Resume chosen) and one per Gemini account
   Check 'the quick picks: Paused is offered while a session is paused, and the Gemini account has its pick beside the Claude ones' ($o -match '(?m)^  sm-quick paused ' -and $o -match '(?m)^  sm-quick acct:g: ')
   Check 'Paused: the action becomes Resume and only the paused session is ticked' ((& $head $pa) -match 'action resume ' -and (& $ticked $pa) -eq 1)

@@ -1,7 +1,7 @@
 # The Mac test: instructions for the Claude session that runs it
 
 You are on a Mac whose owner agreed to lend it for a test of a desktop app (an open-source deck of terminal sessions:
-github.com/scroton/scrodeck). You get the person's part done first, in one go; then you build the app, test it, fix what you
+github.com/scroton/flight-deck). You get the person's part done first, in one go; then you build the app, test it, fix what you
 can, and mail the results back. The person is not expected to know the app, or to be there after step 1.
 
 ## Rules

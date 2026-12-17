@@ -81,6 +81,14 @@ class Files {
   // fs.renameSync: `from` becomes `to`, replacing a file already there; false when `from` is gone (the desk-open
   // inbox's "whoever renames first owns it"). The default is NOT atomic: a shell overrides it with a real rename.
   virtual bool rename(const std::string& from, const std::string& to) { if (!isFile(from) || !copy(from, to)) return false; return remove(from); }
+  // ---- LINKS (core/deck/skills.hpp: a skill or a skills folder may be one, and is then not the deck's to write over).
+  // A shell that has links answers these; the defaults are a file system without any.
+  // fs.lstat(path).isSymbolicLink(): a symbolic link - on Windows a junction too - AT this path, wherever it points to
+  virtual bool isLink(const std::string& /*path*/) { return false; }
+  // fs.realpath: the path with every link in it resolved; "" when there is nothing there
+  virtual std::string realPath(const std::string& path) { return stat(path).exists ? path : std::string(); }
+  // chmod 755, for a script a person runs by its name; nothing to do on Windows
+  virtual bool makeExecutable(const std::string& /*path*/) { return true; }
   bool isFile(const std::string& p) { const FileStat s = stat(p); return s.exists && !s.isDir; }
   bool isDir(const std::string& p) { const FileStat s = stat(p); return s.exists && s.isDir; }
 };

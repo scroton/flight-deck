@@ -227,8 +227,8 @@ const agyAccountLabel = t => {
   const a = (state.agyAccounts || []).find(x => x.id === (t.agyAccount || 'default'));
   return (a && a.label) || t.agyAccount || state.agyLabel || 'gm';
 };
-const tileBusy = t => !!t && (t.status === 'busy' || t.agyState === 'busy');
-const tileWaiting = t => !!t && (t.status === 'waiting' || t.agyState === 'waiting');
+const tileBusy = t => !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy');   // codexState: a native deck's Codex tile (2026-12-16)
+const tileWaiting = t => !!t && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting');
 // TERMINAL REPLIES (2026-11-19, item 14b: exactly one answerer per session - never two, a second answer is junk
 // in Claude's prompt; never none, a stall). xterm answers a program's queries by itself (device attributes, cursor
 // position, status, colours) and raises them as NOT user input (CoreService.triggerDataEvent(data, false)). The phone
@@ -285,7 +285,8 @@ function applyBars(bars, accountId, opts = {}) {
       const used = Math.max(0, Math.min(100, seg.used));
       if (l) l.textContent = fmt(seg.resetsAt);
       fill.style.width = `${used}%`;
-      fill.style.background = rampColor(cfg, used);
+      const cx = key === 'context' && opts.codexContext;   // a Codex tile's context has three levels of its own (30-tiles.js)
+      fill.style.background = cx ? ({ red: '#ef4444', yellow: '#fbbf24' }[cx.level] || '#22c55e') : rampColor(cfg, used);
     } else { if (l) l.textContent = (avail && seg && seg.resetsAt) ? fmt(seg.resetsAt) : '—'; fill.style.width = '0%'; }   // no usage yet: the reset time still shows when the window has one
   };
   setBar('session', '.s-lbl', '.s-fill', u && u.session, countdown ? fmtUntilHours : fmtResetTime);
@@ -310,7 +311,7 @@ function tileEl(t) {
   const top = el('div', 't-top');
   if (agy) top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agyAccountLabel(t)));   // the Gemini account's own label
   else if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); }
-  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : 'New session'));
+  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : t.kind === 'codex' ? 'Codex' : 'New session'));
   if (!t.title && t.kind !== 'shell') title.classList.add('untitled');
   top.appendChild(title);
   if ((t.kind === 'claude' || agy) && t.effort) { const ef = el('span', 't-effort', t.effort); if (agy && t.agyModel) ef.title = t.agyModel; top.appendChild(ef); }
@@ -324,8 +325,12 @@ function tileEl(t) {
   else if (t.status === 'starting') statusText = 'starting';
   // a Gemini tile at its prompt with a background task it started still open: a restart would end it
   else if (agy && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
+  // a Codex tile: it asked its person something and works on; or its turn is over and a command of its still runs
+  else if (t.kind === 'codex' && busy && typeof t.codexQuestion === 'string') statusText = 'asked you something';
+  else if (t.kind === 'codex' && !busy && Array.isArray(t.codexTasks) && t.codexTasks.length) statusText = t.codexTasks.length === 1 ? '1 job still running' : `${t.codexTasks.length} jobs still running`;
   const showName = t.kind === 'claude' && !(a && a.abbr);
-  if (showName || statusText) {
+  const pausedWords = pauseWords(t);   // "‖ paused", "resuming"...: as the desktop's tile words it (30-tiles.js pauseWords)
+  if (showName || statusText || pausedWords || t.diverged) {
     const sub = el('div', 't-sub');
     if (showName) sub.appendChild(el('span', busy ? 'busy' : '', acctLabel(t.account)));
     if (statusText) {
@@ -334,6 +339,8 @@ function tileEl(t) {
       if (!t.exited && tileWaiting(t)) st.classList.add('waiting');
       sub.appendChild(st);
     }
+    if (t.diverged) sub.appendChild(el('span', 't-status waiting', 'move refused: copies differ'));
+    if (pausedWords) { const pw = el('span', 't-status paused', pausedWords); pw.title = pauseTipOf(t); sub.appendChild(pw); }
     e.appendChild(sub);
   }
 
@@ -352,6 +359,12 @@ function tileEl(t) {
       e.appendChild(bars);
       applyBars(bars, null, { usage: agyU.error ? null : agyU, context: t.context });
     }
+  }
+  if (t.kind === 'codex' && (t.codexUsage || t.context != null)) {   // a Codex tile: its own limits and context
+    const bars = el('div', 't-bars');
+    bars.innerHTML = BARS_HTML;
+    e.appendChild(bars);
+    applyBars(bars, null, { usage: t.codexUsage || null, context: t.context, codexContext: t.codexContext });
   }
   if ((t.kind === 'claude' || agy) && t.lastText && !busy) {
     { const m = el('div', 't-msg'); m.appendChild(el('div', 'in', t.lastText.replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'))); e.appendChild(m); }
@@ -659,6 +672,7 @@ function applyMeta() {
   const lines = (state.settings.msgLines && state.settings.msgLines.normal) || 3;
   document.documentElement.style.setProperty('--msg-lines', lines);
   renderPageBtns();
+  repaintHeldList();
   if (!restored && state.tiles.length) restoreWhere();
   if (current() === 's-list') renderList();
   if (current() === 's-search') renderSearch();
@@ -783,6 +797,7 @@ function onEnter(id) {
   else if (id === 's-past') renderPast();
   else if (id === 's-settings') renderSettings();
   else if (id === 's-asks') renderAsks();
+  else if (id === 's-send') renderSend();
 }
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
 { const b = document.getElementById('term-ask'); if (b) b.addEventListener('click', () => { const t = tileById(termId), s = t ? askOf(askIdOf(t)) : null; if (t && (s || askIdOf(t))) openAsksFor(s ? s.sessionId : t.sessionId || askIdOf(t)); }); }
@@ -2193,7 +2208,7 @@ function openFooterSheet() {
     for (const [v, name] of items) { const b = el('button', isNow(v, name) ? 'now' : '', name); b.addEventListener('click', () => { close(); run(v); }); row.appendChild(b); }
     box.appendChild(row);
   };
-  pick('model' + (sessionModel ? ' \u00b7 ' + sessionModel : ''), MODELS, (v, name) => sessionModel && name.toLowerCase().startsWith(sessionModel.toLowerCase().split(' ')[0]), v => { sessionCommand('/model ' + v); });
+  pick('model (typed /model: the account\'s)' + (sessionModel ? ' \u00b7 ' + sessionModel : ''), MODELS, (v, name) => sessionModel && name.toLowerCase().startsWith(sessionModel.toLowerCase().split(' ')[0]), v => { sessionCommand('/model ' + v); });
   // The effort in use comes with the tile (read off the transcript: the level the LAST answer ran at),
   // the footer does not say it. So a level just chosen here is remembered until the next answer
   // reports one, and a new session that has not answered yet says so.
@@ -2203,7 +2218,7 @@ function openFooterSheet() {
   const eff = (effortChosen.get(termId) || {}).level || known;
   const effNote = eff ? ' · ' + eff + (effortChosen.has(termId) ? ' (set)' : '') : ' · not known until the first answer';
   // ultracode is not a level but a switch (/ultracode toggles it); it sits in the same row, marked when on
-  pick('effort' + effNote + (t.ultracode ? ' · ultracode' : ''), EFFORTS.map(e => [e, e]).concat([['ultracode', 'ultracode']]), v => v === eff || (v === 'ultracode' && !!t.ultracode), v => { if (v === 'ultracode') sessionCommand('/ultracode'); else { sessionCommand('/effort ' + v); effortChosen.set(termId, { level: v, seen: known }); } });
+  pick('effort (typed /effort: the account\'s)' + effNote + (t.ultracode ? ' · ultracode' : ''), EFFORTS.map(e => [e, e]).concat([['ultracode', 'ultracode']]), v => v === eff || (v === 'ultracode' && !!t.ultracode), v => { if (v === 'ultracode') sessionCommand('/ultracode'); else { sessionCommand('/effort ' + v); effortChosen.set(termId, { level: v, seen: known }); } });
   pick('mode' + (sessionMode ? ' \u00b7 ' + sessionMode : ''), [['normal', 'normal'], ['auto', 'auto-accept'], ['plan', 'plan']], v => v === sessionMode, v => setSessionMode(v));
   if (sessionMode && !MODE_CYCLE.includes(sessionMode)) { const b = el('button', '', 'step the mode (now: ' + sessionMode + ')'); b.addEventListener('click', () => { close(); sendRaw({ t: 'input', id: termId, d: KEYS.stab }); }); box.appendChild(b); }
 }
@@ -2958,67 +2973,289 @@ function renderLive() {
 }
 
 // ---------------------------------------------------------------- the tile sheet
-// Prompt later: the deck on the desktop holds a message for this session and types it in at a time.
-// Written here, kept there — the phone may be asleep when the time comes. The time picks are the
-// account's own reset times, since that is what this is for.
-function openHoldSheet(id) {
+// ---------------------------------------------------------------- the deck's own prompts, as the desktop has them
+// (2026-12-16: "the phone ... doesn't have the option to prompt ... make sure all the options that are possible
+// here are possible in [the phone]"). Everything below is the desktop's behaviour reached through the same remote calls
+// (holdAdd, pauseTile, resumeTile, ...); the texts are copied, not reworded: test/phone/parity-unit.js reads
+// renderer/js/35-groups.js and 30-tiles.js and compares them. A Gemini tile's texts live in window.GeminiPrompts
+// (/geminiprompts.js, the same file as renderer/js/34-geminiprompts.js); where it is missing or empty a Gemini tile gets
+// no Prepare for compaction and no End session, exactly as on the desktop.
+// The user's own prompt files (2026-12-16; lib/prompts.js): the deck's meta carries `prompts`, { id: text } for the
+// ids that have a file in force, and Object.assign(state, meta) puts it in state.prompts. promptText(id, builtin) is that
+// text, else the built-in compiled below; a deck of an earlier build sends none, and every text is then the built-in.
+// "Has this prompt" is per row (tileHasPrep / tileHasEnd): a row shows where the text it sends is not blank.
+// ---- copied word for word from renderer/js/35-groups.js (test/phone/parity-unit.js compares them with it)
+function promptText(id, builtin) {
+  const own = state.prompts ? state.prompts[id] : null;
+  return typeof own === 'string' && own ? own : (typeof builtin === 'string' ? builtin : '');
+}
+const PREP_COMPACT_LINE = "/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; keep the user's rulings, numbers, holds, open IDs, and exact next step in full, and summarise finished work to one line each.";
+const PREP_COMPACT_VARIANTS = [
+  ['Continue', 'continue', 'Save its state to file, then compact and carry on'],
+  ['Park', 'park', 'Also stop what it runs (shells, watches, crons), noting how to restart each: before an account move, a restart or the night'],
+  ['Desk', 'desk', 'For long-running desks (on-call, planner, auditors): also its standing rules and every pending hold'],
+  ['Quick', 'quick', 'Its files are already current: check them, write nothing, then compact'],
+];
+const PREP_COMPACT_CARRY_ON = 'Carry on: open the "Read first" file named in the CHECKPOINT block at the top of your summary, then continue with its Next step. If you are a long-running desk, take up your standing duties again.';
+function prepCompactTexts(variant) {
+  return variant === 'park' ? [`/prep-compact ${variant}`, PREP_COMPACT_LINE] : [`/prep-compact ${variant}`, PREP_COMPACT_LINE, PREP_COMPACT_CARRY_ON];
+}
+function prepCompactBusyText(variant) {
+  return `Asked while you are working: run the prep-compact skill now with the argument "${variant}" (the same as /prep-compact ${variant}). Do what it says, then end your turn.`;
+}
+function prepCompactSpecs(variant, busy) {
+  const [prep, line, carryOn] = prepCompactTexts(variant);   // the built-ins; park has no carry-on
+  const first = busy ? { kind: 'typed', text: promptText(`claude.prep-busy.${variant}`, prepCompactBusyText(variant)) } : { kind: 'next', text: promptText(`claude.prep.${variant}`, prep) };
+  const rest = carryOn ? [promptText('claude.compact', line), promptText('claude.carry-on', carryOn)] : [promptText('claude.compact', line)];
+  return [first, ...rest.map(text => ({ kind: 'next', text }))];
+}
+const geminiPrepText = variant => promptText(`gemini.prep.${variant}`, typeof GeminiPrompts !== 'undefined' ? GeminiPrompts.PREP[variant] : '');
+const geminiEndText = () => promptText('gemini.end', typeof GeminiPrompts !== 'undefined' ? GeminiPrompts.END : '');
+function geminiPrepCompactSpecs(variant, busy) {
+  const first = geminiPrepText(variant);
+  if (!first) return [];
+  const typed = busy ? promptText(`gemini.prep-busy.${variant}`, '') : '';
+  const rest = variant === 'park' ? [promptText('gemini.compact', PREP_COMPACT_LINE)] : [promptText('gemini.compact', PREP_COMPACT_LINE), promptText('gemini.carry-on', PREP_COMPACT_CARRY_ON)];
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text: first }, ...rest.map(text => ({ kind: 'next', text }))];
+}
+function geminiEndSessionSpecs(busy) {
+  const text = geminiEndText();
+  if (!text) return [];
+  const typed = busy ? promptText('gemini.end-busy', '') : '';
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
+}
+const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)));
+const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()));
+const NO_SUCH_PROMPT = 'no such prompt for this session';
+const END_SESSION_TITLE = 'The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+function endSessionBusyText() {
+  return 'Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.';
+}
+function endSessionSpecs(busy) {
+  return [busy ? { kind: 'typed', text: promptText('claude.end-busy', endSessionBusyText()) } : { kind: 'next', text: promptText('claude.end', '/end-session') }];
+}
+const TILE_MODELS = [['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
+const AGY_TILE_MODELS = [
+  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'], ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'], ['gemini-4-neon-high', 'Gemini 4 Neon (High)'], ['gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'],
+  ['gemini-4-carbon-low', 'Gemini 4 Carbon (Low)'], ['gemini-4-carbon-medium', 'Gemini 4 Carbon (Medium)'], ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
+  ['gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'], ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'], ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'], ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (XHigh)'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'], ['gemini-pro-orchestrator', 'Orchestrator (Carbon)'], ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+  ['claude-opus-5-5-low', 'Claude Opus 5.5 (Low)'], ['claude-opus-5-5-medium', 'Claude Opus 5.5 (Medium)'], ['claude-opus-5-5-high', 'Claude Opus 5.5 (High)'],
+  ['claude-sonnet-5-5-low', 'Claude Sonnet 5.5 (Low)'], ['claude-sonnet-5-5-medium', 'Claude Sonnet 5.5 (Medium)'], ['claude-sonnet-5-5-high', 'Claude Sonnet 5.5 (High)'],
+];
+const AGY_MODEL_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn)';
+const AGY_REMOTE_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn). Google allows about ten remote-control links on an account.';
+// ---- copied word for word from renderer/js/30-tiles.js
+const HHMM = m => `${String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, '0')}:${String(((m % 60) + 60) % 60).padStart(2, '0')}`;
+function heldWhen(i) {
+  if (i.kind === 'next') return 'next turn';
+  if (i.kind === 'typed') return 'as if typed';
+  if (i.kind === 'recurring') return `every ${i.everyMin}m` + ((i.startMin !== i.endMin) ? ` ${HHMM(i.startMin)}–${HHMM(i.endMin)}` : '');
+  if (i.kind === 'triggered') return `⚑ ${i.trigger}`;
+  return fmtHeldTime(i.at);   // timed
+}
+const PAUSE_GLYPH = '\u2016';
+function pauseWords(t) {
+  const p = t && !t.exited ? t.pause : null;
+  if (!p) return '';
+  if (p.state === 'resuming') return 'resuming';
+  if (p.by === 'resume') return 'resume queued';   // Resume picked on a tile that was not paused (lib/pause.js)
+  return `${PAUSE_GLYPH} ${p.want ? `${p.state}, resume queued` : p.untilRestart ? `${p.state} until restart` : p.state}`;
+}
+const PAUSE_KINDS = [
+  { kind: 'deck', label: 'Deck restart', resume: 'After a deck restart', why: 'deck restart', after: 'after a deck restart', for: 'a deck restart' },
+  { kind: 'pc', label: 'PC restart', resume: 'After a PC restart', why: 'PC restart', after: 'after a PC restart', for: 'a PC restart' },
+  { kind: 'account', label: 'Account switch', resume: 'After an account switch', why: 'account switch', after: 'after an account switch', for: 'an account switch' },
+  { kind: 'wifi', label: 'Wi-Fi drop', resume: 'After a Wi-Fi drop', why: 'Wi-Fi drop', after: 'after a Wi-Fi drop', for: 'a Wi-Fi drop' },
+];
+const PAUSE_RESTARTS = PAUSE_KINDS.filter(k => k.kind === 'deck' || k.kind === 'pc');   // "until restart" makes sense for these
+const pauseKindOf = k => PAUSE_KINDS.find(x => x.kind === k) || PAUSE_KINDS[0];
+// the tooltip the desktop gives a paused tile (30-tiles.js pauseTipOf)
+function pauseTipOf(t) {
+  const p = t.pause;
+  if (!p || p.state === 'resuming') return 'the deck typed RESUME; plain again once that turn ends';
+  const why = pauseKindOf(p.kind).for;
+  if (p.by === 'resume') return `Resume picked (not paused): the RESUME for ${why} goes when its turn ends`;
+  return `${p.by === 'prompt' ? 'a PAUSE prompt was sent to this session' : `paused by the deck for ${why}`}; the mark goes with the next prompt it gets (RESUME or any other)`;
+}
+
+const canPrompt = t => !!t && (t.kind === 'claude' || t.kind === 'agy') && !t.exited;
+// the tile's rows, each only where its text is not blank (35-groups.js openTileMenu: prepCompactItems, tileHasEnd)
+const prepVariantsOf = t => (canPrompt(t) ? PREP_COMPACT_VARIANTS.filter(([, variant]) => tileHasPrep(t, variant)) : []);
+const hasEndMenu = t => canPrompt(t) && tileHasEnd(t);
+// one holdAdd after the other, each awaited: the deck's queue sends them in this order
+// (no text at all - the row's file was deleted between the sheet and the tap - is said, never a silent "queued")
+const holdQueue = (id, specs) => (specs.length ? specs.reduce((p, spec) => p.then(() => call('holdAdd', id, spec)), Promise.resolve()) : Promise.reject(new Error(NO_SUCH_PROMPT)));
+// busy = the tile's status AT THE TAP, not when the sheet was built (35-groups.js reads it the same way)
+const busyNow = id => { const c = tileById(id); return !!c && c.status === 'busy'; };
+function prepCompactQueue(id, variant) {
+  const busy = busyNow(id);
+  return holdQueue(id, isAgy(tileById(id)) ? geminiPrepCompactSpecs(variant, busy) : prepCompactSpecs(variant, busy));
+}
+function endSessionQueue(id) {
+  const busy = busyNow(id);
+  return holdQueue(id, isAgy(tileById(id)) ? geminiEndSessionSpecs(busy) : endSessionSpecs(busy));
+}
+// the words for a held prompt's state; a standing one (recurring, triggered) that waits reads "on", not "held"
+function heldStateWord(i) {
+  const standing = i.kind === 'recurring' || i.kind === 'triggered';
+  return i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting' : i.state === 'sent' ? (i.note ? 'typed?' : 'sent') : i.state === 'failed' ? 'failed' : standing ? 'on' : 'held';
+}
+const heldCount = t => (t.held || []).filter(h => h.state !== 'sent' && h.state !== 'failed').length;
+// what Pause / Pause until restart / Resume may be offered for a tile (30-tiles.js pauseItems, the same conditions)
+function pauseChoices(t) {
+  if (!canPrompt(t)) return { pause: false, resume: false, paused: false };
+  const p = t.pause;
+  const paused = !!(p && (p.state === 'pausing' || p.state === 'paused') && p.by !== 'resume');
+  return {
+    pause: t.status !== 'asleep' && t.status !== 'off' && (!p || p.state === 'resuming'),
+    resume: !(p && (p.state === 'resuming' || p.want)),
+    paused,
+  };
+}
+
+// A sheet of its own inside the tile sheet: its title, its items, and Back to the tile's sheet. An item with a
+// consequence goes through h.confirm: the desktop's note for it and a confirm button, Cancel back to this sheet.
+function subSheet(id, title, fill) {
   const t = tileById(id);
   if (!t) return;
   const sheet = $('#sheet'), box = $('#sheet-actions');
-  $('#sheet-title').textContent = `Prompt later · ${t.title || 'session'}`;
+  $('#sheet-title').textContent = `${title} · ${t.title || (isAgy(t) ? 'Gemini' : 'session')}`;
   box.textContent = '';
   if (sheet.hidden) showSheet();
-  const note = (s, cls) => box.appendChild(el('div', 'note' + (cls ? ' ' + cls : ''), s));
-  note('Flight Deck on the desktop holds this and types it into this session at the time you pick. If the session is busy then, it goes in as soon as it is idle at its prompt. The desktop deck must be running.');
-  const ta = el('textarea', 'hold-text'); ta.rows = 4; ta.placeholder = 'the prompt'; ta.spellcheck = false;
-  ta.value = loadDraft(id);
-  box.appendChild(ta);
-  const u = (state.usage || {})[t.account] || {};
-  const picks = [];
-  // five minutes after the reset, not on it: the window is open for certain by then
-  const AFTER = 5 * 60 * 1000;
-  const addPick = (label, iso) => { const ms = Date.parse(iso || ''); if (ms > Date.now()) picks.push({ label, ms: ms + AFTER }); };
-  addPick('session reset +5m', u.session && u.session.resetsAt);
-  addPick('week reset +5m', u.week && u.week.resetsAt);
-  for (const sc of (u.scoped || [])) addPick(`${sc.model || 'model'} reset +5m`, sc.resetsAt);
-  picks.push({ label: 'in 1 h', ms: Date.now() + 3600 * 1000 });
-  const local = (ms) => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-  const time = el('input', 'hold-time'); time.type = 'datetime-local'; time.value = local(picks[0].ms);
-  box.appendChild(time);
-  const pk = el('div', 'pick');
-  for (const p of picks) { const b = el('button', '', `${p.label} ${fmtHeldTime(p.ms)}`); b.addEventListener('click', () => { time.value = local(p.ms); for (const o of pk.children) o.classList.toggle('now', o === b); }); pk.appendChild(b); }
-  if (pk.children.length) pk.children[0].classList.add('now');
-  box.appendChild(pk);
-  const err = note('', 'err');
-  const hold = el('button', 'g2', 'Hold it');
-  hold.addEventListener('click', () => {
-    const at = Date.parse(time.value);
-    if (!ta.value.trim()) { err.textContent = 'nothing to hold'; return; }
-    if (!(at > Date.now())) { err.textContent = 'that time has passed'; return; }
-    hold.disabled = true;
-    call('holdAdd', id, { text: ta.value, at })
-      .then(() => { if (loadDraft(id) === ta.value) { try { localStorage.removeItem(draftKey(id)); } catch { /* ignore */ } if (termId === id) { $('#compose-input').value = ''; growCompose(); } } toast(`held for ${fmtHeldTime(at)}`); openHoldSheet(id); })
-      .catch(e => { hold.disabled = false; err.textContent = String(e.message || e); });
+  const h = {
+    t, box,
+    add: (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', fn); box.appendChild(b); return b; },
+    // a row with a second line under its name (the desktop's tooltip for it)
+    add2: (label, sub, cls, fn) => { const b = el('button', 'page-row ' + (cls || '')); b.append(el('span', 'pr-name', label), el('span', 'pr-where', sub)); b.addEventListener('click', fn); box.appendChild(b); return b; },
+    note: (s, cls) => { const n = el('div', 'note' + (cls ? ' ' + cls : ''), s); box.appendChild(n); return n; },
+    head: s => box.appendChild(el('div', 'lbl', s)),
+    confirm: (text, label, run, done) => {
+      box.textContent = '';
+      h.note(text);
+      h.add(label, 'danger', () => { hideSheet(); Promise.resolve().then(run).then(() => { if (done) toast(done); }).catch(e => toast(String(e.message || e))); });
+      h.add('Cancel', '', () => subSheet(id, title, fill));
+    },
+    // a step that asks for a line of text first (Connect's "what for?", auditor and group names, an agy model id)
+    prompt: (text, initial, placeholder, label, run, done, allowEmpty) => {
+      box.textContent = '';
+      h.note(text);
+      const inp = el('input', 'sheet-in'); inp.type = 'text'; inp.placeholder = placeholder; inp.value = initial || ''; inp.spellcheck = false; inp.autocomplete = 'off';
+      box.appendChild(inp);
+      const err = h.note('', 'err');
+      h.add(label, 'g2', () => {
+        const v = inp.value.trim();
+        if (!v && !allowEmpty) { err.textContent = 'type something first'; return; }
+        hideSheet(); Promise.resolve().then(() => run(v)).then(() => { if (done) toast(done); }).catch(e => toast(String(e.message || e)));
+      });
+      h.add('Cancel', '', () => subSheet(id, title, fill));
+    },
+  };
+  fill(h, t);
+  h.add('Back', '', () => openSheet(id));
+}
+
+// ---- Special prompt: five kinds, as the desktop's form (30-tiles.js renderHoldForm)
+let holdLive = null;                                   // { id, box, paint }: the held list on screen, repainted when a meta arrives
+function openHoldSheet(id) {
+  subSheet(id, 'Special prompt', (h, t0) => {
+    const { box } = h;
+    const local = (ms) => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+    const minutesOf = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? (+m[1] % 24) * 60 + (+m[2] % 60) : 0; };
+    const KINDS = [['next', 'Next turn'], ['typed', 'As if typed'], ['timed', 'At a time'], ['recurring', 'Recurring'], ['triggered', 'Triggered']];
+    const NOTES = {
+      next: 'Sent as soon as this session finishes its current turn and is idle at its prompt.',
+      typed: 'Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.',
+      timed: 'Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.',
+      recurring: 'While the deck is running and the time of day is in the window, sent every N minutes.',
+      triggered: 'Sent when the named trigger goes true \u2014 a Claude session can raise it with the deck-triggers skill.',
+    };
+    let kind = 'next';
+    const tabs = el('div', 'sp-kinds'), panes = {};
+    box.appendChild(tabs);
+    const kindNote = h.note(NOTES.next);
+    const select = k => {
+      kind = k;
+      for (const b of tabs.children) b.classList.toggle('on', b.dataset.k === k);
+      for (const key of Object.keys(panes)) panes[key].hidden = key !== k;
+      kindNote.textContent = NOTES[k];
+    };
+    for (const [k, label] of KINDS) { const b = el('button', 'sp-kind', label); b.dataset.k = k; b.addEventListener('click', () => select(k)); tabs.appendChild(b); }
+    const ta = el('textarea', 'hold-text'); ta.rows = 4; ta.placeholder = 'the prompt'; ta.spellcheck = false;
+    ta.value = loadDraft(id);                          // what is in the message box is offered as the prompt
+    box.appendChild(ta);
+    // timed: the datetime, and the account's reset times as picks (five minutes after, not on it: the window is open by then)
+    const timedPane = el('div', 'sp-pane'); panes.timed = timedPane;
+    const u = (state.usage || {})[t0.account] || {};
+    const picks = [];
+    const AFTER = 5 * 60 * 1000;
+    const addPick = (label, iso) => { const ms = Date.parse(iso || ''); if (ms > Date.now()) picks.push({ label, ms: ms + AFTER }); };
+    addPick('session reset +5m', u.session && u.session.resetsAt);
+    addPick('week reset +5m', u.week && u.week.resetsAt);
+    for (const sc of (u.scoped || [])) addPick(`${sc.model || 'model'} reset +5m`, sc.resetsAt);
+    picks.push({ label: 'in 1 h', ms: Date.now() + 3600 * 1000 });
+    const time = el('input', 'hold-time'); time.type = 'datetime-local'; time.value = local(picks[0].ms);
+    timedPane.appendChild(time);
+    const pk = el('div', 'pick');
+    for (const p of picks) { const b = el('button', '', `${p.label} ${fmtHeldTime(p.ms)}`); b.addEventListener('click', () => { time.value = local(p.ms); for (const o of pk.children) o.classList.toggle('now', o === b); }); pk.appendChild(b); }
+    if (pk.children.length) pk.children[0].classList.add('now');
+    timedPane.appendChild(pk);
+    // recurring: every N min between two times of day
+    const recPane = el('div', 'sp-pane'); panes.recurring = recPane;
+    const every = el('input', 'sp-num'); every.type = 'number'; every.min = '1'; every.max = '1440'; every.value = '30'; every.inputMode = 'numeric';
+    const from = el('input', 'sp-time'); from.type = 'time'; from.value = '09:00';
+    const to = el('input', 'sp-time'); to.type = 'time'; to.value = '17:00';
+    const lab = (text, input) => { const l = el('label', 'sp-lab'); l.append(el('span', '', text), input); return l; };
+    const rf = el('div', 'sp-fields'); rf.append(lab('every', every), lab('min, between', from), lab('and', to));
+    recPane.appendChild(rf);
+    // triggered: a name, with the triggers the deck knows to pick from
+    const trigPane = el('div', 'sp-pane'); panes.triggered = trigPane;
+    const trig = el('input', 'sp-trig'); trig.type = 'text'; trig.placeholder = 'trigger name'; trig.spellcheck = false; trig.autocapitalize = 'off'; trig.autocomplete = 'off';
+    trigPane.appendChild(lab('trigger', trig));
+    const known = el('div', 'pick trig-picks');
+    for (const tr of (state.triggers || [])) { if (!tr || !tr.name) continue; const b = el('button', 'trig-pick', tr.name); b.addEventListener('click', () => { trig.value = tr.name; for (const o of known.children) o.classList.toggle('now', o === b); }); known.appendChild(b); }
+    if (known.children.length) trigPane.appendChild(known);
+    trigPane.appendChild(el('div', 'note sp-hint', 'Sent when this trigger turns on. Adding the prompt does not turn it on: a Claude session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).'));
+    box.append(timedPane, recPane, trigPane);
+    const err = h.note('', 'err');
+    const add = h.add('Add', 'g2', () => {
+      if (!ta.value.trim()) { err.textContent = 'nothing to send'; return; }
+      const spec = { kind, text: ta.value };
+      if (kind === 'timed') { const at = Date.parse(time.value); if (!(at > Date.now())) { err.textContent = 'that time has passed'; return; } spec.at = at; }
+      else if (kind === 'recurring') { spec.everyMin = +every.value; spec.startMin = minutesOf(from.value); spec.endMin = minutesOf(to.value); }
+      else if (kind === 'triggered') { if (!trig.value.trim()) { err.textContent = 'name a trigger'; return; } spec.trigger = trig.value.trim(); }
+      add.disabled = true;
+      call('holdAdd', id, spec)
+        .then(() => {
+          if (loadDraft(id) === ta.value) { try { localStorage.removeItem(draftKey(id)); } catch { /* ignore */ } if (termId === id) { $('#compose-input').value = ''; growCompose(); } }
+          toast(`held: ${heldWhen(spec)}`); openHoldSheet(id);
+        })
+        .catch(e => { add.disabled = false; err.textContent = String(e.message || e); });
+    });
+    // what is already held for this session, kept current while the sheet is open
+    const listBox = el('div', 'held-list'); box.appendChild(listBox);
+    const paint = () => {
+      const cur = tileById(id) || t0;
+      listBox.textContent = '';
+      const items = cur.held || [];
+      if (!items.length) return;
+      listBox.appendChild(el('div', 'note g3', 'Held for this session'));
+      for (const i of items) {
+        const row = el('div', 'sheet-row held ' + i.state);
+        row.append(el('span', 'held-lbl', `${heldWhen(i)} \u00b7 ${i.text.split(String.fromCharCode(10))[0].slice(0, 60)}`), el('span', 'side', heldStateWord(i)));
+        const x = el('button', 'held-x', '\u00d7');
+        x.addEventListener('click', () => call('holdRemove', i.id).then(() => paint()).catch(e => toast(String(e.message || e))));
+        row.appendChild(x);
+        listBox.appendChild(row);
+        if (i.note) listBox.appendChild(el('div', 'note held-note', i.note));
+      }
+    };
+    paint();
+    holdLive = { id, box: listBox, paint };
+    select('next');
   });
-  box.appendChild(hold);
-  // what is already held for this session
-  const items = t.held || [];
-  if (items.length) {
-    note('Held for this session', 'g3');
-    for (const i of items) {
-      const row = el('div', 'sheet-row held ' + i.state);
-      const lbl = el('span', 'held-lbl', `${fmtHeldTime(i.at)} · ${i.text.split(String.fromCharCode(10))[0].slice(0, 60)}`);
-      const st = el('span', 'side', i.state === 'held' ? 'held' : i.state === 'due' ? 'waiting' : i.state === 'sending' ? 'typing' : i.state === 'sent' ? (i.note ? 'typed?' : 'sent') : 'failed');
-      const x = el('button', 'held-x', '×');
-      x.addEventListener('click', () => call('holdRemove', i.id).then(() => openHoldSheet(id)).catch(e => toast(String(e.message || e))));
-      row.append(lbl, st, x);
-      box.appendChild(row);
-      if (i.note) note(i.note, 'held-note');
-    }
-  }
-  const back = el('button', '', 'Back');
-  back.addEventListener('click', () => openSheet(id));
-  box.appendChild(back);
 }
 function fmtHeldTime(ms) {
   const d = new Date(ms), now = new Date();
@@ -3027,6 +3264,384 @@ function fmtHeldTime(ms) {
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
   if (d.toDateString() === tomorrow.toDateString()) return `tomorrow ${hm}`;
   return `${['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][d.getDay()]} ${hm}`;
+}
+// a meta arrived: the held list on screen follows it
+function repaintHeldList() { if (holdLive && holdLive.box.isConnected) holdLive.paint(); else holdLive = null; }
+
+// ---- Prepare for compaction, End session
+function prepCompactSheet(id) {
+  subSheet(id, 'Prepare for compaction', (h, t) => {
+    h.note('Queues the prep-compact skill, then the /compact line, then a carry-on, each when the session is idle at its prompt.');
+    for (const [label, variant, title] of prepVariantsOf(t)) {
+      h.add2(label, title, 'g2', () => h.confirm(`${label}: ${title}.`, `Prepare (${label})`, () => prepCompactQueue(id, variant), `queued: Prepare for compaction (${label})`));
+    }
+  });
+}
+function endSessionSheet(id) {
+  subSheet(id, 'End session', (h, t) => {
+    h.confirm(END_SESSION_TITLE, 'End session', () => endSessionQueue(id), 'queued: End session');
+  });
+}
+
+// ---- Prompts: Pause, Pause until restart, Resume (30-tiles.js pauseItems)
+function promptsSheet(id) {
+  subSheet(id, 'Prompts', (h, t) => {
+    const ch = pauseChoices(t), p = t.pause;
+    const pw = pauseWords(t);
+    if (pw) h.note(pw);
+    if (ch.pause) {
+      h.head('Pause: Esc, then the PAUSE prompt');
+      for (const k of PAUSE_KINDS) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}: Esc, then the PAUSE prompt.`, `Pause (${k.label})`, () => call('pauseTile', id, { kind: k.kind }), `pausing for ${k.for}`));
+      h.head('Pause until restart: resumed by itself at the next deck start');
+      for (const k of PAUSE_RESTARTS) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}; resumed by itself at the next deck start.`, `Pause until restart (${k.label})`, () => call('pauseTile', id, { untilRestart: true, kind: k.kind }), `pausing until ${k.for}`));
+    }
+    if (ch.resume) {
+      h.head(ch.paused ? 'Resume: when its turn ends' : 'Resume: not paused, the RESUME prompt when its turn ends');
+      for (const k of PAUSE_KINDS) {
+        const on = ch.paused && pauseKindOf(p.kind).kind === k.kind;   // the tick = what it was paused for
+        h.add(on ? `\u2713 ${k.resume}` : k.resume, 'g2', () => h.confirm(ch.paused ? `Resume ${k.after}, when its turn ends.` : `Not paused: the RESUME prompt for ${k.for} goes when its turn ends.`, `Resume (${k.resume})`, () => call('resumeTile', id, { kind: k.kind }), 'resume queued'));
+      }
+    }
+    if (!ch.pause && !ch.resume) h.note('Nothing to offer now: the session is already resuming or asleep.');
+    auditorRows(h, t, id);
+  });
+}
+// ---------------------------------------------------------------- the Deck sheet (the desktop's palette 'deck' group + restart strip)
+// A sheet that belongs to no tile. h is the same helper set as subSheet's; `back` is where Back goes (default: the Deck sheet).
+function plainSheet(title, fill, back) {
+  const sheet = $('#sheet'), box = $('#sheet-actions');
+  $('#sheet-title').textContent = title;
+  box.textContent = '';
+  if (sheet.hidden) showSheet();
+  const h = {
+    box,
+    add: (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', fn); box.appendChild(b); return b; },
+    note: (s, cls) => { const n = el('div', 'note' + (cls ? ' ' + cls : ''), s); box.appendChild(n); return n; },
+    head: s => box.appendChild(el('div', 'lbl', s)),
+    confirm: (text, label, run, done) => {
+      box.textContent = '';
+      h.note(text);
+      h.add(label, 'danger', () => { hideSheet(); Promise.resolve().then(run).then(() => { if (done) toast(done); }).catch(e => toast(String(e.message || e))); });
+      h.add('Cancel', '', () => plainSheet(title, fill, back));
+    },
+  };
+  fill(h);
+  if (back === null) h.add('Close', '', () => hideSheet()); else h.add('Back', '', back || (() => hideSheet()));
+}
+const restartInfoP = () => (state.restart && typeof state.restart === 'object' ? state.restart : null);
+const restartWantedP = r => !!(r && (r.update || (r.code && r.code.changed)));
+const awakeP = t => (t.kind === 'claude' || t.kind === 'agy') && !t.exited && t.status !== 'asleep' && t.status !== 'off';
+function openDeckSheet() {
+  plainSheet('Deck', h => {
+    // Pause / Resume every session (88-palette.js)
+    if (state.tiles.some(t => awakeP(t) && !(t.pause && t.pause.state !== 'resuming'))) {
+      for (const k of PAUSE_KINDS) h.add(`Pause every session: ${k.why}`, 'g2', () => h.confirm(`Pause every session for ${k.for}: Esc, then the PAUSE prompt, in each.`, `Pause every session (${k.label})`, () => call('pauseAll', { kind: k.kind }), `pausing every session for ${k.for}`));
+      for (const k of PAUSE_RESTARTS) h.add(`Pause every session until restart: ${k.why}`, 'g2', () => h.confirm(`Pause every session for ${k.for}; each resumed by itself at the next deck start.`, `Pause every session until restart (${k.label})`, () => call('pauseAll', { untilRestart: true, kind: k.kind }), `pausing every session until ${k.for}`));
+    }
+    const paused = state.tiles.filter(t => t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && !t.pause.want).length;
+    if (paused) h.add(`Resume every paused session (${paused})`, 'g2', () => h.confirm('Each paused session gets its RESUME when its turn ends, for what it was paused for.', 'Resume every paused session', () => call('resumeAll', {}), 'resume queued for every paused session'));
+    if (state.tiles.some(t => awakeP(t) && !(t.pause && (t.pause.state === 'resuming' || t.pause.want)))) {
+      for (const k of PAUSE_KINDS) h.add(`Resume every session: ${k.after}`, 'g2', () => h.confirm(`Each running session, paused or not, gets its RESUME ${k.after} when its turn ends.`, `Resume every session (${k.resume})`, () => call('resumeAll', { all: true, kind: k.kind }), 'resume queued'));
+    }
+    h.add('Send to several sessions\u2026', 'g1', () => { hideSheet(); setTimeout(() => openSend(), 0); });
+    // the restart (82-restart.js): when quiet, cancel, later, now. "Update deck from origin/main" is Electron-only (updateCode): left out.
+    const r = restartInfoP();
+    if (r) {
+      const n = (r.blockers || []).length;
+      if (r.armed) h.add('Cancel quiet restart', 'g3', () => { hideSheet(); call('restartWhenQuiet', false).then(() => toast('quiet restart cancelled')).catch(e => toast(String(e.message || e))); });
+      else h.add('Restart deck when quiet', 'g3', () => { hideSheet(); call('restartWhenQuiet', true, restartWantedP(r) ? 'update' : 'manual').then(() => toast('the deck restarts when every session is quiet')).catch(e => toast(String(e.message || e))); });
+      if (!r.armed && (r.update || r.code)) h.add('Later (dismiss the update offer)', 'g3', () => { hideSheet(); call('updateLater').catch(e => toast(String(e.message || e))); });
+      h.add(n ? 'Restart deck now\u2026' : 'Restart deck now', 'danger', () => restartNowSheet());
+    } else h.note('This deck sends no restart state, so the restart items are not offered.');
+  }, null);
+}
+// Restart now: FIRST what it would stop, then the confirm (the desktop strip's 'Stop N and restart')
+function restartNowSheet() {
+  plainSheet('Restart deck now', h => {
+    const r = restartInfoP() || {};
+    const rows = r.blockers || [];
+    h.note(rows.length ? `Restarting now stops what ${rows.length === 1 ? 'this session is' : `these ${rows.length} sessions are`} doing:` : 'Nothing is running that a restart would stop.');
+    for (const b of rows) { const row = el('div', 'sheet-row held'); row.append(el('span', 'held-lbl', b.title || b.id), el('span', 'side', b.reason || '')); h.box.appendChild(row); }
+    if (rows.length) h.add('Pause these\u2026', 'g3', () => { hideSheet(); setTimeout(() => openSend({ action: 'pauseRestart', ids: rows.map(b => b.id) }), 0); });
+    h.add(rows.length ? `Stop ${rows.length} and restart` : 'Restart now', 'danger', () => { hideSheet(); call('restartNow').then(() => toast('restarting the deck')).catch(e => toast(String(e.message || e))); });
+  }, () => openDeckSheet());
+}
+$('#t-deck').addEventListener('click', () => openDeckSheet());
+
+// ---------------------------------------------------------------- Send to several sessions (61-sendmany.js): loops the per-tile calls
+const SM_ACTIONS = [['compact', 'Prepare for compaction'], ['end', 'End session'], ['pause', 'Pause'], ['pauseRestart', 'Pause until restart'], ['resume', 'Resume'], ['prompt', 'A prompt of my own']];
+const sm = { action: 'compact', sub: {}, want: new Set(), result: null, busy: false, text: '', typed: false, confirming: false };
+function smSubs(action) {
+  if (action === 'compact') return PREP_COMPACT_VARIANTS.map(([label, variant, title]) => [variant, label, title]);
+  if (action === 'pause') return PAUSE_KINDS.map(k => [k.kind, k.label, `Pause for ${k.for}: Esc, then the PAUSE prompt`]);
+  if (action === 'pauseRestart') return PAUSE_RESTARTS.map(k => [k.kind, k.label, `Pause for ${k.for}; resumed by itself at the next deck start`]);
+  if (action === 'resume') return PAUSE_KINDS.map(k => [k.kind, k.resume, `Resume ${k.after}: when its turn ends`]);
+  return [];
+}
+const smSub = () => { const l = smSubs(sm.action); return l.some(s => s[0] === sm.sub[sm.action]) ? sm.sub[sm.action] : (l[0] ? l[0][0] : null); };
+const smActionLabel = () => SM_ACTIONS.find(a => a[0] === sm.action)[1];
+function smWhat() {
+  const s = smSubs(sm.action).find(x => x[0] === smSub());
+  return sm.action === 'prompt' ? 'your prompt' : s ? `${smActionLabel()}: ${s[1]}` : smActionLabel();
+}
+// can this tile take the chosen action? The same conditions as its own sheet; '' = yes, else the reason
+function smWhy(t) {
+  if (sm.action === 'prompt') {
+    if (t.kind !== 'claude' && t.kind !== 'agy') return 'not a Claude or Gemini session';
+    return t.exited ? 'the session has exited' : '';
+  }
+  const pauseAct = sm.action === 'pause' || sm.action === 'pauseRestart' || sm.action === 'resume';
+  // a Gemini tile takes Prepare for compaction and End session where it has a text for the row (61-sendmany.js smWhy)
+  const gemAct = pauseAct || (sm.action === 'compact' ? tileHasPrep({ kind: 'agy' }, smSub()) : sm.action === 'end' && tileHasEnd({ kind: 'agy' }));
+  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy')) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
+  if (t.exited) return 'the session has exited';
+  if (sm.action === 'compact' || sm.action === 'end') return '';
+  const ch = pauseChoices(t);
+  if (sm.action === 'resume') return ch.resume ? '' : 'already resuming';
+  return ch.pause ? '' : (t.status === 'asleep' || t.status === 'off' ? 'asleep or off' : 'already paused');
+}
+// what keeps a session active (meta.restart.blockers; the desktop's smBusy)
+function smBusy(id) {
+  const rows = ((restartInfoP() || {}).blockers || []).filter(b => b.id === id);
+  return rows.length ? rows[0].reason + (rows.length > 1 ? `  +${rows.length - 1} more` : '') : '';
+}
+const smName = t => `${isAgy(t) ? (agyAccountLabel(t) || 'Gemini') : acctLabel(t.account)}  ${t.title || 'New session'}`;
+const smPaused = t => !!(t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && t.pause.by !== 'resume');
+const smHidden = t => Array.isArray(t.hiddenFeatures) && t.hiddenFeatures.includes('send');
+const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy') && !smHidden(t));
+const smTicked = () => smTiles().filter(t => sm.want.has(t.id) && !smWhy(t));
+function openSend(pre) {
+  sm.want = new Set(smTiles().filter(t => !t.exited).map(t => t.id));
+  if (pre && pre.action && Array.isArray(pre.ids)) { sm.action = pre.action; sm.want = new Set(pre.ids); }
+  sm.result = null; sm.busy = false; sm.confirming = false; sm.text = ''; sm.typed = false;
+  if (current() === 's-send') renderSend(); else show('s-send');
+}
+function smSendOne(t, sub, text) {
+  if (sm.action === 'compact') return prepCompactQueue(t.id, sub);
+  if (sm.action === 'end') return endSessionQueue(t.id);
+  if (sm.action === 'prompt') return call('holdAdd', t.id, { kind: sm.typed ? 'typed' : 'next', text });
+  const why = smWhy(t);
+  if (why) return Promise.reject(new Error(why));
+  if (sm.action === 'resume') return call('resumeTile', t.id, { kind: sub });
+  if (sm.action === 'pause') return call('pauseTile', t.id, { kind: sub });
+  return call('pauseTile', t.id, { untilRestart: true, kind: sub });
+}
+// each tile on its own: one that refuses does not stop the others, and the sheet says how many went through and which failed
+async function smSendAll(ids, sub, text) {
+  sm.busy = true; sm.confirming = false; renderSend();
+  const refused = []; let ok = 0;
+  for (const id of ids) {
+    const t = tileById(id);
+    try { if (!t) throw new Error('the session is gone'); await smSendOne(t, sub, text); ok++; }
+    catch (e) { refused.push({ id, why: String(e && e.message || e) }); }
+  }
+  sm.busy = false; sm.result = { ok, n: ids.length, refused };
+  renderSend();
+}
+function renderSend() {
+  const box = $('#send-body');
+  if (!box) return;
+  const keep = box.scrollTop;
+  box.textContent = '';
+  const quick = el('div', 'sm-quick');
+  const qb = (label, fn, cls) => { const b = el('button', 'tbtn ' + (cls || ''), label); b.addEventListener('click', () => { fn(); sm.confirming = false; renderSend(); }); quick.appendChild(b); };
+  qb('All', () => { sm.want = new Set(smTiles().filter(t => !smWhy(t)).map(t => t.id)); }, 'sm-all');
+  qb('None', () => { sm.want = new Set(); }, 'sm-none');
+  qb('Busy', () => { sm.want = new Set(smTiles().filter(t => smBusy(t.id) && !smWhy(t)).map(t => t.id)); }, 'sm-busy');
+  if (smTiles().some(smPaused)) qb('Paused', () => { sm.action = 'resume'; sm.want = new Set(smTiles().filter(t => smPaused(t) && !smWhy(t)).map(t => t.id)); }, 'sm-paused');
+  for (const a of [...new Set(smTiles().filter(t => t.kind === 'claude').map(t => t.account))]) qb(acctLabel(a), () => { sm.want = new Set(smTiles().filter(t => t.kind === 'claude' && t.account === a && !smWhy(t)).map(t => t.id)); }, 'sm-acct');
+  for (const g of [...new Set(smTiles().filter(t => isAgy(t)).map(t => t.agyAccount || ''))]) qb(agyAccountLabel({ agyAccount: g }) || 'Gemini', () => { sm.want = new Set(smTiles().filter(t => isAgy(t) && (t.agyAccount || '') === g && !smWhy(t)).map(t => t.id)); }, 'sm-acct sm-gem');
+  // what to send
+  box.appendChild(el('h3', '', 'What'));
+  const f1 = el('label', 'field'); f1.appendChild(el('span', '', 'Action'));
+  const sel = el('select'); sel.id = 'sm-action';
+  for (const [v, l] of SM_ACTIONS) { const o = el('option', '', l); o.value = v; if (v === sm.action) o.selected = true; sel.appendChild(o); }
+  sel.addEventListener('change', () => { sm.action = sel.value; sm.result = null; sm.confirming = false; renderSend(); });
+  f1.appendChild(sel); box.appendChild(f1);
+  const subs = smSubs(sm.action), cur = smSub();
+  if (subs.length) {
+    const f2 = el('label', 'field'); f2.appendChild(el('span', '', sm.action === 'compact' ? 'Variant' : 'Reason'));
+    const s2 = el('select'); s2.id = 'sm-sub';
+    for (const [v, l, tip] of subs) { const o = el('option', '', l); o.value = v; o.title = tip; if (v === cur) o.selected = true; s2.appendChild(o); }
+    s2.addEventListener('change', () => { sm.sub[sm.action] = s2.value; sm.confirming = false; renderSend(); });
+    f2.appendChild(s2); box.appendChild(f2);
+    box.appendChild(el('div', 'hint', (subs.find(s => s[0] === cur) || [])[2] || ''));
+  }
+  if (sm.action === 'prompt') {
+    const ta = el('textarea', 'sm-text'); ta.id = 'sm-text'; ta.rows = 3; ta.placeholder = 'the prompt'; ta.spellcheck = false; ta.value = sm.text;
+    ta.addEventListener('input', () => { sm.text = ta.value; });
+    box.appendChild(ta);
+    const c = el('label', 'chk'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'sm-typed'; cb.checked = sm.typed;
+    cb.addEventListener('change', () => { sm.typed = cb.checked; });
+    c.append(cb, el('span', '', 'As if typed: entered at once, not held for the next turn'));
+    box.appendChild(c);
+  }
+  box.appendChild(el('h3', '', 'Sessions'));
+  box.appendChild(quick);
+  const list = smTiles();
+  if (!list.length) box.appendChild(el('div', 'hint', 'No sessions are open here.'));
+  for (const t of list) {
+    const why = smWhy(t), on = !why && sm.want.has(t.id);
+    const row = el('label', 'pick-row' + (on ? ' sel' : '') + (why ? ' off' : '')); row.dataset.id = t.id;
+    const cb = el('input'); cb.type = 'checkbox'; cb.dataset.id = t.id; cb.checked = on; cb.disabled = !!why;
+    cb.addEventListener('change', () => { if (cb.checked) sm.want.add(t.id); else sm.want.delete(t.id); sm.confirming = false; renderSend(); });
+    const body = el('div', 'pk-body'); body.appendChild(el('div', 'pk-title', smName(t)));
+    if (why) body.appendChild(el('div', 'pk-why', `cannot: ${why}`));
+    const bz = smBusy(t.id); if (bz) body.appendChild(el('div', 'pk-why', bz));
+    const rf = sm.result && sm.result.refused.find(x => x.id === t.id); if (rf) body.appendChild(el('div', 'pk-why bad', `refused: ${rf.why}`));
+    row.append(cb, body); box.appendChild(row);
+  }
+  const ticked = smTicked(), n = ticked.length;
+  const go = el('button', 'wide', `Send to ${n} session${n === 1 ? '' : 's'}`); go.id = 'sm-send'; go.disabled = n === 0 || sm.busy;
+  go.addEventListener('click', () => {
+    if (sm.action === 'prompt' && !sm.text.trim()) { sm.msg = 'Type the prompt first.'; sm.confirming = false; renderSend(); return; }
+    sm.msg = ''; sm.confirming = true; sm.result = null; renderSend();
+  });
+  box.appendChild(go);
+  if (sm.msg) box.appendChild(el('div', 'hint', sm.msg));
+  if (sm.confirming && n) {
+    const c = el('div', 'confirm'); c.appendChild(el('span', '', `Send ${smWhat()} to ${n} session${n === 1 ? '' : 's'}? `));
+    const yes = el('button', 'wide danger', 'Yes, send'); yes.id = 'sm-yes';
+    yes.addEventListener('click', () => smSendAll(ticked.map(t => t.id), smSub(), sm.text.trim()));
+    const no = el('button', 'wide', 'No'); no.id = 'sm-no'; no.addEventListener('click', () => { sm.confirming = false; renderSend(); });
+    c.append(yes, no); box.appendChild(c);
+  }
+  if (sm.busy) box.appendChild(el('div', 'hint', 'Sending\u2026'));
+  if (sm.result) box.appendChild(el('div', 'hint sm-result', sm.result.refused.length ? `Sent to ${sm.result.ok} of ${sm.result.n}; failed: ${sm.result.refused.map(x => { const t = tileById(x.id); return `${t ? (t.title || 'session') : x.id} (${x.why})`; }).join(', ')}` : `Sent to ${sm.result.ok} of ${sm.result.n}.`));
+  box.scrollTop = keep;
+}
+// ---------------------------------------------------------------- Model, Effort, Gemini model, Gemini remote control (this tile's own pins)
+// The tile's pin (setTileModel; lib/tilemodel.js) is passed as --model / --effort on every start; the footer sheet's /model and
+// /effort type into the running session and change the account's settings. The labels here say which is which.
+// An item that shows the desktop a tooltip (its note) asks to confirm here with that note.
+const modelPinName = t => t.modelPin ? (TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1] : '';
+const agyPinName = t => t.modelPin ? (AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1] : '';
+const noteOf = (t, base) => t.modelPending ? `${base}. A change is waiting for this tile to go idle.` : base;
+function modelSheet(id) {
+  subSheet(id, 'Model', (h, t) => {
+    const note = noteOf(t, MODEL_NOTE);
+    h.note(`This tile's own model (a pin, not the account's setting): ${note}`);
+    const runs = String(t.model || '').toLowerCase();
+    const row = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${v === null ? 'Account default' : label}: ${note}`, 'Set the model', () => call('setTileModel', id, { model: v }), 'model set for this tile'));
+    row('Account default', !t.modelPin && !runs, null);
+    for (const [mid, name] of TILE_MODELS) { const pinned = t.modelPin === mid; row(pinned ? `${name} (this tile)` : name, pinned || (!t.modelPin && runs === mid), mid); }
+  });
+}
+function effortSheet(id) {
+  subSheet(id, 'Effort', (h, t) => {
+    const note = noteOf(t, MODEL_NOTE);
+    h.note(`This tile's own effort (a pin, not the account's setting): ${note}`);
+    const runs = String(t.effort || '').toLowerCase();
+    const row = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${v === null ? 'Account default' : label}: ${note}`, 'Set the effort', () => call('setTileModel', id, { effort: v }), 'effort set for this tile'));
+    row('Account default', !t.effortPin && !runs, null);
+    for (const e of TILE_EFFORTS) { const pinned = t.effortPin === e; row(pinned ? `${e} (this tile)` : e, pinned || (!t.effortPin && runs === e), e); }
+  });
+}
+function agyModelSheet(id) {
+  subSheet(id, 'Model', (h, t) => {
+    const note = noteOf(t, AGY_MODEL_NOTE);
+    h.note(`This tile's own Gemini model: ${note}`);
+    const pick = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${v === null ? "agy's default" : label}: ${note}`, 'Set the model', () => call('setTileModel', id, { model: v }), 'model set for this tile'));
+    pick("agy's default", !t.modelPin, null);
+    for (const [mid, name] of AGY_TILE_MODELS) pick(t.modelPin === mid ? `${name} (this tile)` : name, t.modelPin === mid, mid);
+    const other = t.modelPin && !AGY_TILE_MODELS.some(m => m[0] === t.modelPin);
+    h.add(other ? `\u2713 Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', 'g2', () => h.prompt('An id as `agy models` prints it, for a model this list does not have yet.', other ? t.modelPin : '', 'model id (agy models)', 'Set the model', v => { const mid = String(v || '').trim(); if (!mid) return Promise.reject(new Error('type a model id')); return call('setTileModel', id, { model: mid }); }, 'model set for this tile'));
+  });
+}
+function remoteSheet(id) {
+  subSheet(id, 'Remote control', (h, t) => {
+    const note = noteOf(t, AGY_REMOTE_NOTE);
+    const own = t.agyRemoteOwn === true || t.agyRemoteOwn === false ? t.agyRemoteOwn : null;
+    const bySettings = !!state.agyRemoteControl;
+    h.note(note);
+    const row = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${label}: ${note}`, 'Set remote control', () => call('setTileModel', id, { remoteControl: v }), 'remote control set for this tile'));
+    row(`As in Settings (${bySettings ? 'on' : 'off'})`, own === null, null);
+    row('On for this tile', own === true, true);
+    row('Off for this tile', own === false, false);
+  });
+}
+
+// ---------------------------------------------------------------- Connect with, auditors (30-tiles.js linkItems / auditorItems)
+const linkName = x => (x && (x.title || (x.sessionId ? x.sessionId.slice(0, 8) : ''))) || 'a session';
+const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
+function connectCandidates(t) {
+  if (!linkKind(t) || !Array.isArray(t.links)) return [];
+  const linked = new Set(t.links.map(l => l.other));
+  return state.tiles.filter(x => x.id !== t.id && linkKind(x) && !linked.has(x.id));
+}
+function connectSheet(id) {
+  subSheet(id, 'Connect', (h, t) => {
+    const others = connectCandidates(t);
+    if (others.length) {
+      h.head('Connect with\u2026 (each is told who the other is and how to message it; nothing is sent as you)');
+      for (const x of others) {
+        const name = linkName(x);
+        h.add(name, 'g2', () => h.prompt(`Connect ${linkName(t)} with ${name}. What for? (optional)`, '', 'what for? (optional)', 'Connect', v => call('connectTiles', id, x.id, v), `connected with ${name}`, true));
+      }
+    } else h.note('No other session to connect with.');
+    const links = t.links || [];
+    if (links.length) h.head(`Connected (${links.length})`);
+    for (const l of links) {
+      const o = state.tiles.find(x => x.id === l.other);
+      const name = o ? linkName(o) : (l.otherTitle || l.other.slice(0, 8));
+      const how = `${l.channel === 'native' ? 'their own messaging' : 'through the deck'}${l.by === 'me' ? ', this session opened it' : l.by === 'other' ? ', the other session opened it' : ''}${l.purpose ? `: ${l.purpose}` : ''}`;
+      h.add(`Disconnect ${name}`, 'g3', () => h.confirm(`link ${l.id}, ${how}`, 'Disconnect', () => call('disconnectLink', l.id), `disconnected from ${name}`));
+    }
+  });
+}
+// "auditor <k>", the smallest k no auditor has (lib/auditors.js nextString)
+function nextAuditorString() {
+  const used = new Set(state.tiles.filter(x => x.auditor).map(x => String(x.auditor.string).toLowerCase()));
+  for (let k = 1; ; k++) if (!used.has(`auditor ${k}`)) return `auditor ${k}`;
+}
+// the auditor rows of the Prompts sheet
+function auditorRows(h, t, id) {
+  if (!canPrompt(t)) return;
+  if (t.auditor) {
+    const n = (t.auditor.children || []).length;
+    h.head('Auditor');
+    h.add('Rename auditor\u2026', 'g3', () => h.prompt('Its children are renamed with it.', t.auditor.string, 'auditor name', 'Rename', v => call('makeAuditor', id, v), 'auditor renamed'));
+    h.add(`Un-make auditor (${n} ${n === 1 ? 'child' : 'children'})`, 'g3', () => h.confirm('Its children end with it.', 'Un-make auditor', () => call('unmakeAuditor', id), 'auditor ended'));
+    return;
+  }
+  const auds = state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited);
+  h.head('Auditors');
+  if (!t.child) h.add('Make auditor\u2026', 'g3', () => h.prompt('The deck types the AUDITOR prompt into it.', nextAuditorString(), 'auditor name', 'Make auditor', v => call('makeAuditor', id, v), 'auditor made'));
+  if (auds.length) h.add('Set as child of\u2026', 'g3', () => subSheet(id, 'Set as child of', h2 => {
+    h2.note('The deck tells the auditor; nothing is typed here.');
+    for (const a of auds) { const on = !!(t.child && t.child.parent === a.id); h2.add(on ? `\u2713 ${a.auditor.string}` : a.auditor.string, 'g2', () => { hideSheet(); call('setAuditorChild', id, a.id).then(() => toast(`child of ${a.auditor.string}`)).catch(e => toast(String(e.message || e))); }); }
+  }));
+  if (t.child) h.add(`Un-child (child ${t.child.n} of ${t.child.auditorName})`, 'g3', () => h.confirm("The auditor's files no longer reach it.", 'Un-child', () => call('unchildTile', id), 'un-childed'));
+  for (const m of (t.auditorMail || [])) if (m.state === 'hold') {
+    h.add2(`Send ${m.name} from ${m.from}`, m.firstLine || '', 'g3', () => { hideSheet(); call('auditorSend', m.id).then(() => toast('sent')).catch(e => toast(String(e.message || e))); });
+    h.add2(`Drop ${m.name} from ${m.from}`, "do not send it (the file goes to the inbox's refused folder)", 'g3', () => { hideSheet(); call('auditorDrop', m.id).then(() => toast('dropped')).catch(e => toast(String(e.message || e))); });
+  }
+}
+
+// ---------------------------------------------------------------- the DIVERGED choice (30-tiles.js renderDiverged), Group
+// A move refused as DIVERGED: the tile runs on the source again; each side's lines, and the three ways on. The words and
+// numbers come from the deck (lib/diverge.js stripView) in t.diverged.
+function divergedRows(t, id, box, add, note) {
+  const d = t.diverged;
+  if (!d) return;
+  const n = v => v == null ? '?' : v;
+  note(`The move to ${d.target.label} was refused: each copy has entries the other lacks.`, 'dv-title');
+  for (const side of [d.source, d.target]) box.appendChild(el('div', 'dv-line', `${side.label}: ${n(side.only)} only here \u00b7 ${n(d.shared)} shared \u00b7 last active ${side.lastText}`));
+  const go = choice => { hideSheet(); call('divergedChoice', id, choice).catch(e => toast(String(e.message || e))); };
+  add(`Move anyway: ${d.target.label}'s copy is backed up`, 'danger', () => go('force'));
+  note(`${d.source.label}'s copy, ${d.source.sizeText}, moves over`);
+  add(`Use ${d.target.label}'s copy`, '', () => go('target'));
+  note(`${d.target.label}'s copy, ${d.target.sizeText}; ${d.source.label}'s is backed up first`);
+  add(`Stay on ${d.source.label}`, 'g2', () => go('stay'));
+  note(`${d.source.label}'s copy, ${d.source.sizeText}, as it was`);
+}
+function groupSheet(id) {
+  subSheet(id, 'Group', (h, t) => {
+    h.note('Put this session in a group.');
+    for (const g of state.groups) h.add(t.group === g ? `\u2713 ${g}` : g, '', () => { hideSheet(); call('setGroup', id, t.group === g ? null : g).catch(e => toast(String(e.message || e))); });
+    if (state.groups.length) h.add(t.group ? 'No group' : '\u2713 No group', 'dim', () => { hideSheet(); call('setGroup', id, null).catch(e => toast(String(e.message || e))); });
+    h.add('New group\u2026', '', () => h.prompt('A new group, with this session in it.', '', 'group name', 'Create group', name => call('setGroup', id, name), 'group made'));
+  });
 }
 function openSheet(id, mode) {
   const t = tileById(id);
@@ -3047,6 +3662,7 @@ function openSheet(id, mode) {
     return;
   }
   const inTerm = termId === id && term;
+  divergedRows(t, id, box, add, note);   // a refused move: the choice comes first
   if (!inTerm) add('Open terminal', '', () => { close(); openTerm(id); });
   if (!inTerm && t.kind === 'claude' && t.sessionId) add('Pages this session made', '', () => sessionPagesSheet(id));
   if (inTerm) {
@@ -3083,7 +3699,7 @@ function openSheet(id, mode) {
     });
     // reading too: the .html files this session made, for the page viewer (2026-11-17)
     if (t.kind === 'claude' && t.sessionId) add('Pages this session made', 'g1', () => sessionPagesSheet(id));
-    { const n = (t.held || []).filter(h => h.state !== 'sent' && h.state !== 'failed').length; add(n ? `Prompt later… (${n} held)` : 'Prompt later…', 'g2', () => openHoldSheet(id)); }
+    if (canPrompt(t)) { const n = heldCount(t); add(n ? `Special prompt… (${n} held)` : 'Special prompt…', 'g2', () => openHoldSheet(id)); }
     const selectItem = () => add(selecting ? 'Stop selecting' : 'Select text', 'g2', () => { close(); setSelecting(!selecting); });
     if (!inText && !stitchOn()) selectItem();          // the stitched view selects natively; the item is for the terminal itself
     // When the reader has actually selected something — selection mode, the stitched view, the text
@@ -3192,14 +3808,21 @@ function openSheet(id, mode) {
     const v = prompt('Tile title (blank restores the session\'s own)', t.title || '');
     if (v !== null) call('renameTile', id, v).catch(e => toast(String(e.message || e)));
   });
-  if (state.groups.length && !inTerm) {
-    add('Group…', '', () => {
-      box.textContent = '';
-      note('Put this session in a group.');
-      for (const g of state.groups) add(t.group === g ? `✓ ${g}` : g, '', () => run(call('setGroup', id, t.group === g ? null : g)));
-      add('Cancel', '', () => openSheet(id));
-    });
+  // the deck's own prompts, in sheets of their own (the desktop's tile menu: Special prompt, Prepare for compaction, End session, Prompts)
+  if (canPrompt(t) && !inTerm) { const n = heldCount(t); add(n ? `Special prompt… (${n} held)` : 'Special prompt…', 'g2', () => openHoldSheet(id)); }
+  if (prepVariantsOf(t).length) add('Prepare for compaction…', '', () => prepCompactSheet(id));
+  if (hasEndMenu(t)) add('End session', '', () => endSessionSheet(id));
+  if (canPrompt(t)) add('Prompts…', '', () => promptsSheet(id));
+  if (linkKind(t) && Array.isArray(t.links)) add(t.links.length ? `Connect… (${t.links.length})` : 'Connect…', '', () => connectSheet(id));
+  // this tile's own pins (only when the deck takes them: meta modelOption); the footer sheet's /model and /effort type into the session instead
+  if (t.kind === 'claude' && state.modelOption) {
+    add(t.modelPin ? `Model: ${modelPinName(t)}…` : 'Model…', '', () => modelSheet(id));
+    add(t.effortPin ? `Effort: ${t.effortPin}…` : 'Effort…', '', () => effortSheet(id));
   }
+  if (isAgy(t) && !t.exited && state.modelOption) add(t.modelPin ? `Model: ${agyPinName(t)}…` : 'Model…', '', () => agyModelSheet(id));
+  if (isAgy(t) && !t.exited) { const own = t.agyRemoteOwn === true || t.agyRemoteOwn === false; add(`Remote control: ${t.agyRemote ? 'on' : 'off'}${own ? ' (this tile)' : ''}…`, '', () => remoteSheet(id)); }
+  // from the list's sheet only (ruled 2026-09-03: the session's own menu has no Group…); New group… is made from here too
+  if ((t.kind === 'claude' || isAgy(t)) && !inTerm) add('Group…', '', () => groupSheet(id));
   if (t.kind === 'claude' && !t.exited) {
     for (const a of state.accounts.filter(a => a.id !== t.account)) {
       add(`open ${a.label}`, '', () => openSheet(id, {
@@ -3207,6 +3830,15 @@ function openSheet(id, mode) {
         text: `Move this session to ${a.label}? The process is killed here and the same session resumes there.`,
         run: () => call('moveTile', id, a.id),
       }));
+      // Claude in Chrome: the same move with the browser on, or off when the session has it (30-tiles.js browserMenu; no key = an older PC)
+      if ('browser' in t) {
+        const on = t.browser === true, word = on ? 'without the browser' : 'with the browser';
+        add(`open ${a.label} ${word}`, '', () => openSheet(id, {
+          confirm: true, label: `Move to ${a.label}`, done: `moving to ${a.label}`,
+          text: `Move this session to ${a.label} with the browser ${on ? 'off' : 'on'}? The process is killed here and the same session resumes there.`,
+          run: () => call('moveTile', id, a.id, { browser: !on }),
+        }));
+      }
     }
   }
   // a Gemini conversation to another Gemini account (another agy install, Settings > Gemini): its agy stops, the
@@ -3222,6 +3854,13 @@ function openSheet(id, mode) {
   }
   if (inTerm) claudeApp();
   if (t.exited) add('resume', '', () => run(call('restartTile', id)));
+  // an exited session that runs in another window: end it there and resume it here (Elsewhere's flow; 30-tiles.js bringHere)
+  if (t.exited && t.kind === 'claude' && t.elsewhere === 'terminal') add('bring it here', '', () => run(call('bringHere', id)));
+  // sleeping is not closing: the session is intact on disk and one tap brings the process back (30-tiles.js, the strip's sleep / wake)
+  if (t.kind === 'claude' && !t.exited) {
+    if (t.status === 'asleep') add('wake', '', () => run(call('wakeTile', id)));
+    else if (t.sessionId) add('sleep', '', () => run(call('sleepTile', id)));
+  }
   if (!t.exited) {
     add(inTerm ? 'refresh session' : 'refresh', '', () => {
       if (t.fresh) return run(call('refreshTile', id));
@@ -3398,6 +4037,16 @@ function renderNew() {
     b.addEventListener('click', () => newTileOnce(b, { kind: 'claude', account: a.id }));
     box.appendChild(b);
   }
+  // Claude in Chrome on from the start (meta browserOption; 40-new-tile.js): one more row per account, after the plain ones
+  if (state.browserOption) {
+    for (const a of state.accounts) {
+      const b = el('button', 'row');
+      b.appendChild(el('span', '', `New ${a.label} session with the browser`));
+      b.appendChild(el('span', 'chev', '›'));
+      b.addEventListener('click', () => newTileOnce(b, { kind: 'claude', account: a.id, browser: true }));
+      box.appendChild(b);
+    }
+  }
   // a Gemini session (agy), when the deck offers it (Settings > Gemini); one button per Gemini account
   if (state.agyOption) {
     const accts = (state.agyAccounts || []).length ? state.agyAccounts : [{ id: 'default', label: state.agyLabel || 'gm' }];
@@ -3442,15 +4091,22 @@ function renderGroups() {
   const list = el('div', 'rows');
   if (!state.groups.length) list.appendChild(el('div', 'hint', 'No groups yet. A session joins one from its own menu (press and hold a tile).'));
   for (const g of state.groups) {
-    const r = el('button', 'row');
+    const r = el('div', 'row group-row');
     const n = state.tiles.filter(t => t.group === g).length;
-    const label = el('span', ''); label.appendChild(document.createTextNode(g));
-    label.appendChild(el('span', 'sub', `${n} session${n === 1 ? '' : 's'}`));
-    r.appendChild(label); r.appendChild(el('span', 'chev', '✕'));
-    r.addEventListener('click', () => {
-      if (!confirm(`Remove the group "${g}"? Its sessions stay open, just ungrouped.`)) return;
-      call('setGroups', state.groups.filter(x => x !== g)).then(renderGroups).catch(e => toast(String(e.message || e)));
+    const label = el('button', 'g-name'); label.appendChild(document.createTextNode(g));
+    label.appendChild(el('span', 'sub', `${n} session${n === 1 ? '' : 's'} · tap to rename`));
+    label.addEventListener('click', () => {
+      const nn = prompt(`Rename "${g}"`, g);
+      if (nn === null || !nn.trim() || nn.trim() === g) return;
+      const names = state.groups.map(x => x === g ? nn.trim() : x), moved = state.tiles.filter(t => t.group === g);
+      call('setGroups', names).then(() => Promise.all(moved.map(t => call('setGroup', t.id, nn.trim())))).then(renderGroups).catch(e => toast(String(e.message || e)));
     });
+    const x = el('button', 'chev g-x', '✕'); x.title = 'remove the group';
+    x.addEventListener('click', () => {
+      if (!confirm(`Remove the group "${g}"? Its sessions stay open, just ungrouped.`)) return;
+      call('setGroups', state.groups.filter(y => y !== g)).then(renderGroups).catch(e => toast(String(e.message || e)));
+    });
+    r.append(label, x);
     list.appendChild(r);
   }
   box.appendChild(list);

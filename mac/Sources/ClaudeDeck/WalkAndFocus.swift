@@ -553,7 +553,7 @@ enum WalkAndFocus {
     if fills, let t = c.meta.tile(vis[0]) { want = t.displayTitle }
     else {
       let n = c.meta.tiles.filter { !$0.exited }.count
-      want = (c.testWindowIndex > 0 ? "\(name) \u{00B7} auxiliary [" : "\(name) [") + "\(n)]"
+      want = (c.testWindowIndex > 0 && !(c.conn.isLocal && c.owner?.isMainWindow(c) == true) ? "\(name) \u{00B7} auxiliary [" : "\(name) [") + "\(n)]"
     }
     if want.count > 200 { want = String(want.prefix(200)) + "\u{2026}" }                       // a title bar holds a line, not a paragraph
     want += c.conn.isLocal ? " \u{2014} local" : " \u{2014} remote"

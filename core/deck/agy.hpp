@@ -85,10 +85,15 @@ std::string promptText(const json& content);
 // prompt, "work" a reply that calls tools / a tool's result / a system message, "answer" a reply that calls none, "" none
 // read); textAt when lastText was written; the newest prompt's kind ("pause" | "resume" | "other") and time; and the
 // background tasks still open (a RUNNING row "Tool is running as a background task with task id: <id>" with no
-// `Task id "<id>" finished` after it), carried from read to read.
-struct Task { std::string id; double at = 0; };
+// `Task id "<id>" finished` after it), carried from read to read. A TIMER (agy's schedule tool: "Task Description: Timer:
+// 2h 42m 30s, ...") gets no such row: it ends when it fires (a SYSTEM_MESSAGE with `sender=<id>`), and `due` (start +
+// its length, ms; 0 = not a timer) says when it is over whatever was written (2026-12-16).
+struct Task { std::string id; double at = 0; double due = 0; };
 struct View { double size = -1; std::string title, lastText; double textAt = 0; std::string last; double lastAt = 0;
-  bool hasPrompt = false; std::string promptKind; double promptAt = 0; std::vector<Task> tasks; };
+  bool hasPrompt = false; std::string promptKind; double promptAt = 0; std::vector<Task> tasks;
+  // lib/agy.js: when the session last went on after a compaction (ms, 0 = none read): the first MODEL row after agy's
+  // `CHECKPOINT` row; `checkpoint` = such a row was read and no MODEL row has followed yet (held.cpp afterCompact)
+  double compactedAt = 0; bool checkpoint = false; };
 View transcriptView(const std::string& file, const View* prev, Files& files);
 // A Gemini session's OWN name for its tile (lib/agy.js ownTitle; 2026-12-09): one line of plain text the session
 // writes to brain/<id>/scratch/tile-title.txt. One stat a tick; its first 512 bytes are read only when its time or size
@@ -99,7 +104,7 @@ OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files);
 // A Gemini tile for the restart check and for Pause (lib/agy.js quiet): status "off" | "waiting" | "starting" | "busy" |
 // "idle" - agy's statusLine first (turnOf), without it ("nostatus") the transcript (a prompt, tool call or result this
 // process wrote under two minutes ago) and then the screen (busyVisible); tasks: the names ("47" of <conversation>/task-47)
-// of the background tasks this process started that are still open.
+// of the background tasks this process started that are still open (a timer whose time has passed is not).
 struct Quiet { std::string status; std::vector<std::string> tasks; };
 std::string taskName(const std::string& id);
 Quiet quiet(const std::string& turn, const View* view, double startedAt, double now, bool screenBusy);

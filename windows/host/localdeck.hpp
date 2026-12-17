@@ -150,6 +150,9 @@ struct LocalDeckOptions {
   bool allowCloudCreate = shippingOwnerSwitchesHere();
   // Settings -> Accounts may write the alias file (core::HostOptions::allowAccountEdit)
   bool allowAccountEdit = shippingOwnerSwitchesHere();
+  // The deck's skills may be written into the accounts' skill folders (core::HostOptions::installSkills): the app itself on
+  // its own state folder; never under --state-dir, so no test writes into a real account
+  bool installSkills = shippingOwnerSwitchesHere();
   // End the process 8 s after shutdown() began if it is still there (shippingExitWatchdogHere()).
   bool exitWatchdog = shippingExitWatchdogHere();
   // app.getVersion(), for deck-state.json's `deck.version`. Empty = core/deck/version.hpp's kNativeDeckVersion,

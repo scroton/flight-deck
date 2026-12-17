@@ -68,20 +68,24 @@ static int modeIndex(int mode) { for (int i = 0; i < 6; i++) if (kModes[i] == mo
 void Modes::reset() { for (bool& b : m_) b = false; }
 bool Modes::on(int mode) const { const int i = modeIndex(mode); return i >= 0 && m_[i]; }
 
-// const MODE_RE = /\x1b\[\?(1049|1000|1002|1003|1006|2004)([hl])/g  — one mode per sequence, nothing else
-// between the '?' and the letter (a combined "?1000;1006h" does not match, as in main.js).
+// const MODE_RE = /\x1b\[\?([0-9;]{1,64})([hl])/g  — and each mode of the list that is one of the six. A program may name
+// several in one sequence: Codex asks for the mouse with "?1003;1006h" (2026-12-16; until then only one a sequence was
+// read, so a view that attached later knew its full screen and not its mouse, and sent the wheel as Up / Down keys).
 void Modes::track(const std::string& d) {
   size_t i = 0;
   while ((i = d.find("\x1b[?", i)) != std::string::npos) {
     const size_t p = i + 3;
-    if (p + 5 <= d.size()) {
-      int mode = 0; bool digits = true;
-      for (size_t k = 0; k < 4; k++) { const char c = d[p + k]; if (c < '0' || c > '9') { digits = false; break; } mode = mode * 10 + (c - '0'); }
-      const char set = d[p + 4];
-      const int idx = digits ? modeIndex(mode) : -1;
-      if (idx >= 0 && (set == 'h' || set == 'l')) { m_[idx] = set == 'h'; i = p + 5; continue; }
+    size_t end = p;
+    while (end < d.size() && end - p < 64 && ((d[end] >= '0' && d[end] <= '9') || d[end] == ';')) end++;
+    if (end == p || end >= d.size() || (d[end] != 'h' && d[end] != 'l')) { i += 1; continue; }   // the regex resumes one character on from a failed start
+    for (size_t at = p; at < end;) {
+      size_t semi = d.find(';', at); if (semi == std::string::npos || semi > end) semi = end;
+      int mode = 0; if (semi - at == 4) for (size_t k = at; k < semi; k++) mode = mode * 10 + (d[k] - '0');
+      const int idx = modeIndex(mode);
+      if (idx >= 0) m_[idx] = d[end] == 'h';
+      at = semi + 1;
     }
-    i += 1;                               // the regex resumes one character on from a failed start
+    i = end + 1;
   }
 }
 

@@ -31,6 +31,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -64,6 +66,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -97,6 +101,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -130,6 +136,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -163,6 +171,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -203,6 +213,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -236,6 +248,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -269,6 +283,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -302,6 +318,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -335,6 +353,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -368,6 +388,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -409,6 +431,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -442,6 +466,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -475,6 +501,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -508,6 +536,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -541,6 +571,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -574,6 +606,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -614,6 +648,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -647,6 +683,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -688,6 +726,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -721,6 +761,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": "You asked for the export fix; it is half done. (disable recaps in /config)",
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -754,6 +796,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": "You asked for the export fix; it is half done. (disable recaps in /config)",
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -787,6 +831,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -820,6 +866,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": "A newer recap.",
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -860,6 +908,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -893,6 +943,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -926,6 +978,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -959,6 +1013,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792420250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -999,6 +1055,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1032,6 +1090,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1065,6 +1125,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1098,6 +1160,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1131,6 +1195,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1164,6 +1230,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1204,6 +1272,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1237,6 +1307,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1270,6 +1342,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791793200250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1310,6 +1384,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1355,6 +1431,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1400,6 +1478,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1445,6 +1525,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1490,6 +1572,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792060250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1542,6 +1626,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1575,6 +1661,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1608,6 +1696,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1641,6 +1731,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1674,6 +1766,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1707,6 +1801,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1740,6 +1836,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1773,6 +1871,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1806,6 +1906,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1839,6 +1941,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1872,6 +1976,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1905,6 +2011,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1938,6 +2046,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -1971,6 +2081,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2004,6 +2116,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792780250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2037,6 +2151,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791792780250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2077,6 +2193,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2155,6 +2273,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2305,6 +2425,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2503,6 +2625,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2725,6 +2849,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -2971,6 +3097,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -3225,6 +3353,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -3455,6 +3585,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -3637,6 +3769,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -3795,6 +3929,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -3986,6 +4122,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4121,6 +4259,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4179,6 +4319,8 @@
       "lastPromptKind": "pause",
       "lastPromptAt": 1791793800250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4212,6 +4354,8 @@
       "lastPromptKind": "pause",
       "lastPromptAt": 1791793800250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4245,6 +4389,8 @@
       "lastPromptKind": "resume",
       "lastPromptAt": 1791794340250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4278,6 +4424,8 @@
       "lastPromptKind": "pause",
       "lastPromptAt": 1791794400250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4311,6 +4459,8 @@
       "lastPromptKind": "pause",
       "lastPromptAt": 1791794400250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4344,6 +4494,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791795600000,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4377,6 +4529,8 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791794580250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4410,6 +4564,8 @@
       "lastPromptKind": "pause",
       "lastPromptAt": 1791795600000,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4443,6 +4599,865 @@
       "lastPromptKind": "other",
       "lastPromptAt": 1791794760250,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "when the session's own turn ended",
+   "note": "ends: system turn_duration, a local command's output; starts: an answer, a prompt, a tool result, a queued prompt; a helper agent's own records count for nothing",
+   "now": 1791795600000,
+   "steps": [
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTE3NDA4NDkzNjYiLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjAxOjAwLjI1MFoiLCJjd2QiOiJDOlxcVXNlcnNcXGZpeHR1cmVcXHByb2oiLCJzZXNzaW9uSWQiOiJzaWQtMSIsIm1lc3NhZ2UiOnsicm9sZSI6InVzZXIiLCJjb250ZW50IjoiZG8gdGhlIHRoaW5nIn19Cg==",
+     "polled": true,
+     "after": {
+      "title": null,
+      "aiTitle": null,
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": null,
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:01:00.250Z",
+      "lastAssistantAt": null,
+      "lastModel": null,
+      "lastEffort": null,
+      "lastContextTokens": null,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoiYXNzaXN0YW50IiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODowMjowMC4yNTBaIiwiZWZmb3J0IjoiaGlnaCIsIm1lc3NhZ2UiOnsicm9sZSI6ImFzc2lzdGFudCIsIm1vZGVsIjoiY2xhdWRlLWZhYmxlLTUtMSIsImNvbnRlbnQiOlt7InR5cGUiOiJ0b29sX3VzZSIsImlkIjoidHVfYSIsIm5hbWUiOiJBZ2VudCIsImlucHV0Ijp7ImRlc2NyaXB0aW9uIjoiaGVscGVyIiwicHJvbXB0IjoicCJ9fV0sInVzYWdlIjp7ImlucHV0X3Rva2VucyI6MTIwMCwiY2FjaGVfY3JlYXRpb25faW5wdXRfdG9rZW5zIjozNDAwLCJjYWNoZV9yZWFkX2lucHV0X3Rva2VucyI6OTUwMDAsIm91dHB1dF90b2tlbnMiOjgwMH19fQp7InR5cGUiOiJ1c2VyIiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODowMzowMC4yNTBaIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOlt7InR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xfdXNlX2lkIjoidHVfYSIsImNvbnRlbnQiOiJvayJ9XX0sInRvb2xVc2VSZXN1bHQiOnsic3RhdHVzIjoiYXN5bmNfbGF1bmNoZWQiLCJhZ2VudElkIjoiYWdlbnRfOSIsImRlc2NyaXB0aW9uIjoiaGVscGVyIn19Cg==",
+     "polled": true,
+     "after": {
+      "title": null,
+      "aiTitle": null,
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": null,
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:03:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:02:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": [
+         {
+          "id": "agent_9",
+          "kind": "agent",
+          "label": "helper",
+          "at": 1791792180250,
+          "until": null,
+          "recurring": false
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoiYXNzaXN0YW50IiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODowMzowMC4yNTBaIiwiZWZmb3J0IjoiaGlnaCIsIm1lc3NhZ2UiOnsicm9sZSI6ImFzc2lzdGFudCIsInN0b3BfcmVhc29uIjoiZW5kX3R1cm4iLCJjb250ZW50IjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJzdGFydGVkIGEgaGVscGVyIn1dfX0K",
+     "polled": true,
+     "after": {
+      "title": null,
+      "aiTitle": null,
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "started a helper",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:03:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:03:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": [
+         {
+          "id": "agent_9",
+          "kind": "agent",
+          "label": "helper",
+          "at": 1791792180250,
+          "until": null,
+          "recurring": false
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InN0b3BfaG9va19zdW1tYXJ5IiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODowMzowMC4yNTBaIn0K",
+     "polled": true,
+     "after": {
+      "title": null,
+      "aiTitle": null,
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "started a helper",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:03:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:03:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": [
+         {
+          "id": "agent_9",
+          "kind": "agent",
+          "label": "helper",
+          "at": 1791792180250,
+          "until": null,
+          "recurring": false
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjA0OjAwLjI1MFoifQo=",
+     "polled": true,
+     "after": {
+      "title": null,
+      "aiTitle": null,
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "started a helper",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:03:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:03:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792240250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": [
+         {
+          "id": "agent_9",
+          "kind": "agent",
+          "label": "helper",
+          "at": 1791792180250,
+          "until": null,
+          "recurring": false
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6ImF3YXlfc3VtbWFyeSIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MDU6MDAuMjUwWiIsImNvbnRlbnQiOiJhIHJlY2FwIn0KeyJ0eXBlIjoiYWktdGl0bGUiLCJhaVRpdGxlIjoiVCJ9CnsidHlwZSI6InVzZXIiLCJ1dWlkIjoidS0zMzQ3OTczIiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODowNTowMC4yNTBaIiwiY3dkIjoiQzpcXFVzZXJzXFxmaXh0dXJlXFxwcm9qIiwic2Vzc2lvbklkIjoic2lkLTEiLCJtZXNzYWdlIjp7InJvbGUiOiJ1c2VyIiwiY29udGVudCI6Im1ldGEifSwiaXNNZXRhIjp0cnVlfQp7InR5cGUiOiJ1c2VyIiwidXVpZCI6InUtMzUzMDA3MSIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MDU6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiJzaWRlIn0sImlzU2lkZWNoYWluIjp0cnVlfQp7InR5cGUiOiJhc3Npc3RhbnQiLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjA1OjAwLjI1MFoiLCJlZmZvcnQiOiJoaWdoIiwibWVzc2FnZSI6eyJyb2xlIjoiYXNzaXN0YW50IiwibW9kZWwiOiJjbGF1ZGUtZmFibGUtNS0xIiwiY29udGVudCI6W3sidHlwZSI6InRleHQiLCJ0ZXh0IjoidGhlIGhlbHBlciB0aGlua3MifV0sInVzYWdlIjp7ImlucHV0X3Rva2VucyI6MTIwMCwiY2FjaGVfY3JlYXRpb25faW5wdXRfdG9rZW5zIjozNDAwLCJjYWNoZV9yZWFkX2lucHV0X3Rva2VucyI6OTUwMDAsIm91dHB1dF90b2tlbnMiOjgwMH19LCJpc1NpZGVjaGFpbiI6dHJ1ZX0KeyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjA2OjAwLjI1MFoiLCJpc1NpZGVjaGFpbiI6dHJ1ZX0KeyJ0eXBlIjoicXVldWUtb3BlcmF0aW9uIiwib3BlcmF0aW9uIjoicmVtb3ZlIn0KeyJ0eXBlIjoiYXR0YWNobWVudCIsImF0dGFjaG1lbnQiOnsidHlwZSI6InVsdHJhX2VmZm9ydF9leGl0In19Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792240250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": [
+         {
+          "id": "agent_9",
+          "kind": "agent",
+          "label": "helper",
+          "at": 1791792180250,
+          "until": null,
+          "recurring": false
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoicXVldWUtb3BlcmF0aW9uIiwib3BlcmF0aW9uIjoiZW5xdWV1ZSIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MDc6MDAuMjUwWiIsImNvbnRlbnQiOiI8dGFzay1ub3RpZmljYXRpb24+XG48dGFzay1pZD5hZ2VudF85PC90YXNrLWlkPlxuPHN0YXR1cz5jb21wbGV0ZWQ8L3N0YXR1cz5cbjxzdW1tYXJ5PmRvbmU8L3N1bW1hcnk+XG48L3Rhc2stbm90aWZpY2F0aW9uPiJ9Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjA4OjAwLjI1MFoifQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792480250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoicXVldWUtb3BlcmF0aW9uIiwib3BlcmF0aW9uIjoiZGVxdWV1ZSIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MDk6MDAuMjUwWiJ9Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjEwOjAwLjI1MFoifQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792600250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoiYXR0YWNobWVudCIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTE6MDAuMjUwWiIsImF0dGFjaG1lbnQiOnsidHlwZSI6InF1ZXVlZF9jb21tYW5kIiwicHJvbXB0IjoidHlwZWQgd2hpbGUgYnVzeSJ9fQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjEyOjAwLjI1MFoifQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:05:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792720250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTM6MDAuMjUwWiIsIm1lc3NhZ2UiOnsicm9sZSI6InVzZXIiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbF9yZXN1bHQiLCJ0b29sX3VzZV9pZCI6InR1X3oiLCJjb250ZW50Ijoib2sifV19LCJ0b29sVXNlUmVzdWx0Ijp7InN0ZG91dCI6IiJ9fQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:13:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjE0OjAwLjI1MFoifQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:13:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792060250,
+      "recap": null,
+      "turnOverAt": 1791792840250,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTIxNDI5NjU4NyIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTU6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiI8Y29tbWFuZC1uYW1lPi9jb21wYWN0PC9jb21tYW5kLW5hbWU+In19Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:15:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6ImNvbXBhY3RfYm91bmRhcnkiLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjE2OjAwLjI1MFoifQp7InR5cGUiOiJ1c2VyIiwidXVpZCI6InUtMTA0MjA4NzE3NyIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTY6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiJ0aGUgc3VtbWFyeSJ9LCJpc0NvbXBhY3RTdW1tYXJ5Ijp0cnVlfQp7InR5cGUiOiJ1c2VyIiwidXVpZCI6InUtMTk4OTk0Mzc4MiIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTU6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiI8bG9jYWwtY29tbWFuZC1jYXZlYXQ+eCJ9LCJpc01ldGEiOnRydWV9Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:15:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTEzMTc2Njg0OTUiLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjE3OjAwLjI1MFoiLCJjd2QiOiJDOlxcVXNlcnNcXGZpeHR1cmVcXHByb2oiLCJzZXNzaW9uSWQiOiJzaWQtMSIsIm1lc3NhZ2UiOnsicm9sZSI6InVzZXIiLCJjb250ZW50IjoiPGxvY2FsLWNvbW1hbmQtc3Rkb3V0PkNvbXBhY3RlZCJ9fQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:17:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": 1791793020250,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTU3MjUzNzg5NCIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTg6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiIgIDxsb2NhbC1jb21tYW5kLXN0ZG91dD5ub3QgYXQgdGhlIHN0YXJ0In19Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:18:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTgyODc2NDc0MyIsInRpbWVzdGFtcCI6IjIwMjYtMTAtMTJUMDg6MTk6MDAuMjUwWiIsImN3ZCI6IkM6XFxVc2Vyc1xcZml4dHVyZVxccHJvaiIsInNlc3Npb25JZCI6InNpZC0xIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiI8bG9jYWwtY29tbWFuZC1zdGRlcnI+ZmFpbGVkIn19Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:19:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": 1791793140250,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJ1LTE0MDA5NjkzMTAiLCJ0aW1lc3RhbXAiOiIyMDI2LTEwLTEyVDA4OjIwOjAwLjI1MFoiLCJjd2QiOiJDOlxcVXNlcnNcXGZpeHR1cmVcXHByb2oiLCJzZXNzaW9uSWQiOiJzaWQtMSIsIm1lc3NhZ2UiOnsicm9sZSI6InVzZXIiLCJjb250ZW50IjoiPGJhc2gtc3Rkb3V0PngifX0K",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:20:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24ifQo=",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:20:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": 1791795600000,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoic3lzdGVtIiwic3VidHlwZSI6InR1cm5fZHVyYXRpb24iLCJ0aW1lc3RhbXAiOiJnYXJiYWdlIn0KeyJ0eXBlIjoiYXR0YWNobWVudCJ9CnsidHlwZSI6InF1ZXVlLW9wZXJhdGlvbiJ9Cg==",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "the helper thinks",
+      "lastRole": "user",
+      "lastAt": "2026-10-12T08:20:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:05:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": 1791795600000,
+      "compactedAt": 1791793020250,
+      "queries": [
+       {
+        "since": 0,
+        "now": 1791795600000,
+        "ultracodeSince": false,
+        "background": []
+       }
+      ]
+     }
+    },
+    {
+     "restart": false,
+     "b64": "eyJ0eXBlIjoiYXNzaXN0YW50IiwidGltZXN0YW1wIjoiMjAyNi0xMC0xMlQwODoyMTowMC4yNTBaIiwiZWZmb3J0IjoiaGlnaCIsIm1lc3NhZ2UiOnsicm9sZSI6ImFzc2lzdGFudCIsIm1vZGVsIjoiY2xhdWRlLWZhYmxlLTUtMSIsImNvbnRlbnQiOlt7InR5cGUiOiJ0ZXh0IiwidGV4dCI6ImFnYWluIn1dLCJ1c2FnZSI6eyJpbnB1dF90b2tlbnMiOjEyMDAsImNhY2hlX2NyZWF0aW9uX2lucHV0X3Rva2VucyI6MzQwMCwiY2FjaGVfcmVhZF9pbnB1dF90b2tlbnMiOjk1MDAwLCJvdXRwdXRfdG9rZW5zIjo4MDB9fX0K",
+     "polled": true,
+     "after": {
+      "title": "T",
+      "aiTitle": "T",
+      "customTitle": null,
+      "forkedFrom": null,
+      "namedAsBranch": false,
+      "lastText": "again",
+      "lastRole": "assistant",
+      "lastAt": "2026-10-12T08:21:00.250Z",
+      "lastAssistantAt": "2026-10-12T08:21:00.250Z",
+      "lastModel": "claude-fable-5-1",
+      "lastEffort": "high",
+      "lastContextTokens": 99600,
+      "ultracode": false,
+      "ultracodeAt": null,
+      "cwd": "C:\\Users\\fixture\\proj",
+      "lastPromptKind": "other",
+      "lastPromptAt": 1791792900250,
+      "recap": null,
+      "turnOverAt": null,
+      "compactedAt": 1791793020250,
       "queries": [
        {
         "since": 0,
@@ -4483,6 +5498,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4516,6 +5533,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,
@@ -4565,6 +5584,8 @@
       "lastPromptKind": null,
       "lastPromptAt": null,
       "recap": null,
+      "turnOverAt": null,
+      "compactedAt": null,
       "queries": [
        {
         "since": 0,

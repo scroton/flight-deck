@@ -38,6 +38,7 @@ stands between this and switching Electron off.
 | `deck_parity.cpp` | those four on `Deck::Impl`: `doneAsk`, the ask toast, `viewHtml` / `sessionHtml`, `openDeskRequest`, cloud tiles, the exit watchdog's core half, a clicked toast | `main.js` | scenarios on fake seams (`deck_parity_test.cpp`) |
 | `transcript_page.{hpp,cpp}` | the phone's text view: a transcript as pages of conversation | `lib/transcript-page.js` | fixtures |
 | `platform.{hpp,cpp}` | which Claude binary / shell / bash / userswitch / alias file; window keys; key help | `lib/platform.js` (the decisions) | fixtures + fakes |
+| `skills.{hpp,cpp}`, `deck_skills.cpp` | the deck's skills, installed for each kind of session (2026-12-16): what is shipped beside the deck, the state of each in each account's skills folder, what may be copied or updated; the two calls `deckSkills` / `installDeckSkills`, the targets on this PC, the refresh at an installed deck's start | `lib/skills.js` (the twin), `main.js` | `core/test/deck/skills_test.cpp` (fakes that know links; both path modes), `test/skills-unit.js` (a real disk) |
 | `hash.{hpp,cpp}` | SHA-1, SHA-256, HMAC-SHA-256, base64 | Node `crypto` | fixtures |
 | `http.{hpp,cpp}` | request reader (keep-alive, chunked), URLs as `new URL()` reads them, cookies, responses | Node `http` as `lib/phone.js` uses it | unit + routes fixture |
 | `ws.{hpp,cpp}` | RFC 6455: handshake, frame decoder (everything `ws`'s Receiver refuses), encoder | the `ws` package | fixtures (frames written by `ws`'s own Sender) |

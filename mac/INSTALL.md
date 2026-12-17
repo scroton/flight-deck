@@ -1,0 +1,32 @@
+# Installing the Mac app from a release
+
+Needs macOS 13 or later, Apple silicon or Intel, and Claude Code installed and signed in. The app is `Flight Deck.app`
+(`scroDeck.app` in the public build; use that name below).
+
+1. Download the `...-mac-universal.zip` of the release and double-click it: the app appears beside it.
+2. Drag the app into Applications (your own `~/Applications` works too, and needs no admin).
+3. Open it. **The first time, macOS refuses and says it cannot verify the developer.** That is expected: the app is signed,
+   but not with a paid Apple certificate. Once:
+   - open **System Settings, Privacy & Security**, scroll down to the line about the app, click **Open Anyway**, and confirm;
+   - or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Flight Deck.app"`.
+
+   (Right-click, Open no longer gets past this on recent macOS.) After that it opens normally.
+4. macOS asks whether the app may send notifications: that is how the deck says a session is waiting for you. The first
+   time it reads a Claude Code sign-in from the Keychain, macOS asks for that too.
+
+**Check the download first** if you like: `SHA256SUMS` of the release lists the zip, and is signed with the release key.
+`shasum -a 256 <the zip>` must give the same hash; with GnuPG installed, `gpg --import KEYS` and
+`gpg --verify SHA256SUMS.asc SHA256SUMS`.
+
+**Updating.** The Mac app does not update itself yet. Quit it, replace it with the one from the new release, and allow it once
+more as in step 3. Your tiles, layout and settings stay: they are in `~/Library/Application Support`, not in the app. macOS
+may ask again about notifications, because each build has a signature of its own.
+
+**Quitting.** Closing the window (Cmd+W) stops nothing: the deck stays in the Dock with its sessions running. Cmd+Q stops them,
+and asks first. Claude, Gemini and Codex sessions come back when the deck opens again; plain terminals do not.
+
+**Beside the Electron deck.** That one is also called Flight Deck on a Mac, so keep the two in different folders. They keep their
+state in different places, and a session can only be open in one of them at a time.
+
+Building it yourself instead: `cd mac && swift build -c release && tools/make-app.sh` (the Command Line Tools are enough). An app
+built on the Mac that uses it opens without step 3.

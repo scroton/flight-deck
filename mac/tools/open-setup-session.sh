@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# mac/tools/open-setup-session.sh - the Mac's first run of Claude Deck Native: the critical settings first, then "set
+# mac/tools/open-setup-session.sh - the Mac's first run of Flight Deck: the critical settings first, then "set
 # up the rest with Claude Code" in Terminal. The same shape as windows/package/setup.ps1. NO admin: nothing here asks
 # for a password; a step of the session that needs one asks you itself.
 # UNRUN ON A MAC (written on Windows). Its plain-bash part runs under Git Bash in windows/package/test-package.ps1
 # (--dry-run, a temp HOME); every osascript dialog and the Terminal hand-over are untested. bash 3.2 (macOS) only:
 # no associative arrays, no ${x,,}.
 #
-#   "~/Applications/Claude Deck Native.app/Contents/Resources/setup/open-setup-session.sh" [--dry-run]
+#   "~/Applications/Flight Deck.app/Contents/Resources/setup/open-setup-session.sh" [--dry-run]
 #   (make-app.sh puts it there, with claude-setup-prompt.md beside it; from a checkout: mac/tools/open-setup-session.sh)
 #
 #   1. THE ACCOUNTS, only when the state folder has no settings.json: the ones in ~/.claude-code-account-aliases are
@@ -48,7 +48,7 @@ say() { printf '%s\n' "$*"; }
 dialog_text() {   # question default -> the text typed ("" on Cancel)
   osascript - "$1" "$2" <<'AS' 2>/dev/null || true
 on run argv
-  set r to display dialog (item 1 of argv) default answer (item 2 of argv) with title "Claude Deck setup"
+  set r to display dialog (item 1 of argv) default answer (item 2 of argv) with title "Flight Deck setup"
   return text returned of r
 end run
 AS
@@ -57,7 +57,7 @@ dialog_buttons() { # question button... (at most 3; the last is the default) -> 
   osascript - "$@" <<'AS' 2>/dev/null || true
 on run argv
   set bs to items 2 thru -1 of argv
-  set r to display dialog (item 1 of argv) buttons bs default button (count of bs) with title "Claude Deck setup"
+  set r to display dialog (item 1 of argv) buttons bs default button (count of bs) with title "Flight Deck setup"
   return button returned of r
 end run
 AS
@@ -77,7 +77,7 @@ RE_LABEL='^[A-Za-z0-9]{1,8}$'
 RE_KEYWORD='^[A-Za-z0-9_]+$'
 RE_EMAIL='^[^[:space:]"\\|]+@[^[:space:]"\\|]+$'
 
-say "Claude Deck Native - setup"
+say "Flight Deck - setup"
 say "  state folder  $STATE"
 if [ -f "$REPORT" ]; then
   st="$(sed -n 's/^STATUS:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$REPORT" | head -1)"
@@ -179,7 +179,7 @@ $list" "no=Type them in" "yes=Use these")"
   fi
 fi
 note "The installer did NOT create account folders, write the alias file or ~/.zshrc, or sign in to any account (a script cannot sign in for you): step 2."
-note "The installer did NOT check the companion files (userswitch, the deck-triggers skill, Node.js) or Tailscale: steps 3 and 4. On a Mac there is no administrator terminal: a step that needs the password asks for it."
+note "The installer did NOT check the companion files (userswitch, the deck's skills, Node.js) or Tailscale: steps 3 and 4. On a Mac there is no administrator terminal: a step that needs the password asks for it."
 
 # ---- 2. Claude in Chrome, the ask mode
 say ""; say "2. Claude in Chrome lets the session use your browser. It is a browser extension: this script CANNOT install"
@@ -198,7 +198,7 @@ ${ROWS%
 }"; else ACCOUNTS="(none named in the installer: ask me for them)"; fi
 CHROME_TEXT="no"; [ "$CHROME" = yes ] && CHROME_TEXT="yes - this session is started with --chrome; if /chrome says the extension is not connected, help me add it (step 3)"
 VER="$(defaults read "$PROGRAM/../Info" CFBundleShortVersionString 2>/dev/null || true)"
-F_DECK="Claude Deck Native for macOS${VER:+ $VER} (start it: Claude Deck Native in Applications)" \
+F_DECK="Flight Deck for macOS${VER:+ $VER} (start it: Flight Deck in Applications)" \
 F_SYSTEM="macOS $(sw_vers -productVersion 2>/dev/null || uname -sr)" F_STATE="$STATE" F_PROGRAM="$PROGRAM" F_REPORT="$REPORT" \
 F_CHROME="$CHROME_TEXT" F_ACCOUNTS="$ACCOUNTS" F_NOTES="${NOTES%
 }" awk -v mode="$MODE" '

@@ -25,8 +25,13 @@ on:
         description: also run the Mac test kit (mac/kit) as a person's Mac would get it - packaging, real keys and mouse, the handback
         type: boolean
         default: false
+      release:
+        description: ONLY build the app a release ships (Apple silicon + Intel, zipped), open it from the zip, keep it as an artifact
+        type: boolean
+        default: false
 jobs:
   build:
+    if: ${{ !inputs.release }}
     runs-on: macos-latest
     defaults:
       run:
@@ -190,5 +195,58 @@ jobs:
         with:
           name: kit-results
           path: ${{ runner.temp }}/kit-results
+          if-no-files-found: warn
+          retention-days: 14
+  # A RELEASE'S MAC APP: built for both processors, zipped, opened once from the zip, kept as an artifact. By hand only. It
+  # publishes nothing and holds no secret: a person signs the zip (windows/package/sign-release.ps1) and uploads it.
+  release:
+    if: ${{ inputs.release }}
+    runs-on: [macos-latest]
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: the two @xterm packages the served pages load (package-lock.json's versions)
+        run: npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0
+      - name: toolchain
+        run: swift --version; sw_vers
+      - name: build the app and zip it
+        run: bash mac/tools/make-release.sh "$RUNNER_TEMP/release"
+      - name: unpack the zip as a person would, and open the app on a scratch deck
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked" mac/test-out
+          ditto -x -k "$RUNNER_TEMP"/release/*.zip "$RUNNER_TEMP/unpacked"
+          APP="$(find "$RUNNER_TEMP/unpacked" -maxdepth 1 -name '*.app' | head -1)"; echo "APP=$APP" >> "$GITHUB_ENV"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          /usr/libexec/PlistBuddy -c Print "$APP/Contents/Info.plist"
+          try() { # <name> <command ...>: alive after 12 s on an empty state folder
+            n="$1"; shift; ST="$RUNNER_TEMP/state-$n"; mkdir -p "$ST"
+            "$@" --test --state-dir "$ST" > "mac/test-out/$n.txt" 2>&1 & P=$!
+            sleep 12; screencapture -x "mac/test-out/$n.png" || true
+            if kill -0 $P 2>/dev/null; then echo "$n: runs"; kill $P; else echo "$n: ended early"; tail -40 "mac/test-out/$n.txt"; return 1; fi
+          }
+          try native "$APP/Contents/MacOS/ClaudeDeck"
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then try intel arch -x86_64 "$APP/Contents/MacOS/ClaudeDeck"; else echo "intel: no Rosetta on this runner, the Intel half was not run"; fi
+      - name: driven runs on the zipped app's own program
+        run: |
+          rc=0; CI_RUNS_ONLY=m04,m05,m06,m10,m15,m18 bash mac/tools/ci-run.sh "$APP/Contents/MacOS/ClaudeDeck" > mac/test-out/driven.txt 2>&1 || rc=$?
+          grep -E "^FAIL|summary" mac/test-out/driven.txt || true
+          exit $rc
+      - name: the zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: ${{ runner.temp }}/release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: the pictures and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-release-test-out
+          path: mac/test-out
           if-no-files-found: warn
           retention-days: 14

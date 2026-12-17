@@ -17,6 +17,12 @@ std::string claudeExe(Env& env, Files& files, const std::string& override_ = "")
 // %LOCALAPPDATA%\agy\bin\agy.exe, elsewhere ~/.local/bin/agy. One stat, never a process. An override (CLAUDE_DECK_AGY:
 // a test's fake, or a path that does not exist = no agy) is taken as it is, with no fallback.
 std::string agyExe(Env& env, Files& files, const std::string& override_ = "");
+// OpenAI's terminal agent `codex` (codex.hpp), "" when it is not installed. The npm install's own program, not its
+// `codex.cmd` / node launcher (a pty runs a program; the launcher only sets two variables, which codex::launch sets):
+// Windows %APPDATA%\npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-<arch>\vendor\<triple>\bin\codex.exe;
+// elsewhere ~/.local/bin/codex, /opt/homebrew/bin/codex, /usr/local/bin/codex. A stat a path, never a process. An
+// override (CLAUDE_DECK_CODEX: a test's fake, or a path that does not exist = no codex) is taken as it is.
+std::string codexExe(Env& env, Files& files, const std::string& override_ = "");
 Shell shellCommand(Env& env);                                                          // PowerShell on Windows, the login $SHELL elsewhere
 std::string bashPath(Env& env, Files& files, const std::string& override_ = "");      // Git Bash on Windows
 // the user's copy in ~/.local/bin, else <resources>/bin/userswitch (a packaged build), else <appDir>/bin/userswitch

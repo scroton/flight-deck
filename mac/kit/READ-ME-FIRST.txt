@@ -19,7 +19,7 @@ You can say no to any of it, or stop whenever you like: press Ctrl+C twice in Te
 
       bash ~/deck-mac-test/kit.sh finish
 
-What it does: downloads the open-source code of the app from github.com/scroton/scrodeck, builds it inside this folder,
+What it does: downloads the open-source code of the app from github.com/scroton/flight-deck, builds it inside this folder,
 tests it, tries to fix what fails, and mails the results.
 What leaves your Mac: that mail only (test results, logs, pictures of the test app, code changes). If the test stops
 halfway, what there is gets mailed after an hour.

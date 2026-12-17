@@ -153,6 +153,12 @@ final class DeckHost {
     if let h = host { db_host_destroy(h); host = nil }
   }
 
+  /// what a quit stops: the tiles that come back at the next start, and the terminals that do not
+  var liveTiles: (comeBack: Int, terminals: Int) {
+    var a: Int32 = 0, b: Int32 = 0
+    if let d = deck { db_deck_live_tiles(d, &a, &b) }
+    return (Int(a), Int(b))
+  }
   var liveCount: Int { deck.map { Int(db_deck_live_count($0)) } ?? 0 }
   var phoneStatus: JSONObject { deck.flatMap { JSON.parse(String(cString: db_deck_phone_status_json($0))) as? JSONObject } ?? [:] }
   var savedWindows: [JSONObject] { deck.flatMap { JSON.parse(String(cString: db_deck_saved_windows_json($0))) as? [JSONObject] } ?? [] }

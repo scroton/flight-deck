@@ -29,8 +29,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 13695,
-    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
+    "length": 14233,
+    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
     "text": null
    }
   },
@@ -47,8 +47,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 13695,
-    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
+    "length": 14233,
+    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
     "text": null
    }
   },
@@ -65,8 +65,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 13695,
-    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
+    "length": 14233,
+    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
     "text": null
    }
   },
@@ -101,8 +101,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 230484,
-    "sha256": "fdea0087e5a332d45ddda7a1deb3dd12ba044c62e12387a49f1fba9c2dee490c",
+    "length": 282649,
+    "sha256": "e7d8388cf968caea329bdd390f2453e920d0d3c6a471047fa4bc9cfd7cc28502",
     "text": null
    }
   },
@@ -119,8 +119,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 42416,
-    "sha256": "3978c72b7f82b753d5fe98aad905d588bf0de2dec8ed2b301c9e72c1ddb538a3",
+    "length": 46049,
+    "sha256": "51316e971743696e4bf6234050ae5e3a595ff7e3edc7ce29ea875ed1bcfc3452",
     "text": null
    }
   },
@@ -137,8 +137,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 3321,
-    "sha256": "06b0338069d4803f054ede9c7feaa71c5c3cdd38f51e9e56e56d82e556600911",
+    "length": 3342,
+    "sha256": "6a883c9e6583fba69321e8ed647fb57734759f5fb92e1e2e5ad69bcce182ad95",
     "text": null
    }
   },
@@ -348,6 +348,58 @@
   },
   {
    "method": "GET",
+   "target": "/geminiprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 26799,
+    "sha256": "704f7aac0fc93aa315b2c09764dc24665ab70475e9812cc940dd58e888b9bfbd",
+    "text": null
+   }
+  },
+  {
+   "method": "GET",
+   "target": "/geminiprompts.js",
+   "headers": {},
+   "body": null,
+   "res": {
+    "status": 401,
+    "type": "text/html; charset=utf-8",
+    "cache": null,
+    "cookie": null,
+    "csp": null,
+    "length": 381,
+    "sha256": "fafcc8f8c0cbbdceb8c2244ce7b1d31bad46c0e0cad5fc5625bddfc581b49ad6",
+    "text": "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><body style=\"font:16px system-ui;background:#0f0f0f;color:#ccc;padding:24px\">Flight Deck: this link needs its token. Open the link shown under Settings &rarr; Phone on the desk once (it carries the token); after that the app remembers it. The token changes only when you press &ldquo;new token&rdquo; there.</body>"
+   }
+  },
+  {
+   "method": "HEAD",
+   "target": "/geminiprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "text": ""
+   }
+  },
+  {
+   "method": "GET",
    "target": "/desk/?t=0123456789abcdef",
    "headers": {},
    "body": null,
@@ -357,8 +409,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -375,8 +427,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -393,8 +445,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -411,8 +463,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -429,8 +481,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -447,8 +499,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31884,
-    "sha256": "355092c178a732c2ea3c410bb3096af9c2598635d10ef91838ca193fec3fc42d",
+    "length": 31973,
+    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
     "text": null
    }
   },
@@ -481,8 +533,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 68945,
-    "sha256": "424374e8cf17669e6fe44194e89e7daf717cac630f2c21bd96b2795eabcfecb3",
+    "length": 68962,
+    "sha256": "0e2374e82eef039c77524fb1a876e88a8b32eda6913edf9ebae7f964a50ee6e9",
     "text": null
    }
   },
@@ -499,8 +551,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 23607,
-    "sha256": "99b8b2bd22f7533d4e46f0b2728c011181558a6a3bc03eec63183cfaf59c1356",
+    "length": 24264,
+    "sha256": "7e6b238fd552fcee7700cd83ccfcb0ddfd5ff07fb3444cc2caa4c61b778d4462",
     "text": null
    }
   },
@@ -715,8 +767,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 68945,
-    "sha256": "424374e8cf17669e6fe44194e89e7daf717cac630f2c21bd96b2795eabcfecb3",
+    "length": 68962,
+    "sha256": "0e2374e82eef039c77524fb1a876e88a8b32eda6913edf9ebae7f964a50ee6e9",
     "text": null
    }
   },
@@ -877,8 +929,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 230484,
-    "sha256": "fdea0087e5a332d45ddda7a1deb3dd12ba044c62e12387a49f1fba9c2dee490c",
+    "length": 282649,
+    "sha256": "e7d8388cf968caea329bdd390f2453e920d0d3c6a471047fa4bc9cfd7cc28502",
     "text": null
    }
   },
@@ -895,8 +947,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 230484,
-    "sha256": "fdea0087e5a332d45ddda7a1deb3dd12ba044c62e12387a49f1fba9c2dee490c",
+    "length": 282649,
+    "sha256": "e7d8388cf968caea329bdd390f2453e920d0d3c6a471047fa4bc9cfd7cc28502",
     "text": null
    }
   },
@@ -913,8 +965,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 13695,
-    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
+    "length": 14233,
+    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
     "text": null
    }
   },
@@ -1190,8 +1242,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 13695,
-    "sha256": "82a5ad237af4419ef8a04ab91e43113e00865f43ef259695c6db710387627c05",
+    "length": 14233,
+    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
     "text": null
    }
   },
@@ -1206,8 +1258,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 230484,
-    "sha256": "fdea0087e5a332d45ddda7a1deb3dd12ba044c62e12387a49f1fba9c2dee490c",
+    "length": 282649,
+    "sha256": "e7d8388cf968caea329bdd390f2453e920d0d3c6a471047fa4bc9cfd7cc28502",
     "text": null
    }
   }

@@ -155,16 +155,21 @@ inline std::string lower(std::string s) { for (char& c : s) c = (char)tolower((u
 
 // ---- step 4's parts (the whole package)
 inline bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
-// the first "<name>.zip" the signed list names: the package (make-package.ps1 makes one)
+// the package the signed list names (make-package.ps1: "<name>-<version>-win-x64.zip"), else the first zip that is not the
+// Mac app's. Decks up to release 39 take the FIRST zip of the list whatever it is: sign-release.ps1 keeps the Windows one first
 inline std::string zipNameIn(const std::string& sums) {
-  std::istringstream in(sums); std::string line;
+  std::istringstream in(sums); std::string line, other;
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     const size_t sp = line.find(' '); if (sp == std::string::npos || sp != 64) continue;
     std::string n = line.substr(sp); while (!n.empty() && (n[0] == ' ' || n[0] == '*')) n.erase(0, 1);
-    if (n.size() > 4 && lower(n.substr(n.size() - 4)) == ".zip" && n.find_first_of("/\\") == std::string::npos) return n;
+    if (n.size() > 4 && lower(n.substr(n.size() - 4)) == ".zip" && n.find_first_of("/\\") == std::string::npos) {
+      const std::string low = lower(n);
+      if (low.size() > 12 && low.substr(low.size() - 12) == "-win-x64.zip") return n;
+      if (other.empty() && low.find("-mac-") == std::string::npos) other = n;
+    }
   }
-  return "";
+  return other;
 }
 inline std::wstring tarExe() {
   wchar_t sys[MAX_PATH] = {}; if (!GetSystemDirectoryW(sys, MAX_PATH)) return L"";

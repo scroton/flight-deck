@@ -36,8 +36,9 @@ function smWhy(t) {
     return t.exited ? 'the session has exited' : '';
   }
   const pauseAct = sm.action === 'pause' || sm.action === 'pauseRestart' || sm.action === 'resume';   // these reach a Gemini tile too (2026-12-08)
-  // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09; 35-groups.js geminiHasPrompts)
-  const gemAct = pauseAct || ((sm.action === 'compact' || sm.action === 'end') && typeof geminiHasPrompts === 'function' && geminiHasPrompts());
+  // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09), each row only where a Gemini
+  // tile has a text for it: the chosen variant's, or End session's (2026-12-16; 35-groups.js tileHasPrep / tileHasEnd)
+  const gemAct = pauseAct || (typeof tileHasPrep === 'function' && (sm.action === 'compact' ? tileHasPrep({ kind: 'agy' }, smSub()) : sm.action === 'end' && tileHasEnd({ kind: 'agy' })));
   if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy')) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
   if (t.exited) return 'the session has exited';
   if (sm.action === 'compact' || sm.action === 'end') return '';

@@ -38,6 +38,7 @@ $exe = if ($Exe) { (Resolve-Path $Exe).Path } else { Join-Path $root ('windows\b
 $From = (Resolve-Path $From).Path
 $env:CLAUDE_DECK_LINK = $null
 $env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-upd-no-agy\agy.exe'
+$env:CLAUDE_DECK_CODEX = Join-Path $env:TEMP 'cdn-upd-no-codex\codex.exe'   # this PC's own codex is never found either
 $script:pass = 0; $script:fail = 0; $script:temps = @(); $script:procs = @()
 function Check([string]$what, $cond) { if ($cond) { $script:pass++; "  ok    $what" } else { $script:fail++; "  FAIL  $what" } }
 function New-Temp([string]$tag) { $d = Join-Path $env:TEMP ("cdn-upd-$tag-" + [guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory -Force $d | Out-Null; $script:temps += $d; $d }
@@ -46,7 +47,7 @@ function Files([string]$dir) { @([IO.Directory]::GetFiles($dir, '*', 'AllDirecto
 
 # ---- the signed list
 $sums = @{}; foreach ($l in (Get-Content (Join-Path $From 'SHA256SUMS'))) { if ($l -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') { $sums[$Matches[2].Trim()] = $Matches[1].ToLower() } }
-$zipName = @($sums.Keys | Where-Object { $_ -like '*.zip' })[0]
+$zipName = @(@($sums.Keys | Where-Object { $_ -like '*-win-x64.zip' }) + @($sums.Keys | Where-Object { $_ -like '*.zip' -and $_ -notlike '*-mac-*' }))[0]   # (the Mac app's zip is in the list too since release 40)
 if (-not $sums[$exeName] -or -not $zipName) { throw "SHA256SUMS in $From names no $exeName or no zip" }
 if ($legacyName -and (-not $sums[$legacyName] -or $sums[$legacyName] -ne $sums[$exeName])) { throw "SHA256SUMS in $From must name $legacyName too, with the same hash as $exeName (a both-names release)" }
 $caseB = (Sha $exe) -eq $sums[$exeName]

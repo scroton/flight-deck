@@ -1,23 +1,24 @@
 # Flight Deck
 
-*The repository is named scroDeck, and so are the program file (`scroDeck.exe`) and its folders.*
+*The program this repository builds is named scroDeck: `scroDeck.exe`, `scroDeck.app`, and its folders.*
 
 **A vibe-coded deck for Claude Code.** One window holds many terminal sessions - Claude Code sessions and plain
 shells - as tiles in a sidebar and panes in a grid: see which session is working and which one waits for you;
-resume, arrange and group them; drive the same deck from a second PC or a phone.
+resume, arrange and group them; drive the same deck from a second PC or a phone. Gemini (`agy`) and Codex sessions get
+tiles too, when those programs are installed.
 
 > Flight Deck is an independent project. It is **not made by, endorsed by or affiliated with Anthropic.** "Claude" and
 > "Claude Code" are Anthropic's names for their products. Flight Deck runs the `claude` program you installed, under
 > your own sign-in, and needs it to do anything useful with Claude.
 
 This repository is the **native** deck: a C++ core shared by a Win32 / Direct2D shell (Windows) and a Swift / AppKit
-shell (macOS, in progress). Expect rough edges.
+shell (macOS, new). Expect rough edges.
 
 | Part | What | State |
 |---|---|---|
 | `core/` | the deck itself: the terminal engine (a port of xterm.js, tested cell by cell against headless xterm), session rules, layout, the phone / remote-desk server - pure C++17, no OS headers | tested on Windows and macOS |
 | `windows/` | `scroDeck.exe`: the Windows shell (Win32, Direct2D, DirectWrite, ConPTY), local or remote mode | in daily use |
-| `mac/` | the macOS shell (Swift, AppKit) over the same core | builds in CI; not finished |
+| `mac/` | the macOS shell (Swift, AppKit) over the same core | built, tested and driven by script in CI; new to real Macs: what is missing is in `mac/PARITY.md` |
 | `renderer/`, `lib/layout.js` | the web pages the deck serves to a phone and to a browser desk | |
 | `assets/` | the icon and the bundled console fonts (OFL) | |
 
@@ -42,7 +43,19 @@ powershell -File core/test/deck/build.ps1           # the deck on fake seams: Wi
 powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1    # the exe itself, headless (--shot)
 ```
 
-On a Mac the core suites run with clang++: `.github/workflows/mac.yml` is the recipe.
+## Build (Mac)
+
+The Command Line Tools are enough (macOS 13 or later):
+
+```
+npm install
+cd mac && swift build -c release && tools/make-app.sh      # -> ~/Applications/scroDeck.app
+tools/make-release.sh                                      # or: one app for Apple silicon and Intel, zipped
+```
+
+An app built on the Mac that uses it opens at once. One that was downloaded or copied from another Mac has to be allowed once in
+System Settings, because it has no paid Apple signature: `mac/INSTALL.md`. The core suites run with clang++:
+`.github/workflows/mac.yml` is the recipe, and started by hand with `release` it builds the zip.
 
 ## Using it
 
@@ -52,6 +65,13 @@ link". Its state lives in `%APPDATA%\scrodeck\` and nowhere else (on a Mac `~/Li
 **Accounts.** The deck finds your Claude Code accounts from an alias file (`~/.claude-code-account-aliases`, lines
 like `alias claudework="CLAUDE_CONFIG_DIR=~/.claude-work claude"`); with none, your one default account. Give each
 account a short label in Settings.
+
+**Gemini and Codex.** Settings, Providers: which programs the deck offers, their accounts and colours. What a Codex session may
+write or reach is Codex's own configuration (name a profile there if you use one).
+
+**The words the deck types** (Pause, Resume, Prepare for compaction, ...) can be your own: the deck puts its texts in
+`prompts/defaults` beside its state; copy one up a level and edit it. Settings, Providers, Deck skills installs the skills some
+of them ask a session to run; a skill of your own is never touched.
 
 **The remote desk and the phone** are off until you switch them on (Settings, Phone). They serve your terminals over
 the network, guarded by a token in the link. Use them over **Tailscale only** (the default, "Listen on: Tailscale");

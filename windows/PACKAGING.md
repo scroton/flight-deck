@@ -48,9 +48,9 @@ read-only.
 | `README.txt` | 1 | 3,131 | start it as the deck (`--local`), as a remote (paste the link), where state lives, how to uninstall |
 | `install.ps1`, `uninstall.ps1`, `import-from-electron.ps1`, `ShortcutTools.ps1` | 4 | 24,518 | so an unzipped package can install itself |
 | `setup.ps1`, `setup\claude-setup-prompt.md` | 2 | | the first run ("First run" below), added 2026-11-23 |
-| `skills\deck-triggers\SKILL.md`, `scripts\deck-trigger.js`, `scripts\README.md` | 3 | | a companion the setup session copies into each account's `skills\` (no tests), added 2026-11-23 |
-| `skills\deck-tile-model\SKILL.md`, `bin\deck-tile-model` | 2 | | the session command that changes its own tile's model / effort: the skill goes into each account, the command into `~/.local/bin` (setup prompt), added 2026-11-24 |
-| `skills\deck-link\SKILL.md`, `bin\deck-link` | 2 | | the session command for connected sessions (Connect): installed the same way, added 2026-12-03 |
+| `skills\<name>\**`, `skills-gemini\<name>\**`, `skills-codex\<name>\**` | by listing | | the deck's skills, one set for each kind of session (2026-12-16; three of Claude's since 2026-11-23): every folder with a `SKILL.md`, whole, without tests, `__pycache__`, dot files and a `settings.json` its use left. A new skill comes along by itself. The deck installs them from here (Settings > Providers > "Deck skills"; `core/deck/skills.hpp`) and brings its own copies up to date at the start after an update |
+| `skills\shipped.json` | 1 | | their version: `node tools/gen-skills-version.js` after any change of a skill or of the two commands (`test/skills-unit.js` fails until then) |
+| `bin\deck-link`, `bin\deck-tile-model` | 2 | | the two commands some of them run (Node scripts), installed into `~/.local/bin` the same way |
 
 **Not in it**, on purpose (*tested*): `main.js`, `preload.js`, `package.json`, any other `lib` file, source maps,
 tests, docs, `assets\icon.*` (the icon is in the exe). `make-package.ps1` also fails when `renderer\index.html` names a

@@ -46,8 +46,11 @@ function Get-ScrollDriftChecks([string[]]$log) {
     & $add 'at the cap, scrolled back: scrollOff grew by 60 (and a tick or two)' ($v[9][0] -ge $v[8][0] + 60 -and $v[9][0] -le $v[8][0] + 66) "was $($v[8][0]), now $($v[9][0])"
     & $add 'at the oldest line: scrollOff is the whole scrollback' ($v[10][0] -eq $sb[10] -and $v[10][1] -eq 0)
     & $add 'the oldest line trimmed under the view: clamped to the oldest line (scrollOff <= scrollback, top line 0)' ($v[11][0] -le $sb[11] -and $v[11][1] -eq 0 -and $v[11][0] -eq $sb[11]) "scrollOff $($v[11][0]) top $($v[11][1]) sb $($sb[11])"
-    & $add 'scrollback cleared (ESC[3J) while scrolled back: clamped, nothing beyond the scrollback' ($v[12][0] -le $sb[12] -and $v[12][1] -ge 0 -and $sb[12] -eq 0) "scrollOff $($v[12][0]) sb $($sb[12])"
-    & $add 'a reset while scrolled back: clamped to the new, empty scrollback' ($v[13][0] -le $sb[13] -and $sb[13] -eq 0) "scrollOff $($v[13][0]) sb $($sb[13])"
+    # the scrollback is 0 right after the clear / the reset; the remote's fake deck ticks once a second, and a tick that lands in the
+    # 200 ms before the dump pushes one line back in (seen 2026-12-16: 'tick 13' on the last row, scrollback 1). A clear that did
+    # nothing leaves thousands, so 'at most 2' still tells the two apart.
+    & $add 'scrollback cleared (ESC[3J) while scrolled back: clamped, nothing beyond the scrollback' ($v[12][0] -le $sb[12] -and $v[12][1] -ge 0 -and $sb[12] -le 2) "scrollOff $($v[12][0]) sb $($sb[12])"
+    & $add 'a reset while scrolled back: clamped to the new, empty scrollback' ($v[13][0] -le $sb[13] -and $sb[13] -le 2) "scrollOff $($v[13][0]) sb $($sb[13])"
   }
   $script:__r
 }

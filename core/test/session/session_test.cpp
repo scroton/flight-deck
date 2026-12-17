@@ -176,7 +176,7 @@ static void testTranscript(const std::string& dir) {
       json got = { { "title", optS(f.title) }, { "aiTitle", optS(tail.aiTitle) }, { "customTitle", optS(tail.customTitle) }, { "forkedFrom", optS(tail.forkedFrom) }, { "namedAsBranch", tail.namedAsBranch() }, { "lastText", optS(f.lastText) }, { "lastRole", optS(f.lastRole) },
         { "lastAt", optS(f.lastAt) }, { "lastAssistantAt", optS(f.lastAssistantAt) }, { "lastModel", optS(f.lastModel) }, { "lastEffort", optS(f.lastEffort) },
         { "lastContextTokens", optN(f.lastContextTokens) }, { "ultracode", f.ultracode }, { "ultracodeAt", optN(f.ultracodeAt) }, { "cwd", optS(f.cwd) },
-        { "lastPromptKind", optS(f.lastPromptKind) }, { "lastPromptAt", optN(f.lastPromptAt) }, { "recap", optS(f.recap) } };
+        { "lastPromptKind", optS(f.lastPromptKind) }, { "lastPromptAt", optN(f.lastPromptAt) }, { "recap", optS(f.recap) }, { "turnOverAt", optN(f.turnOverAt) }, { "compactedAt", optN(f.compactedAt) } };
       json queries = json::array();
       for (const json& q : a["queries"]) {
         json bg = json::array();
@@ -357,6 +357,12 @@ int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : "core/test/fixtures/session";
   const std::string only = argc > 2 ? argv[2] : "";
   if (only.empty() || only == "replay") testReplay(dir);
+  if (only.empty() || only == "replay") {   // several modes in one sequence, as Codex writes them (2026-12-16; main.js trackModes is the twin)
+    Modes m; m.track("\x1b[?1049h\x1b[?1007l\x1b[?1003;1006h\x1b[?2004;25h");
+    check("modes: several in one sequence are each read, one that is not kept is passed over", m.on(1049) && m.on(1003) && m.on(1006) && m.on(2004) && !m.on(1000) && m.prefix() == "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1003h\x1b[?1006h\x1b[?2004h", tohex(m.prefix()));
+    m.track("\x1b[?1003;1006l"); check("modes: ...and switched off the same way", !m.on(1003) && !m.on(1006) && m.on(1049) && m.on(2004));
+    m.reset(); m.track("\x1b[?10030h\x1b[?1003;h\x1b[?;1006h\x1b[?1000$h\x1b[?1002"); check("modes: a number that only starts like one is not it; an empty place in the list is passed over; a cut or foreign sequence sets nothing", m.on(1003) && m.on(1006) && !m.on(1000) && !m.on(1002), tohex(m.prefix()));
+  }
   if (only.empty() || only == "transcript") testTranscript(dir);
   if (only.empty() || only == "livestate") testLive(dir);
   if (only.empty() || only == "meta") testMeta(dir);

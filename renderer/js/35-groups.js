@@ -208,12 +208,25 @@ function promptInline(ev, placeholder, onDone, initial, opts = {}) {
   if (initial) input.select();
 }
 
+// THE TEXT OF A PROMPT (2026-12-16: "the prompts are read from a file rather than hardcoded, in case people want
+// to use different prompts"). An id is <provider>.<name>[.<variant>] (claude | gemini: prep.<variant>,
+// prep-busy.<variant>, compact, carry-on, end, end-busy; the pause and resume texts are composed by the deck itself).
+// Its text is the user's own file when the deck has one in force - meta `prompts`, an object { id: text } holding only
+// those (lib/prompts.js; 70-meta.js keeps it in state.prompts) - else the built-in compiled into this file, which is
+// what the deck sent before there were files. A deck of an earlier build sends no `prompts`: every text is then the
+// built-in. '' = this provider has no such prompt: nothing is sent and the row that would send it is not shown.
+// The phone page holds the same helper and the same built-ins (renderer/phone/app.js; test/phone/parity-unit.js).
+function promptText(id, builtin) {
+  const own = state.prompts ? state.prompts[id] : null;
+  return typeof own === 'string' && own ? own : (typeof builtin === 'string' ? builtin : '');
+}
+
 // Prepare for compaction (2026-12-02): two Next-turn special prompts. First the prep-compact skill with a
 // variant (the session lands its state and ends with a CHECKPOINT block), then the /compact line that makes the
 // summary lead with that block. The held-prompt queue sends one at a time per session, each only when it is idle
 // at its prompt, so /compact goes in after the checkpoint turn ends (and waits if that turn asks a question).
 // Skill: scroton/session-lifecycle-skills skills/prep-compact; why: D:/scratchdir/26-12-01 COMPACT COMMAND.
-const PREP_COMPACT_LINE = '/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; then summarise the rest briefly.';
+const PREP_COMPACT_LINE = "/compact Lead the summary with the CHECKPOINT block from your last reply, verbatim, and open its Read first file before acting; keep the user's rulings, numbers, holds, open IDs, and exact next step in full, and summarise finished work to one line each.";
 const PREP_COMPACT_VARIANTS = [
   ['Continue', 'continue', 'Save its state to file, then compact and carry on'],
   ['Park', 'park', 'Also stop what it runs (shells, watches, crons), noting how to restart each: before an account move, a restart or the night'],
@@ -224,40 +237,63 @@ const PREP_COMPACT_VARIANTS = [
 // variant but park (a parked session stays stopped). One shared place: the tile menu and the Send-to-several panel
 // (61-sendmany.js) both queue exactly prepCompactTexts(variant), in order, each awaited before the next.
 const PREP_COMPACT_CARRY_ON = 'Carry on: open the "Read first" file named in the CHECKPOINT block at the top of your summary, then continue with its Next step. If you are a long-running desk, take up your standing duties again.';
+// (the BUILT-INS of claude.prep.<variant>, claude.compact and claude.carry-on, in the order they are sent)
 function prepCompactTexts(variant) {
   return variant === 'park' ? [`/prep-compact ${variant}`, PREP_COMPACT_LINE] : [`/prep-compact ${variant}`, PREP_COMPACT_LINE, PREP_COMPACT_CARRY_ON];
 }
 // The ONE decision (2026-12-07): a session BUSY at the click gets its first prompt as kind `typed` (entered at once, seen at its
 // next step) and as plain words, because a slash command typed mid-turn is not expanded until the turn ends; the rest stay `next`.
 // Not busy (idle, shell, waiting): the slash command and all `next`, as before. busy = the tile's meta status.
+// (the BUILT-IN of claude.prep-busy.<variant>)
 function prepCompactBusyText(variant) {
   return `Asked while you are working: run the prep-compact skill now with the argument "${variant}" (the same as /prep-compact ${variant}). Do what it says, then end your turn.`;
 }
+// What a Claude tile is sent: each of those texts by its id, the user's own file first (promptText)
 function prepCompactSpecs(variant, busy) {
-  const texts = prepCompactTexts(variant);
-  return texts.map((text, i) => (busy && i === 0) ? { kind: 'typed', text: prepCompactBusyText(variant) } : { kind: 'next', text });
+  const [prep, line, carryOn] = prepCompactTexts(variant);   // the built-ins; park has no carry-on
+  const first = busy ? { kind: 'typed', text: promptText(`claude.prep-busy.${variant}`, prepCompactBusyText(variant)) } : { kind: 'next', text: promptText(`claude.prep.${variant}`, prep) };
+  const rest = carryOn ? [promptText('claude.compact', line), promptText('claude.carry-on', carryOn)] : [promptText('claude.compact', line)];
+  return [first, ...rest.map(text => ({ kind: 'next', text }))];
 }
 // A GEMINI (agy) tile has none of Claude Code's skills: it gets plain prompts of its own (34-geminiprompts.js; the user
 // 2026-12-09). Every one is held for its NEXT TURN, busy or not: the queue sends one at a time, each only when the
 // session is idle at its prompt, so the /compact line can never go in before the save turn has ended (typed into a
 // running turn, the save could start after it). What follows the first is the same as for Claude.
-const geminiHasPrompts = () => typeof GeminiPrompts !== 'undefined' && GeminiPrompts.has();
+// Its texts by id (2026-12-16): gemini.prep.<variant> and gemini.end = the user's file, else Gemini's own compiled
+// text ('' in the public edition and where 34-geminiprompts.js is not loaded: no such prompt); gemini.compact and
+// gemini.carry-on = the user's file, else Claude's two lines; gemini.prep-busy.<variant> and gemini.end-busy have no
+// built-in (so everything is held for its next turn), and only a user's file for one makes a busy tile get it `typed`.
+const geminiPrepText = variant => promptText(`gemini.prep.${variant}`, typeof GeminiPrompts !== 'undefined' ? GeminiPrompts.PREP[variant] : '');
+const geminiEndText = () => promptText('gemini.end', typeof GeminiPrompts !== 'undefined' ? GeminiPrompts.END : '');
 function geminiPrepCompactSpecs(variant, busy) {
-  const first = geminiHasPrompts() && GeminiPrompts.PREP[variant];
+  const first = geminiPrepText(variant);
   if (!first) return [];
-  const rest = variant === 'park' ? [PREP_COMPACT_LINE] : [PREP_COMPACT_LINE, PREP_COMPACT_CARRY_ON];
-  return [first, ...rest].map(text => ({ kind: 'next', text }));
+  const typed = busy ? promptText(`gemini.prep-busy.${variant}`, '') : '';
+  const rest = variant === 'park' ? [promptText('gemini.compact', PREP_COMPACT_LINE)] : [promptText('gemini.compact', PREP_COMPACT_LINE), promptText('gemini.carry-on', PREP_COMPACT_CARRY_ON)];
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text: first }, ...rest.map(text => ({ kind: 'next', text }))];
 }
 function geminiEndSessionSpecs(busy) {
-  return geminiHasPrompts() && GeminiPrompts.END ? [{ kind: 'next', text: GeminiPrompts.END }] : [];
+  const text = geminiEndText();
+  if (!text) return [];
+  const typed = busy ? promptText('gemini.end-busy', '') : '';
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
 }
+// "Has this prompt", per ROW (2026-12-16; it was all or nothing for a Gemini tile): a tile gets a variant of Prepare
+// for compaction, or End session - on its menu and in the Send-to-several panel (61-sendmany.js) - only where the text
+// that row sends at an idle prompt is not blank. A Claude tile: always. A Gemini tile: with Gemini's own text for that
+// row, or the user's file for it (gemini.end.txt alone makes End session show where the built-in table is blank).
+const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)));
+const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()));
 const tileIsGemini = id => { const t = state.tiles.find(x => x.id === id); return !!t && t.kind === 'agy'; };
+// (no text at all - the row's file was deleted between the menu and the click - is said, never a silent "sent")
+const NO_SUCH_PROMPT = 'no such prompt for this session';
 function prepCompactQueue(id, variant, busy) {
   const specs = tileIsGemini(id) ? geminiPrepCompactSpecs(variant, !!busy) : prepCompactSpecs(variant, !!busy);
+  if (!specs.length) return Promise.reject(new Error(NO_SUCH_PROMPT));
   return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
 function prepCompactItems(t) {
-  return PREP_COMPACT_VARIANTS.map(([label, variant, title]) => ({ label, title, run: () => {
+  return PREP_COMPACT_VARIANTS.filter(([, variant]) => tileHasPrep(t, variant)).map(([label, variant, title]) => ({ label, title, run: () => {
     const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
     prepCompactQueue(t.id, variant, cur.status === 'busy').catch(e => console.error('[prep-compact]', e));
   } }));
@@ -268,14 +304,16 @@ function prepCompactItems(t) {
 // idle, the plain-words form entered at once (`typed`) when it is busy. Nothing follows it: the session closes itself
 // out and stops. One shared place: the tile menu and the Send-to-several panel (61-sendmany.js) both use endSessionQueue.
 const END_SESSION_TITLE = 'The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+// (the BUILT-IN of claude.end-busy; claude.end's is '/end-session')
 function endSessionBusyText() {
   return 'Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.';
 }
 function endSessionSpecs(busy) {
-  return [busy ? { kind: 'typed', text: endSessionBusyText() } : { kind: 'next', text: '/end-session' }];
+  return [busy ? { kind: 'typed', text: promptText('claude.end-busy', endSessionBusyText()) } : { kind: 'next', text: promptText('claude.end', '/end-session') }];
 }
 function endSessionQueue(id, busy) {
   const specs = tileIsGemini(id) ? geminiEndSessionSpecs(!!busy) : endSessionSpecs(!!busy);
+  if (!specs.length) return Promise.reject(new Error(NO_SUCH_PROMPT));
   return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
 
@@ -287,9 +325,10 @@ function openTileMenu(ev, id, how = {}) {
   ];
   // the Special prompt (no longer a button on the strip, 2026-11-23)
   if ((t.kind === 'claude' || t.kind === 'agy') && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });
-  const lifeMenus = (t.kind === 'claude' || (t.kind === 'agy' && geminiHasPrompts())) && !t.exited;   // a Gemini tile too, with its own texts
-  if (lifeMenus) items.push({ label: 'Prepare for compaction', sub: prepCompactItems(t) });
-  if (lifeMenus) items.push({ label: 'End session', title: END_SESSION_TITLE, run: () => {
+  // a Gemini tile too, with its own texts; each row only where its text is not blank (tileHasPrep / tileHasEnd)
+  const prepRows = t.exited ? [] : prepCompactItems(t);
+  if (prepRows.length) items.push({ label: 'Prepare for compaction', sub: prepRows });
+  if (!t.exited && tileHasEnd(t)) items.push({ label: 'End session', title: END_SESSION_TITLE, run: () => {
     const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
     endSessionQueue(t.id, cur.status === 'busy').catch(e => console.error('[end-session]', e));
   } });

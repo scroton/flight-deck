@@ -30,6 +30,22 @@ std::string agyExe(Env& env, Files& files, const std::string& override_) {
   return !want.empty() && files.isFile(want) ? want : std::string();
 }
 
+std::string codexExe(Env& env, Files& files, const std::string& override_) {
+  if (!override_.empty()) return files.isFile(override_) ? override_ : std::string();
+  if (env.os() == "win32") {
+    const std::string ad = env.get("APPDATA");
+    if (ad.empty()) return std::string();
+    const std::string mods = joinPath(joinPath(join3(ad, "npm", "node_modules", "@openai"), "codex"), "node_modules");
+    for (const auto& pt : { std::make_pair("codex-win32-x64", "x86_64-pc-windows-msvc"), std::make_pair("codex-win32-arm64", "aarch64-pc-windows-msvc") }) {
+      const std::string p = joinPath(joinPath(join3(joinPath(mods, "@openai"), pt.first, "vendor", pt.second), "bin"), "codex.exe");
+      if (files.isFile(p)) return p;
+    }
+    return std::string();
+  }
+  for (const std::string& p : { join3(env.home(), ".local", "bin", "codex"), std::string("/opt/homebrew/bin/codex"), std::string("/usr/local/bin/codex") }) if (files.isFile(p)) return p;
+  return std::string();
+}
+
 Shell shellCommand(Env& env) {
   if (env.os() == "win32") return { "powershell.exe", { "-NoLogo" }, "PowerShell" };
   const std::string sh = !env.get("SHELL").empty() ? env.get("SHELL") : std::string("/bin/zsh");

@@ -11,6 +11,7 @@ import DeckCoreBridge
 
 protocol DeckWindowOwner: AnyObject {
   func windowClosed(_ w: DeckWindowController)
+  func isMainWindow(_ w: DeckWindowController) -> Bool
   func openWindow(holding tileId: String, at screenPoint: NSPoint?)
   func newSession(account: String, inNewWindow: Bool)
   var localHost: DeckHost? { get }

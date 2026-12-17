@@ -3,6 +3,7 @@
 #pragma once
 #include "onedeck.hpp"
 #include "agy.hpp"
+#include "codex.hpp"
 #include "providers.hpp"
 #include "accountrules.hpp"
 #include "deck.hpp"
@@ -17,6 +18,8 @@
 #include "remoterule.hpp"
 #include "restorerefresh.hpp"
 #include "pause.hpp"
+#include "prompts.hpp"
+#include "skills.hpp"
 #include "auditors.hpp"
 #include "edition.hpp"
 #include "startup.hpp"
@@ -139,6 +142,16 @@ struct Tile {
   std::optional<bool> agyRemote;           // its OWN remote control: on / off; none = as Settings (agy.hpp planRemote; 2026-12-11)
   // its agy's standard error goes to this file, not its pane (seams.hpp PtySpawn::stderrFile; 2026-12-11)
   std::string agyErrFile; double agyErrCheckedAt = 0; uint64_t agyErrRead = 0; bool agyRcRefused = false;
+  // a Codex tile (codex.hpp; kind "codex", 2026-12-16): the session it resumes ("" until its first prompt made one), the
+  // session files that were there at this start (never claimed), the Enters typed into it while it holds none, the
+  // session file once it has one and what it says, the session's own name, and what it last drew (its setup screen)
+  std::string codexSession, codexFile;
+  bool codexHasSeen = false; std::set<std::string> codexSeen; std::vector<double> codexEnters; double codexScanAt = 0;
+  bool codexHasView = false; codex::View codexView;
+  double codexAskAt = 0; std::string codexAskText;   // the question it has open, saved with the tile (tiles.json codexAsked)
+  std::string codexName; double codexNameAt = 0;
+  std::string codexRecent; bool codexApproval = false;   // ...and whether its newest window title says it waits for a yes or no to a command (codex.hpp actionRequired)
+  std::string codexTitle() const { return !codexName.empty() ? codexName : codexHasView ? codexView.title : std::string(); }
 };
 
 struct SpawnSpec {
@@ -152,6 +165,7 @@ struct SpawnSpec {
   std::optional<std::string> cloudId, task; // kind 'cloud': the session it holds, or the task `claude --cloud` makes one from
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
   std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
+  std::optional<std::string> codexSession;    // kind 'codex': the session it resumes (codex resume <id>)
 };
 
 // A window of the deck (main.js `wins`): a real one, or a remote desk's virtual entry.
@@ -237,6 +251,22 @@ struct Deck::Impl {
   void blockersFileTick();
   RestoreRefresh restoreRefresh; int restoreRefreshTimer = 0;   // redraw every restored session's pane once (restorerefresh.hpp)
   Pauses pauses; double deckStartedAt = 0; bool pauseUnsaved = false;                      // Pause / Resume / Pause until restart (pause.hpp)
+  // The prompts the deck sends (prompts.hpp; 2026-12-16): the built-ins, and over them the user's own files,
+  // <state folder>/prompts/<id>.txt. Read at the start and looked at again at most every 5 s, on the meta pass
+  // (promptsLook, from collectMeta); every meta carries the texts in force (`prompts`) and the folder (`promptsDir`).
+  // promptText(id) is THE RULE: the user's file when there is one, else the built-in.
+  prompts::Store promptStore;
+  std::string promptsDir() const { return joinPath(stateDir, "prompts"); }
+  void promptsLook();                       // deck.cpp
+  void promptsStart();                      // the reference copies (prompts/defaults, README.txt), then the first look
+  std::string promptText(const std::string& id) const { return promptStore.text(id); }
+  // The deck's skills (deck_skills.cpp, skills.hpp): Settings > Providers > "Deck skills", and the refresh at the start
+  std::vector<skills::Target> skillsTargets();
+  std::vector<std::pair<std::string, std::function<void(const json&)>>> skillsWaiting; bool skillsOut = false;
+  void skillsRun(const std::string& what, std::function<void(const json&)> done);
+  void skillsNext();
+  void skillsCall(bool install, std::function<void(const json&)> done);
+  void skillsStart();
   Auditors auditors; Deliveries deliveries;                      // auditor sessions and their children (auditors.hpp)
   json bootPrint; bool hasUpdate = false; json updateFiles; double updateSince = 0; std::string updateSig, dismissedUpdate;
   bool pressureOn = false; double pressureNotifiedAt = 0;
@@ -281,6 +311,21 @@ struct Deck::Impl {
   void syncAgyUsage();
   void agyPollNow();
   json agyUsageView() const;
+  // Codex tiles (codex.hpp; deck_codex.cpp): the program ("" = not installed here: no button, no key in the meta), the
+  // session files' birth times, a claim made while the restore guard held, and the session index as last read
+  std::string codexExePath; codex::FileTimes codexKnown; bool codexUnsaved = false;
+  std::string codexIndexText; double codexIndexAt = 0; uint64_t codexIndexSize = 0; double codexIndexMtime = 0;
+  bool codexOn() const;                     // installed here, switched on, and this deck may start sessions
+  bool codexRecheck();                      // Settings opened: look for codex again
+  void codexClaimTick();
+  void codexTileTick();
+  void codexWatch(Tile& t, const std::string& d);
+  void codexReadFile(Tile& t);              // what is new in its session file, and its open question kept
+  void codexNoteEnter(Tile& t, const std::string& data);
+  std::string codexTurn(Tile& t);           // "off" | "starting" | "setup" | "waiting" | "busy" | "idle" (codex.hpp turnOf)
+  void codexPauseFolder(const Tile& t, const std::string& file);   // the folder of its pause file, made as the PAUSE goes in
+  void codexReadNow(Tile& t);               // what its session file says NOW (Pause measures "it has answered" against it)
+  json codexUsageView() const;              // the newest limits any Codex tile's session file carries, or null
   // the shell-host scan
   std::set<std::string> shellHostSeen; std::map<std::string, int> shellConsoleFails;
   // ask pages (lib/asks.js), the page viewer (lib/viewer.js), the on-call's desks (lib/deskopen.js), cloud sessions (lib/cloud.js)
@@ -572,24 +617,32 @@ struct Deck::Impl {
   void redrawTiles(const std::vector<std::string>& ids);
   // Pause / Resume / Pause until restart (main.js pauseTile / resumeTile / pauseAll / resumeAll / pauseTick)
   std::string pauseFileOf(const std::string& sid) const { return joinPath(joinPath(stateDir, "pause"), sid + ".md"); }
-  // a running Claude session, or a running Gemini (agy) tile (2026-12-08: Pause covers Gemini tiles)
-  bool pausable(const Tile& t) const { return t.pty && !t.s.asleep && !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || t.s.kind == "agy"); }
+  // a running Claude session, or a running Gemini (agy) tile (2026-12-08: Pause covers Gemini tiles), or a
+  // running Codex tile (2026-12-16, the Codex tile's next level: as a Gemini tile's, with Codex's own texts)
+  bool pausable(const Tile& t) const { return t.pty && !t.s.asleep && !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || t.s.kind == "agy" || t.s.kind == "codex"); }
   // what a pause is kept under: the session id; a Gemini tile's conversation ("" until it has one), its file named for
-  // the conversation, else for the tile
-  std::string pauseSidOf(const Tile& t) const { return t.s.kind == "agy" ? t.agyConversation : (t.s.sessionId ? *t.s.sessionId : std::string()); }
+  // the conversation, else for the tile; a Codex tile's session ("" until its first prompt made one), likewise
+  std::string pauseSidOf(const Tile& t) const { return t.s.kind == "agy" ? t.agyConversation : t.s.kind == "codex" ? t.codexSession : (t.s.sessionId ? *t.s.sessionId : std::string()); }
   // A Gemini tile's pause file is NOT inside the deck's own folder (2026-12-09; main.js agyPauseDir): a Gemini setup that
   // denies agy every write under the deck's state (permissions.deny, which --add-dir does not lift) could never write
   // it. Beside the deck's folder instead: <the folder that holds the deck's>/flight-deck-pause/<the deck's folder name>/
   std::string agyPauseDir() const { return agyPauseDirFor(stateDir); }   // pause.hpp
   std::string pauseFileFor(const Tile& t) const {
     if (t.s.kind == "agy") return joinPath(agyPauseDir(), (t.agyConversation.empty() ? "gemini-" + t.s.id : pauseSidOf(t)) + ".md");
+    // a Codex tile's is in its own start folder, the one place Codex may always write (codex.hpp pauseFolder), named for
+    // its Codex session, else for the tile. Here it is only NAMED: the folder is made when the PAUSE goes in
+    // (codexPauseFolder), never by a Resume.
+    if (t.s.kind == "codex") return joinPath(codex::pauseFolder(sm.env->resolvePath(t.s.cwd)), (t.codexSession.empty() ? "codex-" + t.s.id : pauseSidOf(t)) + ".md");
     return pauseFileOf(pauseSidOf(t));
   }
   std::string pauseDir() const { return joinPath(stateDir, "pause"); }
   void typePrompt(const std::string& id, const std::string& text, bool esc);
   // kind: why ("deck" | "pc" | "account" | "wifi", pause.hpp pauseKinds); resumeTile: "" = the pause's own; resumeAll
   // all: every running Claude session, paused or not (2026-12-01; main.js resumeAll opts.all)
-  bool resumable(const Tile& t) const { return !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || (t.s.kind == "agy" && t.pty)); }
+  bool resumable(const Tile& t) const { return !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || ((t.s.kind == "agy" || t.s.kind == "codex") && t.pty)); }
+  // a tile that runs an agent which is not Claude Code: a Gemini (agy) tile or a Codex tile. Its status is "shell"
+  // while it runs, it never sleeps, it ends on a gentle Ctrl+C, and it takes special prompts.
+  static bool agentKind(const std::string& k) { return k == "agy" || k == "codex"; }
   bool pauseTile(const std::string& id, bool untilRestart, std::string& why, const std::string& kind = "deck");
   bool resumeTile(const std::string& id, std::string& why, const std::string& kind = std::string());
   int pauseAll(bool untilRestart, const std::string& kind = "deck");

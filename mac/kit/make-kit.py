@@ -4,7 +4,7 @@
     python mac/kit/make-kit.py --commit <public sha> [--private <sha>] [--to <mail address>] [--name <who>]
                                [--id <kit id>] [--out <zip>]
 
-Small on purpose (no source in it): kit.sh downloads github.com/scroton/scrodeck at --commit, which must be pushed there.
+Small on purpose (no source in it): kit.sh downloads github.com/scroton/flight-deck at --commit, which must be pushed there.
 The kit's own files are read from this folder, so run it from a checkout of the same commit. No .js in the zip: mail
 services refuse an archive that holds one."""
 import argparse, os, re, time, zipfile
@@ -23,7 +23,7 @@ a = ap.parse_args()
 assert re.fullmatch(r'[0-9a-f]{40}', a.commit), '--commit: the full public sha'
 for v in (a.to, a.name, a.id, a.private):
     assert not re.search(r'["$`\\\n]', v), 'a value with a quote, $, ` or \\'
-conf = (f'HANDBACK_TO="{a.to}"\nHANDBACK_NAME="{a.name}"\nKIT_ID="{a.id}"\nREPO="scroton/scrodeck"\n'
+conf = (f'HANDBACK_TO="{a.to}"\nHANDBACK_NAME="{a.name}"\nKIT_ID="{a.id}"\nREPO="scroton/flight-deck"\n'
         f'COMMIT="{a.commit}"\nPRIVATE_COMMIT="{a.private}"\n')
 
 

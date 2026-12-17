@@ -1,0 +1,82 @@
+// core/deck/deck_skills.cpp - the deck's side of its skills (skills.hpp; 2026-12-16): which folders they go into on
+// this PC, the two calls of Settings > Providers > "Deck skills", and the refresh at the start of a newly installed deck.
+// main.js has the same beside its settings (skillsTargets, deckSkills, installDeckSkills).
+//
+//   deckSkills()          what is installed: skills.hpp view()
+//   installDeckSkills()   the button "Install the missing ones": skills.hpp apply(Install)
+// Both are for a screen that has the Settings panel - a window of this deck, or a remote desk - and refused for a phone.
+// They read (and write) a hundred small files, so they run on the shell's Worker where there is one.
+#include "deck_impl.hpp"
+#include "agy.hpp"
+#include "codex.hpp"
+#include "skills.hpp"
+
+namespace deck { namespace core {
+
+// lib/skills.js targetsOf. A folder is named only when its owner is there: the deck never makes an account's folder,
+// ~/.codex or ~/.gemini. The label is said only where there is more than one of a kind.
+std::vector<skills::Target> Deck::Impl::skillsTargets() {
+  std::vector<skills::Target> claude, gemini, out;
+  // (isDir says yes for a junction whose target is gone; fs.statSync, which follows it, says no)
+  const auto there = [this](const std::string& d) { return sm.files->isDir(d) && !(sm.files->isLink(d) && sm.files->realPath(d).empty()); };
+  for (const Account& a : accounts) if (!a.dir.empty() && there(a.dir)) claude.push_back({ "claude", a.label.empty() ? a.id : a.label, joinPath(a.dir, "skills") });
+  if (!agyExePath.empty()) {
+    json rows = agy::settingsOf(js::get(settings, "agy"))["accounts"];
+    if (!rows.is_array() || rows.empty()) rows = json::array({ json::object() });      // (no row yet: agy's standard place)
+    for (const json& r : rows) {
+      const std::string own = js::str(js::get(r, "home")), dir = joinPath(own.empty() ? home : own, ".gemini");
+      if (there(dir)) gemini.push_back({ "gemini", js::str(js::get(r, "label")), joinPath(joinPath(dir, "config"), "skills") });
+    }
+  }
+  for (std::vector<skills::Target>* l : { &claude, &gemini }) for (skills::Target& t : *l) { if (l->size() < 2) t.label.clear(); out.push_back(t); }
+  const std::string codexHome = codex::homeDir(*sm.env, home);
+  if (there(codexHome)) out.push_back({ "codex", "", joinPath(codexHome, "skills") });
+  out.push_back({ "command", "", joinPath(joinPath(home, ".local"), "bin") });
+  return out;
+}
+
+// what: "view" | "install" | "refresh". One at a time: a second one waits for the first (two windows, two clicks).
+void Deck::Impl::skillsRun(const std::string& what, std::function<void(const json&)> done) {
+  skillsWaiting.push_back({ what, std::move(done) });
+  if (!skillsOut) skillsNext();
+}
+void Deck::Impl::skillsNext() {
+  if (skillsWaiting.empty()) return;
+  const std::pair<std::string, std::function<void(const json&)>> job = skillsWaiting.front();
+  skillsWaiting.erase(skillsWaiting.begin());
+  skillsOut = true;
+  const std::shared_ptr<json> res = std::make_shared<json>();
+  Files* files = sm.files;
+  const std::string root = opt.skillsRoot, what = job.first;
+  const std::vector<skills::Target> targets = skillsTargets();
+  const auto work = [res, files, root, what, targets] {
+    const skills::Shipped s = skills::shipped(root, *files);
+    *res = what == "view" ? skills::view(s, targets, *files) : skills::apply(s, targets, *files, what == "install" ? skills::Mode::Install : skills::Mode::Refresh);
+  };
+  const std::shared_ptr<bool> alive = tailAlive;
+  const auto over = [this, alive, res, what, job] {
+    if (!*alive || down) return;
+    skillsOut = false;
+    if (what == "install" || (what == "refresh" && (*res)["updated"].get<size_t>() > 0)) {
+      for (const json& p : (*res)["done"]) logEvent("skills", js::str(p) + ": " + (what == "install" ? "installed" : "updated") + ", version " + std::to_string((*res)["version"].get<int>()));
+      if (what == "install") logEvent("skills", js::str((*res)["said"]));
+    }
+    if (job.second) job.second(*res);
+    skillsNext();
+  };
+  if (sm.worker) sm.worker->run([work](const std::atomic<bool>&) { work(); }, over);
+  else { work(); over(); }
+}
+
+void Deck::Impl::skillsCall(bool install, std::function<void(const json&)> done) {
+  if (install && !opt.skillsInstall) throw std::runtime_error("this deck runs on a scratch state folder: it installs no skills");
+  skillsRun(install ? "install" : "view", std::move(done));
+}
+// The start of an installed deck: the skills an earlier version of it put there, and nobody changed, become this
+// version's. Nothing else is touched, and nothing is said but a line of the log. (A few seconds in: the tiles go first.)
+void Deck::Impl::skillsStart() {
+  if (!opt.skillsRefresh || opt.skillsRoot.empty()) return;
+  setTimer(5000, [this] { skillsRun("refresh", nullptr); });
+}
+
+}}  // namespace deck::core

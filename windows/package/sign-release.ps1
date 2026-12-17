@@ -51,6 +51,15 @@ if ($legacy -and -not $NoBridge) {
     "bridge   $($DeckEdition.Exe) and ${legacy}: one hash"
   }
 }
+# THE MAC APP'S ZIP GOES LAST: decks up to release 39 update from the first .zip SHA256SUMS names, so a Mac zip ahead of the
+# Windows package would be installed on every Windows PC. And it never goes out without the Windows package beside it.
+$mac = @($full | Where-Object { (Split-Path $_ -Leaf) -match '-mac-.*\.zip$' })
+if ($mac.Count) {
+  $rest = @($full | Where-Object { $mac -notcontains $_ })
+  if (-not $NoBridge -and -not @($rest | Where-Object { $_ -match '-win-x64\.zip$' }).Count) { throw 'a Mac zip without the Windows package (-win-x64.zip): decks of release 39 and older would take it for theirs' }
+  $full = $rest + $mac
+  "mac      $(($mac | ForEach-Object { Split-Path $_ -Leaf }) -join ', '): last in the list"
+}
 $lines = @()
 foreach ($f in $full) {
   $asc = "$f.asc"; Remove-Item $asc -ErrorAction SilentlyContinue

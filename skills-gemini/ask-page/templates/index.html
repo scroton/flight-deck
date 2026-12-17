@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude asks</title>
+<script>try { var t = localStorage.getItem('askpage:theme') || '__THEMEDEF__'; if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { document.documentElement.setAttribute('data-theme', '__THEMEDEF__'); }</script>
+<style>
+/* The Flight Deck's shape: square and compact; the colours stay. */
+:root { color-scheme: light; --bg:#f2f2f2; --tile:#ffffff; --head:#eaeaea; --line:#d2d2d2; --fg:#141414; --dim:#5e5e5e; --wait:#b45309; --green:#1d9a3a;
+  --btn:#f4f4f4; --btn-line:#b5b5b5; --accent:#0a5cb8; }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#0c0c0c; --tile:#171717; --head:#0f0f0f; --line:#2c2c2c; --fg:#ececec; --dim:#9a9a9a; --wait:#e0a040; --green:#3ecf5a;
+  --btn:#262626; --btn-line:#4e4e4e; --accent:#6aa9ff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; --bg:#0c0c0c; --tile:#171717; --head:#0f0f0f; --line:#2c2c2c; --fg:#ececec; --dim:#9a9a9a; --wait:#e0a040; --green:#3ecf5a;
+    --btn:#262626; --btn-line:#4e4e4e; --accent:#6aa9ff; }
+}
+* { box-sizing: border-box; border-radius: 0; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
+a { color: var(--accent); }
+main { max-width: 1100px; margin: 0 auto; padding: 8px 8px 40px; }
+h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.top { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+#waiting { font-size: 14px; font-weight: 700; color: var(--wait); }
+#waiting.zero { color: var(--green); }
+.meta, .how { color: var(--dim); font-size: 11.5px; }
+.how { margin: 2px 0 8px; }
+h2, summary { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 10px 0 4px; }
+#theme { margin-left: auto; font: inherit; font-size: 11.5px; height: 20px; padding: 0 8px; border: 1px solid var(--btn-line); background: var(--btn); color: var(--dim); cursor: pointer; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--tile); border: 1px solid var(--line); }
+col.c-when { width: 150px; } col.c-who { width: 200px; } col.c-r { width: 56px; } col.c-n { width: 140px; } col.c-st { width: 150px; }
+th { position: sticky; top: 0; z-index: 2; background: var(--head); text-align: left; font-weight: 600; font-size: 11.5px; color: var(--dim); padding: 3px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 3px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+tr:last-child td { border-bottom: 0; }
+.acct { color: var(--dim); font-size: 11.5px; }
+.num { font-variant-numeric: tabular-nums; }
+.st { font-size: 11.5px; font-weight: 600; }
+.st.open, .st.partial { color: var(--wait); }
+.st.answered { color: var(--green); }
+.st.carried { color: var(--dim); }
+.drafted { color: var(--dim); font-size: 11px; display: block; }
+.empty { color: var(--dim); padding: 6px 0; }
+details { margin-top: 10px; }
+summary { cursor: pointer; }
+.links a { margin-right: 10px; white-space: nowrap; }
+@media (max-width: 760px) {
+  table, thead, tbody, tr, td { display: block; width: 100%; } colgroup, thead { display: none; }
+  tr { border-bottom: 1px solid var(--line); padding: 4px 0; } td { border: 0; padding: 1px 8px; }
+}
+</style></head><body>
+<main>
+  <div class="top"><h1>Asks</h1><span id="waiting"></span><span class="meta">updated __UPDATED__ &middot; this tab refreshes itself</span><button type="button" id="theme" title="Dark, light, or follow the system">Theme: dark</button></div>
+  <p class="how">Questions from the sessions on this computer, newest first. Answer on the ask's own page.</p>
+  <h2>Waiting on you</h2>
+  <div id="open"></div>
+  <details id="done"><summary id="doneSum">Done</summary><div id="doneList"></div></details>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function () {
+  const rows = JSON.parse(document.getElementById('data').textContent);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const label = { open: 'open', partial: 'partly answered', answered: 'answers received', carried: 'carried' };
+  function drafted(id, total) {
+    try { const s = JSON.parse(localStorage.getItem('askpage:' + id) || 'null'); if (!s) return null;
+      return Object.values(s).filter(v => v && (v.later || v.pick || (v.text || '').trim())).length; } catch (e) { return null; }
+  }
+  function table(list) {
+    if (!list.length) return '<div class="empty">Nothing here.</div>';
+    return '<table><colgroup><col class="c-when"><col class="c-who"><col class="c-r"><col class="c-n"><col class="c-st"><col></colgroup>' +
+      '<thead><tr><th>Asked</th><th>Session</th><th>Round</th><th>Answered</th><th>Status</th><th>Links</th></tr></thead><tbody>' +
+      list.map(r => {
+        const d = drafted(r.id, r.total);
+        let st = r.status === 'carried' && r.carried_into ? `carried to round ${r.carried_into}` : (label[r.status] || r.status);
+        if (r.waiting && r.source === 'picker') st += ', also in the terminal picker';
+        else if (r.waiting && r.background) st += ', also in the terminal';
+        const ans = r.answers.map((u, i) => `<a href="${esc(u)}">answers${r.answers.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('');
+        return `<tr><td class="num">${esc(r.asked)}</td><td>${esc(r.who)} <span class="acct">${esc(r.account)} &middot; ${esc(r.sid8)}</span></td>` +
+          `<td class="num">${r.round}</td><td class="num">${r.answered} of ${r.total}${r.later ? `, ${r.later} later` : ''}` +
+          (d != null && d > r.answered ? `<span class="drafted">${d} drafted in the page</span>` : '') + `</td>` +
+          `<td><span class="st ${esc(r.status)}">${esc(st)}</span></td>` +
+          `<td class="links"><a href="${esc(r.page)}">open the page</a>${ans}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }
+  const open = rows.filter(r => r.waiting), done = rows.filter(r => !r.waiting);
+  document.getElementById('open').innerHTML = table(open);
+  document.getElementById('doneList').innerHTML = table(done);
+  document.getElementById('doneSum').textContent = `Done (${done.length})`;
+  const w = document.getElementById('waiting');
+  w.textContent = open.length ? `${open.length} waiting on you` : 'nothing waiting';
+  w.classList.toggle('zero', !open.length);
+  document.title = (open.length ? `(${open.length}) ` : '') + 'Claude asks';
+  const det = document.getElementById('done');
+  try { det.open = localStorage.getItem('claude-asks:done-open') === '1'; } catch (e) {}
+  det.addEventListener('toggle', () => { try { localStorage.setItem('claude-asks:done-open', det.open ? '1' : '0'); } catch (e) {} });
+  const themeBtn = document.getElementById('theme');
+  const themeNow = () => document.documentElement.getAttribute('data-theme') || 'auto';
+  const showTheme = () => { themeBtn.textContent = 'Theme: ' + themeNow(); };
+  themeBtn.addEventListener('click', () => {
+    const next = { dark: 'light', light: 'auto', auto: 'dark' }[themeNow()];
+    if (next === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('askpage:theme', next); } catch (e) {}
+    showTheme();
+  });
+  showTheme();
+  const loaded = Date.now();
+  setTimeout(() => location.reload(), __REFRESH__ * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loaded > 5000) location.reload(); });
+})();
+</script></body></html>

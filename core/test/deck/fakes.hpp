@@ -61,6 +61,7 @@ struct MemFiles : Files {
   struct Entry { std::string data; double mtime = 0; double birth = 0; };   // birth: fs.statSync's birthtimeMs (0 = none: the mtime is taken)
   std::map<std::string, Entry> files;
   std::set<std::string> dirs;
+  std::set<std::string> dead;     // a folder that is a junction whose target is gone: Windows still says "a directory"
   Clock* clock = nullptr;
   int atomicWrites = 0;
   // Which file calls the DECK'S OWN THREAD makes (a scenario that has the fake quick worker): while `watch` is on,
@@ -104,9 +105,12 @@ struct MemFiles : Files {
     for (const std::string& d : dirs) if (d.compare(0, prefix.size(), prefix) == 0 && d.find(sep(), prefix.size()) == std::string::npos) names.insert(d.substr(prefix.size()));
     return std::vector<std::string>(names.begin(), names.end());
   }
-  bool makeDirs(const std::string& path) override { dirs.insert(norm(path)); return true; }
+  std::string shut;                                        // (a folder nothing can be made in: makeDirs under it fails)
+  bool makeDirs(const std::string& path) override { if (!shut.empty() && norm(path).compare(0, shut.size(), shut) == 0) return false; dirs.insert(norm(path)); return true; }
   bool remove(const std::string& path) override { return files.erase(norm(path)) > 0; }
   bool copy(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; put(to, it->second.data); return true; }
+  bool isLink(const std::string& path) override { return dead.count(norm(path)) > 0; }
+  std::string realPath(const std::string& path) override { return dead.count(norm(path)) ? std::string() : Files::realPath(path); }
   bool writeAtomic(const std::string& path, const std::string& text) override { note("write", path); atomicWrites++; put(path, text); return true; }
   bool write(const std::string& path, const std::string& bytes) override { put(path, bytes); return true; }
   bool rename(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; Entry e = it->second; files.erase(it); files[norm(to)] = e; return true; }

@@ -28,11 +28,12 @@ enum SendMany {
   /// reach a Gemini tile too", 2026-12-08), so ask as if it were one
   static func asClaude(_ t: Tile) -> Tile { var c = t; if c.kind == "agy" { c.kind = "claude" }; return c }
 
-  /// smWhy: can this tile take the chosen action? The SAME conditions as its right-click menu; "" = yes, else the reason
-  static func why(_ t: Tile, action a: String) -> String {
+  /// smWhy: can this tile take the chosen action? The SAME conditions as its right-click menu; "" = yes, else the reason.
+  /// `meta`: a Gemini tile takes a compaction or an End session where that prompt has a text (Compaction.has, 2026-12-16).
+  static func why(_ t: Tile, action a: String, meta: DeckMeta) -> String {
     if a == "prompt" { return t.kind != "claude" && t.kind != "agy" ? "not a Claude or Gemini session" : (t.exited ? "the session has exited" : "") }
     let pauseAct = a == "pause" || a == "pauseRestart" || a == "resume"
-    let gemAct = pauseAct || ((a == "compact" || a == "end") && Compaction.geminiHasPrompts)
+    let gemAct = pauseAct || ((a == "compact" || a == "end") && t.kind == "agy" && Compaction.has(t, a, meta))
     if t.kind != "claude" && !(gemAct && t.kind == "agy") { return gemAct ? "not a Claude or Gemini session" : "not a Claude session" }
     if t.exited { return "the session has exited" }
     if a == "compact" || a == "end" { return "" }
@@ -61,7 +62,7 @@ enum SendMany {
     let busyOf = busyReasons(meta)
     for t in meta.tiles where (t.kind == "claude" || t.kind == "agy") && !hidden(t) {
       let acct = t.kind == "agy" ? TileStrip.agyAccountLabel(t.str("agyAccount"), meta) : TileStrip.acctLabel(t.account, meta)
-      let why = SendMany.why(t, action: action)
+      let why = SendMany.why(t, action: action, meta: meta)
       var busy = ""
       if let b = busyOf[t.id], let first = b.first { busy = first + (b.count > 1 ? "  +\(b.count - 1) more" : "") }
       rows.append(Row(id: t.id, name: acct + "  " + (t.title.isEmpty ? "New session" : t.title), why: why, busy: busy, on: why.isEmpty && want.contains(t.id)))
@@ -414,11 +415,11 @@ final class SendManyPanel: NSObject, DeckPanel {
     let done: (Result<Any?, DeckError>) -> Void = { r in if case .failure(let e) = r { fin(false, e.message) } else { fin(true, "") } }
     switch action {
     case "compact":
-      let specs = Compaction.prepSpecs(t, sub)
+      let specs = Compaction.prepSpecs(t, sub, meta)
       if specs.isEmpty { fin(false, "not available now"); return }
       Compaction.queue(conn, id, specs, done)
     case "end":
-      let specs = Compaction.endSpecs(t)
+      let specs = Compaction.endSpecs(t, meta)
       if specs.isEmpty { fin(false, "not available now"); return }
       Compaction.queue(conn, id, specs, done)
     case "prompt":
@@ -428,7 +429,7 @@ final class SendManyPanel: NSObject, DeckPanel {
       for p in Pause.items(SendMany.asClaude(t)) where p.label == label {
         for s in p.sub where ((s.args.count > 1 ? s.args[1] as? [String: Any] : nil)?["kind"] as? String) == sub { conn.call(s.fn, s.args, done: done); return }
       }
-      let w = SendMany.why(t, action: action)
+      let w = SendMany.why(t, action: action, meta: meta)
       fin(false, w.isEmpty ? "not available now" : w)
     }
   }

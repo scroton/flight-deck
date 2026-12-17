@@ -31,10 +31,12 @@ namespace deck { namespace core {
 inline const std::vector<std::string>& pauseKinds() { static const std::vector<std::string> k = { "deck", "pc", "account", "wifi" }; return k; }
 inline std::string pauseCleanKind(const std::string& k) { for (const auto& x : pauseKinds()) if (x == k) return k; return "deck"; }
 
-// the lines the versions share (lib/pause.js, the same names)
+// the lines the versions share (lib/pause.js, the same names). Three of them are also the built-in LISTS of prompts.cpp
+// (the ids claude.list.stop, .note and .restore): it finds each, word for word, in the texts below.
 #define DECK_PAUSE_CLAIMS "each role or claim you hold (on-call or security desk, planner, driver claim, browser hold, build lock, oncall awaits)"
 #define DECK_PAUSE_SLACK_TS "for each Slack channel or DM you were watching, the newest message timestamp (ts) you had read"
-#define DECK_PAUSE_STOP_ALL "Stop every background process you started (background shell tasks, watchers, Monitors, loops, scheduled wakeups). Touch nothing another session or the deck started."
+#define DECK_PAUSE_STOP_LIST "background shell tasks, watchers, Monitors, loops, scheduled wakeups"   // what a session may have running (the pc text names more after it)
+#define DECK_PAUSE_STOP_ALL "Stop every background process you started (" DECK_PAUSE_STOP_LIST "). Touch nothing another session or the deck started."
 #define DECK_PAUSE_CUT_OFF "If an outward step was cut off (push, merge, deploy, migration, Slack or email send), check whether it went through. Do not redo it now."
 #define DECK_PAUSE_LINE "Send no messages, push nothing, commit nothing new. Answer with one line: PAUSED <your session name> - {pauseFile}. Then stop and wait for RESUME."
 #define DECK_RESUME_NOT_PAUSED "If that file does not exist, no PAUSE came first: take the steps below from your own context instead (your background processes that are gone, the roles or claims you held, an outward step that may have been cut off, the newest Slack message you had read in each channel you watch), leave out the rename, and answer RESUMED <your session name> (not paused) at the end. Nothing to restore: just that line, then carry on as you were."
@@ -188,6 +190,8 @@ struct Pauses {
 
   bool has(const std::string& id) const { return m.count(id) > 0; }
   void forget(const std::string& id) { m.erase(id); }
+  // a Resume step() handed out that cannot be typed (its text is blank): the tile stays paused, the Resume is dropped
+  void stay(const std::string& id) { auto it = m.find(id); if (it != m.end()) { it->second.state = "paused"; it->second.want = false; it->second.resumeAt = 0; } }
   void pause(const std::string& id, double now, bool untilRestart, bool hasBefore, const std::string& textBefore, const std::string& file = std::string(), const std::string& sid = std::string(),
              const std::string& kind = "deck") {
     Rec r; r.state = "pausing"; r.at = now; r.untilRestart = untilRestart; r.hasBefore = hasBefore; r.textBefore = textBefore; r.file = file; r.sid = sid; r.kind = pauseCleanKind(kind); m[id] = r;

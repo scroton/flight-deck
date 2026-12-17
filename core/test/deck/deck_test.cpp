@@ -190,12 +190,14 @@ static void testHeld(const std::string& fx) {
     d.load = [&](std::string& out) { if (!hasFile) return false; out = file; return true; };
     d.save = [&](const std::string& text) { hasFile = true; file = text; };
     d.tile = [&](const std::string& id) { HeldTile h; auto it = tiles.find(id); if (it == tiles.end()) return h;
-      h.exists = true; h.kind = str(it->second["kind"]); h.sessionId = it->second.value("sessionId", json()); h.exited = it->second.value("exited", false); h.hasPty = it->second.value("pty", false); h.status = str(it->second["status"]); return h; };
+      h.exists = true; h.kind = str(it->second["kind"]); h.sessionId = it->second.value("sessionId", json()); h.exited = it->second.value("exited", false); h.hasPty = it->second.value("pty", false); h.status = str(it->second["status"]);
+      h.turnOverAt = it->second.value("turnOverAt", json()).is_number() ? it->second["turnOverAt"].get<double>() : 0; h.lastInputAt = it->second.value("lastInputAt", 0.0); h.compactedAt = it->second.value("compactedAt", json()).is_number() ? it->second["compactedAt"].get<double>() : 0; return h; };
     d.recentOutput = [&](const std::string& id) { auto it = tiles.find(id); return it == tiles.end() ? std::string() : it->second.value("recent", std::string()); };
     d.write = [&](const std::string& id, const std::string& data) { writes.push_back(json::array({ id, data }));
       // busyOnEnter (gen-fixtures.js): the tile turns busy at the Enter, so the send is confirmed
       auto it = tiles.find(id); if (data == "\r" && it != tiles.end() && it->second.value("busyOnEnter", false)) it->second["status"] = "busy"; };
-    d.noteInput = [](const std::string&) {};
+    // stampInput (gen-fixtures.js): the deck's own typing is the tile's newest input, as in the real deck
+    d.noteInput = [&](const std::string& id) { auto it = tiles.find(id); if (it != tiles.end() && it->second.value("stampInput", false)) it->second["lastInputAt"] = clock; };
     d.triggerRisenAt = [&](const std::string& name) { auto it = risen.find(name); return it == risen.end() ? 0.0 : it->second; };
     d.onChange = [&] { changes++; };
     d.later = [](double, std::function<void()>) {};
@@ -367,6 +369,7 @@ int main(int argc, char** argv) {
     testRemoteRules(fx);
     testServer(fx, repo);
     testOneDeck(fx);
+    if (want("skills")) testSkills();                       // (a posix section too: $posixSections in build.ps1)
     std::printf("\n%d passed, %d failed  (posix mode)\n", passed, failed);
     return failed ? 1 : 0;
   }
@@ -385,10 +388,13 @@ int main(int argc, char** argv) {
   testTileModelRules(fx);
   testLinksRules(fx);
   testPauseRules(fx);
+  testPrompts(fx);
+  if (want("skills")) testSkills();
   testDiverge(fx);
   testTuiMode(fx);
   testCloud(fx);
   testAgy(fx);
+  testCodex(fx);
   testProviders(fx);
   testAccountRules(fx);
   testScenarios(fx, repo);

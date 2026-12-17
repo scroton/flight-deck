@@ -21,11 +21,13 @@
 #   node_modules\@xterm\...              the three xterm files the routes serve, where the routes look for them
 #   LICENSES\, README.txt, install.ps1, uninstall.ps1, import-from-electron.ps1, ShortcutTools.ps1, setup.ps1
 #   setup\claude-setup-prompt.md        the prompt setup.ps1 hands to a Claude Code session (from setup\ in the repo)
-#   skills\deck-triggers\SKILL.md, scripts\deck-trigger.js, scripts\README.md   a companion the session installs
-#                                        into each account (no tests)
-#   skills\deck-tile-model\SKILL.md, bin\deck-tile-model   the session command that changes its own tile's model / effort
-#   skills\deck-link\SKILL.md, bin\deck-link               the session command for connected sessions (Connect: send / connect / close / list)
-#                                        (the skill goes into each account, the command into ~/.local/bin; 2026-11-24)
+#   skills\<name>\**, skills-gemini\<name>\**, skills-codex\<name>\**   THE DECK'S SKILLS, for each kind of session
+#                                        (2026-12-16): every folder of the three that holds a SKILL.md, found by LISTING
+#                                        (a new skill needs no change here), without tests, __pycache__, dot files and a
+#                                        settings.json somebody's use of one left. The deck installs them from here
+#                                        (core/deck/skills.hpp; Settings > Providers > "Deck skills")
+#   skills\shipped.json                their version (tools/gen-skills-version.js)
+#   bin\deck-link, bin\deck-tile-model   the two commands some of them run (Node scripts; installed into ~/.local/bin)
 # Nothing else of the repository: no main.js, no other lib file, no source maps, no tests.
 # Without -Exe the exe is built first (windows/build.ps1); with it nothing is compiled. Nothing is installed,
 # nothing is started.
@@ -171,15 +173,26 @@ foreach ($s in 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'Shor
 # the edition's names for those scripts (no source tree beside them): windows\edition.ps1 reads edition.json
 Add-File (Join-Path $Root 'windows\edition.ps1') 'edition.ps1'
 [IO.File]::WriteAllText((Join-Path $stage 'edition.json'), ($DeckEdition | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
-# the setup session's prompt and the companion the session puts in each account (setup\claude-setup-prompt.md step 3)
+# the setup session's prompt
 Add-File (Join-Path $Root 'setup\claude-setup-prompt.md') 'setup\claude-setup-prompt.md'
-foreach ($s in 'SKILL.md', 'scripts\deck-trigger.js', 'scripts\README.md') { Add-File (Join-Path $Root "skills\deck-triggers\$s") "skills\deck-triggers\$s" }
-# the session command that asks the deck for its own tile's model / effort (bin\deck-tile-model, a Node script; the skill says how)
-Add-File (Join-Path $Root 'skills\deck-tile-model\SKILL.md') 'skills\deck-tile-model\SKILL.md'
-Add-File (Join-Path $Root 'bin\deck-tile-model') 'bin\deck-tile-model'
-# the session command for connected sessions (bin\deck-link, a Node script; core/deck/links.hpp answers it; the skill says how)
-Add-File (Join-Path $Root 'skills\deck-link\SKILL.md') 'skills\deck-link\SKILL.md'
-Add-File (Join-Path $Root 'bin\deck-link') 'bin\deck-link'
+# the deck's skills, for each kind of session, by listing (a kind with no folder, or an empty one, has none). What is left
+# out is what core/deck/skills.cpp `ships` leaves out
+$skillSkip = '(^|\\)(tests?|__pycache__|\.[^\\]*)(\\|$)|\.pyc$|^settings\.json$'
+$skillCount = 0
+foreach ($set in 'skills', 'skills-gemini', 'skills-codex') {
+  $setDir = Join-Path $Root $set
+  if (-not (Test-Path -LiteralPath $setDir -PathType Container)) { continue }
+  foreach ($d in [IO.Directory]::GetDirectories($setDir)) {
+    $n = [IO.Path]::GetFileName($d)
+    if ($n -match '^(\.|tests?$|__pycache__$)' -or -not (Test-Path -LiteralPath (Join-Path $d 'SKILL.md') -PathType Leaf)) { continue }
+    Add-Tree $d (Join-Path $set $n) $skillSkip
+    $skillCount++
+  }
+}
+if (-not $skillCount) { throw 'no skill in skills\, skills-gemini\ or skills-codex\: the package would ship none' }
+Add-File (Join-Path $Root 'skills\shipped.json') 'skills\shipped.json'   # their version (tools/gen-skills-version.js)
+# the two commands some of them run
+foreach ($s in 'deck-link', 'deck-tile-model') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }
 $readme = @"
 $($DeckEdition.Shortcut) $Version
 ===========================
@@ -218,8 +231,9 @@ INSTALL IT (optional; per user, no admin)
   Run a newer package's install.ps1 over it to update; close the deck first.
 
 KEEP THIS FOLDER TOGETHER
-  The exe looks beside itself for assets\fonts (the bundled console fonts) and for renderer\, lib\ and
-  node_modules\ (the pages it serves to a phone and to a browser desk). Move the folder, not the exe alone.
+  The exe looks beside itself for assets\fonts (the bundled console fonts), for renderer\, lib\ and
+  node_modules\ (the pages it serves to a phone and to a browser desk), and for skills*\ and bin\ (the skills it
+  installs for your sessions: Settings -> Providers -> Deck skills). Move the folder, not the exe alone.
 
 WHERE ITS STATE LIVES (never in this folder)
   %APPDATA%\$($DeckEdition.StateDir)\            config.json: the mode, a remembered link (its token protected), windows
@@ -260,7 +274,7 @@ foreach ($m in [regex]::Matches($index, '(?:src|href)="([^"#?:]+)"')) {
   if (-not (Test-Path -LiteralPath $p)) { throw "renderer\index.html names $ref, which is not in the package" }
 }
 $files = [IO.Directory]::GetFiles($stage, '*', 'AllDirectories')
-$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|docs|\.git)\\' -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
+$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|\.git|__pycache__)\\' -or ($_ -match '\\docs\\' -and $_ -notmatch '^\\skills[^\\]*\\') -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
 if ($bad.Count) { throw "the package holds what it must not: $($bad -join ', ')" }
 $bytes = 0; foreach ($f in $files) { $bytes += (Get-Item -LiteralPath $f).Length }
 Write-Host ("package  {0}" -f $stage)

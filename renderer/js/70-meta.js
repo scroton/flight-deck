@@ -92,6 +92,10 @@ function applyMeta(meta) {
   if (meta.settings) applyUiSettings(meta.settings);
   if (meta.settings && meta.settings.grid) state.grid = meta.settings.grid;
   if (Array.isArray(meta.triggers)) state.triggers = meta.triggers;
+  // the user's own prompt files in force, { id: text } (lib/prompts.js; read by 35-groups.js promptText), and the folder
+  // they are in (the hint in Settings). A deck of an earlier build sends neither: every prompt is then the built-in.
+  state.prompts = meta.prompts && typeof meta.prompts === 'object' ? meta.prompts : null;
+  state.promptsDir = typeof meta.promptsDir === 'string' ? meta.promptsDir : '';
   if (typeof paintRestart === 'function') paintRestart(meta.restart);   // 82-restart.js
   // a phone attaching or leaving changes who owns the active terminal's size
   const mirrorSig = JSON.stringify((meta.tiles || []).map(t => [t.id, t.mirror && t.mirror.cols, t.mirror && t.mirror.rows]));

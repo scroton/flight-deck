@@ -71,6 +71,10 @@ struct HostOptions {
   bool allowClaude = false;                 // THE SWITCH (DeckOptions::allowClaude)
   bool persistShells = false;
   bool allowAccountEdit = false;            // Settings -> Accounts may write the alias file (the owner's word)
+  // The deck's skills (skills.hpp) may be written into the accounts' own folders: the app itself on its own state folder,
+  // never a scratch one. They are read from the asset root. The refresh at the start needs more: that root must be a
+  // PACKAGE (skills::packaged), so a deck built in a source checkout installs on a click and never by itself.
+  bool installSkills = false;
   // The "New terminal" program. Empty file = platform::shellCommand(env): powershell.exe -NoLogo on Windows, the
   // login `$SHELL -l` elsewhere.
   std::string shellFile; std::vector<std::string> shellArgs; std::string shellName;

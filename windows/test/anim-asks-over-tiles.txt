@@ -1,0 +1,10 @@
+wait 900;
+wait 300; anim 0; wait 100; shot au-s0-t0; anim 400; wait 100; shot au-s0-t400; anim 800; wait 100; shot au-s0-t800;
+wheel 100 200 -10; wait 100; anim 0; wait 100; shot au-s1-t0; anim 400; wait 100; shot au-s1-t400; anim 800; wait 100; shot au-s1-t800; anim 1200; wait 100; shot au-s1-t1200;
+wheel 100 200 -10; wait 100; anim 0; wait 100; shot au-s2-t0; anim 400; wait 100; shot au-s2-t400; anim 800; wait 100; shot au-s2-t800; anim 1200; wait 100; shot au-s2-t1200;
+wheel 100 200 -10; wait 100; anim 0; wait 100; shot au-s3-t0; anim 400; wait 100; shot au-s3-t400; anim 800; wait 100; shot au-s3-t800; anim 1200; wait 100; shot au-s3-t1200;
+wheel 100 200 -13; wait 100; anim 0; wait 100; shot au-s4-t0; anim 400; wait 100; shot au-s4-t400; anim 800; wait 100; shot au-s4-t800; anim 1200; wait 100; shot au-s4-t1200;
+wheel 100 200 -27; wait 100; anim 0; wait 100; shot au-s5-t0; anim 400; wait 100; shot au-s5-t400; anim 800; wait 100; shot au-s5-t800; anim 1200; wait 100; shot au-s5-t1200;
+wheel 100 200 -31; wait 100; anim 0; wait 100; shot au-s6-t0; anim 400; wait 100; shot au-s6-t400; anim 800; wait 100; shot au-s6-t800; anim 1200; wait 100; shot au-s6-t1200;
+wheel 100 200 -120; wait 100; anim 0; wait 100; shot au-s7-t0; anim 400; wait 100; shot au-s7-t400; anim 800; wait 100; shot au-s7-t800; anim 1200; wait 100; shot au-s7-t1200;
+dump zones

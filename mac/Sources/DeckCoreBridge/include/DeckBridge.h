@@ -149,6 +149,8 @@ const char* db_deck_settings_json(DBDeck* deck);
 const char* db_deck_relaunch_spec_json(DBDeck* deck);   /* { command, args } or "null" (relaunch.json) */
 const char* db_deck_state_dir(DBDeck* deck);
 int db_deck_live_count(DBDeck* deck);                   /* live processes the deck started */
+/* live tiles a quit stops: those the deck starts again next time, and the terminals it does not */
+void db_deck_live_tiles(DBDeck* deck, int* come_back, int* terminals);
 /* Where an OLDER ask page's own Done saves its download (main.js hookAskDownloads: the first of these folders that
  * exists): the ask feed's Done folders as a JSON array of paths, in order; "[]" when the feed is off. */
 const char* db_deck_ask_downloads_json(DBDeck* deck);

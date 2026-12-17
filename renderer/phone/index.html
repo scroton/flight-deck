@@ -13,7 +13,7 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/vendor/xterm.css">
-  <link rel="stylesheet" href="/style.css?v=144">
+  <link rel="stylesheet" href="/style.css?v=146">
 </head>
 <body>
 <!-- One screen at a time, the way the Claude app does it: the list is the home screen, everything
@@ -26,6 +26,7 @@
       <span class="bar-title">Flight Deck</span>
       <span class="bar-right">
         <span class="page-btns" id="page-btns"></span>
+        <button class="tbtn" id="t-deck" title="deck-wide: pause or resume every session, send to several, restart">deck</button>
         <button class="tbtn" id="t-msgs" title="message previews">msg</button>
         <button class="tbtn" id="t-bars" title="usage bars">bars</button>
         <button class="tbtn" id="t-drive" title="who drives the size of the sessions: tap to drive from this phone">auto</button>
@@ -186,6 +187,12 @@
     <div class="body page-body" id="page-body"></div>
   </section>
 
+  <!-- ------------------------------------------------------------------ send to several sessions (the deck sheet) -->
+  <section class="screen" id="s-send">
+    <header class="topbar"><button class="back" data-back>‹</button><span class="bar-title">Send to several sessions</span></header>
+    <div class="body" id="send-body"></div>
+  </section>
+
   <!-- ------------------------------------------------------------------ settings -->
   <section class="screen" id="s-settings">
     <header class="topbar"><button class="back" data-back>‹</button><span class="bar-title">Settings</span>
@@ -222,6 +229,7 @@
 
 <script src="/vendor/xterm.js"></script>
 <script src="/vendor/addon-fit.js"></script>
-<script src="/app.js?v=144"></script>
+<script src="/geminiprompts.js?v=146"></script>
+<script src="/app.js?v=146"></script>
 </body>
 </html>

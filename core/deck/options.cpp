@@ -2,6 +2,7 @@
 #include "options.hpp"
 #include "asks.hpp"
 #include "platform.hpp"
+#include "skills.hpp"
 #include "util.hpp"
 #include "version.hpp"
 #include "edition.hpp"
@@ -84,6 +85,8 @@ DeckBuild buildDeckOptions(const HostOptions& in, Env& env, Files& files) {
   }
   so.forcePort = in.servePort;
   o.userswitch = platform::userswitchPath(env, files, so.assetRoot, in.resourcesDir);
+  o.skillsRoot = so.assetRoot; o.skillsInstall = in.installSkills;
+  o.skillsRefresh = in.installSkills && skills::packaged(so.assetRoot, files);
   return b;
 }
 

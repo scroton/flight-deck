@@ -35,6 +35,7 @@ if (-not $legacyName) { 'this edition has no older exe name: nothing to test'; e
 $exe = if ($Exe) { (Resolve-Path $Exe).Path } else { Join-Path $root ('windows\build\' + $exeName) }
 $env:CLAUDE_DECK_LINK = $null
 $env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-ren-no-agy\agy.exe'
+$env:CLAUDE_DECK_CODEX = Join-Path $env:TEMP 'cdn-ren-no-codex\codex.exe'   # this PC's own codex is never found either
 $script:pass = 0; $script:fail = 0; $script:temps = @(); $script:keys = @(); $script:started = @()
 function Check([string]$what, $cond) { if ($cond) { $script:pass++; "  ok    $what" } else { $script:fail++; "  FAIL  $what" } }
 function New-Temp([string]$tag) { $d = Join-Path $env:TEMP ("cdn-ren-$tag-" + [guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory -Force $d | Out-Null; $script:temps += $d; $d }

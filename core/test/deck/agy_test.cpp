@@ -24,15 +24,17 @@ void load(fake::MemFiles& m, const json& store) {
   if (store.contains("dirs")) for (const json& d : store["dirs"]) m.dirs.insert(fake::norm(d.get<std::string>()));
 }
 json viewJson(const agy::View& v) {
-  json tasks = json::array(); for (const agy::Task& t : v.tasks) tasks.push_back({ { "id", t.id }, { "at", t.at } });
+  json tasks = json::array(); for (const agy::Task& t : v.tasks) { json j = { { "id", t.id }, { "at", t.at } }; if (t.due != 0) j["due"] = t.due; tasks.push_back(j); }
   return { { "size", v.size }, { "title", v.title }, { "lastText", v.lastText }, { "textAt", v.textAt }, { "last", v.last }, { "lastAt", v.lastAt },
-    { "prompt", v.hasPrompt ? json{ { "kind", v.promptKind }, { "at", v.promptAt } } : json() }, { "tasks", tasks } };
+    { "prompt", v.hasPrompt ? json{ { "kind", v.promptKind }, { "at", v.promptAt } } : json() }, { "tasks", tasks },
+    { "compactedAt", v.compactedAt }, { "checkpoint", v.checkpoint } };
 }
 agy::View viewOf(const json& p) {
   agy::View v; v.size = p["size"].get<double>(); v.title = p["title"].get<std::string>(); v.lastText = p["lastText"].get<std::string>();
   v.textAt = p.value("textAt", 0.0); v.last = p.value("last", std::string()); v.lastAt = p.value("lastAt", 0.0);
   if (p.contains("prompt") && p["prompt"].is_object()) { v.hasPrompt = true; v.promptKind = p["prompt"]["kind"].get<std::string>(); v.promptAt = p["prompt"]["at"].get<double>(); }
-  if (p.contains("tasks")) for (const json& t : p["tasks"]) v.tasks.push_back({ t["id"].get<std::string>(), t["at"].get<double>() });
+  if (p.contains("tasks")) for (const json& t : p["tasks"]) v.tasks.push_back({ t["id"].get<std::string>(), t["at"].get<double>(), t.value("due", 0.0) });
+  v.compactedAt = p.value("compactedAt", 0.0); v.checkpoint = p.value("checkpoint", false);
   return v;
 }
 json optS(const std::optional<std::string>& o) { return o ? json(*o) : json(); }

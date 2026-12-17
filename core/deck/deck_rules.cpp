@@ -106,12 +106,13 @@ void D::rulesFirstStart() {
     settings["accountRules"] = rules;
     return;
   }
+  const bool kept = js::get(js::get(settings, "agy"), "stripEnv").is_array() || js::get(js::get(settings, "claude"), "stripEnv").is_array();
   json rules = R::fromLists(lists);
   for (const json& r : R::cleanRules(js::get(settings, "accountRules"), ruleAccounts())) rules.push_back(r);
   settings["accountRules"] = rules;
   settings["accountLabels"] = R::cleanLabelMap(js::get(settings, "accountLabels"));
   settings["rulesMade"] = true;
-  if (!rules.empty()) logEvent("accounts", "the account rules table starts with " + std::to_string(rules.size()) + " row(s) from the lists an earlier deck kept (the variables kept out of Gemini and Claude sessions): the same names are hidden, from the same accounts");
+  if (!rules.empty()) logEvent("accounts", "the account rules table starts with " + std::to_string(rules.size()) + (kept ? " row(s) from the lists an earlier deck kept (the variables kept out of Gemini and Claude sessions): the same names are hidden, from the same accounts" : " row(s), the variables kept out of Gemini sessions by default"));
 }
 // A Settings save, after the settings themselves were merged (`s`: what the view sent). The table and the labels when
 // it sent them; a view of an EARLIER build sends its two lists instead, and the rows of that list follow. Then the two

@@ -313,7 +313,7 @@ struct SendMany {
   bool open = false, asking = false, busy = false;
   std::string action = "compact"; std::map<std::string, std::string> sub;   // the chosen action; per action its sub-choice
   std::set<std::string> want;                       // ticked tile ids (a wish: a tile that cannot act shows unticked)
-  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label; "g:<id>" a Gemini account)
+  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label; "g:<id>" a Gemini account, "c:codex" the Codex tiles)
   bool anyPaused = false;                         // a session here is paused: the Paused quick pick is offered
   std::wstring actionLabel, subLabel, sendLabel, status, question; bool hasSub = true, canSend = false;
   std::map<std::string, std::wstring> refused;      // tile id -> why it refused, after a send
@@ -352,6 +352,9 @@ struct Settings {
   std::vector<std::string> fontHistory;          // fonts used before on this machine (localStorage deck.fonthistory). Set BEFORE settingsFill
   bool providersSent = false;                    // getSettings sent `providers`: Settings > Providers shows (a deck of an earlier build sends none)
   bool agyFound = false;                         // getSettings agyFound: the Gemini (agy) section exists only while agy is installed (50-settings.js paintAgySettings)
+  bool codexFound = false;                       // getSettings codexFound: the Codex section exists only while Codex is installed (2026-12-16)
+  json skills;                                   // what the deck's deckSkills() answered (core/deck/skills.hpp view): `lines` a line for each kind of session; null = not (yet) told: nothing shows
+  std::wstring skillsSaid; bool skillsBusy = false;   // under its button: the answer of the last click; a click is being carried out
   bool bundledFonts = true;                      // the bundled fonts' files were found (Gfx::loadFontFolder): the hint under the control says so when not
   std::wstring status, phoneState;
   std::wstring phoneAssets;                      // phoneStatus.assets === 'missing' (the native deck's own field): the pages the server serves were not found
@@ -392,6 +395,7 @@ bool parseTimeMs(const json& v, double& ms);                // an ISO time or a 
 //   "group"       a group header (id = group name)    "asks"        the asks tile
 //   "new-tile"    the New terminal tile               "new-acct"    an account button on it (id = account id)
 //   "new-agy"     a Gemini (agy) square (meta allAccounts; id = "agy" for the install the deck found, else the Gemini account's id)
+//   "new-codex"   the Codex square (meta codexOption; id = "codex")
 //   "elsewhere" "past"                                the two links on the New terminal tile
 //   "tool"        a button of #sb-tools (id = the element id: collapse, search-btn, groups-btn, msgs-btn,
 //                 bars-btn, moveall-btn, drive-btn, restart-btn, settings-btn)
@@ -462,6 +466,12 @@ class Sidebar {
   float contentH_ = 0, viewH_ = 0, bottomTop_ = 0;
   struct AnimPart { int kind; std::string id; RectF region, clip; float x, y, w, h; };   // kind: 0 a tile, 1 the asks tile, 2 the tool row
   std::vector<AnimPart> anim_;
+  // every tile and group bar draw() drew in the list, where it drew it, and the list's clip: what can lie UNDER a
+  // moving part's rectangle without moving itself (the asks tile's pulse ring reaches 2 px into the list), so drawAnim
+  // draws it again there too
+  struct ListPart { bool group; std::string id; int count; float x, y, w, h; };   // id: the tile's id, or the group's name
+  std::vector<ListPart> list_;
+  RectF listView_;
   // one css transition per (element, property): where it came from, where it goes, when it turned (State::transMs)
   struct Trans { float from = 0, to = 0; double start = 0; bool seen = false; };
   std::map<std::string, Trans> trans_;
