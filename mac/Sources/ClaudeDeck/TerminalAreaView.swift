@@ -165,11 +165,24 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     if hasMarkedText() { interpretKeyEvents([event]); return }
     // 3. the keys that are not text: one table for both shells
     let key = TerminalKeys.key(forKeyCode: event.keyCode)
-    if key != DB_KEY_NONE, let bytes = TerminalKeys.bytes(key: key, mods: m, appCursor: pane.state.app_cursor_keys != 0) {
+    // (release 41: Shift+Enter by the tile's kind and its box in Settings > Providers; feat/keys-and-questions)
+    let kind = key == DB_KEY_ENTER ? (delegate?.areaTile(id)?.kind ?? "") : ""
+    let nl = key == DB_KEY_ENTER ? ((delegate as? DeckWindowController).map { TerminalKeys.newlineSettings($0.meta) } ?? "") : ""
+    if key != DB_KEY_NONE, let bytes = TerminalKeys.bytes(key: key, mods: m, appCursor: pane.state.app_cursor_keys != 0, kind: kind, settings: nl) {
       send(id, bytes, key: true); return
     }
     // 4. Ctrl+letter: the control character itself (AppKit already computed it: Ctrl+C is "\u{03}"), ESC first with Option
     if m & DB_MOD_CTRL != 0, let chars = event.characters, !chars.isEmpty {
+      // the Ctrl+C guard (app.cpp COPY_GUARD; release 41 on the Mac): ONE Ctrl+C within 3 s of this pane's last copy (Cmd+C, copy
+      // on select, the deck's copy of a program's drag) is not sent, with a note; the next is the interrupt. A held key's repeats too.
+      if chars == "\u{03}" && m & DB_MOD_ALT == 0 && m & DB_MOD_SHIFT == 0 {
+        let guarded = pane.copiedAt > 0 && (event.isARepeat || ProcessInfo.processInfo.systemUptime - pane.copiedAt < 3)
+        if !event.isARepeat { pane.copiedAt = 0 }
+        if guarded {
+          if !event.isARepeat { (delegate as? DeckWindowController)?.note("Ctrl+C not sent (you just copied): press it again to interrupt", seconds: 2.5) }
+          TestHooks.note("ctrl+c not sent: just copied"); return
+        }
+      }
       var bytes = Array(chars.utf8)
       if m & DB_MOD_ALT != 0 { bytes.insert(0x1b, at: 0) }
       send(id, bytes, key: true); return
@@ -241,6 +254,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     let text = pl.pane.selectedText
     if text.isEmpty { return }
     TerminalSelection.setClipboard(text)                      // M03: the test run's own pasteboard in a driven run
+    pl.pane.copiedAt = ProcessInfo.processInfo.systemUptime    // release 41: the Ctrl+C guard
   }
   @objc func paste(_ sender: Any?) {
     guard let id = delegate?.areaSelected(), let pl = placements[id] else { return }
@@ -287,7 +301,10 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     }
     let pane = pf.pane
     if scrollbar.mouseDown(pf, at: p) { refresh(); return }               // M03: the scrollbar's gutter takes the press before the text does
-    if appTracksMouse(pane, event) { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_DOWN); return }
+    if appTracksMouse(pane, event) {
+      let c = cell(p, in: pf); ProgramDrag.down(pane, col: c.col, row: c.row)  // release 41: the deck copies if the program does not
+      report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_DOWN); return
+    }
     let c = cell(p, in: pf)
     selection.press(pf, count: event.clickCount, shift: event.modifierFlags.contains(.shift), cell: c)    // M03: the engine's selection
     // REMOTE: a plain left click may be the application's (sent on the release, if nothing was selected in between; windows app.cpp remoteClick)
@@ -303,7 +320,10 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }) else { return }
     let pane = pf.pane
     if scrollbar.mouseDragged(pf, at: p) { refresh(); return }            // M03: a held thumb follows the pointer
-    if appTracksMouse(pane, event) { if pane.state.mouse_mode >= 1002 { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_MOVE) }; return }
+    if appTracksMouse(pane, event) {
+      let c = cell(p, in: pf); ProgramDrag.move(pane, col: c.col, row: c.row)
+      if pane.state.mouse_mode >= 1002 { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_MOVE) }; return
+    }
     guard selection.isDragging(pane.id) else { return }
     selection.drag(pf, point: p, cell: cell(p, in: pf))                   // M03: past the grid's edge the 50 ms tick scrolls (SelectionController)
     refresh()
@@ -313,7 +333,11 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     let rc = remoteClick; remoteClick = nil                               // M07: the press that may be a remote click
     selection.release(event)                                              // M03: copy on select, a click, a cut drag
     guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }) else { return }
-    if appTracksMouse(pf.pane, event) { report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_UP) }
+    if appTracksMouse(pf.pane, event) {
+      report(pf, event, button: DB_BTN_LEFT, action: DB_ACT_UP)
+      let c = cell(convert(event.locationInWindow, from: nil), in: pf), d = delegate
+      ProgramDrag.up(pf.pane, col: c.col, row: c.row, kind: d?.areaTile(id)?.kind ?? "") { [weak self] s in (self?.delegate as? DeckWindowController)?.note(s, seconds: 1.2) }
+    }
     else if let rc = rc, rc.id == id, delegate?.areaIsLocal != true {
       if pf.pane.selectionActive { return }                               // a drag selected something: not a click (M03's engine says so)
       delegate?.areaRemoteClick(id, px: rc.px, py: rc.py, cellW: rc.cw, cellH: rc.ch, ctrl: rc.ctrl, alt: rc.alt)

@@ -1,0 +1,902 @@
+#!/usr/bin/env bash
+# userswitch — move a Claude Code session transcript from one local account
+# (CLAUDE_CONFIG_DIR) into another so it can be resumed there, optionally
+# launching it immediately. Useful when an account hits a usage/spend limit and
+# you want to continue the same session under a different (un-capped) account.
+#
+#   userswitch [--start] [--dry-run] [--force] [--no-state] <target-account> "<source-resume-line>"
+#
+# Examples:
+#   userswitch personald "workd --resume d68c2131-46eb-441c-b1ef-a1cbc060af0f"
+#     -> copies the "work" session into "personal", prints a cd+resume line.
+#   userswitch --start personald "workd --resume d68c2131-..."
+#     -> same, then cd's to the session's home dir and resumes it under "personal".
+#   userswitch --dry-run personald "workd --resume d68c2131-..."
+#     -> show exactly what would happen; copy/launch nothing.
+#
+# The resume line may be quoted or unquoted. userswitch's OWN options
+# (--start/--dry-run/--force/--no-state) MUST come before the target account;
+# putting them after is an error (so a --dry-run can never be silently ignored).
+#
+# Accounts are resolved from your ~/.zshrc alias definitions, so any account
+# with an alias (current or future) works automatically. Design rules:
+#   * NEVER loses a turn — when it must replace an existing target it first
+#     backs the old file up to <id>.jsonl.superseded-<utc> (a name Claude Code's
+#     *.jsonl session picker ignores). The one thing it deletes (v5) is an OLD
+#     COPY of the session in another account, and only once that copy is
+#     provably redundant: the session has loaded under the target, no process
+#     holds the old copy, and every message in it is already in the target.
+#   * Recency-aware — if the target already holds this session, it compares the
+#     two transcripts by their message-uuid sets: a STALE target (a strict subset
+#     of the source) is backed up and replaced with the newer source; identical
+#     content is a no-op; a DIVERGENT target (has messages the source lacks —
+#     possibly newer or forked work) is REFUSED unless you pass --force. This is
+#     why v3 exists: v2 skipped the copy whenever ANY file existed at the target,
+#     so a stale leftover silently shadowed newer work and --start resumed it.
+#   * Strict about what you name — if you name a source account and the session
+#     isn't there, it errors (never silently sources a stale copy elsewhere).
+#     If you name no source and the id exists under several accounts, it errors
+#     and asks you to disambiguate.
+#   * Resume is directory-scoped, so it prints (and, with --start, cd's to) the
+#     exact directory the session was born in, read from the transcript itself.
+#   * Carries the session STATE DIR too (projects/<slug>/<sid>/ — workflow
+#     scripts, workflow journals, subagent transcripts), because native
+#     Workflow-tool resume (resumeFromRunId) reads its cache from there. The
+#     state dir follows the TRANSCRIPT's recency verdict — one decision per
+#     session, no independent whole-dir judgment — with per-file rules and the
+#     same never-destroy-bytes backups. Append-only journals are compared by
+#     LINE SET and are NEVER line-merged (a fabricated journal order the runtime
+#     never wrote would corrupt the cache's prefix semantics).
+#
+# v2 — hardened after an adversarial review (regex-injection, silent wrong-source
+#      fallback, post-target flag absorption, symlink escape, uuid hijack, etc).
+# v3 — recency-aware target handling (see "Recency-aware" above): fixes a bug
+#      where moving a session BACK to an account that still held an older copy
+#      resumed the older copy. Adds --force for the divergent case.
+# v4 — 2026-07-29: session state dir (projects/<slug>/<sid>/) is copied too, so a
+#      paused Workflow run can be resumed under the target account with
+#      resumeFromRunId. Refuses to copy state that is still LIVE — ANY workflow
+#      journal, workflow agent transcript, or run state JSON written in the last
+#      30s (a journal alone is idle for minutes mid-run, so it is not a
+#      sufficient signal); stop/pause the workflow first. Emits the re-rooted
+#      resume recipe (scriptPath + resumeFromRunId) per runId FOUND IN THE
+#      SIDECAR — i.e. per journal dir, not per persisted script, because a run's
+#      script lives under the slug of the cwd it was launched from and so may be
+#      missing or belong to a different lineage.
+#      Logs every invocation to $USERSWITCH_LOG (shell history is not flushed
+#      until the launching shell exits, so the switch itself was unrecoverable).
+#      The log line carries the FLAG STATE as well as the target and the resume
+#      line, because --force / --no-state / --dry-run are precisely what change
+#      the outcome: without them a preview, a transcript-only move and a real
+#      overwrite are indistinguishable in the record.
+#      --no-state restores v3 behavior; --dry-run prints the per-file plan
+#      (one line per file with the action it would take).
+#      What v4 CANNOT carry (also stated in --help): in-flight subagent
+#      PROCESSES (they died with the source session — their stages simply
+#      re-run), a RUNNING workflow (only a stopped run's lineage transfers), the
+#      account's usage window, or the target account's permission grants.
+# v5 — 2026-11-17: two fixes for "the resume opened an OLDER copy".
+#      (1) Every grep that reads a transcript now uses -a. A transcript can hold a
+#      NUL byte (a tool result that carried one); plain grep then calls the file
+#      binary, stops printing matches at that point and emits "Binary file X
+#      matches" instead. msg_uuids therefore returned a truncated set plus a line
+#      naming the FILE, which differs between any two copies — so a merely STALE
+#      target always read as DIVERGENT, the switch was refused, and the fallback
+#      `<target> --resume` opened the stale copy. Measured 2026-11-17 on a real
+#      ~450 MB transcript: 37,001 "uuids" per copy under plain grep, 42,964 /
+#      38,257 with -a; the refused switch cost that session 4,908 messages.
+#      (2) Old copies are RETIRED after a successful switch, so no other account
+#      keeps a resumable copy that a later `<old-account> --resume` (or a future
+#      switch back) can open by mistake. A hidden background watcher waits until
+#      the session has LOADED under the target (a live process there holds it, or
+#      the target transcript was written after the switch), then for every copy
+#      of the session in any other ~/.claude* account: waits until no process
+#      holds it (close the old window) and it has been quiet for 30s, checks that
+#      every message in it is in the target, carries over any state-dir file the
+#      target lacks, and deletes the copy and its state dir. A copy holding even
+#      one message the target lacks (a fork) is KEPT and logged. The watcher gives
+#      up after 24h, and a newer switch of the same session supersedes it. Its
+#      every decision goes to $USERSWITCH_LOG as "retire <sid> | ...".
+#      --keep-old skips all of it; --dry-run previews it (delete / keep per copy).
+
+set -euo pipefail
+
+ZSHRC="${USERSWITCH_ZSHRC:-$HOME/.zshrc}"
+USERSWITCH_LOG="${USERSWITCH_LOG:-$HOME/.local/state/userswitch.log}"
+# v5: where retire jobs live (one per session id; the newest switch owns it)
+RETIRE_DIR="${USERSWITCH_RETIRE_DIR:-$(dirname "$USERSWITCH_LOG")/userswitch-retire}"
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
+UUID_RE='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+
+die() { printf 'userswitch: %s\n' "$1" >&2; exit 1; }
+
+# single-quote a string for safe reuse in a shell command line
+sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+usage() {
+  cat >&2 <<'EOF'
+usage: userswitch [--start] [--dry-run] [--force] [--no-state] [--keep-old] <target-account> "<source-resume-line>"
+
+  <target-account>       alias of the account to move the session INTO
+                         (e.g. work, workd, personal, personald, claude)
+  <source-resume-line>   the resume command as copied, INCLUDING its account
+                         alias — quoted or not (e.g. "workd --resume <id>")
+  --start                after copying, cd to the session's home dir and launch
+                         it under the target account
+  --dry-run              print what would happen without copying or launching,
+                         including the per-file state-dir plan — one line per
+                         file with the action it would take (copy / identical /
+                         backup+replace / journal AHEAD-keep / journal
+                         DIVERGED-refuse), which is the information you need
+                         before deciding whether a real run is safe
+  --force                if the target already has a DIVERGENT copy of the
+                         session, back it up and overwrite it anyway (a stale
+                         target that is merely older is refreshed without --force).
+                         Also overwrites a DIVERGENT workflow journal in the state
+                         dir (backed up first; journals are never line-merged)
+  --no-state             transcript only — skip the session state dir
+                         (projects/<slug>/<sid>/), i.e. v3 behavior. Native
+                         Workflow resume (resumeFromRunId) will NOT work under the
+                         target account without it.
+  --keep-old             leave the old copies in the other accounts. By default
+                         (v5) a hidden watcher deletes them once the session has
+                         loaded under the target and the old window is closed —
+                         only copies whose every message is in the target; a
+                         copy holding anything the target lacks is kept.
+
+  NOTE: --start / --dry-run / --force / --no-state / --keep-old must appear
+        BEFORE the target account.
+  NOTE: userswitch REFUSES to copy a state dir that is still live (any workflow
+        journal, workflow agent transcript, or run state JSON written within the
+        last 30s). TaskStop the workflow, let it drain, then re-run.
+
+  What v4 CANNOT make work (design-cap-resilience §6 — know these before you
+  rely on a switch):
+    * in-flight subagent PROCESSES — they died with the source session. Their
+      stages re-run from the start on resume; nothing is lost, it costs time.
+    * a RUNNING workflow — only a STOPPED run's lineage transfers. TaskStop the
+      workflow and let it drain first (see the refusal above).
+    * the account's usage WINDOW — the target account has its own cap; a switch
+      buys a fresh window, not more total quota.
+    * the target account's PERMISSION grants — a run that relied on the source
+      account's settings.json allowlists may prompt under the target (moot when
+      the target alias carries --dangerously-skip-permissions).
+    * cross-account resumeFromRunId itself is "expected to work, verify on the
+      first real cap-hit" — relaunching the (trimmed) script fresh under the
+      target account is the guaranteed fallback.
+
+  Every invocation is logged to $USERSWITCH_LOG
+  (default: ~/.local/state/userswitch.log), as
+  `<utc-iso> | <target> [<flags|none>] | <source-resume-line>` — the flags are
+  in the record because they are what changed the outcome.
+
+examples:
+  userswitch personald "workd --resume d68c2131-46eb-441c-b1ef-a1cbc060af0f"
+  userswitch --start personald "workd --resume d68c2131-46eb-441c-b1ef-a1cbc060af0f"
+EOF
+  exit 2
+}
+
+# Resolve a claude account alias -> CLAUDE_CONFIG_DIR + skip-permissions flag.
+# Sets globals RESOLVED_DIR / RESOLVED_SKIP. Returns 1 if the name is not a
+# valid identifier or has no matching alias (so callers can error or fall back).
+resolve_account() {
+  local name="$1" line rhs dir
+  RESOLVED_DIR=""
+  RESOLVED_SKIP=""
+  # Only real identifiers are accounts. This ALSO makes the grep below safe:
+  # no regex metacharacter can reach the pattern, so a name like ".clauded"
+  # can't wildcard-match a different alias.
+  case "$name" in
+    ''|*[!A-Za-z0-9_]*) return 1 ;;
+  esac
+  line="$(grep -E "^[[:space:]]*alias[[:space:]]+${name}=" "$ZSHRC" 2>/dev/null | head -1 || true)"
+  if [ -n "$line" ]; then
+    rhs="${line#*=}"          # strip "alias name="
+    rhs="${rhs#[\"\']}"       # strip leading quote
+    rhs="${rhs%[\"\']}"       # strip trailing quote
+  elif [ "$name" = "claude" ]; then
+    rhs="claude"              # bare default binary (not aliased) -> default dir
+  else
+    return 1
+  fi
+  if printf '%s' "$rhs" | grep -q 'CLAUDE_CONFIG_DIR='; then
+    # quote-aware extraction so paths containing spaces survive intact
+    case "$rhs" in
+      *CLAUDE_CONFIG_DIR=\"*) dir="$(printf '%s' "$rhs" | sed -E 's/.*CLAUDE_CONFIG_DIR="([^"]*)".*/\1/')" ;;
+      *CLAUDE_CONFIG_DIR=\'*) dir="$(printf '%s' "$rhs" | sed -E "s/.*CLAUDE_CONFIG_DIR='([^']*)'.*/\1/")" ;;
+      *)                      dir="$(printf '%s' "$rhs" | sed -E 's/.*CLAUDE_CONFIG_DIR=//; s/[[:space:]].*//')" ;;
+    esac
+  else
+    dir="$HOME/.claude"       # alias with no explicit dir -> default account
+  fi
+  dir="${dir/\$HOME/$HOME}"
+  dir="${dir/\$\{HOME\}/$HOME}"
+  RESOLVED_DIR="$dir"
+  case "$rhs" in
+    *--dangerously-skip-permissions*) RESOLVED_SKIP="--dangerously-skip-permissions" ;;
+  esac
+  return 0
+}
+
+# last conversation timestamp in a transcript (ISO-8601 UTC; lexically sortable).
+# Every transcript grep takes -a (v5): a NUL byte anywhere makes plain grep stop
+# matching there and print "Binary file X matches" instead.
+last_ts() {
+  grep -ao '"timestamp":"[^"]*"' "$1" 2>/dev/null | tail -1 \
+    | sed -E 's/.*"timestamp":"([^"]*)".*/\1/' || true
+}
+
+# sorted, de-duplicated set of per-message uuids in a transcript, one per line.
+# Matches only the top-level "uuid" field ("parentUuid" etc. lack the leading
+# quote so they don't match) — the stable identity of each conversation turn
+# that survives both copy AND resume, which is what lets us compare two copies.
+msg_uuids() {
+  grep -ao '"uuid":"[^"]*"' "$1" 2>/dev/null \
+    | sed -E 's/.*"uuid":"([^"]*)".*/\1/' | sort -u || true
+}
+
+# --- v4: session state dir (projects/<slug>/<sid>/) ---------------------------
+# Shell history is not flushed until the launching shell exits, so an invocation
+# is otherwise unrecoverable at the moment you most need it (mid-switch).
+log_invocation() {
+  mkdir -p "$(dirname "$USERSWITCH_LOG")"
+  printf '%s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$USERSWITCH_LOG"
+}
+
+# The flag state, rendered for the log. A `--dry-run` preview, a `--no-state`
+# transcript-only move and a real `--force` overwrite are three different events
+# with three different consequences; a log that records only target + resume
+# line cannot tell them apart, which defeats the reason the log exists (the
+# invocation itself is unrecoverable mid-switch — shell history is not flushed
+# until the launching shell exits).
+flag_state() {
+  local f=""
+  [ "$START"  -eq 1 ] && f="${f:+$f,}start"
+  [ "$DRYRUN" -eq 1 ] && f="${f:+$f,}dry-run"
+  [ "$FORCE"  -eq 1 ] && f="${f:+$f,}force"
+  [ "$NOSTATE" -eq 1 ] && f="${f:+$f,}no-state"
+  [ "$KEEPOLD" -eq 1 ] && f="${f:+$f,}keep-old"
+  printf '%s' "${f:-none}"
+}
+
+# mtime in epoch seconds, portably. `stat -f %m` is BSD/macOS; on GNU coreutils
+# `-f` means "file system status" and errors out, so the old
+# `stat -f %m … || echo 0` silently yielded 0 — making `now - mt` ~1.8e9 and
+# concluding "not live" for EVERY file. A safety check that disables itself
+# without a word is the wrong default, so this tries both forms and DIES if
+# neither yields a number.
+file_mtime() {
+  local f="$1" mt
+  mt=$(stat -f %m "$f" 2>/dev/null || true)
+  case "$mt" in ''|*[!0-9]*) mt=$(stat -c %Y "$f" 2>/dev/null || true) ;; esac
+  case "$mt" in
+    ''|*[!0-9]*) die "cannot read the mtime of $f (neither 'stat -f %m' nor 'stat -c %Y' returned a number) — the live-state check cannot run, and running it blind would risk copying a LIVE workflow. Install a usable stat, or pass --no-state to skip the state dir deliberately." ;;
+  esac
+  printf '%s' "$mt"
+}
+
+state_dir_live_check() {   # refuse to copy state that is still being written
+  local src="$1" now mt j
+  # Freshness is checked over EVERY workflow-owned file, not just the journal.
+  # A journal is appended only at dispatch and at result, so a RUNNING workflow
+  # whose stages are long leaves it idle for minutes — measured on this machine
+  # 2026-07-29 19:00:54: the live run's journal.jsonl was 51s old (it would have
+  # passed a journal-only check) while three of its agent-*.jsonl transcripts
+  # had been written in the preceding 7s. Agent transcripts stream continuously
+  # while an agent runs, so they are the sensitive signal; the run's state JSON
+  # is checked too (it is rewritten when the run settles).
+  # Deliberately NOT included: subagents/agent-*.jsonl (direct Agent-tool
+  # transcripts) and tool-results/ — those are written by the SOURCE SESSION
+  # itself, which is normally still alive at switch time, so treating them as
+  # "live workflow" would refuse every legitimate cap-hit switch. Nothing in
+  # cached-result replay reads them (results are embedded in the journal).
+  while IFS= read -r j; do
+    mt=$(file_mtime "$j"); now=$(date +%s)
+    [ $((now - mt)) -lt 30 ] && die "state dir looks LIVE ($j written <30s ago) — TaskStop the workflow, wait for the drain, re-run"
+  done < <({ find "$src/subagents/workflows" \( -name journal.jsonl -o -name 'agent-*.jsonl' \) 2>/dev/null || true
+             find "$src/workflows" -maxdepth 1 -name '*.json' 2>/dev/null || true; })
+  # SPEC §4.3(2)'s other admitted signal: a workflow state JSON that still
+  # declares a running task. ADVISORY ONLY, never fatal — that file goes stale
+  # in BOTH directions (the case study caught it reading `killed` while the run
+  # was actively appending), and a crashed run can leave it stuck at `running`
+  # forever, which as a refusal would be unclearable. So: warn loudly, proceed.
+  while IFS= read -r j; do
+    grep -aqE '"status"[[:space:]]*:[[:space:]]*"(running|in_progress|in-progress|active)"' "$j" 2>/dev/null \
+      && printf 'userswitch: WARNING %s still declares a RUNNING workflow, but nothing in the state dir has been written for 30s+. If that run IS executing, TaskStop it and re-run; if it died, the record is merely stale.\n' "$j" >&2
+  done < <(find "$src/workflows" -maxdepth 1 -name '*.json' 2>/dev/null || true)
+  return 0
+}
+
+# Report the target-only lines of a DIVERGED journal. The refusal message alone
+# ("DIVERGED — kept") gives the operator nothing to judge --force by: what the
+# target holds and the source lacks IS the decision. Bounded so a big journal
+# cannot bury the message.
+show_divergent_lines() {   # $1 = path (for the label)  $2 = the target-only lines
+  local d="$1" lines="$2" n
+  n=$(printf '%s\n' "$lines" | grep -c . || true)
+  printf 'userswitch:   the target has %s line(s) the source lacks — this is what --force would supersede:\n' "$n" >&2
+  printf '%s\n' "$lines" | head -5 | sed 's/^/userswitch:     /' | cut -c1-200 >&2
+  [ "$n" -gt 5 ] && printf 'userswitch:     … and %s more (full copy is kept in place; nothing was written)\n' "$((n - 5))" >&2
+  return 0
+}
+
+# In plan mode print the decided action for one file and signal "stop here";
+# in apply mode print nothing and signal "carry on and do it".
+plan_line() {              # $1 mode  $2 action  $3 dst path
+  [ "$1" = plan ] || return 1
+  printf '[dry-run]   %-34s %s\n' "$2" "${3#"${DST_STATE_ROOT:-}"/}"
+  return 0
+}
+
+copy_state_file() {        # $1 src file  $2 dst file — per-file recency rules
+  # With $3 = plan, decide and PRINT the action, write nothing (--dry-run).
+  # Every `return` below is an EXPLICIT `return 0`: a bare `return` yields the
+  # status of the last command run, which after a `plan … && return` in apply
+  # mode is plan's own 1 — and this function is called as the last command of a
+  # `while … done` body under `set -e`, so that 1 aborts the whole sync silently
+  # (caught by test cases 4/5/6/13 the moment it was introduced).
+  local s="$1" d="$2" mode="${3:-apply}" only_dst only_src bak
+  plan() { plan_line "$mode" "$1" "$d"; }
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then
+    plan "copy (new)" && return 0
+    mkdir -p "$(dirname "$d")"; cp -p "$s" "$d"; return 0
+  fi
+  if cmp -s "$s" "$d"; then plan "identical (skip)" && return 0; return 0; fi
+  bak="$d.superseded-$(date -u +%Y%m%dT%H%M%SZ)"
+  case "$d" in
+    */journal.jsonl)       # append-only: line-set comparison, NEVER line-merge
+      only_dst=$(comm -23 <(sort -u "$d") <(sort -u "$s") || true)
+      only_src=$(comm -13 <(sort -u "$d") <(sort -u "$s") || true)
+      if [ -z "$only_dst" ]; then
+        plan "backup+replace" && return 0
+        mv "$d" "$bak"; cp -p "$s" "$d"
+      elif [ -z "$only_src" ]; then
+        plan "AHEAD (keep)" && return 0
+        printf 'userswitch: %s is AHEAD on target — kept\n' "$d" >&2
+      elif [ "$FORCE" -eq 1 ]; then
+        plan "DIVERGED, --force: backup+replace" && return 0
+        mv "$d" "$bak"; cp -p "$s" "$d"
+      else
+        plan "DIVERGED (refuse)" && { show_divergent_lines "$d" "$only_dst"; return 0; }
+        printf 'userswitch: %s DIVERGED — kept (re-run with --force to overwrite; old copy would be backed up)\n' "$d" >&2
+        show_divergent_lines "$d" "$only_dst"
+      fi ;;
+    *)
+      plan "backup+replace" && return 0
+      mv "$d" "$bak"; cp -p "$s" "$d" ;;
+  esac
+  return 0
+}
+
+emit_resume_recipes() {    # print the re-rooted resume incantation per runId found
+  local dst="$1" d f runid script
+  # SPEC §4.3(3) / case-study §5b(3): ONE recipe per runId found in the sidecar.
+  # The runIds are the journal directories — a run always has exactly one, and
+  # the journal IS the resumable cache. Enumerating persisted SCRIPTS instead
+  # under-reports and can name the WRONG lineage: a run persists its script
+  # under the slug of the cwd it was LAUNCHED from, so a state dir can hold
+  # several runs' journals with only one (or zero) of their scripts. Measured on
+  # this machine 2026-07-29: one session state dir with THREE runId journals
+  # (wf_2ce872e8-fc2, wf_53a317c4-877, wf_77296c3e-988) and ONE script — a
+  # script-driven loop printed a single recipe naming the oldest of the three,
+  # which an operator would follow straight into resuming a stale lineage.
+  for d in "$dst"/subagents/workflows/*/; do
+    [ -d "$d" ] || continue
+    runid="$(basename "$d")"
+    case "$runid" in wf_*) ;; *) continue ;; esac
+    script=""
+    for f in "$dst"/workflows/scripts/*-"$runid".js "$dst"/workflows/scripts/"$runid".js; do
+      [ -e "$f" ] && { script="$f"; break; }
+    done
+    if [ -n "$script" ]; then
+      printf 'Workflow resume: {scriptPath: "%s", resumeFromRunId: "%s"}\n' "$script" "$runid"
+    else
+      printf 'userswitch: runId %s has a journal at the target but NO persisted script in this state dir (a run persists its script under the slug of the cwd it was LAUNCHED from) — copy that script under the target account and resume with resumeFromRunId: "%s". Journal: %sjournal.jsonl\n' \
+        "$runid" "$runid" "$d" >&2
+    fi
+  done
+  return 0
+}
+
+# Liveness is a PRECONDITION of the whole operation, not of the state-dir step,
+# so it runs once before the transcript decision block (see the call site). This
+# function is still safe to call again — it is read-only and idempotent — but by
+# then the answer is already known.
+state_dir_precheck() {     # $1 src state dir
+  [ "$NOSTATE" -eq 1 ] && return 0
+  [ -d "$1" ] || return 0
+  state_dir_live_check "$1"
+  return 0
+}
+
+handle_state_dir() {       # $1 src state dir  $2 dst state dir
+  local src="$1" dst="$2" n f
+  [ "$NOSTATE" -eq 1 ] && return 0
+  [ -d "$src" ] || return 0
+  state_dir_live_check "$src"
+  DST_STATE_ROOT="$dst"
+  if [ "$DRYRUN" -eq 1 ]; then
+    n=$(find "$src" -type f ! -name '*.superseded-*' | wc -l | tr -d ' ')
+    printf '[dry-run] would sync state dir (%s files):\n  %s\n  -> %s\n' "$n" "$src" "$dst"
+    # SPEC §4.3(5) / design §6: the per-FILE plan, one line per file with the
+    # action it would take. A count plus two directory names is not a plan — it
+    # tells the operator nothing about the two decisions that actually matter
+    # (which files get backed up and replaced, and which journal would be kept
+    # AHEAD or refused DIVERGED), which are exactly what they are previewing for.
+    while IFS= read -r f; do copy_state_file "$f" "$dst/${f#"$src"/}" plan; done \
+      < <(find "$src" -type f ! -name '*.superseded-*' | sort)
+    return 0
+  fi
+  while IFS= read -r f; do copy_state_file "$f" "$dst/${f#"$src"/}"; done \
+    < <(find "$src" -type f ! -name '*.superseded-*')
+  printf 'State dir synced -> %s\n' "$dst"
+  emit_resume_recipes "$dst"
+}
+
+# --- v5: retire the old copies once the session has loaded under the target ---
+is_windows() { case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+
+# Is a NATIVE pid (as written in <config>/sessions/<pid>.json) running? On Git
+# Bash that is a Windows pid, which `kill -0` cannot see; `ps -W` lists them.
+pid_alive() {
+  local p="$1"
+  case "$p" in ''|*[!0-9]*) return 1 ;; esac
+  if is_windows; then
+    ps -W 2>/dev/null | awk -v p="$p" 'NR > 1 && $4 == p { f = 1 } END { exit !f }'
+  else
+    kill -0 "$p" 2>/dev/null
+  fi
+}
+
+# Does a running Claude Code process hold session $2 under config dir $1? Claude
+# Code keeps <config>/sessions/<pid>.json per live process, naming its sessionId.
+# A file left behind by a crashed process has a dead pid and does not count.
+session_live_in() {
+  local f p
+  for f in "$1"/sessions/*.json; do
+    [ -f "$f" ] || continue
+    grep -aqE "\"sessionId\"[[:space:]]*:[[:space:]]*\"$2\"" "$f" 2>/dev/null || continue
+    p="$(grep -aoE '"pid"[[:space:]]*:[[:space:]]*[0-9]+' "$f" | head -1 | sed -E 's/.*:[[:space:]]*//' || true)"
+    pid_alive "$p" && return 0
+  done
+  return 1
+}
+
+# Every resumable copy of session $2 under a ~/.claude* account OTHER than the
+# config dir $1 (compared physically, so a trailing slash or link can't hide it).
+other_copies() {
+  local tgt root p
+  tgt="$(cd "$1" 2>/dev/null && pwd -P || printf '%s' "$1")"
+  for root in "$HOME"/.claude*; do
+    [ -d "$root/projects" ] || continue
+    [ "$(cd "$root" && pwd -P)" = "$tgt" ] && continue
+    for p in "$root"/projects/*/"$2".jsonl; do
+      [ -f "$p" ] && printf '%s\n' "$p"
+    done
+  done
+  return 0
+}
+
+# --dry-run: what the watcher would do with each old copy, judged against the
+# content the target will hold after this switch (= the source transcript).
+retire_preview() {
+  local c n ref
+  ref="$(mktemp "${TMPDIR:-/tmp}/usw-ref-XXXXXX")"
+  msg_uuids "$SRC_PATH" > "$ref"
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    n=$(comm -23 <(msg_uuids "$c") "$ref" | grep -c . || true)
+    if [ "${n:-0}" -eq 0 ]; then
+      printf '[dry-run] once it has loaded under %s and nothing holds it: would DELETE old copy %s (+ its state dir)\n' "$TARGET" "$c"
+    else
+      printf '[dry-run] would KEEP %s — it has %s message(s) the moved session lacks (a fork)\n' "$c" "$n"
+    fi
+  done < <(other_copies "$TARGET_DIR" "$SID")
+  rm -f "$ref"
+  return 0
+}
+
+# Start the watcher for a job file, detached from this terminal (it must outlive
+# the exec into claude and the window closing). On Windows it starts through
+# wscript with the window hidden from the outset — `start /b` or a plain `&`
+# would stay tied to this console and die with it, and a background job must
+# never flash a console window up. USERSWITCH_RETIRE_SPAWN=none only
+# writes the job (the test suite uses it; run --retire-watch by hand to act).
+retire_launch() {
+  local job="$1" vbs wscript
+  [ "${USERSWITCH_RETIRE_SPAWN:-}" = none ] && return 0
+  if is_windows && command -v cygpath >/dev/null 2>&1; then
+    vbs="${job%.job}.vbs"
+    wscript="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/wscript.exe"
+    printf 'Set sh = CreateObject("WScript.Shell")\r\nsh.Environment("PROCESS")("RUN_HIDDEN") = "1"\r\nsh.Run """%s"" ""%s"" --retire-watch ""%s""", 0, False\r\n' \
+      "$(cygpath -w /usr/bin/bash.exe)" "$(cygpath -m "$SELF")" "$(cygpath -m "$job")" > "$vbs"
+    "$wscript" //B //Nologo "$(cygpath -w "$vbs")" \
+      || printf 'userswitch: could not start the retire watcher (%s) — old copies are left in place\n' "$vbs" >&2
+  else
+    nohup "$SELF" --retire-watch "$job" >/dev/null 2>&1 &
+  fi
+  return 0
+}
+
+retire_schedule() {      # write this switch's job (replacing any older one) and start its watcher
+  local job tmp
+  mkdir -p "$RETIRE_DIR"
+  job="$RETIRE_DIR/$SID.job"; tmp="$job.tmp.$$"
+  {
+    printf 'TOKEN=%s-%s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$$"
+    printf 'SID=%s\n' "$SID"
+    printf 'TARGET=%s\n' "$TARGET"
+    printf 'TARGET_DIR=%s\n' "$TARGET_DIR"
+    printf 'DST_PATH=%s\n' "$DST_PATH"
+    printf 'SINCE=%s\n' "$(date +%s)"
+    printf 'LOG=%s\n' "$USERSWITCH_LOG"
+    printf 'HOME_DIR=%s\n' "$HOME"
+  } > "$tmp"
+  mv -f "$tmp" "$job"
+  retire_launch "$job"
+  printf '\nOld copies of this session in other accounts are deleted once it has loaded under %s and\n' "$TARGET"
+  printf 'the old window is closed (only copies whose every message is in %s). --keep-old skips this.\n' "$TARGET"
+  return 0
+}
+
+# Before an old copy's state dir goes: carry over every file the target lacks,
+# and say no (1) if any file holds content the target's copy does not — a
+# journal with lines the target lacks, or another file that differs and is
+# NEWER than the target's. Never removes anything itself.
+state_dir_drop_ok() {   # $1 old state dir  $2 target state dir
+  local s="$1" d="$2" f t rc=0
+  if [ -n "$(find "$s" -type l 2>/dev/null | head -1)" ]; then
+    rlog "kept state dir $s — it contains a link (never rm -rf through one)"; return 1
+  fi
+  while IFS= read -r f; do
+    t="$d/${f#"$s"/}"
+    if [ ! -e "$t" ]; then
+      mkdir -p "$(dirname "$t")" && cp -p "$f" "$t" && rlog "carried over ${f#"$s"/} (the target lacked it)" && continue
+      rc=1; continue
+    fi
+    cmp -s "$f" "$t" && continue
+    case "$f" in
+      *.jsonl)   # append-only: judged by content alone — age says nothing here
+        if [ -z "$(comm -23 <(LC_ALL=C sort -u "$f") <(LC_ALL=C sort -u "$t") || true)" ]; then continue; fi
+        rlog "state file ${f#"$s"/} holds lines the target's copy lacks"
+        rc=1; continue ;;
+    esac
+    [ "$(file_mtime "$t")" -ge "$(file_mtime "$f")" ] && continue
+    rlog "state file ${f#"$s"/} holds content the target's copy lacks"
+    rc=1
+  done < <(find "$s" -type f ! -name '*.superseded-*')
+  return $rc
+}
+
+rlog() { log_invocation "retire $R_SID | $*"; }
+
+# The watcher (internal mode: userswitch --retire-watch <job>).
+retire_watch() {
+  local job="$1" line R_TOKEN="" R_TARGET_DIR="" R_DST="" R_SINCE="" poll deadline pending next c acct sd n now
+  R_SID=""
+  [ -f "$job" ] || die "no retire job at $job"
+  while IFS= read -r line; do
+    case "$line" in
+      TOKEN=*)      R_TOKEN="${line#*=}" ;;
+      SID=*)        R_SID="${line#*=}" ;;
+      TARGET_DIR=*) R_TARGET_DIR="${line#*=}" ;;
+      DST_PATH=*)   R_DST="${line#*=}" ;;
+      SINCE=*)      R_SINCE="${line#*=}" ;;
+      LOG=*)        USERSWITCH_LOG="${line#*=}" ;;
+      HOME_DIR=*)   HOME="${line#*=}" ;;   # the accounts scanned are the switcher's
+    esac
+  done < "$job"
+  PATH="/usr/bin:/bin:$PATH"               # a hidden launch inherits whatever PATH it got
+  printf '%s' "$R_SID" | grep -qE "^${UUID_RE}$" || die "retire job $job has no valid SID"
+  [ -n "$R_TOKEN" ] && [ -d "$R_TARGET_DIR" ] && [ -n "$R_DST" ] || die "retire job $job is incomplete"
+  case "$R_SINCE" in ''|*[!0-9]*) die "retire job $job has no valid SINCE" ;; esac
+  # On Windows the watcher must not hold a console: started any other way, it
+  # re-launches itself hidden and this copy exits.
+  if is_windows && [ "${RUN_HIDDEN:-}" != 1 ]; then retire_launch "$job"; return 0; fi
+  poll="${USERSWITCH_RETIRE_POLL:-20}"
+  deadline=$(( $(date +%s) + ${USERSWITCH_RETIRE_TIMEOUT:-86400} ))
+  mine() { grep -qxF "TOKEN=$R_TOKEN" "$job" 2>/dev/null; }
+  done_job() { mine && rm -f "$job" "${job%.job}.vbs"; return 0; }
+
+  rlog "watching: deletes the other accounts' copies once it has loaded under $R_TARGET_DIR"
+  # 1. the session must have LOADED under the target
+  until session_live_in "$R_TARGET_DIR" "$R_SID" \
+        || { [ -f "$R_DST" ] && [ "$(file_mtime "$R_DST")" -gt "$R_SINCE" ]; }; do
+    mine || { rlog "superseded by a newer switch of this session — stopped"; return 0; }
+    [ "$(date +%s)" -ge "$deadline" ] && { rlog "gave up: it never loaded under $R_TARGET_DIR — every copy kept"; done_job; return 0; }
+    sleep "$poll"
+  done
+  rlog "loaded under $R_TARGET_DIR"
+
+  # 2. each other copy: wait until nothing holds it, then delete it if (and only
+  #    if) every message in it is in the target
+  pending="$(other_copies "$R_TARGET_DIR" "$R_SID")"
+  while [ -n "$pending" ]; do
+    next=""
+    while IFS= read -r c; do
+      [ -n "$c" ] && [ -f "$c" ] || continue
+      mine || { rlog "superseded by a newer switch of this session — stopped"; return 0; }
+      acct="$(dirname "$(dirname "$(dirname "$c")")")"
+      now=$(date +%s)
+      if session_live_in "$acct" "$R_SID" || [ $(( now - $(file_mtime "$c") )) -lt 30 ]; then
+        next="$next$c
+"
+        continue
+      fi
+      [ -s "$R_DST" ] || { rlog "the target transcript $R_DST is gone — stopped, every copy kept"; done_job; return 0; }
+      n=$(comm -23 <(msg_uuids "$c") <(msg_uuids "$R_DST") | grep -c . || true)
+      if [ "${n:-0}" -gt 0 ]; then
+        rlog "KEPT $c — it holds $n message(s) the target lacks (a fork; resume it to look)"
+        continue
+      fi
+      sd="${c%.jsonl}"
+      if [ -d "$sd" ]; then
+        case "$sd" in
+          */projects/*/"$R_SID") if state_dir_drop_ok "$sd" "${R_DST%.jsonl}"; then rm -rf "$sd"; else rlog "kept state dir $sd"; fi ;;
+          *) rlog "kept state dir $sd — unexpected path" ;;
+        esac
+      fi
+      rm -f "$c"
+      rlog "DELETED old copy $c (every message in it is in the target)"
+    done <<< "$pending"
+    pending="$next"
+    [ -n "$pending" ] || break
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      rlog "gave up after the time limit — still open or busy, kept: $(printf '%s' "$pending" | tr '\n' ' ')"
+      break
+    fi
+    sleep "$poll"
+  done
+  rlog "finished"
+  done_job
+  return 0
+}
+
+# --- parse leading options, then target + rest-as-resume-line -----------------
+if [ "${1:-}" = --retire-watch ]; then
+  [ $# -eq 2 ] || die "usage: userswitch --retire-watch <job-file>"
+  retire_watch "$2"
+  exit 0
+fi
+START=0
+DRYRUN=0
+FORCE=0
+NOSTATE=0
+KEEPOLD=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --start)    START=1; shift ;;
+    --dry-run)  DRYRUN=1; shift ;;
+    --force)    FORCE=1; shift ;;
+    --no-state) NOSTATE=1; shift ;;
+    --keep-old) KEEPOLD=1; shift ;;
+    -h|--help)  usage ;;
+    --)         shift; break ;;
+    -*)         die "unknown option '$1' (options must precede the target account)" ;;
+    *)          break ;;
+  esac
+done
+[ $# -ge 2 ] || usage
+TARGET="$1"; shift
+RESUME_LINE="$*"
+
+# A userswitch option smuggled into the resume line would otherwise be silently
+# ignored (e.g. a --dry-run that then does a real copy). Refuse it loudly.
+for tok in $RESUME_LINE; do
+  case "$tok" in
+    --start|--dry-run|--force|--no-state|--keep-old|--retire-watch|-h|--help)
+      die "'$tok' is a userswitch option — put it BEFORE the target account, not inside the resume line" ;;
+  esac
+done
+
+# Arguments are valid; record the invocation before anything can go wrong.
+log_invocation "$TARGET [$(flag_state)] | $RESUME_LINE"
+
+# --- extract session id: prefer the --resume/-r argument, not any stray UUID --
+SID=""
+prev=""
+for tok in $RESUME_LINE; do
+  cand=""
+  case "$tok" in
+    --resume=*) cand="${tok#--resume=}" ;;
+    *) case "$prev" in --resume|-r) cand="$tok" ;; esac ;;
+  esac
+  if [ -n "$cand" ] && printf '%s' "$cand" | grep -qE "^${UUID_RE}$"; then SID="$cand"; break; fi
+  prev="$tok"
+done
+if [ -z "$SID" ]; then
+  ids="$(printf '%s\n' "$RESUME_LINE" | grep -Eo "$UUID_RE" | sort -u || true)"
+  n="$(printf '%s\n' "$ids" | grep -c . || true)"
+  [ "$n" -le 1 ] || die "found multiple session ids and no --resume to pick one — specify with '--resume <id>'"
+  SID="$(printf '%s\n' "$ids" | head -1)"
+fi
+[ -n "$SID" ] || die "no session id (UUID) found in: '$RESUME_LINE'"
+SID="$(printf '%s' "$SID" | tr 'A-F' 'a-f')"   # canonical lowercase
+
+# --- source account = first token of the resume line (if it resolves) ---------
+SRC_TOKEN="$(printf '%s' "$RESUME_LINE" | awk '{print $1}')"
+SRC_DIR=""
+if [ -n "$SRC_TOKEN" ] && resolve_account "$SRC_TOKEN"; then
+  SRC_DIR="$RESOLVED_DIR"
+fi
+
+# --- locate the transcript: strict about a named source, refuse ambiguity -----
+SRC_PATH=""
+if [ -n "$SRC_DIR" ]; then
+  SRC_PATH="$(ls "$SRC_DIR"/projects/*/"$SID".jsonl 2>/dev/null | head -1 || true)"
+  if [ -z "$SRC_PATH" ]; then
+    # in NO account at all: the session never got a first message, so Claude Code saved no conversation for it
+    anywhere=""
+    for root in "$HOME"/.claude*; do
+      [ -d "$root/projects" ] || continue
+      if ls "$root"/projects/*/"$SID".jsonl >/dev/null 2>&1; then anywhere="$root"; break; fi
+    done
+    [ -n "$anywhere" ] || die "session $SID has no saved conversation in any account yet (it never got a first message): there is nothing to move. Start a new session on the target account instead."
+    die "session $SID is not under the source account you named ($SRC_DIR); it is under $anywhere. Check the alias, or drop it from the resume line to search every account."
+  fi
+else
+  matches=""
+  for root in "$HOME"/.claude*; do
+    [ -d "$root/projects" ] || continue
+    p="$(ls "$root"/projects/*/"$SID".jsonl 2>/dev/null | head -1 || true)"
+    [ -n "$p" ] && matches="${matches}${p}
+"
+  done
+  count="$(printf '%s' "$matches" | grep -c . || true)"
+  if [ "$count" -eq 0 ]; then
+    die "session $SID has no saved conversation in any account yet (it never got a first message): there is nothing to move. Start a new session on the target account instead."
+  elif [ "$count" -gt 1 ]; then
+    printf 'userswitch: session %s exists under multiple accounts:\n' "$SID" >&2
+    printf '%s' "$matches" | while IFS= read -r m; do [ -n "$m" ] && printf '  %s\n' "$m" >&2; done
+    die "ambiguous — re-run with the source alias in front, e.g. \"<source-alias> --resume $SID\""
+  fi
+  SRC_PATH="$(printf '%s\n' "$matches" | head -1)"
+fi
+
+# --- resolve the target account (unknown target is fatal) ---------------------
+resolve_account "$TARGET" || die "unknown target account '$TARGET' — add an 'alias $TARGET=' to $ZSHRC"
+TARGET_DIR="$RESOLVED_DIR"
+TARGET_SKIP="$RESOLVED_SKIP"
+
+SLUG="$(basename "$(dirname "$SRC_PATH")")"                 # projects/<slug>/<id>.jsonl
+SRC_ACCT_DIR="$(dirname "$(dirname "$(dirname "$SRC_PATH")")")"
+DST_PATH="$TARGET_DIR/projects/$SLUG/$SID.jsonl"
+
+# The session's birthplace dir, read straight from the transcript (authoritative
+# — the slug is a lossy encoding of it, so we never try to reverse the slug).
+CWD="$(grep -a -m1 -o '"cwd":"[^"]*"' "$SRC_PATH" 2>/dev/null | head -1 | sed -E 's/^"cwd":"//; s/"$//' || true)"
+
+# Liveness FIRST, before a single byte of the transcript moves. It is a
+# precondition of the whole operation, not of the state-dir step: checking it
+# only inside handle_state_dir (which runs after the transcript is already at
+# the target on the fresh-copy branch) left a LIVE refusal half-moved — a
+# transcript present at the target with no state dir beside it, so `--resume`
+# works while `resumeFromRunId` silently cannot. The re-run self-heals, but a
+# refusal should be atomic, and this makes it so.
+state_dir_precheck "$SRC_ACCT_DIR/projects/$SLUG/$SID"
+
+# --- copy: same-account? existing target (recency-aware)? dry-run? else cp -----
+if [ "$SRC_ACCT_DIR" = "$TARGET_DIR" ]; then
+  printf 'Session %s is already under the target account (%s); no copy needed.\n' "$SID" "$TARGET"
+
+elif [ -e "$DST_PATH" ] || [ -L "$DST_PATH" ]; then
+  # Target already holds this session. Existence ALONE is not a reason to skip:
+  # a stale leftover (e.g. from an earlier move the other way) would otherwise
+  # silently shadow a newer source — the v2 bug. Compare the two by their
+  # message-uuid sets (-e || -L also catches a dangling symlink cp would follow).
+  only_in_target="$(comm -23 <(msg_uuids "$DST_PATH") <(msg_uuids "$SRC_PATH") || true)"
+  only_in_source="$(comm -13 <(msg_uuids "$DST_PATH") <(msg_uuids "$SRC_PATH") || true)"
+  dst_ts="$(last_ts "$DST_PATH")"; src_ts="$(last_ts "$SRC_PATH")"
+
+  if [ -z "$only_in_target" ] && [ -z "$only_in_source" ]; then
+    # identical conversation content — nothing to do
+    if [ "$DRYRUN" -eq 1 ]; then
+      printf '[dry-run] %s under %s already holds identical content — would leave as-is.\n' "$SID" "$TARGET"
+    else
+      printf 'Session %s under %s is already up to date (identical content); nothing to copy.\n' "$SID" "$TARGET"
+    fi
+    # A transcript no-op must NOT strand a missing/stale state dir (v3 bug class).
+    handle_state_dir "$SRC_ACCT_DIR/projects/$SLUG/$SID" "$TARGET_DIR/projects/$SLUG/$SID"
+
+  elif [ -z "$only_in_target" ]; then
+    # target is a strict SUBSET of source: the target is STALE, source is newer
+    if [ "$DRYRUN" -eq 1 ]; then
+      printf '[dry-run] target under %s is STALE (last %s) vs source (last %s):\n' "$TARGET" "${dst_ts:-?}" "${src_ts:-?}"
+      printf '[dry-run]   would back up the stale copy to %s.superseded-<utc> and copy the newer source in.\n' "$DST_PATH"
+    else
+      bak="$DST_PATH.superseded-$(date -u +%Y%m%dT%H%M%SZ)"
+      mv "$DST_PATH" "$bak"
+      cp "$SRC_PATH" "$DST_PATH"
+      printf 'Target under %s was STALE (last %s); source is newer (last %s).\n' "$TARGET" "${dst_ts:-?}" "${src_ts:-?}" >&2
+      printf 'Backed up the stale copy -> %s\n' "$bak" >&2
+      printf 'Refreshed session %s -> %s (from newer source)\n' "$SID" "$TARGET"
+    fi
+    handle_state_dir "$SRC_ACCT_DIR/projects/$SLUG/$SID" "$TARGET_DIR/projects/$SLUG/$SID"
+
+  else
+    # target has messages the source lacks: DIVERGENT (newer or forked work)
+    if [ "$FORCE" -eq 1 ]; then
+      if [ "$DRYRUN" -eq 1 ]; then
+        printf '[dry-run] target under %s is DIVERGENT (last %s) vs source (last %s); --force given:\n' "$TARGET" "${dst_ts:-?}" "${src_ts:-?}"
+        printf '[dry-run]   would back up the target to %s.superseded-<utc> and overwrite with the source.\n' "$DST_PATH"
+      else
+        bak="$DST_PATH.superseded-$(date -u +%Y%m%dT%H%M%SZ)"
+        mv "$DST_PATH" "$bak"
+        cp "$SRC_PATH" "$DST_PATH"
+        printf 'WARNING: target under %s had DIVERGENT content (last %s); --force given — overwriting.\n' "$TARGET" "${dst_ts:-?}" >&2
+        printf 'Backed up the divergent target -> %s\n' "$bak" >&2
+        printf 'Overwrote session %s -> %s (from source, last %s)\n' "$SID" "$TARGET" "${src_ts:-?}"
+      fi
+      handle_state_dir "$SRC_ACCT_DIR/projects/$SLUG/$SID" "$TARGET_DIR/projects/$SLUG/$SID"
+    else
+      # Refuse and EXIT — must not fall through to print a resume line or launch
+      # (--start) a target we have declined to touch.
+      printf 'userswitch: %s already exists under %s and has DIVERGED from the source.\n' "$SID" "$TARGET" >&2
+      printf '  target last active: %s  (has messages the source does not)\n' "${dst_ts:-unknown}" >&2
+      printf '  source last active: %s\n' "${src_ts:-unknown}" >&2
+      printf '  The target may hold newer or forked work, so it is NOT overwritten.\n' >&2
+      printf '  To replace it anyway (the old copy is backed up first), re-run with --force.\n' >&2
+      printf '  To keep the target instead, resume it directly: %s --resume %s\n' "$TARGET" "$SID" >&2
+      exit 1
+    fi
+  fi
+
+else
+  if [ "$DRYRUN" -eq 1 ]; then
+    printf '[dry-run] would copy:\n  %s\n  -> %s\n' "$SRC_PATH" "$DST_PATH"
+  else
+    mkdir -p "$TARGET_DIR/projects/$SLUG"
+    cp "$SRC_PATH" "$DST_PATH"
+    printf 'Copied session %s -> %s\n' "$SID" "$TARGET"
+  fi
+  handle_state_dir "$SRC_ACCT_DIR/projects/$SLUG/$SID" "$TARGET_DIR/projects/$SLUG/$SID"
+fi
+
+# --- v5: retire the old copies (other accounts) once it loads under the target -
+# Reached only when the switch went through: the DIVERGED refusal exits above.
+if [ "$SRC_ACCT_DIR" != "$TARGET_DIR" ] && [ "$KEEPOLD" -eq 0 ]; then
+  if [ "$DRYRUN" -eq 1 ]; then retire_preview; else retire_schedule; fi
+fi
+
+# --- emit the new resume line (with the directory it must run from) -----------
+printf '\nResume this session with:\n'
+if [ -n "$CWD" ]; then
+  printf '  cd %s && %s --resume %s\n' "$(sq "$CWD")" "$TARGET" "$SID"
+else
+  printf '  %s --resume %s\n' "$TARGET" "$SID"
+fi
+
+# --- optionally launch it under the target account ----------------------------
+# v4.1: the DEFAULT account's main config is ~/.claude.json (in $HOME). With
+# CLAUDE_CONFIG_DIR set — even to the default path — the binary reads
+# <dir>/.claude.json INSTEAD, finds nothing, and shows the fresh-install
+# login/onboarding page (observed live 2026-07-30; good-morning.sh dodges the
+# same trap with env -u). So for the default dir, launch with the var UNSET —
+# byte-identical to how the bare alias runs.
+# v5.1 (2026-12-07): Claude Code 2.1.339 stops a session resumed under another login at "This session belongs to
+# another account", and its "Copy to <login> and continue" forks the session to a NEW id. So --start launches with the
+# dialog off (CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1): it then continues in place under the same id.
+if [ "$START" -eq 1 ]; then
+  if [ "$TARGET_DIR" = "$HOME/.claude" ]; then
+    LAUNCH_DESC="env -u CLAUDE_CONFIG_DIR CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
+  else
+    LAUNCH_DESC="CLAUDE_CONFIG_DIR=$TARGET_DIR CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
+  fi
+  if [ "$DRYRUN" -eq 1 ]; then
+    printf '\n[dry-run] would run: cd %s && %s claude %s--resume %s\n' \
+      "$(sq "$CWD")" "$LAUNCH_DESC" "${TARGET_SKIP:+$TARGET_SKIP }" "$SID"
+  else
+    if [ -n "$CWD" ] && [ -d "$CWD" ]; then
+      cd "$CWD"
+    elif [ -n "$CWD" ]; then
+      printf 'userswitch: original dir %s no longer exists; resume may not find the session.\n' "$CWD" >&2
+    fi
+    printf '\nStarting under %s in %s ...\n' "$TARGET" "${CWD:-$PWD}"
+    if [ "$TARGET_DIR" = "$HOME/.claude" ]; then
+      exec env -u CLAUDE_CONFIG_DIR CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 claude $TARGET_SKIP --resume "$SID"
+    else
+      exec env CLAUDE_CONFIG_DIR="$TARGET_DIR" CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 claude $TARGET_SKIP --resume "$SID"
+    fi
+  fi
+fi

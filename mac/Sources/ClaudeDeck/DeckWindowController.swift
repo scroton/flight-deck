@@ -199,8 +199,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       // only a visible pane this window drives pushes its size (20-terminals.js fitOne)
       if t.mirror == nil, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
-      let acct = meta.account(t.account)
-      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: t.isShell ? "" : (acct?.abbr ?? ""), busy: t.busy, attention: t.attention))
+      // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
+      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention))
     }
     for id in attached.subtracting(ids) { conn.detach(id); attached.remove(id); lastSize[id] = nil }   // attach only what is on screen
     conn.shown(ids, hidden: hidden)
@@ -343,7 +343,13 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     alert.beginSheetModal(for: window) { [weak self] r in
       guard r == .alertFirstButtonReturn, let self = self else { return }
       let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !v.isEmpty { self.conn.call("makeAuditor", [tileId, v]) { [weak self] in self?.report($0) } }
+      // the deck's note on what the person must know (a Grok auditor asks before each file it writes; app.cpp auditorItems `made`)
+      if !v.isEmpty { self.conn.call("makeAuditor", [tileId, v]) { [weak self] r in
+        if case .success(let x) = r, let note = (x as? JSONObject)?.str("note"), !note.isEmpty {
+          self?.note(note, seconds: 6); if TestHooks.active { TestHooks.note("auditor note: " + note) }
+        }
+        self?.report(r)
+      } }
     }
     field.selectText(nil)
   }

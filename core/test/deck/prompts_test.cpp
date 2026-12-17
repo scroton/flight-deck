@@ -1,5 +1,5 @@
 // core/test/deck/prompts_test.cpp - core/deck/prompts (the table of every prompt the deck sends, and the user's own
-// files over it; 2026-12-16), checked directly on fake files: the 69 ids and their order, every built-in against
+// files over it; 2026-12-16), checked directly on fake files: the 92 ids and their order, every built-in against
 // the text it wraps (never a second wording), the Store's file rules one by one, the meta's `prompts`, and the
 // reference copies; then the three lists (templates, what a changed or an empty list does to each text). The deck around it is deck_scenarios.cpp "prompts from files".
 #include "t.hpp"
@@ -7,6 +7,7 @@
 #include "../../deck/codex_prompts.hpp"
 #include "../../deck/edition.hpp"
 #include "../../deck/gemini_prompts.hpp"
+#include "../../deck/grok_prompts.hpp"
 #include "../../deck/pause.hpp"
 #include "../../deck/prompts.hpp"
 #include "../../session/jsutil.hpp"
@@ -39,12 +40,12 @@ void testPrompts(const std::string&) {
     const std::vector<std::string> one = { "pause.deck", "pause.pc", "pause.account", "pause.wifi", "resume.deck", "resume.pc", "resume.account", "resume.wifi",
       "prep.continue", "prep.park", "prep.desk", "prep.quick", "prep-busy.continue", "prep-busy.park", "prep-busy.desk", "prep-busy.quick", "compact", "carry-on", "end", "end-busy", "list.stop", "list.note", "list.restore" };
     std::vector<std::string> wanted;
-    for (const char* p : { "claude", "gemini", "codex" }) for (const std::string& s : one) wanted.push_back(std::string(p) + "." + s);
-    // (the contract's table: 4 + 4 + 4 + 4 + 4 and the three lists = 23 a provider, 69 in all; lib/prompts.js has the same)
-    check("prompts ids: 69 of them, 23 a provider, in the documented order (claude, gemini, codex; pause, resume, prep, prep-busy, compact, carry-on, end, end-busy, the three lists)",
-      all.size() == 69 && one.size() == 23 && all == wanted && all[0] == "claude.pause.deck" && all[23] == "gemini.pause.deck" && all[46] == "codex.pause.deck" && all[68] == "codex.list.restore", json(all).dump());
+    for (const char* p : { "claude", "gemini", "codex", "grok" }) for (const std::string& s : one) wanted.push_back(std::string(p) + "." + s);
+    // (the contract's table: 4 + 4 + 4 + 4 + 4 and the three lists = 23 a provider, 92 in all; lib/prompts.js has the same)
+    check("prompts ids: 92 of them, 23 a provider, in the documented order (claude, gemini, codex, grok; pause, resume, prep, prep-busy, compact, carry-on, end, end-busy, the three lists)",
+      all.size() == 92 && one.size() == 23 && all == wanted && all[0] == "claude.pause.deck" && all[23] == "gemini.pause.deck" && all[46] == "codex.pause.deck" && all[69] == "grok.pause.deck" && all[91] == "grok.list.restore", json(all).dump());
     size_t lists = 0; for (const std::string& id : all) if (prompts::isList(id)) lists++;
-    check("prompts isList: the nine list ids, nothing else", lists == 9 && prompts::isList("codex.list.note") && !prompts::isList("codex.end") && !prompts::isList("codex.list.x") && !prompts::isList("list.stop") && !prompts::isList(""));
+    check("prompts isList: the twelve list ids, nothing else", lists == 12 && prompts::isList("codex.list.note") && !prompts::isList("codex.end") && !prompts::isList("codex.list.x") && !prompts::isList("list.stop") && !prompts::isList(""));
     check("prompts ids: the same list at every call, no id twice", &prompts::ids() == &all && std::set<std::string>(all.begin(), all.end()).size() == all.size());
     bool everyKnown = true; for (const std::string& id : all) if (!prompts::known(id)) everyKnown = false;
     check("prompts known: every id of the list", everyKnown);
@@ -53,11 +54,11 @@ void testPrompts(const std::string&) {
         "claude.pause.continue", "cloud.pause.deck", "agy.pause.deck", "openai.end", "claude.pause.deck.txt", " claude.end", "claude.end ", "claude.prep_busy.park", "claude.carryon", "claude.list", "claude.list.", "claude.list.deck", "claude.lists.stop", "list.stop" })
       if (prompts::known(id) || !prompts::builtin(id).empty() || !prompts::builtinTemplate(id).empty()) noneKnown = false;
     check("prompts known: nothing else, and an id that is not known has no built-in", noneKnown);
-    check("prompts: the parts the list is made of", prompts::providers() == std::vector<std::string>{ "claude", "gemini", "codex" } && prompts::prepVariants() == variants && pauseKinds() == kinds
+    check("prompts: the parts the list is made of", prompts::providers() == std::vector<std::string>{ "claude", "gemini", "codex", "grok" } && prompts::prepVariants() == variants && pauseKinds() == kinds
       && prompts::listNames() == std::vector<std::string>{ "stop", "note", "restore" });
   }
   check("prompts providerOf: a tile's kind -> its provider (claude and cloud: claude; agy: gemini; codex: codex; anything else: none)",
-    prompts::providerOf("claude") == "claude" && prompts::providerOf("cloud") == "claude" && prompts::providerOf("agy") == "gemini" && prompts::providerOf("codex") == "codex"
+    prompts::providerOf("claude") == "claude" && prompts::providerOf("cloud") == "claude" && prompts::providerOf("agy") == "gemini" && prompts::providerOf("codex") == "codex" && prompts::providerOf("grok") == "grok"
     && prompts::providerOf("shell").empty() && prompts::providerOf("").empty() && prompts::providerOf("gemini").empty() && prompts::providerOf("Claude").empty());
 
   // ---------------------------------------------------------------- every built-in is the text it wraps
@@ -90,6 +91,14 @@ void testPrompts(const std::string&) {
   check("prompts builtin: codex.compact, codex.carry-on and codex.end are codex_prompts.hpp's; no codex.end-busy",
     prompts::builtin("codex.compact") == codexprompts::compact() && prompts::builtin("codex.carry-on") == codexprompts::carryOn() && prompts::builtin("codex.end") == cx(codexprompts::end())
     && prompts::builtin("codex.end-busy").empty() && prompts::builtin("codex.compact") == "/compact" && !prompts::builtin("codex.carry-on").empty() && !prompts::builtin("codex.end").empty());
+  { // (Grok's table holds templates, as Codex's: its built-in text is the table's with the table's lists in it)
+    auto gk = [&](const char* t) { return prompts::fillLists(t, { grokprompts::list("stop"), grokprompts::list("note"), grokprompts::list("restore") }); };
+    bool same = prompts::builtin("grok.compact") == grokprompts::compact() && prompts::builtin("grok.carry-on") == gk(grokprompts::carryOn()) && prompts::builtin("grok.end") == gk(grokprompts::end())
+      && prompts::builtin("grok.end-busy").empty() && prompts::builtin("grok.compact") == "/compact";
+    for (const std::string& k : kinds) same = same && prompts::builtin("grok.pause." + k) == gk(grokprompts::pause(k)) && prompts::builtin("grok.resume." + k) == gk(grokprompts::resume(k)) && !prompts::builtin("grok.pause." + k).empty();
+    for (const std::string& v : variants) same = same && prompts::builtin("grok.prep." + v) == gk(grokprompts::prep(v)) && prompts::builtin("grok.prep-busy." + v).empty() && !prompts::builtin("grok.prep." + v).empty();
+    for (const char* n : { "stop", "note", "restore" }) same = same && prompts::builtin(std::string("grok.list.") + n) == grokprompts::list(n) && !prompts::builtin(std::string("grok.list.") + n).empty();
+    check("prompts builtin: every grok.* is grok_prompts.hpp's, its lists filled in; no words for a busy session (nothing is typed into a busy Grok tile)", same); }
   { bool claudeAll = true, fits = true, clean = true; std::string bad;
     for (const std::string& id : prompts::ids()) {
       const std::string t = prompts::builtin(id);
@@ -248,7 +257,7 @@ void testPrompts(const std::string&) {
       wrote++; if (files.get(f) != prompts::builtinTemplate(id)) exact = false;
     }
     check("prompts defaults: prompts/defaults/<id>.txt for every id whose built-in is not blank, holding exactly its TEMPLATE; none for a blank one",
-      exact && noneBlank && wrote + blank == 69 && files.list(DEF).size() == wrote && ((wrote == 23 + 18 + 18 && files.get(DEF + S + "codex.list.note.txt") == codexprompts::list("note") && files.get(DEF + S + "codex.list.stop.txt") == codexprompts::list("stop")
+      exact && noneBlank && wrote + blank == 92 && files.list(DEF).size() == wrote && ((wrote == 23 + 18 + 18 + 18 && files.get(DEF + S + "grok.list.stop.txt") == grokprompts::list("stop") && files.get(DEF + S + "codex.list.note.txt") == codexprompts::list("note") && files.get(DEF + S + "codex.list.stop.txt") == codexprompts::list("stop")
         && files.get(DEF + S + "codex.pause.deck.txt").find("{stopList}") != std::string::npos))
       && files.get(DEF + S + "claude.pause.deck.txt").find("({stopList})") != std::string::npos, std::to_string(wrote) + " written, " + std::to_string(blank) + " blank");
     check("prompts defaults: README.txt beside them - the ids, the two placeholders, how to change a prompt and how to go back",
@@ -388,7 +397,7 @@ void testPrompts(const std::string&) {
     files.put(at("claude.end.txt"), "/mine"); look();
     check("prompts lists: ...once, however many looks follow, another file's change among them", log.lines.size() == n0 + 1 && st.overrides() == json{ { "claude.end", "/mine" } }, log.all().substr(0, 900));
   }
-  { // an empty list in every prompt: none of the 69 keeps a line of it, or a placeholder
+  { // an empty list in every prompt: none of the 92 keeps a line of it, or a placeholder
     bool right = true; std::string bad;
     for (const std::string& id : prompts::ids()) {
       if (prompts::isList(id)) continue;
@@ -397,5 +406,5 @@ void testPrompts(const std::string&) {
       for (size_t i = 0; i <= t.size();) { size_t j = t.find('\n', i); if (j == std::string::npos) j = t.size(); const std::string l = t.substr(i, j - i); if (!stray(l)) { if (any) wantText += "\n"; wantText += l; any = true; } i = j + 1; }
       if (stray(e) || e != wantText) { right = false; bad += id + " "; }
     }
-    check("prompts lists: every list empty - in none of the 69 is a line of one left, or a stray placeholder; every other line is as it was", right, bad); }
+    check("prompts lists: every list empty - in none of the 92 is a line of one left, or a stray placeholder; every other line is as it was", right, bad); }
 }

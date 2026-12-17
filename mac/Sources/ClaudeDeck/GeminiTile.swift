@@ -12,14 +12,18 @@ import AppKit
 
 /// 49-asks.js askIdOf / sidebar.cpp askIdOfTile: the id a tile's ask pages carry. A Claude tile's session id; a Gemini
 /// tile's agy conversation id (its ask.py gives the page that as its session id), in lower case: a page's is as typed.
-/// "" = none (a shell, a cloud tile, a Gemini tile before its first prompt).
+/// "" = none (a shell, a cloud tile, a Gemini tile before its first prompt). A Codex or Grok tile (row 3.3, 2026-12-17):
+/// its session (codexSession / grokSession), under which the core files the pages its skill writes into the tile's own
+/// folder (core/deck/deck_agentasks.cpp).
 enum AskIds {
   /// a tile that can have ask pages at all
-  static func has(_ t: JSONObject) -> Bool { let k = t.str("kind"); return k == "claude" || k == "agy" }
+  static func has(_ t: JSONObject) -> Bool { let k = t.str("kind"); return k == "claude" || k == "agy" || k == "codex" || k == "grok" }
   static func of(_ t: JSONObject) -> String {
     switch t.str("kind") {
     case "claude": return t.str("sessionId")
     case "agy": return t.str("conversationId").lowercased()
+    case "codex": return t.str("codexSession").lowercased()
+    case "grok": return t.str("grokSession").lowercased()
     default: return ""
     }
   }
@@ -117,7 +121,11 @@ enum GeminiTile {
 
   // ------------------------------------------------------------------------------------------------ the face
   /// sidebar.cpp:1155-1168 statusText for a Gemini tile: exited / asleep / waiting for you / starting / its background tasks
+  /// the colour line 2's words are drawn in (`dump m22` reports this one)
+  static func wordsColour(_ t: Tile) -> NSColor { AgentTiles.statusColour(t) }
   static func statusWords(_ t: Tile) -> String {
+    if t.exited && !t.str("elsewhere").isEmpty { return t.str("elsewhere") == "deck" ? "open in the other deck" : "open elsewhere" }   // sidebar.cpp statusText's order
+    if t.exited, let gone = t.raw["accountGone"] as? JSONObject { return "account \(gone.str("id")) is not in Settings" }   // its account row is gone
     if t.exited { return (t.exitCode ?? 0) == 0 ? "exited" : "exited (\(t.exitCode ?? 0))" }
     if t.asleep { return "asleep" }
     if t.status == "waiting" || t.str("agyState") == "waiting" { return "waiting for you" }    // its permission prompt
@@ -135,7 +143,9 @@ enum GeminiTile {
     if !pw.isEmpty { words = words.isEmpty ? pw : pw + " \u{00B7} " + words }
     if let w = t.inWindow, w != l.windowIndex { words += (words.isEmpty ? "" : " \u{00B7} ") + "in window \(w + 1)" }
     if !words.isEmpty {
-      NSAttributedString(string: words, attributes: [.font: Theme.subFont, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: c.inner.minX, y: c.y - 1))
+      // in the colour its words mean, as a Codex or Grok tile's (AgentTiles.statusColour: an exited tile, its gone account
+      // included, red; waiting amber); before release 41 it was always grey
+      NSAttributedString(string: words, attributes: [.font: Theme.subFont, .foregroundColor: wordsColour(t).withAlphaComponent(c.dim)]).draw(at: CGPoint(x: c.inner.minX, y: c.y - 1))
     }
     return 12
   }
@@ -170,7 +180,9 @@ enum GeminiTile {
     TileMenu.register("agy-auditors", in: .auditors) { t, m, c in isAgy(t) ? BuiltinMenu.auditors(asClaude(t), m, c) : [] }
     TileMenu.register("agy-model", in: .model) { t, m, c in
       guard isAgy(t), !t.exited, m.bool("modelOption") else { return [] }               // `modelOption`: this deck takes setTileModel
-      return [modelRow(t, c)]
+      var rows = [modelRow(t, c)]
+      if let e = AgentTiles.effortRow(t, c) { rows.append(e) }                         // agy --effort (release 41, row 3.2): its own Effort beside the Model
+      return rows
     }
     TileMenu.register("agy-remote", in: .model) { t, m, c in
       guard isAgy(t), !t.exited else { return [] }                                       // (not gated on modelOption, as the other shells)

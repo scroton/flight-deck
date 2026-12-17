@@ -25,9 +25,10 @@ enum Connect {
   // ------------------------------------------------------------------------------------------------ who can connect
   /// a deck feature an account rule hides from the tile's account (meta `hiddenFeatures`; core/deck/deck_rules.cpp)
   static func featureHidden(_ t: Tile, _ feature: String) -> Bool { t.list("hiddenFeatures").contains { ($0 as? String) == feature } }
-  /// 30-tiles.js linkKind: a Claude tile that has its session, or a Gemini tile; running; its account not kept from links by a rule
+  /// 30-tiles.js / app.cpp linkKind: a Claude tile that has its session, or a Gemini, Codex or Grok tile (release 41, feat/agent-links);
+  /// running; its account not kept from links by a rule
   static func linkKind(_ t: Tile) -> Bool {
-    ((t.kind == "claude" && !t.str("sessionId").isEmpty) || t.kind == "agy") && !t.exited && !featureHidden(t, "links")
+    ((t.kind == "claude" && !t.str("sessionId").isEmpty) || t.kind == "agy" || t.kind == "codex" || t.kind == "grok") && !t.exited && !featureHidden(t, "links")
   }
   /// 30-tiles.js connectCandidates: the other linkable tiles it has no link to yet. A deck without connections sends no `links`: none then.
   static func candidates(_ t: Tile, _ meta: DeckMeta) -> [Tile] {
@@ -169,7 +170,7 @@ enum Connect {
     return out
   }
   private static let hint = "each is told who the other is and how to message it; nothing is sent as you"
-  private static func eligible(_ t: Tile) -> Bool { (t.kind == "claude" || t.kind == "agy") && !t.exited && t.raw["links"] is [Any] }
+  private static func eligible(_ t: Tile) -> Bool { ["claude", "agy", "codex", "grok"].contains(t.kind) && !t.exited && t.raw["links"] is [Any] }   // (app.cpp linkItems, release 41)
 
   /// the tile menu (section .connect): "Connect with… (click a tile)", "From a list…", then "Connected (n)" or the one "Disconnect <name>"
   static func menuRows(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {

@@ -3,6 +3,7 @@
 #include "codex_prompts.hpp"
 #include "edition.hpp"
 #include "gemini_prompts.hpp"
+#include "grok_prompts.hpp"
 #include "pause.hpp"
 #include "util.hpp"
 #include "viewer.hpp"                  // viewerUtf8: bytes -> text the way Node reads a file as 'utf8'
@@ -42,7 +43,7 @@ static const char* const kGeminiListNote = "for each Slack channel or DM monitor
 static const char* const kGeminiListRestore = "Slack (read-only): for each channel or DM listed, read only messages after the recorded ts (slack-ro MCP or oncall_read.py); hand any needed reply to a Claude session via deck-link or handoffs/to-claude/.";
 
 // ---------------------------------------------------------------- the ids
-const std::vector<std::string>& providers() { static const std::vector<std::string> p = { "claude", "gemini", "codex" }; return p; }
+const std::vector<std::string>& providers() { static const std::vector<std::string> p = { "claude", "gemini", "codex", "grok" }; return p; }
 const std::vector<std::string>& prepVariants() { static const std::vector<std::string> v = { "continue", "park", "desk", "quick" }; return v; }
 
 const std::vector<std::string>& listNames() { static const std::vector<std::string> l = { "stop", "note", "restore" }; return l; }
@@ -70,6 +71,7 @@ std::string providerOf(const std::string& kind) {
   if (kind == "claude" || kind == "cloud") return "claude";
   if (kind == "agy") return "gemini";
   if (kind == "codex") return "codex";
+  if (kind == "grok") return "grok";
   return std::string();
 }
 
@@ -115,11 +117,12 @@ static Lists builtinLists(const std::string& p) {
     return own ? Lists{ kGeminiListStop, kGeminiListNote, kGeminiListRestore } : Lists{ pauseForGemini(claude.stop), pauseForGemini(claude.note), pauseForGemini(claude.restore) };
   }
   if (p == "codex") return { codexprompts::list("stop"), codexprompts::list("note"), codexprompts::list("restore") };
+  if (p == "grok") return { grokprompts::list("stop"), grokprompts::list("note"), grokprompts::list("restore") };
   return Lists();
 }
 
 // ---------------------------------------------------------------- the built-ins
-// an id's text as its own table holds it: Claude's and Gemini's finished, CODEX'S A TEMPLATE
+// an id's text as its own table holds it: Claude's and Gemini's finished, CODEX'S AND GROK'S A TEMPLATE
 static std::string sourceOf(const std::string& id) {
   const size_t d1 = id.find('.'), d2 = id.find('.', d1 + 1);
   const std::string p = id.substr(0, d1), name = id.substr(d1 + 1, d2 == std::string::npos ? std::string::npos : d2 - d1 - 1), v = d2 == std::string::npos ? std::string() : id.substr(d2 + 1);
@@ -156,6 +159,15 @@ static std::string sourceOf(const std::string& id) {
     if (name == "carry-on") return codexprompts::carryOn();
     if (name == "end") return codexprompts::end();
   }
+  // A Grok tile: Grok's texts (grok_prompts.hpp, written from Codex's; the same in both editions), templates as Codex's
+  if (p == "grok") {
+    if (name == "pause") return grokprompts::pause(v);
+    if (name == "resume") return grokprompts::resume(v);
+    if (name == "prep") return grokprompts::prep(v);
+    if (name == "compact") return grokprompts::compact();
+    if (name == "carry-on") return grokprompts::carryOn();
+    if (name == "end") return grokprompts::end();
+  }
   return std::string();
 }
 // both forms of every built-in, made once
@@ -169,7 +181,7 @@ static const std::map<std::string, Both>& table() {
         if (providerPart(id) != p) continue;
         const std::string src = sourceOf(id);
         Both b; b.text = b.tmpl = src;
-        if (!isList(id)) { if (p == "codex") b.text = fillLists(src, lists); else b.tmpl = unfillLists(src, lists); }
+        if (!isList(id)) { if (p == "codex" || p == "grok") b.text = fillLists(src, lists); else b.tmpl = unfillLists(src, lists); }
         o[id] = b;
       }
     }
@@ -201,31 +213,55 @@ static std::string back(const std::string& id) {
   return builtin(id).empty() ? "this prompt has no built-in text: it stays off" : "the built-in text is used";
 }
 
+Look promptsLookAt(Files& files, const LookPlan& plan) {
+  Look look; look.dir = plan.dir;
+  for (const std::string& name : files.list(plan.dir)) {
+    const std::string id = idOfName(name);
+    if (id.empty()) continue;                                   // README.txt, defaults, a name that is no id: not ours
+    const std::string path = joinPath(plan.dir, name);
+    const FileStat st = files.stat(path);
+    if (!st.exists || st.isDir) continue;
+    LookFile f; f.id = id; f.name = name; f.size = st.size; f.mtimeMs = st.mtimeMs;
+    const auto it = plan.known.find(id);
+    f.same = it != plan.known.end() && it->second.first == st.size && it->second.second == st.mtimeMs;   // as it was: not read again
+    f.big = !f.same && st.size > kMaxBytes;                     // too long whatever it holds: never read whole
+    // (a file that cannot be read this time - an editor holds it - stays as it was last read, and is tried again)
+    if (!f.same && !f.big) f.read = files.read(path, f.bytes);
+    look.files.push_back(std::move(f));
+  }
+  return look;
+}
+LookPlan Store::plan(const std::string& dir) const {
+  LookPlan p; p.dir = dir;
+  if (dir == dir_) for (const auto& kv : seen_) p.known[kv.first] = { kv.second.size, kv.second.mtimeMs };
+  return p;
+}
 void Store::look(const std::string& dir, Files& files, double now, Log* log) {
-  if (looked_ && dir == dir_ && now >= lookedAt_ && now - lookedAt_ < kLookEveryMs) return;
+  if (!due(dir, now)) return;
+  Look l = promptsLookAt(files, plan(dir));
+  lookWith(l, now, log);
+}
+void Store::lookWith(Look& look, double now, Log* log) {
+  const std::string& dir = look.dir;
   bool moved = false;
   if (dir != dir_) { moved = !seen_.empty(); seen_.clear(); }
   dir_ = dir; looked_ = true; lookedAt_ = now; looks_++;
   std::set<std::string> there;
-  for (const std::string& name : files.list(dir)) {
-    const std::string id = idOfName(name);
-    if (id.empty()) continue;                                   // README.txt, defaults, a name that is no id: not ours
-    const std::string path = joinPath(dir, name);
-    const FileStat st = files.stat(path);
-    if (!st.exists || st.isDir) continue;
+  for (LookFile& f : look.files) {
+    const std::string& id = f.id; const std::string& name = f.name;
     there.insert(id);
     auto it = seen_.find(id);
-    if (it != seen_.end() && it->second.size == st.size && it->second.mtimeMs == st.mtimeMs) continue;   // as it was: not read again
-    if (st.size > kMaxBytes) {          // too long whatever it holds: never read whole on the deck's thread
-      if (log) log->line(name + " is too long (" + std::to_string(st.size) + " bytes; " + std::to_string(kMaxUnits) + " characters at most): ignored, " + back(id));
-      Seen big; big.size = st.size; big.mtimeMs = st.mtimeMs;
+    if (it != seen_.end() && it->second.size == f.size && it->second.mtimeMs == f.mtimeMs) continue;   // as it was: not read again
+    if (f.same) continue;               // (the plan's copy said so: a look from before a change here is not read into it)
+    if (f.big) {
+      if (log) log->line(name + " is too long (" + std::to_string(f.size) + " bytes; " + std::to_string(kMaxUnits) + " characters at most): ignored, " + back(id));
+      Seen big; big.size = f.size; big.mtimeMs = f.mtimeMs;
       seen_[id] = big; moved = true; continue;
     }
-    // (a file that cannot be read this time - an editor holds it - stays as it was last read, and is tried again)
-    std::string bytes;
-    if (!files.read(path, bytes)) continue;
+    if (!f.read) continue;
+    const std::string& bytes = f.bytes;
     const bool was = it != seen_.end() && it->second.ok;
-    Seen s; s.size = st.size; s.mtimeMs = st.mtimeMs;
+    Seen s; s.size = f.size; s.mtimeMs = f.mtimeMs;
     const std::string text = cleanText(bytes);
     const size_t units = deck::session::utf16Length(text);
     if (units > kMaxUnits) {            // said ONCE per change of the file: it is read again only when it changed
@@ -333,11 +369,11 @@ std::string readme() {
     "Keep these when you write your own text: the deck reads them to follow the session\n"
     "  - a pause prompt starts with the word PAUSE: and asks for an answer with a line that starts with PAUSED\n"
     "  - a resume prompt starts with the word RESUME: and asks for an answer with a line that starts with RESUMED\n"
-    "  - a codex.prep.<variant> prompt asks for an answer whose last line is CHECKPOINT READY: after any other answer the\n"
-    "    compaction behind it is not sent\n"
+    "  - a codex.prep.<variant> or grok.prep.<variant> prompt asks for an answer whose last line is CHECKPOINT READY:\n"
+    "    after any other answer the compaction behind it is not sent\n"
     "\n"
     "The ids: <provider>.<name>[.<variant>]\n"
-    "  provider   claude, gemini, codex\n"
+    "  provider   claude, gemini, codex, grok\n"
     "  pause.<reason>, resume.<reason>        reason = deck (the deck restarts), pc (this computer restarts),\n"
     "                                         account (the session moves to another account), wifi (the network drops)\n"
     "  prep.<variant>                         Prepare for compaction's first prompt; variant = continue, park, desk, quick\n"

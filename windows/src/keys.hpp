@@ -7,6 +7,7 @@
 #include <string>
 #include "../../core/input/keys.hpp"
 #include "../../core/input/shifttap.hpp"
+#include "../../core/input/newline.hpp"
 
 namespace deck {
 
@@ -62,5 +63,7 @@ inline WebKey webKeyOf(UINT vk, bool ctrl, bool shift, bool alt, bool rightAlt, 
 // Returns true and fills `out` when the key is one the table answers (then its WM_CHAR, if any, is dropped by the
 // caller). False = let TranslateMessage turn it into WM_CHAR.
 inline bool keyToBytes(UINT vk, const Mods& m, bool appCursor, std::string& out) { return input::keyToBytes(keyOfVk(vk), m, appCursor, out); }
+// ...for a tile of `kind`: Shift+Enter as that kind's box in Settings says (core/input/newline.hpp; settings.newlineKeys)
+inline bool tileKeyBytes(UINT vk, const Mods& m, bool appCursor, const std::string& kind, const input::NewlineKeys& k, std::string& out) { return input::tileKeyBytes(keyOfVk(vk), m, appCursor, kind, k, out); }
 
 }  // namespace deck

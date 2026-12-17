@@ -1,5 +1,5 @@
 # m11-prompts.sh - package M11: Prepare for compaction (the tile menu's four variants), End session, a busy session's plain-words
-# first prompt, a Gemini tile (no rows while the bridge has no Gemini text), and Send to several (picks, dimmed rows, busy marks, the
+# first prompt, a Gemini tile (its rows from the core's Gemini texts, through the bridge since 2026-12-17), and Send to several (picks, dimmed rows, busy marks, the
 # question, the per-tile calls, "Pause these..."). Sourced by ../ci-run.sh: uses its `run`, $OUT, $PASS, $FAILN, $SUMMARY.
 # UNRUN: written on Windows. The tiles are made up with the driver's addtile / fakeset (mac/Tests/TESTDRIVER.md), so no Claude
 # session is needed; `dump calls` shows every deck call the window sent. `'` stands for `"` inside the JSON.
@@ -60,11 +60,15 @@ run m11-end-busy "log:call holdAdd" \
   --do "addtile {'id':'f-m11d','title':'End busy','kind':'claude','account':'a1','status':'busy'}; wait 600; rzone tile f-m11d; menu End session; wait 700; dump calls"
 m11_nth_call m11-end-busy holdAdd 1 'typed.*run the end-session skill now|run the end-session skill now.*typed' "a busy session gets it typed in plain words"
 
-# (4) a Gemini tile has no compaction rows while the bridge gives no Gemini text (Compaction.gemini is unset)
-run m11-gemini-none "log:zones:" \
+# (4) a Gemini tile has Prepare for compaction and End session with the core's Gemini texts (db_prompt_builtin, 2026-12-17: before,
+#     the bridge gave none and the rows were missing); both editions ship Gemini prep / end texts (core/deck/prompts.cpp)
+run m11-gemini-rows "log:zones:" \
   --after 1200 \
-  --do "addtile {'id':'f-m11g','title':'Gemini one','kind':'agy','status':'idle','agyAccount':'g1'}; wait 600; rzone tile f-m11g; dump zones"
-m11_expect m11-gemini-none "no Prepare for compaction on a Gemini tile" "Prepare for compaction" 0
+  --do "addtile {'id':'f-m11g','title':'Gemini one','kind':'agy','status':'idle','agyAccount':'g1'}; wait 600; rzone tile f-m11g; dump zones; menu Continue; wait 700; dump calls"
+m11_expect m11-gemini-rows "Prepare for compaction on a Gemini tile" "menu-row .*arg=Prepare for compaction label='Continue'" 1
+m11_expect m11-gemini-rows "End session on a Gemini tile" "label='End session'" 1
+m11_expect m11-gemini-rows "Continue queues Gemini's own first prompt, not the Claude skill" '^ +[0-9]+ call holdAdd \["f-m11g".*prep-compact continue' 0
+m11_expect m11-gemini-rows "three holdAdd for Continue (Gemini's first prompt, the /compact line, the carry-on)" '^ +[0-9]+ call holdAdd \["f-m11g"' 3
 
 # (5) Send to several: the tool button opens it with every running session ticked; a prompt of my own to three tiles = three holdAdd
 run m11-send-three "log:m11 send label=" \
@@ -80,7 +84,7 @@ run m11-send-dim "log:m11 row" \
   --after 1200 \
   --do "addtile {'id':'f-d1','title':'Fine',$CL}; addtile {'id':'f-d2','title':'Gone','kind':'claude','account':'a1','status':'idle','exited':true}; addtile {'id':'f-d3','title':'Gem','kind':'agy','status':'idle','agyAccount':'g1'}; wait 600; zone tool sendmany-btn; wait 400; dump m11; zone sm-quick none; wait 100; dump m11; zone sm-pick f-d1; wait 100; dump m11; zone sm-pick f-d2; wait 100; dump m11; shot senddim"
 m11_expect m11-send-dim "an exited session says so" 'm11 row f-d2 on=0 why="the session has exited"' 4
-m11_expect m11-send-dim "a Gemini tile is dimmed without Gemini text" 'm11 row f-d3 on=0 why="not a Claude session"' 4
+m11_expect m11-send-dim "a Gemini tile takes Prepare for compaction (its own texts)" 'm11 row f-d3 on=[01] why=""' 4
 m11_expect m11-send-dim "the live one is ticked at first, not after None, ticked again by its pick" 'm11 row f-d1 on=1 ' 3
 m11_expect m11-send-dim "a dimmed row cannot be ticked by a click" 'm11 row f-d2 on=1' 0
 

@@ -1,7 +1,7 @@
 // mac/Sources/ClaudeDeck/CloudPane.swift — package M17, the cloud panes: a cloud tile's pane is its claude.ai page in a
 // WKWebView laid over the tile's terminal, below the pane's name. One WKWebsiteDataStore per ACCOUNT (one login, kept),
 // what may load (main.js guardWebview / paneUrl / signInUrl), the sign-in hint, the keyboard, reload, the page closed
-// after two minutes off screen and made again (loaded afresh) when it comes back.
+// after 15 minutes off screen (two before release 41) and made again (loaded afresh) when it comes back.
 // UNBUILT, UNTESTED (written on Windows; no Swift toolchain; the CI's `swift build` compiles it). Every API shape not
 // known to be right is marked VERIFY.
 // Windows counterpart: windows/src/cloud.hpp (CloudPanes, Geo, hintBox) + app.cpp cloudSync / cloudViews; JS mirrored:
@@ -19,7 +19,7 @@
 // stand-in (`--cloud-base http://127.0.0.1:<port>`, loopback only; read here from the command line, LaunchOptions is not
 // touched), every address under https://claude.ai is mapped onto it, anything that is not that stand-in is refused and
 // logged, and the rules are evaluated on the address as it would have been. `--web-grace <ask ms>,<cloud ms>` shortens
-// the two minutes. Driver: steps m17rule / m17age / m17focus / m17reload / m17tick, dump m17, zones cloud-pane,
+// the 15 minutes. Driver: steps m17rule / m17age / m17focus / m17reload / m17tick, dump m17, zones cloud-pane,
 // cloud-link, cloud-hint, acct-menu.
 import AppKit
 import WebKit
@@ -322,8 +322,10 @@ final class CloudPanes {
   /// tests: a loopback stand-in for claude.ai (`--cloud-base`); "" = none (a test then makes no web view at all)
   let test = TestHooks.active
   let base: String
-  /// cloud.hpp CLOUD_OFFSCREEN_CLOSE_MS: a page off screen this long is closed; built again, and its page loaded again, when shown
-  var offscreenSeconds: TimeInterval = 120
+  /// a page off screen this long is closed; built again, and its page loaded again, when shown. 15 minutes (the user's ruling for
+  /// 41, 2026-12-17; it was cloud.hpp CLOUD_OFFSCREEN_CLOSE_MS, 2 minutes - the Windows shell's own constant, not a shared one)
+  static let offscreenDefault: TimeInterval = 15 * 60
+  var offscreenSeconds: TimeInterval = CloudPanes.offscreenDefault
   private var popups: [CloudPopup] = []
 
   private init(area: TerminalAreaView) {
@@ -575,6 +577,7 @@ enum CloudPaneRegistry {
     TestSteps.dump { what, win in
       guard what == "m17" else { return nil }
       var o = CloudPanes.existing(win.testArea)?.dump() ?? ["m17 cloud panes=0"]
+      o.append("m17 closeAfter=\(Int(CloudPanes.offscreenDefault))s")             // a pane off screen this long is closed (no --web-grace)
       o += CloudDialog.dump(win)
       return o
     }

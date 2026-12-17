@@ -10,8 +10,9 @@ installer that needs no admin, and a one-time import of the Electron deck's stat
 | `package/install.ps1` | copies a package to a program folder, writes the Start-menu shortcut with the AppUserModelID, optional auto-start. Ships inside the package |
 | `package/uninstall.ps1` | removes exactly what `install.ps1` recorded. Ships inside the package |
 | `package/import-from-electron.ps1` | one-time copy of the Electron deck's state files into the native deck's folder. Ships inside the package |
-| `package/setup.ps1` | the first run: the accounts and their labels first (when the deck has no settings), then "set up the rest with Claude Code" (below). Ships inside the package; `install.ps1 -Setup` runs it |
-| `../setup/claude-setup-prompt.md` | the prompt `setup.ps1` (and the Mac's `mac/tools/open-setup-session.sh`) hands to the Claude Code session. Ships as `setup\claude-setup-prompt.md` |
+| `package/setup.ps1` | the first run: which AI coding agents you use, each made ready (Claude's accounts and labels only for a Claude user), then "set up the rest" by one of them (below). Ships inside the package; `install.ps1 -Setup` runs it |
+| `../setup/setup-prompt.md` | the one prompt `setup.ps1` (and the Mac's `mac/tools/open-setup-session.sh`) hands to the session of the agent that does the rest, a block per agent. Ships as `setup\setup-prompt.md` (`claude-setup-prompt.md` until 2026-12-17) |
+| `../install.ps1`, `../install.sh` | the ONE command (2026-12-17; repo root, so the public repo serves them): `irm .../install.ps1 \| iex`, `curl -fsSL .../install.sh \| sh`. Not in the package: they fetch it ("The one command" below) |
 | `package/ShortcutTools.ps1` | the `.lnk` writer / reader (IShellLink + IPropertyStore through a small C# `Add-Type`), shared by the three above |
 | `package/test-package.ps1` | the whole thing end to end, installing only into temp folders |
 | `package/out/` | git-ignored (`out/.gitignore`) |
@@ -46,21 +47,22 @@ read-only.
 | `node_modules\@xterm\xterm\lib\xterm.js`, `…\css\xterm.css`, `@xterm\addon-fit\lib\addon-fit.js` + each package's `LICENSE` | 5 | 499,660 | the vendor files, at the paths the routes read (`/vendor/*` and `/desk/node_modules/@xterm/…`). Copied out of `node_modules`; no source maps, no `.mjs` |
 | `LICENSES\` | 16 | 46,464 | `THIRD-PARTY.txt` (the index), xterm.js, addon-fit, nlohmann/json, the WebView2 SDK licence + notice + version, the webview/webview loader licence, `fonts\LICENSES.md` and every family's OFL / UFL |
 | `README.txt` | 1 | 3,131 | start it as the deck (`--local`), as a remote (paste the link), where state lives, how to uninstall |
-| `install.ps1`, `uninstall.ps1`, `import-from-electron.ps1`, `ShortcutTools.ps1` | 4 | 24,518 | so an unzipped package can install itself |
-| `setup.ps1`, `setup\claude-setup-prompt.md` | 2 | | the first run ("First run" below), added 2026-11-23 |
+| `install.ps1`, `uninstall.ps1`, `uninstall.vbs`, `import-from-electron.ps1`, `ShortcutTools.ps1` | 5 | | so an unzipped package can install itself (`uninstall.vbs`, 2026-12-17: what the Apps & features entry's Uninstall runs, `uninstall.ps1` with no console) |
+| `docs\USER-GUIDE.md`, `docs\setup-guide.html` | 2 | | the user guide and the setup guide, to read later (2026-12-17, parity row A13; the Electron deck ships them in `resources\docs`). The palette opens them: Open the user guide / Open the setup guide (`src/installed.hpp`) |
+| `VERSION` | 1 | | the number people see (0.9.0 = release 41, 1.0.0 = release 42; the repo's own file, 2026-12-17): `make-package.ps1` takes its `-Version` from it and refuses an exe whose own version says another; `install.ps1` puts it in the Apps & features entry. The release TAG (`native-<date>-<commit>`) is not this number and stays what the updater compares |
+| `bin\userswitch` | 1 | | the account-move script (`core/deck/platform.cpp` looks in `~\.local\bin` first, then `<asset root>\bin`): in every package since 2026-12-17 (parity row A14; Electron always shipped it); `-NoUserswitch` leaves it out. It needs Git Bash either way. The public export carries it (no name of this box in it: 0 denylist hits) |
+| `setup.ps1`, `setup\setup-prompt.md` | 2 | | the first run ("First run" below), added 2026-11-23; any agent since 2026-12-17 |
 | `skills\<name>\**`, `skills-gemini\<name>\**`, `skills-codex\<name>\**` | by listing | | the deck's skills, one set for each kind of session (2026-12-16; three of Claude's since 2026-11-23): every folder with a `SKILL.md`, whole, without tests, `__pycache__`, dot files and a `settings.json` its use left. A new skill comes along by itself. The deck installs them from here (Settings > Providers > "Deck skills"; `core/deck/skills.hpp`) and brings its own copies up to date at the start after an update |
 | `skills\shipped.json` | 1 | | their version: `node tools/gen-skills-version.js` after any change of a skill or of the two commands (`test/skills-unit.js` fails until then) |
 | `bin\deck-link`, `bin\deck-tile-model` | 2 | | the two commands some of them run (Node scripts), installed into `~/.local/bin` the same way |
 
 **Not in it**, on purpose (*tested*): `main.js`, `preload.js`, `package.json`, any other `lib` file, source maps,
-tests, docs, `assets\icon.*` (the icon is in the exe). `make-package.ps1` also fails when `renderer\index.html` names a
+tests, docs but the two guides, `assets\icon.*` (the icon is in the exe). `make-package.ps1` also fails when `renderer\index.html` names a
 script or stylesheet that did not get packaged, so a new renderer file cannot be forgotten silently — and `js\*.js`
 is taken by pattern, so a new one comes along by itself.
 
-`-IncludeUserswitch` adds `bin\userswitch` (the account-move script; `core/deck/platform.cpp` looks in
-`~\.local\bin` first, then `<asset root>\bin`). Off by default: the owner's box has it in `~\.local\bin`, and it
-needs Git Bash either way. A PC that should move sessions between accounts and has no `~\.local\bin\userswitch`
-needs the switch.
+`bin\userswitch` was left out by default until 2026-12-17 (`-IncludeUserswitch` added it; the switch is still accepted).
+Without it a person with two Claude accounts and no `~\.local\bin\userswitch` could not move a session.
 
 Two honest gaps in `LICENSES\`:
 - the exe is linked statically against the WinLibs MinGW-w64 runtime, libstdc++, libgcc and winpthreads. Their licence
@@ -132,11 +134,11 @@ migration keeps "Claude Deck Native.lnk" (pointed at the new exe) when the new n
 
 ```
 # from an unzipped package
-powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-AutoStart] [-Mode local|ask]
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 [-AutoStart] [-DesktopShortcut] [-Mode local|ask]
 powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\FlightDeck\uninstall.ps1"
 ```
 
-Per user, no admin, **no registry**. `install.ps1`:
+Per user, no admin; in the registry only its own Apps & features entry (HKCU, step 4b). `install.ps1`:
 
 1. copies the package to `-Destination` (default `%LOCALAPPDATA%\Programs\FlightDeck`). It refuses a
    non-empty folder it did not make (no `install-manifest.json`) unless `-Force`. Run from a newer package it
@@ -148,12 +150,21 @@ Per user, no admin, **no registry**. `install.ps1`:
    `kShortcutName` (the test reads them out of the header and compares), which is what makes Windows show the
    deck's toasts. `-Mode local` (default) gives the shortcut `--local`: it is the deck of this PC, no question.
    `-Mode ask` gives it no argument: the exe asks once (this PC, or paste a link). `-NoShortcut` skips it.
-3. `-AutoStart`: the same shortcut in `-StartupDir` (default: the user's Startup folder).
-4. writes `install-manifest.json` (files, shortcuts) in the destination.
+3. `-AutoStart`: the same shortcut in `-StartupDir` (default: the user's Startup folder). `-DesktopShortcut`: the same on the
+   Desktop (`-DesktopDir`; off unless asked; `setup.ps1` asks too, default no, unattended no: parity row A12).
+4. writes `install-manifest.json` (files, shortcuts, `appsEntry`, `releaseTag`) in the destination.
+4b. the "Apps & features" entry (2026-12-17, parity row A12): `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlightDeck`
+   (another folder than the usual one: `FlightDeck-<8 hex of its path>`; a folder under TEMP gets none unless
+   `-AppsEntryRoot` names a key, which is how the tests write theirs, under a scratch key they remove). DisplayName,
+   DisplayVersion (the exe's version, and `-ReleaseTag` beside it, which the root `install.ps1` passes), DisplayIcon,
+   InstallLocation, EstimatedSize, NoModify / NoRepair, and UninstallString = `wscript.exe //Nologo <dest>\uninstall.vbs`
+   (QuietUninstallString: `/quiet`): `uninstall.ps1 -Gui` with no console window, which ends with a message box saying
+   what went and where the settings and sessions stay. An update writes it again; the exe puts DisplayVersion right at
+   each start (`src/installed.hpp`), so a self-update leaves no old version showing. `-NoAppsEntry`: none.
 5. `-Setup`: runs `setup.ps1` from the destination in the same window ("First run" below), handing it every argument
    `install.ps1` does not know (`-StateDir`, `-NoStart`, ...). Without it, the last line printed says how to run it.
 
-`uninstall.ps1` reads that manifest and removes the listed shortcuts (only one that still points at this install's
+`uninstall.ps1` reads that manifest and removes the Apps & features entry (when it still names this folder), the listed shortcuts (only one that still points at this install's
 exe — a shortcut the user re-pointed stays), the listed files, the folders left empty, the manifest. A file the
 installer did not put there stays, and the folder with it (*tested*). **It never removes state**:
 `%APPDATA%\claude-deck-native` stays, and the script says so. Nothing of the Electron deck is touched by either.
@@ -199,12 +210,56 @@ path is the signed exe, no `FlightDeck.exe` appears beside it; (2) a new-name de
 nothing touched; (4) a bare exe under the old name <- the release: updated in place, keeps its name. Run it with the release's own
 exe (case B) and with any other build (case A).
 
-## First run: `setup.ps1` - the accounts first, then the rest with Claude Code (v1, 2026-11-23)
+## The one command: `install.ps1` / `install.sh` at the repo root (2026-12-17)
+
+```
+irm https://raw.githubusercontent.com/scroton/flight-deck/main/install.ps1 | iex                 # Windows PowerShell
+curl -fsSL https://raw.githubusercontent.com/scroton/flight-deck/main/install.sh | sh             # Mac Terminal
+```
+
+The newest release of a repo (`-Repo` / `--repo owner/name`, default the edition's own; `-Tag`; `-From <folder>` for a
+folder holding `SHA256SUMS` and the zip). In order: the release's `SHA256SUMS`; the zip it lists BY NAME
+(`*-win-x64.zip`, `*-mac-universal.zip`: a deck up to release 39 takes the first zip listed, this does not); its
+sha256 against that list - a mismatch stops before a single file is unpacked; Windows' download mark
+(`Zone.Identifier`) or macOS's quarantine mark, if the zip has one, is SAID and left on it (fetched this way there is
+none, so no SmartScreen warning and no Gatekeeper dialog); an entry pointing outside the zip's folder is refused; then
+Windows runs the package's own `install.ps1 -Setup` (everything above: per user, no admin) and removes its temp folder,
+the Mac puts the app in `~/Applications` (an older copy of the SAME bundle id is replaced, another app of that name or a
+running deck is not) and runs its `open-setup-session.sh`. Every question has an option and a default; `-Unattended` /
+`--unattended`, or no console / terminal to ask in, asks nothing (`irm | iex` takes no options: `DECK_REPO`, `DECK_TAG`,
+`DECK_FROM`, `DECK_AGENTS`, `DECK_DRIVER`, `DECK_UNATTENDED=1`). A release whose `setup.ps1` predates the agents question
+gets only the options it knows. Not checked by it: `SHA256SUMS.asc` (the deck's own updater checks every update's).
+Tests: `windows/test/setup-any-ai.ps1` (B and C), step 2d below.
+
+## First run: `setup.ps1` - which agents you use, then the rest by one of them (v1 2026-11-23, any agent 2026-12-17)
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Setup        # install, then this
 powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\FlightDeck\setup.ps1" [-Report]
 ```
+
+Since 2026-12-17 the first question is **which agents you use**: `claude` (Claude Code), `gemini` (Google's `agy`),
+`codex`, `grok` (`-Agents`, default the ones found where the deck looks - `core/deck/platform.cpp` - or Claude Code
+when none is). Only those are touched from there on. For each: missing = its maker's own per-user installer, shown,
+then run in the same window on a yes (`-InstallClaude|-InstallGemini|-InstallCodex|-InstallGrok`; Codex through npm
+when npm is there, the place this deck finds it on Windows); signed in or not, by a file's NAME only (Claude: each
+account folder's `.claude.json` e-mail, the deck's own fact; Codex and Grok: their `auth.json`; agy keeps its sign-in in
+Windows Credential Manager, so the prompt says it cannot be told). Grok: `[claude_compat] imported = true` and
+`[compat.claude]` skills / rules / agents / mcps / hooks / sessions = false in `~/.grok/config.toml`, once, with a yes
+(`-GrokConfig`), every line kept, a backup first; a key there with another value, or the same settings written another
+way, leaves the file alone and the prompt says so. Without Claude Code: no Claude question at all, and `settings.json`
+gets `{ "accountsSeeded": true }` so the deck does not write Claude's alias file at its first start. Then **which agent
+runs the rest** (`-Driver`, default the first one installed), started by its own command line: `claude [--chrome]
+"<pointer>"` and `agy -i "<pointer>"` in the home folder, `codex "<pointer>"` and `grok --permission-mode default --cwd
+<setup folder> "<pointer>"` in `<state>\setup` (their sandbox and approvals fence them there; Grok never in the home
+folder) - never a flag that skips the agent's asking. Before it, one optional question (default no, unattended = no,
+`-RemoteControl`): your sessions also reachable from the makers' own apps; a yes writes only the deck's own
+`settings.json` (`accountRemote` per Claude account; Gemini's, with `agy.remoteControl`, only with a second yes,
+`-RemoteControlGemini`), every line kept, while the deck is closed; Codex's start / pair is the session's, Grok's `/remote`
+the person's. The standard folder `~\.claude` is an account like any other (`alias claude='claude'`, its sign-in in
+`~\.claude.json`): a login there stays. `-Unattended` (also when there is no console to ask in):
+`-Defaults`, no dialog, and "paste" instead of a window. The rest of this section is v1, with "Claude" read as "the
+agent that runs the session" and the accounts step for Claude users only.
 
 Per user and **no admin**; it writes nothing outside the deck's state folder (`-StateDir`, default
 `%APPDATA%\claude-deck-native\local`). In order:
@@ -326,6 +381,10 @@ is the fallback, so "from inside the exe" passes too (the check had failed on ma
    earlier report read back and `-Report`; `install.ps1 -Setup` handing its arguments on.
 2c. **`mac/tools/open-setup-session.sh --dry-run` under Git Bash** (skipped without Git Bash): the same accounts,
    prompt and command checks for its plain-bash part. Its dialogs and the Terminal hand-over are NOT tested.
+2d. **the one command** (`install.ps1` at the repo root) on the zip of step 1 with its `SHA256SUMS`, unattended, for
+   Codex alone, every folder in TEMP: the sha256 checked, every file of the package installed, the setup run with no
+   window and nothing of Claude's; uninstalled again. (Each agent alone, none, all four, no Claude, Grok's config, a
+   wrong sha256, a download mark, `install.sh` under dash: `windows/test/setup-any-ai.ps1`, which needs no exe.)
 6. **the real PC**: every file under the real Start menu and Startup folder (names and times), the entries of
    `%LOCALAPPDATA%\Programs`, the `HKCU …\Run` values and the top level of `%APPDATA%\claude-deck-native` are listed
    before and after — unchanged; no `ClaudeDeckNative` under Programs; no test exe left running.

@@ -2,6 +2,12 @@
 //   - ONE account table for every provider: Gemini rows join the Claude rows (a provider cell, sign in, the arrows that
 //     give the new-session squares their order, "+ add Gemini account");
 //   - Settings -> Providers: Claude's strip list, Gemini (agy): offer, remote control, full screen, session folder, strip list;
+//     Codex and Grok (2026-12-17, release 41): offer, label word, session folder, Codex's profile / Grok's model, strip list, each
+//     only while the deck found it (getSettings codexFound / grokFound);
+//   - Tiles: "Effort levels, one by one" (settings.effortLook, 2026-12-17): per level what shows, a colour of one's own, motion;
+//   - Providers > "Deck skills" (2026-12-17; settings.hpp 674-682, 50-settings.js paintDeckSkills): the deck's line for each
+//     kind of session (`deckSkills`, asked once the panel is open) and "Install the missing ones" (`installDeckSkills`, its
+//     answer's `said` under the button); shown only when the deck ships skills;
 //   - Tiles: "Narrow sidebar: order in which the bottom icons hide" and "Tile buttons" (two folds);
 //   - Layout: "A tap of Shift alone zooms" (`shiftTapZoom`);
 //   - zones for the driver (the panel had none), the driver's steps `m09set` / `m09save` and `dump m09`;
@@ -35,29 +41,36 @@ final class SettingsAcctRow {
   var provider: String, id: String, fixed: Bool
   var kw: NSTextField?, dir: NSTextField?, label: NSTextField?
   var rm: NSButton?, up: NSButton?, down: NSButton?, login: NSButton?
+  /// its remote control at every start (settings.accountRemote; "" = as the program decides) and the cell that cycles it (2026-12-17)
+  var remote = "", rc: NSView?
   init(view: NSStackView, provider: String, id: String, fixed: Bool) { self.view = view; self.provider = provider; self.id = id; self.fixed = fixed }
 }
 
-/// the bundled fonts folder: every .ttf / .otf / .ttc in `fonts/` of the app's Resources (or next to the executable, or the
-/// folder CLAUDE_DECK_FONTS names) is registered for this process, so the list's Reddit Mono, JetBrains Mono ... work
-/// without being installed (20-terminals.js setupFontControls bundled them with the Electron app). NO FONT FILES ARE IN THE
-/// REPO YET: until they are added to the app bundle this finds nothing and changes nothing.
+/// the bundled fonts (audit B7, release 41): every .ttf / .otf / .ttc under `assets/fonts` of the asset root (the app's
+/// Resources, where make-app.sh copies the repo's assets/ with each family's folder and LICENSES.md; or `--assets <dir>`), and
+/// under `fonts/` of the Resources, next to the executable, or the folder CLAUDE_DECK_FONTS names, is registered for this
+/// process, so the list's Reddit Mono, JetBrains Mono ... work without being installed (windows/src/gfx.hpp loadFontFolder).
 enum BundledFonts {
   private(set) static var registered: [String] = []
   static func register() {
     var dirs: [URL] = []
-    if let r = Bundle.main.resourceURL { dirs += [r.appendingPathComponent("fonts"), r.appendingPathComponent("Fonts")] }
+    let root = (NSApp.delegate as? AppDelegate)?.options.assets ?? ""
+    if !root.isEmpty { dirs.append(URL(fileURLWithPath: root).appendingPathComponent("assets/fonts")) }
+    if let r = Bundle.main.resourceURL { dirs += [r.appendingPathComponent("assets/fonts"), r.appendingPathComponent("fonts"), r.appendingPathComponent("Fonts")] }
     if let e = Bundle.main.executableURL?.deletingLastPathComponent() { dirs.append(e.appendingPathComponent("fonts")) }
     if let o = ProcessInfo.processInfo.environment["CLAUDE_DECK_FONTS"], !o.isEmpty { dirs.append(URL(fileURLWithPath: o)) }
-    for d in dirs {
-      guard let files = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil) else { continue }
-      for f in files where ["ttf", "otf", "ttc"].contains(f.pathExtension.lowercased()) {
+    var seen = Set<String>()
+    for d in dirs where seen.insert(d.standardizedFileURL.path).inserted {
+      guard let walk = FileManager.default.enumerator(at: d, includingPropertiesForKeys: nil) else { continue }   // each family in its own folder
+      for case let f as URL in walk where ["ttf", "otf", "ttc"].contains(f.pathExtension.lowercased()) {
         var err: Unmanaged<CFError>?
         // VERIFY: CTFontManagerRegisterFontsForURL(_:_:_:) with .process, and a font registered twice answering false (ignored)
         if CTFontManagerRegisterFontsForURL(f as CFURL, .process, &err) { registered.append(f.lastPathComponent) }
       }
     }
   }
+  /// a family the terminal can use now (bundled or installed)
+  static func has(_ family: String) -> Bool { NSFontManager.shared.availableMembers(ofFontFamily: family) != nil }
 }
 
 final class SettingsExtras: NSObject {
@@ -68,6 +81,20 @@ final class SettingsExtras: NSObject {
   weak var stack: NSStackView?
   weak var acctStack: NSStackView?
   var installed = false, providersSent = false, rulesSent = false, agyFound = false
+  var codexFound = false, grokFound = false, effortLookInstalled = false
+  // release 41 (feat/agent-accounts): Codex's and Grok's accounts are rows (getSettings codexAccounts / grokAccounts: the deck keeps
+  // them as rows), and each account's remote control (getSettings accountRemote)
+  var codexRows = false, grokRows = false, remoteSent = false, accountRemote: JSONObject = [:]
+  /// the kinds whose new-line boxes are shown (Save sends only those; the deck keeps another kind's as it was)
+  var newlineKinds: [String] = []
+  var versionLine = "", deckBuildSent = ""
+  var sleepShown = false, sleepHintText = ""
+  // release 41, "any AI": Claude Code on this computer (getSettings claudeFound; missing = true), where each of the four
+  // programs was looked for and found (getSettings programs), and Claude's own rows taken out of the panel's sections
+  var claudeFound = true, programsSent = false, programs: JSONObject = [:]
+  var claudeRows: [NSView] = []
+  // Providers > Deck skills: the deck's answer to deckSkills / installDeckSkills, the sentence under the button, a click in flight
+  var skillsBox = NSStackView(), skillsInfo: JSONObject = [:], skillsSaid = "", skillsBusy = false
   /// my own controls, under the Windows ids (the panel's own are in its `checks` / `selects` / `fields`)
   var checks: [String: NSButton] = [:], fields: [String: NSTextField] = [:], pops: [String: NSPopUpButton] = [:]
   var btns: [String: NSButton] = [:]                      // set-btn zones: toolhide-up:<id>, acct-add-gem, rule-add, acct-why:<n> ...
@@ -85,7 +112,7 @@ final class SettingsExtras: NSObject {
   var ruleOwn: [String] = []
   var labelRows: [SettingsLabelRow] = []
 
-  static let accountsHint = "One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after."
+  static let accountsHint = "One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Codex and Grok: one row per sign-in, each its own folder (Codex's CODEX_HOME, Grok's GROK_HOME; blank = ~/.codex or ~/.grok). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after."
 
   // ------------------------------------------------------------------------------------------------ tool hide (ui.hpp)
   /// ui.hpp toolHideNames: the bottom icons that can leave the narrow sidebar, in the default order (the first goes first)
@@ -225,12 +252,19 @@ final class SettingsExtras: NSObject {
     checks = [:]; fields = [:]; pops = [:]; btns = [:]; folds = [:]; tableRows = []; actions = []; ruleRows = []; labelRows = []
     providersSent = s["providers"] is [Any]; rulesSent = s["accountRules"] is [Any]
     agyFound = (s["agyFound"] as? Bool) ?? ((s["agyFound"] as? NSNumber)?.boolValue ?? false)
+    codexFound = s.bool("codexFound"); grokFound = s.bool("grokFound"); effortLookInstalled = false
+    codexRows = s["codexAccounts"] is [Any]; grokRows = s["grokAccounts"] is [Any]
+    remoteSent = s["accountRemote"] is JSONObject; accountRemote = s.obj("accountRemote")
+    claudeFound = (s["claudeFound"] as? Bool) ?? ((s["claudeFound"] as? NSNumber)?.boolValue ?? true)
+    programsSent = s["programs"] is JSONObject; programs = s.obj("programs")
+    claudeRows = takeClaudeRows(st, panel)
+    sleepSection(st, panel)
     toolHide = SettingsExtras.toolHideOrder
 
     // -- Accounts: the hint says every provider now; the Claude rows get a provider cell and arrows; Gemini rows join them
     if let h = st.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.hasPrefix("One row per Claude account") }) { h.stringValue = SettingsExtras.accountsHint }
     let all = s.arr("allAccountRows").compactMap { $0 as? JSONObject }
-    var claudeInfo = all.filter { $0.str("provider") != "gemini" }
+    var claudeInfo = all.filter { $0.str("provider").isEmpty || $0.str("provider") == "claude" }
     if all.isEmpty {                                       // a deck of an earlier build: its Claude rows only (no Gemini rows: its agy block has no table)
       claudeInfo = s.arr("accountRows").compactMap { $0 as? JSONObject }.map { r in
         ["id": r.str("id"), "command": r.arr("keywords").compactMap { $0 as? String }.joined(separator: ", ")] as JSONObject }
@@ -250,32 +284,59 @@ final class SettingsExtras: NSObject {
       addArrows(r)
       tableRows.append(r)
     }
-    if agyFound {
-      var claudeSeen = 0, gemInserted = 0
-      for a in all {
-        if a.str("provider") != "gemini" { claudeSeen += 1; continue }
-        let r = geminiRow(a)
-        let pos = min(claudeSeen + gemInserted, at.arrangedSubviews.count)
-        at.insertArrangedSubview(r.view, at: pos)
-        r.view.widthAnchor.constraint(equalTo: at.widthAnchor).isActive = true
-        tableRows.append(r); gemInserted += 1
-      }
+    // the other providers' rows, in the table's order among the Claude rows: Gemini's (while agy is found), Codex's and Grok's
+    // (while found, from a deck that keeps them as rows; 2026-12-17)
+    var claudeSeen = 0, inserted = 0
+    for a in all {
+      let p = a.str("provider")
+      if p.isEmpty || p == "claude" { claudeSeen += 1; continue }
+      let r: SettingsAcctRow
+      if p == "gemini" && agyFound { r = geminiRow(a) }
+      else if (p == "codex" && codexFound && codexRows) || (p == "grok" && grokFound && grokRows) { r = agentRow(a) }
+      else { continue }
+      let pos = min(claudeSeen + inserted, at.arrangedSubviews.count)
+      at.insertArrangedSubview(r.view, at: pos)
+      r.view.widthAnchor.constraint(equalTo: at.widthAnchor).isActive = true
+      tableRows.append(r); inserted += 1
+    }
+    if remoteSent {                                                       // each saved row's remote control (settings.hpp :586)
+      for r in rowsInOrder() where !r.id.isEmpty { r.remote = accountRemote.str(r.provider + ":" + r.id); addRc(r) }
     }
 
     // -- after the Accounts block, before "Tiles": + add Gemini account, the rules, Providers
     let tiles = st.arrangedSubviews.first { ($0 as? NSTextField)?.stringValue == "TILES" }
     var cur: NSView? = nil
     if let t = tiles, let i = st.arrangedSubviews.firstIndex(of: t), i > 0 { cur = st.arrangedSubviews[i - 1] }
+    var adds: [NSView] = []
     if agyFound {
-      let add = smallButton("+ add Gemini account", id: "acct-add-gem", tip: "A Google account with its own agy install: its agy (blank = the one found) and its home folder") { [weak self] in self?.addGemini() }
-      cur = place([add], after: cur, in: st, rows: false)
+      adds.append(smallButton("+ add Gemini account", id: "acct-add-gem", tip: "A Google account with its own agy install: its agy (blank = the one found) and its home folder") { [weak self] in self?.addGemini() })
     }
+    if codexFound && codexRows {                                          // release 41: a second Codex login is a folder of its own
+      adds.append(smallButton("+ add Codex account", id: "acct-add-codex", tip: "Another Codex login: a folder of its own (its CODEX_HOME); sign in from its row after saving") { [weak self] in self?.addAgent("codex") })
+    }
+    if grokFound && grokRows {
+      adds.append(smallButton("+ add Grok account", id: "acct-add-grok", tip: "Another Grok login: a folder of its own (its GROK_HOME); sign in from its row after saving") { [weak self] in self?.addAgent("grok") })
+    }
+    if !adds.isEmpty { cur = place([hrow(adds)], after: cur, in: st, rows: false) }
     if rulesSent { cur = place(rulesSection(s), after: cur, in: st) }
-    if providersSent || agyFound {
+    if providersSent || agyFound || codexFound || grokFound || programsSent || !claudeRows.isEmpty || !promptsDir.isEmpty {
       cur = heading(h3("Providers"), after: cur, in: st, gap: 16)
       cur = place(providersBlock(s), after: cur, in: st)
     }
+    // -- Providers > Deck skills (settings.hpp 674-682): what is installed is asked apart, once the panel is open (the deck reads a
+    //    hundred small files for it, on its worker); a deck that ships none, or an earlier one ("unknown action"), shows nothing
+    skillsBox = NSStackView(); skillsBox.orientation = .vertical; skillsBox.alignment = .leading; skillsBox.spacing = 4
+    skillsInfo = [:]; skillsSaid = ""; skillsBusy = false
+    cur = place([skillsBox], after: cur, in: st)
+    paintSkills()
+    c.conn.call("deckSkills", []) { [weak self] r in
+      guard let self = self, case .success(let v) = r, let o = v as? JSONObject else { return }
+      self.skillsInfo = o; self.paintSkills()
+    }
 
+    // -- Tiles: the per-level effort look right after "Effort level shown as" (at the end when that row is not found)
+    place([fold("set-effortlook", "Effort levels, one by one", effortLookBody(s))], after: panel.selects["set-effort"]?.superview, in: st)
+    effortLookInstalled = true
     // -- Tiles: the narrow-sidebar order after "Sidebar on the", the tile buttons after the state-line hint
     if let sideRow = panel.selects["set-side"]?.superview {
       place([fold("set-toolhide", "Narrow sidebar: order in which the bottom icons hide", toolHideBody())], after: sideRow, in: st)
@@ -284,10 +345,33 @@ final class SettingsExtras: NSObject {
       place([fold("set-tb", "Tile buttons", tileButtonsBody(s))], after: st.arrangedSubviews[i + 1], in: st)
     }
     // -- Layout: the Shift tap after the F11 / F12 hint
+    // (settings.hpp 806, the Windows words; on a Mac the zoom key is Cmd+Shift+Enter. Placed at the end of the form when the anchor row
+    //  is not found, so Save never sends `false` for a box that is not there)
+    let shiftOn = (s["shiftTapZoom"] as? Bool) ?? ((s["shiftTapZoom"] as? NSNumber)?.boolValue ?? false)
+    let shiftRow = checkRow("A tap of Shift alone zooms, as the zoom key does", "set-shift-zoom", shiftOn,
+                            tip: "Shift pressed and let go within 300 ms with nothing else: Ctrl, Option, Cmd, a key, a click or the wheel in between, a text box, a panel or Sticky Keys make it no tap")
     if let eRow = panel.checks["set-step-esc"]?.superview, let i = st.arrangedSubviews.firstIndex(of: eRow), i + 1 < st.arrangedSubviews.count {
-      let on = (s["shiftTapZoom"] as? Bool) ?? ((s["shiftTapZoom"] as? NSNumber)?.boolValue ?? false)
-      place([checkRow("A tap of Shift alone zooms, as the zoom key does", "set-shift-zoom", on)], after: st.arrangedSubviews[i + 1], in: st)
+      place([shiftRow], after: st.arrangedSubviews[i + 1], in: st)
+    } else { place([shiftRow], after: nil, in: st) }
+    // -- Layout: start at sign-in (LoginItem.swift, audit B13), after "Away after"; acts at once, never sent with Save
+    let login = checkRow(LoginItem.text, "set-mac-login", LoginItem.isOn, tip: LoginItem.tip)
+    if let b = checks["set-mac-login"] { b.target = self; b.action = #selector(loginToggled(_:)); b.isEnabled = LoginItem.inBundle }
+    var awayRow: NSView? = panel.fields["set-away"]
+    while let v = awayRow, v.superview !== st { awayRow = v.superview }
+    place([login], after: awayRow, in: st)
+    // -- Tiles, last (before LAYOUT): "Copy a selection even when the program does not" (release 41, settings.hpp :954), this Mac's
+    //    own (UserDefaults copyWhenProgramDoesNot, ProgramDrag.swift): a box per kind, kept by Save, never in the deck's payload
+    if let lay = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == "LAYOUT" }), let li = st.arrangedSubviews.firstIndex(of: lay), li > 0 {
+      var v: [NSView] = [hint("Copy a selection even when the program does not. In a tile whose program takes the mouse (its full-screen view), a drag is the program's to select and copy. Ticked, the deck copies what you dragged across when the program did not: never over a copy it made, never when the screen moved under the drag, never a key. This Mac's own.")]
+      for (k, words) in [("claude", "Claude Code tiles (Claude Code copies by itself)"), ("agy", "Gemini tiles"), ("codex", "Codex tiles"), ("grok", "Grok tiles")] {
+        v.append(checkRow(words, "set-copyany-" + k, ProgramDrag.on(k)))
+      }
+      place(v, after: st.arrangedSubviews[li - 1], in: st)
     }
+    // -- the version, last in the panel (release 41: "Flight Deck 0.9.0, build <tag>"; AppVersion.swift), selectable
+    let ver = hint(AppVersion.aboutLine(s)); ver.isSelectable = true; versionLine = ver.stringValue   // (a remote deck of another build: both)
+    deckBuildSent = s.str("deckBuild")
+    place([ver], after: nil, in: st)
     // -- Terminal: the bundled fonts are in the list now
     if !BundledFonts.registered.isEmpty, let h = st.arrangedSubviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue.hasPrefix("Any font installed on this Mac works.") }) {
       h.stringValue = "Any font installed on this Mac works, and the deck's own are bundled (\(BundledFonts.registered.count) font files). Blank = Cascadia Mono if installed, else SF Mono, Menlo or Monaco."
@@ -339,6 +423,62 @@ final class SettingsExtras: NSObject {
     r.view.widthAnchor.constraint(equalTo: at.widthAnchor).isActive = true
     tableRows.append(r)
   }
+  /// a Codex or Grok row (settings.hpp :577, 2026-12-17): provider | "the one found" (one program for every account) | its folder
+  /// (CODEX_HOME / GROK_HOME; blank = the program's own default) | label | sign in | × ▲ ▼
+  private func agentRow(_ a: JSONObject) -> SettingsAcctRow {
+    let p = a.str("provider"), id = a.str("id")
+    let r = SettingsAcctRow(view: NSStackView(), provider: p, id: id, fixed: false)
+    let found = NSTextField(labelWithString: "the one found"); found.font = NSFont.systemFont(ofSize: 11); found.textColor = Theme.fgDim
+    found.widthAnchor.constraint(equalToConstant: 120).isActive = true
+    let dir = edit(nil, a.str("dir"), placeholder: p == "codex" ? "its CODEX_HOME (blank = ~/.codex)" : "its GROK_HOME (blank = ~/.grok)")
+    dir.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    let lb = edit(nil, a.str("label"), placeholder: "label", w: 56)
+    r.dir = dir; r.label = lb
+    var views: [NSView] = [providerCell(p == "codex" ? "Codex" : "Grok"), found, dir, lb]
+    if !id.isEmpty {
+      let b = smallButton("sign in", tip: "Opens a \(p == "codex" ? "Codex" : "Grok") session under this account: the program's own sign-in runs in the tile") { [weak self, weak r] in guard let r = r else { return }; self?.signIn(r) }
+      r.login = b; views.append(b)
+    } else { let l = NSTextField(labelWithString: "save, then sign in"); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; views.append(l) }
+    let v = r.view; v.orientation = .horizontal; v.spacing = 6; v.alignment = .centerY; v.distribution = .fill
+    for x in views { v.addArrangedSubview(x) }
+    let rm = smallButton("\u{00D7}", tip: "Remove this account from the list (its folder is left alone)") { [weak self, weak r] in
+      guard let self = self, let r = r, let at = self.acctStack else { return }
+      at.removeArrangedSubview(r.view); r.view.removeFromSuperview(); self.tableRows.removeAll { $0 === r }
+    }
+    rm.contentTintColor = Theme.danger; r.rm = rm; v.addArrangedSubview(rm)
+    addArrows(r)
+    return r
+  }
+  private func addAgent(_ p: String) {
+    guard let at = acctStack else { return }
+    let r = agentRow(["provider": p, "id": NSNull(), "dir": "", "label": ""])
+    at.addArrangedSubview(r.view)
+    r.view.widthAnchor.constraint(equalTo: at.widthAnchor).isActive = true
+    tableRows.append(r)
+  }
+  /// a saved row's remote control (settings.hpp :586; ui.hpp remoteChoices): "rc auto" -> "rc on" -> "rc off", what its provider
+  /// can; Codex: "rc: computer" (its remote control is a service for the whole computer). Put before the row's sign in.
+  private func addRc(_ r: SettingsAcctRow) {
+    let key = "acct-rc:" + r.provider + ":" + r.id
+    let cell: NSView
+    if AgentAccounts.rowChoices(r.provider).isEmpty {
+      let l = NSTextField(labelWithString: "rc: computer"); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim
+      l.toolTip = AgentAccounts.codexNote; l.identifier = NSUserInterfaceItemIdentifier(key); cell = l
+    } else {
+      let b = smallButton(SettingsExtras.rcWords(r.remote), id: key, tip: "Remote control at every start of this account: as the program decides (auto), on or off. A tile's own choice (New / Refresh with or without remote control) wins.") { [weak r] in
+        guard let r = r else { return }
+        let cs = AgentAccounts.rowChoices(r.provider)
+        let at = cs.firstIndex(of: r.remote) ?? 0
+        r.remote = cs[(at + 1) % cs.count]
+        (r.rc as? NSButton)?.title = SettingsExtras.rcWords(r.remote)
+      }
+      cell = b
+    }
+    r.rc = cell
+    let anchor: NSView? = r.login ?? r.rm
+    if let a = anchor, let i = r.view.arrangedSubviews.firstIndex(of: a) { r.view.insertArrangedSubview(cell, at: i) } else { r.view.addArrangedSubview(cell) }
+  }
+  static func rcWords(_ v: String) -> String { v == "on" ? "rc on" : v == "off" ? "rc off" : "rc auto" }
   /// a Gemini row: provider | its agy | its home folder | label | sign in | × ▲ ▼ (a fixed row: no boxes, no ×)
   private func geminiRow(_ a: JSONObject) -> SettingsAcctRow {
     let id = a.str("id"), fixed = a.bool("fixed"), who = a.str("who")
@@ -373,29 +513,63 @@ final class SettingsExtras: NSObject {
   private func signIn(_ r: SettingsAcctRow) {
     var spec: JSONObject = ["kind": "agy"]
     if r.id != "default" { spec["agyAccount"] = r.id }
+    if r.provider == "codex" || r.provider == "grok" { spec = AgentAccounts.spec(r.provider, r.id) }   // (its own sign-in: `codex login` / Grok's screen, in the tile)
     let c = ctx?.controller
     c?.closePanel(); c?.newTile(spec)
   }
 
   // ------------------------------------------------------------------------------------------------ Providers (50-settings.js paintAgySettings)
+  @objc func loginToggled(_ b: NSButton) {
+    if let why = LoginItem.set(b.state == .on) { ctx?.controller?.note(why, seconds: 6) }
+    b.state = LoginItem.isOn ? .on : .off
+  }
+  /// where the person's own prompt files go (meta `promptsDir`, audit B9; settings.hpp:649): a deck of an earlier build sends none
+  private var promptsDir: String { ctx?.meta.str("promptsDir") ?? "" }
+  private var promptsLine = ""
+  private func promptsHint(_ s: String) -> NSView { promptsLine = s; return hint(s) }
   private func providersBlock(_ s: JSONObject) -> [NSView] {
     var out: [NSView] = []
-    func strip(_ v: Any?) -> String { (v as? [Any] ?? []).compactMap { $0 as? String }.joined(separator: " ") }
-    if providersSent {
-      out.append(subhead("Claude"))
-      if rulesSent { out.append(hint("What is kept out of Claude sessions is in Accounts, under \"What each account sees\": a rule \"hidden from provider claude\". None by default: Claude's own tools often need your variables.")) }
-      else {
-        out.append(textRow("Kept out of Claude sessions (removed from their environment)", "set-claude-strip", strip(s.obj("claude")["stripEnv"]), placeholder: "none"))
-        out.append(hint("Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables."))
-      }
+    if !promptsDir.isEmpty {
+      out.append(promptsHint("Your own prompts (Pause, Resume, Prepare for compaction, End session): one file per prompt in \(promptsDir) (copy one from its defaults folder and edit it; delete it to go back). README.txt there lists them."))
     }
+    func strip(_ v: Any?) -> String { (v as? [Any] ?? []).compactMap { $0 as? String }.joined(separator: " ") }
+    // the new-line keys of a kind of AI (settings.hpp newlineBoxes, feat/keys-and-questions; settings.newlineKeys, a missing key = on)
+    func newlineBoxes(_ kind: String, _ name: String) -> [NSView] {
+      let e = s.obj("newlineKeys").obj(kind)
+      var v: [NSView] = [checkRow("Shift+Enter makes a new line (off: Shift+Enter sends the prompt, as Enter does)", "set-nl-shift:" + kind, (e["shiftEnter"] as? Bool) != false)]
+      let bs = (e["backslashEnter"] as? Bool) != false
+      if kind == "codex" { v.append(checkRow("\\ then Enter makes a new line (Codex does not do this itself: the deck takes the \\ away and makes the new line)", "set-nl-bs:codex", bs)) }
+      else if kind == "grok" { v.append(checkRow("\\ then Enter makes a new line (Grok's own; off: the deck puts a blank between them, so Enter sends the prompt)", "set-nl-bs:grok", bs)) }
+      else { v.append(hint("\\ then Enter makes a new line in \(name) itself; the deck cannot turn that off.")) }
+      newlineKinds.append(kind)
+      return v
+    }
+    newlineKinds = []
+    // Claude (settings.hpp 641-666; release 41): where it was found or looked for, a path of your own, and Claude Code's own
+    // settings - only where it is on this computer (a person with only Codex never sees "your Claude sessions" knobs)
+    if providersSent || programsSent || !claudeRows.isEmpty {
+      out.append(subhead("Claude"))
+      out += program("claude", "Claude Code")
+      if claudeFound && providersSent {
+        if rulesSent { out.append(hint("What is kept out of Claude sessions is in Accounts, under \"What each account sees\": a rule \"hidden from provider claude\". None by default: Claude's own tools often need your variables.")) }
+        else {
+          out.append(textRow("Kept out of Claude sessions (removed from their environment)", "set-claude-strip", strip(s.obj("claude")["stripEnv"]), placeholder: "none"))
+          out.append(hint("Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables."))
+        }
+      }
+      if claudeFound { out += newlineBoxes("claude", "Claude Code") }
+      for v in claudeRows { v.isHidden = !claudeFound; out.append(v) }   // (hidden, not gone: Save still reads their values)
+    }
+    if programsSent && !agyFound { out.append(subhead("Gemini (agy)")); out += program("agy", "agy") }
     if agyFound {
       let a = s.obj("agy")
       func on(_ k: String) -> Bool { (a[k] as? Bool) ?? ((a[k] as? NSNumber)?.boolValue ?? true) }
       out.append(subhead("Gemini (agy)"))
+      out += program("agy", "agy")
       out.append(checkRow("Offer Gemini sessions (their squares beside the accounts, and the palette)", "set-agy-on", on("enabled")))
       out.append(checkRow("Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; from the next start or refresh)", "set-agy-rc", on("remoteControl")))
       out.append(checkRow("Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)", "set-agy-full", on("fullScreen")))
+      out += newlineBoxes("agy", "agy")
       out.append(textRow("Gemini session folder", "set-agy-cwd", a.str("cwd"), placeholder: "blank = ~/gemini if it exists, else your home folder"))
       if rulesSent { out.append(hint("What is kept out of Gemini sessions is in Accounts, under \"What each account sees\": the rules \"hidden from provider gemini\". The deck starts agy without those variables, so a Gemini session never sees their values.")) }
       else {
@@ -405,7 +579,175 @@ final class SettingsExtras: NSObject {
       out.append(hint("Gemini accounts are rows of the Accounts table, one per Google account's own agy install (its home folder, and its own agy if it has one; both blank = the agy the deck found, in your own home). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install."))
       out.append(hint("A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps. Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs."))
     }
+    // Codex and Grok (settings.hpp 654-673): only while the deck found each. One install each, no accounts table, no rows in the
+    // rules table: what is kept out of their sessions is always this list, sent as typed (the deck splits it on blanks and commas)
+    func names(_ v: Any?) -> String { (v as? [Any] ?? []).compactMap { $0 as? String }.joined(separator: ", ") }
+    func onOf(_ o: JSONObject, _ k: String) -> Bool { (o[k] as? Bool) ?? ((o[k] as? NSNumber)?.boolValue ?? true) }
+    if programsSent && !codexFound { out.append(subhead("Codex")); out += program("codex", "Codex") }
+    if codexFound {
+      let x = s.obj("codex")
+      out.append(subhead("Codex"))
+      out += program("codex", "Codex")
+      out.append(checkRow("Offer Codex sessions (its square beside the accounts, and the palette)", "set-codex-on", onOf(x, "enabled")))
+      out += newlineBoxes("codex", "Codex")
+      out.append(textRow("Codex label (its square, its tiles, its panes)", "set-codex-label", x.str("label"), placeholder: "cx (8 characters at most)"))
+      out.append(textRow("Codex session folder", "set-codex-cwd", x.str("cwd"), placeholder: "blank = ~/codex if it exists, else your home folder"))
+      out.append(textRow("Codex profile", "set-codex-profile", x.str("profile"), placeholder: "blank = none; a name starts Codex with ~/.codex/<name>.config.toml (codex -p <name>)"))
+      out.append(textRow("Kept out of Codex sessions (removed from their environment)", "set-codex-strip", names(x["stripEnv"])))
+      out.append(hint("Variable names, separated by blanks or commas. The deck starts Codex without them, so a Codex session never sees those values."))
+      out.append(hint("A Codex tile runs OpenAI's Codex CLI in its session folder, with the profile named here: the profile's file says what Codex may write and whether its commands reach the network. The deck keeps its session once Codex has made it: a refresh or a deck restart resumes it (codex resume). It never sleeps. Its bars show Codex's own limits (5 hours and the week), as its session file last said them."))
+      // its own remote control (2026-12-17): said, never switched on by the deck (settings.hpp, the same words)
+      let rc = hint("Remote control of its own (OpenAI's app or website steering Codex sessions on this computer; the deck does not need it): run codex remote-control start, then codex remote-control pair for the pairing code (marked experimental by Codex). The deck never turns it on.")
+      rc.textColor = Theme.rgb(0x7a7a7a); out.append(rc)
+    }
+    if programsSent && !grokFound { out.append(subhead("Grok")); out += program("grok", "Grok") }
+    if grokFound {
+      let x = s.obj("grok")
+      out.append(subhead("Grok"))
+      out += program("grok", "Grok")
+      out.append(checkRow("Offer Grok sessions (its square beside the accounts, and the palette)", "set-grok-on", onOf(x, "enabled")))
+      out += newlineBoxes("grok", "Grok")
+      out.append(textRow("Grok label (its square, its tiles, its panes)", "set-grok-label", x.str("label"), placeholder: "gk (8 characters at most)"))
+      out.append(textRow("Grok session folder", "set-grok-cwd", x.str("cwd"), placeholder: "blank = ~/grok (made when missing); never your home folder"))
+      out.append(textRow("Grok model", "set-grok-model", x.str("model"), placeholder: "blank = Grok's own; else the name it takes with -m"))
+      out.append(textRow("Kept out of Grok sessions (removed from their environment)", "set-grok-strip", names(x["stripEnv"])))
+      out.append(hint("Variable names, separated by blanks or commas. The deck starts Grok without them, so a Grok session never sees those values."))
+      // the Mac's own words: here the deck starts Grok in its workspace sandbox (core/deck/grok.cpp launch: --sandbox workspace when
+      // not on Windows; Grok's docs, user-guide/18-sandbox.md: Seatbelt on macOS, and the network only pointed at Grok's proxy)
+      out.append(hint("A Grok tile runs xAI's Grok Build CLI in its session folder in ask mode (it asks before each command or edit; the deck types nothing while it asks). On a Mac the deck starts it in Grok's workspace sandbox: its commands may write only the session folder, ~/.grok and the temporary folders, and their network is pointed at Grok's own proxy rather than blocked. While ~/.claude/settings.json exists, the deck starts no Grok tile until ~/.grok/config.toml says imported = true under [claude_compat] (Grok would otherwise apply Claude's permission rules and environment); the deck never writes Grok's configuration."))
+      let rc = hint("Remote control of its own (xAI's app or website steering a Grok session on this computer; the deck does not need it): type /remote in a session. The deck never turns it on.")
+      rc.textColor = Theme.rgb(0x7a7a7a); out.append(rc)
+    }
     return out
+  }
+
+  // ------------------------------------------------------------------------------------------------ Providers: the four programs (release 41)
+  /// settings.hpp `program`: where the deck found it, or where it looked; a typed path that is not a program; the path box
+  /// (`set-prog-<kind>`, settings.programs; blank = the deck's own search: its install place, then the PATH)
+  private func program(_ kind: String, _ name: String) -> [NSView] {
+    guard programsSent else { return [] }
+    let pr = programs.obj(kind)
+    var out: [NSView] = []
+    if pr.bool("found") { out.append(hint(name + " found: " + pr.str("path"))) }
+    else {
+      let looked = pr.arr("looked").compactMap { $0 as? String }.joined(separator: "; ")
+      let h = hint(name + " not found on this computer. Looked in: " + (looked.isEmpty ? "nowhere" : looked) + "."); h.textColor = Theme.rgb(0xb4b4b4)
+      out.append(h)
+    }
+    if pr.bool("typedMissing") { let h = hint("The path below is not a program: the deck looked in its usual places instead."); h.textColor = Theme.rgb(0xd08a5a); out.append(h) }
+    out.append(textRow("Program", "set-prog-" + kind, pr.str("typed"), placeholder: "blank = found by the deck (its install place, then the PATH)"))
+    return out
+  }
+  /// Claude Code's own rows of the panel (settings.hpp moved them under Providers > Claude, release 41): the folder for new Claude
+  /// sessions, the trust prompt, the resume prompt, Sleep, and in the public edition the two opt-ins; each with its hint. Taken out
+  /// of their places here; the Sleep and Usage headings they leave empty are hidden.
+  /// Sleep, every kind's (release 41, feat/agent-links; settings.hpp :989): settings.hpp's words, Gemini, Codex and Grok included;
+  /// the section only while one of the four programs is found (with none there is no session to put to sleep)
+  private func sleepSection(_ st: NSStackView, _ panel: SettingsPanel) {
+    func rowOf(_ v: NSView?) -> NSView? { var x = v; while let y = x, y.superview !== st { x = y.superview }; return x }
+    let any = claudeFound || agyFound || codexFound || grokFound
+    var views: [NSView] = []
+    if let h = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == "SLEEP" }) { views.append(h) }
+    if let hint = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue.hasPrefix("A session nobody is looking at") == true }) as? NSTextField {
+      hint.stringValue = SettingsExtras.sleepHint; views.append(hint); sleepHintText = hint.stringValue
+    }
+    for v in [rowOf(panel.checks["set-hib-enabled"]), rowOf(panel.fields["set-hib-idle"]), rowOf(panel.checks["set-hib-pinned"])] { if let v = v { views.append(v) } }
+    for v in views { v.isHidden = !any }
+    sleepShown = any && !views.isEmpty
+  }
+  static let sleepHint = "A session nobody is looking at has its process killed and comes back with --resume the moment it is wanted \u{2014} on screen, typed into, or holding a prompt that is due. The conversation is untouched and resuming costs no tokens; a Claude process is about 244\u{00A0}MB, so this is where the deck\u{2019}s memory goes. A session that is busy, waiting on you, or holding a prompt never sleeps. Gemini, Codex and Grok sessions sleep the same way (agy --conversation, codex resume, grok --resume), once their session is on disk, and never with a job of theirs running or text typed into their prompt and not sent."
+  private func takeClaudeRows(_ st: NSStackView, _ panel: SettingsPanel) -> [NSView] {
+    func rowOf(_ v: NSView?) -> NSView? { var x = v; while let y = x, y.superview !== st { x = y.superview }; return x }
+    func hintStarting(_ p: String) -> NSView? { st.arrangedSubviews.first { ($0 as? NSTextField)?.stringValue.hasPrefix(p) == true } }
+    func relabel(_ row: NSView?, _ from: String, _ to: String) {
+      for case let l as NSTextField in (row as? NSStackView)?.arrangedSubviews ?? [] where l.stringValue == from { l.stringValue = to }
+    }
+    var out: [NSView] = []
+    func take(_ v: NSView?) {
+      guard let v = v, v.superview === st, !out.contains(where: { $0 === v }) else { return }
+      st.removeArrangedSubview(v); v.removeFromSuperview(); out.append(v)
+    }
+    let cwd = rowOf(panel.fields["set-cwd"]); relabel(cwd, "New session folder", "Folder for new Claude sessions"); take(cwd)
+    take(rowOf(panel.checks["set-autotrust"])); take(hintStarting("Claude Code never remembers trust"))
+    take(rowOf(panel.selects["set-resume"])); take(hintStarting("Claude Code asks this whenever a big session is resumed"))
+    // (Sleep is every kind's since release 41, feat/agent-links: its own section stays, settings.hpp :989; sleepSection says it)
+    take(rowOf(panel.checks["set-usage-live"])); take(hintStarting("Reads your Claude Code sign-in to fetch"))
+    take(rowOf(panel.checks["set-cloud-live"])); take(hintStarting("Reads your Claude Code sign-in to list"))
+    for h in ["USAGE"] { if let v = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == h }) { v.isHidden = true } }
+    return out
+  }
+
+  // ------------------------------------------------------------------------------------------------ Providers: Deck skills
+  /// the block as the deck's last answer says: "Deck skills", one line per kind of session (the deck's own sentences), the button,
+  /// and what the last click got (its `said`, or "Not installed: <why>"); hidden while the deck ships no skills
+  func paintSkills() {
+    for v in skillsBox.arrangedSubviews { skillsBox.removeArrangedSubview(v); v.removeFromSuperview() }
+    btns["skills-install"] = nil
+    guard skillsInfo.bool("available") else { skillsBox.isHidden = true; return }
+    skillsBox.isHidden = false
+    skillsBox.addArrangedSubview(subhead("Deck skills"))
+    for l in skillsInfo.arr("lines").compactMap({ $0 as? String }) { skillsBox.addArrangedSubview(hint(l)) }
+    let b = smallButton(skillsBusy ? "Installing\u{2026}" : "Install the missing ones", id: "skills-install",
+                        tip: "Copies the deck's skills that are missing, and brings the ones it installed itself (and nobody changed) to this version; anything else is left alone") { [weak self] in self?.installSkills() }
+    b.isEnabled = !skillsBusy
+    skillsBox.addArrangedSubview(b)
+    if !skillsSaid.isEmpty { let h = hint(skillsSaid); h.textColor = Theme.rgb(0xb4b4b4); skillsBox.addArrangedSubview(h) }
+  }
+  /// app.cpp `skills-install`: one call at a time; the answer is the block again (`installed`, `updated`, `left`, `said`), a refusal
+  /// is said under the button ("Not installed: this deck runs on a scratch state folder: ..." on a test deck)
+  func installSkills() {
+    guard !skillsBusy, let c = ctx else { return }
+    skillsBusy = true; skillsSaid = ""; paintSkills()
+    c.conn.call("installDeckSkills", []) { [weak self] r in
+      guard let self = self else { return }
+      self.skillsBusy = false
+      switch r {
+      case .success(let v):
+        if let o = v as? JSONObject { self.skillsInfo = o; self.skillsSaid = o.str("said") }
+      case .failure(let e):
+        self.skillsSaid = "Not installed: " + e.message
+      }
+      self.paintSkills()
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------ Tiles: effort levels (settings.effortLook)
+  /// one row per level (low, medium, high, xhigh, max, ultracode): what shows (as "Effort level shown as", the tag, the colour,
+  /// both, nothing), a colour of one's own (#rrggbb; blank = the built-in), and for max and ultracode whether they move. Missing
+  /// = today's look; the core's settings check drops unknown words and bad colours (core/deck/rules.cpp).
+  private func effortLookBody(_ s: JSONObject) -> NSView {
+    let body = NSStackView(); body.orientation = .vertical; body.alignment = .leading; body.spacing = 3
+    body.addArrangedSubview(hint("How each effort level shows on a tile. \"As above\" follows \"Effort level shown as\". A colour of your own (#rrggbb) replaces the level's own on the tag and on the edge, max's rainbow and ultracode's purple included; blank = the built-in one. A word a program reports that is none of these shows as high. \"Moves\": max's colours drift and ultracode pulses, while animations are on."))
+    let cur = s.obj("effortLook")
+    let shows: [(String, String)] = [("", "As above"), ("tag", "Tag"), ("color", "Colour"), ("both", "Tag and colour"), ("none", "Nothing")]
+    for lv in TileFacePieces.effortLevels {
+      let e = cur.obj(lv)
+      let name = NSTextField(labelWithString: lv); name.font = Theme.menuFont; name.textColor = Theme.fg
+      name.widthAnchor.constraint(equalToConstant: 72).isActive = true
+      let show = popup(shows, selected: e.str("show"), width: 130)
+      pops["effort-show:" + lv] = show
+      let col = edit("effort-color:" + lv, e.str("color"), placeholder: "built-in", w: 84)
+      var views: [NSView] = [name, show, col]
+      if lv == "max" || lv == "ultracode" {
+        let moves = (e["motion"] as? Bool) ?? true
+        let b = NSButton(checkboxWithTitle: "moves", target: nil, action: nil); b.state = moves ? .on : .off; b.font = NSFont.systemFont(ofSize: 12)
+        checks["effort-motion:" + lv] = b
+        views.append(b)
+      }
+      body.addArrangedSubview(hrow(views, spacing: 8))
+    }
+    return body
+  }
+  /// what Save sends: every level, its three fields (a colour that is not #rrggbb is sent as "")
+  func effortLookPayload() -> JSONObject {
+    var look: JSONObject = [:]
+    for lv in TileFacePieces.effortLevels {
+      let show = (pops["effort-show:" + lv]?.selectedItem?.representedObject as? String) ?? ""
+      let typed = val("effort-color:" + lv).trimmingCharacters(in: .whitespaces).lowercased()
+      let moves = (lv == "max" || lv == "ultracode") ? on("effort-motion:" + lv) : true
+      look[lv] = ["show": show, "color": Providers.hex(typed) == nil ? "" : typed, "motion": moves] as [String: Any]
+    }
+    return look
   }
 
   // ------------------------------------------------------------------------------------------------ Tiles: narrow sidebar order (settings.hpp set-toolhide)
@@ -483,13 +825,24 @@ final class SettingsExtras: NSObject {
   }
   /// core/deck/providers.cpp splitRows, the Gemini and order halves (the Claude rows go out by saveAccounts):
   /// a new row's id is its label's letters and digits, a taken id gets "-2", "-3" ...
-  func splitRows() -> (gemini: [JSONObject], order: [JSONObject]) {
+  func splitRows() -> (gemini: [JSONObject], order: [JSONObject], agents: [String: [JSONObject]]) {
     var accounts: [JSONObject] = [], order: [JSONObject] = []
+    var agents: [String: [JSONObject]] = ["codex": [], "grok": []]       // Codex's and Grok's rows (2026-12-17): { id, label, home }
     for r in rowsInOrder() {
       let lab = (r.label?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
       let command = (r.kw?.stringValue ?? "").trimmingCharacters(in: .whitespaces), dir = (r.dir?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
       if r.provider == "claude" {
         if let k = SettingsExtras.splitNames(command).first { order.append(["provider": "claude", "key": k]) }
+        continue
+      }
+      if r.provider == "codex" || r.provider == "grok" {
+        let base = SettingsExtras.idFrom(r.id.isEmpty ? lab : r.id)
+        if base.isEmpty { continue }
+        var list = agents[r.provider] ?? []
+        var id = base, n = 2
+        while list.contains(where: { $0.str("id") == id }) { id = String(base.prefix(21)) + "-" + String(n); n += 1 }
+        list.append(["id": id, "label": lab.isEmpty ? String(id.prefix(8)) : lab, "home": dir]); agents[r.provider] = list
+        order.append(["provider": r.provider, "key": id])
         continue
       }
       let base = SettingsExtras.idFrom(r.id.isEmpty ? lab : r.id)
@@ -499,7 +852,7 @@ final class SettingsExtras: NSObject {
       accounts.append(["id": id, "label": lab.isEmpty ? String(id.prefix(8)) : lab, "exe": command, "home": dir])
       order.append(["provider": "gemini", "key": id])
     }
-    return (accounts, order)
+    return (accounts, order, agents)
   }
   /// settings.hpp settingsPayload, the parts this package owns; Settings.swift's `payload` merges it into what Save sends
   func payload() -> JSONObject {
@@ -511,6 +864,7 @@ final class SettingsExtras: NSObject {
     out["tileButtons"] = tb
     // this Mac's own: the narrow-sidebar order is kept in the user defaults (saveToolHide), not sent to the deck
     UserDefaults.standard.set(SettingsExtras.toolHideWords(toolHide), forKey: "toolHideOrder")
+    for k in ProgramDrag.kinds where checks["set-copyany-" + k] != nil { ProgramDrag.set(k, on("set-copyany-" + k)) }   // release 41: this Mac's own, too
     let split = splitRows()
     if agyFound {
       var agy: JSONObject = ["enabled": on("set-agy-on"), "remoteControl": on("set-agy-rc"), "fullScreen": on("set-agy-full"), "cwd": val("set-agy-cwd")]
@@ -519,6 +873,31 @@ final class SettingsExtras: NSObject {
       out["agy"] = agy
     }
     out["accountOrder"] = split.order                                   // the rows' places, for the squares and the table (settings.accountOrder)
+    // Codex's and Grok's accounts (2026-12-17): rows of the table, to a deck that keeps them as rows (it sent the lists)
+    if codexFound && codexRows { out["codexAccounts"] = split.agents["codex"] ?? [] }
+    if grokFound && grokRows { out["grokAccounts"] = split.agents["grok"] ?? [] }
+    // each account's remote control (settings.accountRemote): the saved rows' values, "" left out
+    if remoteSent {
+      var rc: JSONObject = [:]
+      for r in rowsInOrder() where !r.id.isEmpty && !r.remote.isEmpty { rc[r.provider + ":" + r.id] = r.remote }
+      out["accountRemote"] = rc
+    }
+    // settings.hpp settingsPayload: Codex's and Grok's blocks, only while shown (the deck cleans the values)
+    // (the label too: the core keeps it, codex.cpp / grok.cpp settingsOf, 8 characters at most; the Windows panel has no box for it yet)
+    // the programs' paths as typed (Settings > Providers; the deck trims them, "" = its own search), only from a deck that sent them
+    if programsSent { out["programs"] = ["claude": val("set-prog-claude"), "agy": val("set-prog-agy"), "codex": val("set-prog-codex"), "grok": val("set-prog-grok")] }
+    if codexFound { out["codex"] = ["enabled": on("set-codex-on"), "label": val("set-codex-label"), "cwd": val("set-codex-cwd"), "profile": val("set-codex-profile"), "stripEnv": val("set-codex-strip")] as [String: Any] }
+    if grokFound { out["grok"] = ["enabled": on("set-grok-on"), "label": val("set-grok-label"), "cwd": val("set-grok-cwd"), "model": val("set-grok-model"), "stripEnv": val("set-grok-strip")] as [String: Any] }
+    if effortLookInstalled { out["effortLook"] = effortLookPayload() }   // the per-level effort look (2026-12-17)
+    if !newlineKinds.isEmpty {                                          // settings.hpp: newlineKeys for the kinds shown
+      var nk: JSONObject = [:]
+      for k in newlineKinds {
+        var e: JSONObject = ["shiftEnter": on("set-nl-shift:" + k)]
+        if k == "codex" || k == "grok" { e["backslashEnter"] = on("set-nl-bs:" + k) }   // (input::backslashBoxShown)
+        nk[k] = e
+      }
+      out["newlineKeys"] = nk
+    }
     if providersSent && !rulesSent { out["claude"] = ["stripEnv": val("set-claude-strip")] as [String: Any] }
     if rulesSent { for (k, v) in rulesPayload() { out[k] = v } }
     return out
@@ -565,7 +944,7 @@ final class SettingsExtras: NSObject {
     if let p = panel.selects[id] ?? pops[id] { return p }
     if let f = panel.fields[id] ?? fields[id] { return f }
     let part = id.split(separator: ":").map(String.init)                // the table's boxes by place: acct:<i>:kw|dir|label|labels, rule:<i>:name|who|note
-    guard part.count == 3, let i = Int(part[1]) else { return nil }
+    guard part.count == 3, let i = Int(part[1]) ?? (part[1] == "last" ? rowsInOrder().count - 1 : nil) else { return nil }   // (acct:last:… = the row just added)
     if part[0] == "acct" {
       if part[2] == "labels" { return i < labelRows.count ? labelRows[i].field : nil }
       let rows = rowsInOrder()
@@ -576,17 +955,33 @@ final class SettingsExtras: NSObject {
     return nil
   }
   func dumpLines(_ panel: SettingsPanel) -> [String] {
-    var out = ["m09 flags installed=\(installed ? 1 : 0) providersSent=\(providersSent ? 1 : 0) rulesSent=\(rulesSent ? 1 : 0) agyFound=\(agyFound ? 1 : 0)"]
+    var out = ["m09 flags installed=\(installed ? 1 : 0) providersSent=\(providersSent ? 1 : 0) rulesSent=\(rulesSent ? 1 : 0) agyFound=\(agyFound ? 1 : 0) codexFound=\(codexFound ? 1 : 0) grokFound=\(grokFound ? 1 : 0)"]
     for (k, b) in panel.checks.merging(checks, uniquingKeysWith: { a, _ in a }).sorted(by: { $0.key < $1.key }) { out.append("m09 check \(k)=\(b.state == .on ? 1 : 0)") }
     for (k, p) in panel.selects.merging(pops, uniquingKeysWith: { a, _ in a }).sorted(by: { $0.key < $1.key }) { out.append("m09 select \(k)=\((p.selectedItem?.representedObject as? String) ?? "")") }
     for (k, f) in panel.fields.merging(fields, uniquingKeysWith: { a, _ in a }).sorted(by: { $0.key < $1.key }) { out.append("m09 edit \(k)='\(f.stringValue)'") }
     for (i, r) in rowsInOrder().enumerated() {
       out.append("m09 account \(i) provider=\(r.provider) id=\(r.id.isEmpty ? "(new)" : r.id) kw='\(r.kw?.stringValue ?? "")' dir='\(r.dir?.stringValue ?? "")' label='\(r.label?.stringValue ?? "")' fixed=\(r.fixed ? 1 : 0)")
     }
+    for r in rowsInOrder() where r.rc != nil {                                 // release 41: each saved row's remote control cell
+      out.append("m09 rc \(r.provider):\(r.id) '\((r.rc as? NSButton)?.title ?? (r.rc as? NSTextField)?.stringValue ?? "")' remote='\(r.remote)'")
+    }
+    out.append("m09 sleep shown=\(sleepShown ? 1 : 0) every=\(sleepHintText.contains("Gemini, Codex and Grok sessions sleep") ? 1 : 0)")   // release 41
+    out.append("m09 version '\(versionLine)'")                                 // release 41
+    out.append("m09 deckbuild '\(deckBuildSent)'")                             // what the deck said (getSettings deckBuild: DBOptions.build)
+    out.append("m09 version-other-deck '\(AppVersion.aboutLine(["deckVersion": "0.8.0", "deckBuild": "20261201-abc1234"]))'")   // a remote of another build
+    out.append("m09 prompts '\(promptsLine)'")                               // audit B9: the prompts folder line
     out.append("m09 toolhide \(SettingsExtras.toolHideWords(toolHide).joined(separator: ","))")
     out += rulesDump()
+    for k in ["claude", "agy", "codex", "grok"] where programsSent {
+      let pr = programs.obj(k)
+      out.append("m09 program \(k) found=\(pr.bool("found") ? 1 : 0) path='\(pr.str("path"))' looked='\(pr.arr("looked").compactMap { $0 as? String }.joined(separator: "; "))' typedMissing=\(pr.bool("typedMissing") ? 1 : 0)")
+    }
+    out.append("m09 claude found=\(claudeFound ? 1 : 0) rows=\(claudeRows.count) shown=\(claudeRows.filter { !$0.isHidden }.count)")
+    out.append("m09 skills available=\(skillsInfo.bool("available") ? 1 : 0) busy=\(skillsBusy ? 1 : 0) shown=\(skillsBox.isHidden ? 0 : 1)")
+    for l in skillsInfo.arr("lines").compactMap({ $0 as? String }) { out.append("m09 skills line " + l) }
+    if !skillsSaid.isEmpty { out.append("m09 skills said " + skillsSaid) }
     out.append("m09 folds \(SettingsExtras.openFolds.sorted().joined(separator: ","))")
-    out.append("m09 fonts \(BundledFonts.registered.count)")
+    out.append("m09 fonts \(BundledFonts.registered.count) reddit=\(BundledFonts.has("Reddit Mono") ? 1 : 0)")
     return out
   }
 
@@ -598,11 +993,30 @@ final class SettingsExtras: NSObject {
       case "m09set":                                         // m09set <id> <value>: on|off for a box, the item's value or title for a list, the text for a field
         guard let p = win.panel as? SettingsPanel, let id = args.first, let c = p.extras.control(id, in: p) else { TestDriver.log("NO CONTROL: m09set \(rest)"); return false }
         let v = args.dropFirst().joined(separator: " ")
-        if let b = c as? NSButton { b.state = ["on", "1", "true", "yes"].contains(v.lowercased()) ? .on : .off; b.sendAction(b.action, to: b.target) }
-        else if let pop = c as? NSPopUpButton {
+        if let pop = c as? NSPopUpButton {                   // before NSButton: a popup IS an NSButton, and would get on/off
           guard let i = pop.itemArray.firstIndex(where: { ($0.representedObject as? String) == v || $0.title.hasPrefix(v) }) else { TestDriver.log("NO ITEM: m09set \(rest)"); return false }
           pop.selectItem(at: i); pop.sendAction(pop.action, to: pop.target)
-        } else if let f = c as? NSTextField { f.stringValue = v }
+        } else if let b = c as? NSButton { b.state = ["on", "1", "true", "yes"].contains(v.lowercased()) ? .on : .off; b.sendAction(b.action, to: b.target) }
+        else if let f = c as? NSTextField { f.stringValue = v }
+        return true
+      case "sscroll":                                        // sscroll [kind] <id>: Settings scrolled so that control is 120 points
+        // under the panel's top (Windows' sscroll), for a `shot` of a part below the fold; NO SETTING when it is not in the panel.
+        // `sscroll end`: the panel's bottom (the version line, last)
+        if args.last == "end", let p = win.panel as? SettingsPanel, let sv = p.extras.stack?.enclosingScrollView, let doc = sv.documentView {
+          let top = max(0, doc.bounds.height - sv.contentView.bounds.height)
+          let y: CGFloat = doc.isFlipped ? top : 0
+          sv.contentView.scroll(to: NSPoint(x: sv.contentView.bounds.minX, y: y)); sv.reflectScrolledClipView(sv.contentView)
+          TestDriver.log("sscroll end y=\(Int(y))")
+          return true
+        }
+        guard let p = win.panel as? SettingsPanel, let id = args.last, let c = p.extras.control(id, in: p),
+              let sv = c.enclosingScrollView, let doc = sv.documentView else { TestDriver.log("NO SETTING: \(rest)"); return false }
+        c.window?.contentView?.layoutSubtreeIfNeeded()
+        let r = c.convert(c.bounds, to: doc), visH = sv.contentView.bounds.height
+        let top = max(0, doc.bounds.height - visH)
+        let y = doc.isFlipped ? min(top, max(0, r.minY - 120)) : min(top, max(0, r.maxY + 120 - visH))
+        sv.contentView.scroll(to: NSPoint(x: sv.contentView.bounds.minX, y: y)); sv.reflectScrolledClipView(sv.contentView)
+        TestDriver.log("sscroll \(id) y=\(Int(y))")
         return true
       case "m09save":                                        // the panel's Save button, pressed
         guard let p = win.panel as? SettingsPanel, let b = SettingsExtras.button(titled: "Save", in: p.view) else { TestDriver.log("NO SAVE: Settings is not open"); return false }

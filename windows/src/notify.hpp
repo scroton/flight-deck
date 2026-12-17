@@ -195,7 +195,7 @@ inline std::string ensureShortcut(const std::wstring& appId, const std::wstring&
     if (!foreign) {
       wchar_t dir[32768]; wcsncpy(dir, self.c_str(), 32767); dir[32767] = 0; { wchar_t* s = wcsrchr(dir, L'\\'); if (s) *s = 0; }
       sl->SetPath(self.c_str()); sl->SetWorkingDirectory(dir); sl->SetIconLocation(self.c_str(), 0);
-      sl->SetDescription(L"" DECK_EDITION_DESCRIPTION L": all Claude Code sessions in one window");
+      sl->SetDescription(L"" DECK_EDITION_DESCRIPTION L": all your AI coding sessions in one window");   // (Claude, Gemini, Codex, Grok: release 41)
       if (args) sl->SetArguments(args->c_str());
     }
     if (SUCCEEDED(sl->QueryInterface(IID_IPropertyStore, (void**)&ps)) && ps) {

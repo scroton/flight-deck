@@ -201,7 +201,8 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
   const classify = dialogs.map(t => { const p = SP.classify(t, { exists }); return { in: t, out: p, describe: SP.describeWarning(p) }; });
 
   // the trust prompt's own patterns, as main.js spells them (spawnTile's trustWatch)
-  const seenRe = new RegExp(lift(/!w\.phase && \/(Quick\\s\*safety\\s\*check\|Yes,\\s\*I\\s\*trust\\s\*this\\s\*folder)\/\.test\(w\.text\)/, 'the trust prompt pattern'));
+  // (another condition may stand between: 087ec3e's cap on the answerings, `(w.rounds || 0) < TrustPrompt.MAX_ANSWERINGS &&`)
+  const seenRe = new RegExp(lift(/!w\.phase && (?:[^/;]*? && )?\/(Quick\\s\*safety\\s\*check\|Yes,\\s\*I\\s\*trust\\s\*this\\s\*folder)\/\.test\(w\.text\)/, 'the trust prompt pattern'));
   const TP = require(path.join(ROOT, 'lib', 'trustprompt.js'));   // the marker reading main.js uses (lib/trustprompt.js streamMarker, 2026-12-02)
   const optionRe = TP.OPTION_RE;                                  // the option's words (the cycle's streamStep, 2026-12-07)
   const stripSrc = lift(/w\.text = \(w\.text \+ d\.replace\(\/(\\x1b\\\[\[0-9;\?\]\*\[A-Za-z\])\/g, ''\)\)\.slice\(-8000\)/, 'the trust text rule');
@@ -558,7 +559,7 @@ async function routes() {
   const list = [
     ['GET', '/'], ['GET', '/' + T], ['GET', '/', C], ['GET', '/index.html', C], ['HEAD', '/', C], ['GET', '/app.js', C], ['GET', '/style.css', C], ['GET', '/sw.js', C], ['GET', '/nope.js', C],
     ['GET', '/manifest.webmanifest'], ['GET', '/icon-192.png'], ['GET', '/icon-512.png'], ['GET', '/icon-512.png', C], ['GET', '/manifest.webmanifest' + T], ['GET', '/%6danifest.webmanifest'],
-    ['GET', '/vendor/xterm.js', C], ['GET', '/vendor/xterm.css', C], ['GET', '/vendor/addon-fit.js', C], ['GET', '/vendor/nope.js', C], ['GET', '/vendor/xterm.js'], ['GET', '/geminiprompts.js', C], ['GET', '/geminiprompts.js'], ['HEAD', '/geminiprompts.js', C],
+    ['GET', '/vendor/xterm.js', C], ['GET', '/vendor/xterm.css', C], ['GET', '/vendor/addon-fit.js', C], ['GET', '/vendor/nope.js', C], ['GET', '/vendor/xterm.js'], ['GET', '/geminiprompts.js', C], ['GET', '/geminiprompts.js'], ['HEAD', '/geminiprompts.js', C], ['GET', '/codexprompts.js', C], ['GET', '/grokprompts.js', C], ['GET', '/desk/lib/codexprompts.js', C], ['GET', '/desk/lib/grokprompts.js', C],
     ['GET', '/desk/' + T], ['GET', '/desk', C], ['GET', '/desk/', C], ['GET', '/desk/index.html', C], ['GET', '/desk/renderer/', C], ['GET', '/desk/renderer/index.html', C], ['GET', '/desk/'],
     ['GET', '/desk/renderer/style.css', C], ['GET', '/desk/renderer/desk/bridge.js', C], ['GET', '/desk/lib/layout.js', C], ['GET', '/desk/lib/phone.js', C], ['GET', '/desk/main.js', C],
     ['GET', '/desk/renderer/js/10-state.js', C], ['GET', '/desk/renderer/js/nope.js', C], ['GET', '/desk/node_modules/@xterm/xterm/lib/xterm.js', C], ['GET', '/desk/node_modules/@xterm/xterm/css/xterm.css', C],

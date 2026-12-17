@@ -124,7 +124,9 @@ A **window** client is a window of this deck: its input is `tile:input`'s path, 
 `data`, `exit`, `reset`, `ok`, `err`, `event` — names sent: `grid:changed`, `input:refused`, `layout:evict`,
 `layout:leaving`, `layout:place` (`{ id, cells }`: the on-call's desk was placed in this window), and — when the shell
 reports a clicked toast through `Deck::toastClicked` — `tiles:activate` (the tile id) or `asks:open`
-(`{ sessionId, tileId }`). Never sent: `screen:probe` (main.js does not send it either).
+(`{ sessionId, tileId }`). Never sent: `screen:probe`. (main.js DOES send it, since the trust-prompt fix: `probeTrust`, main.js
+~1149 and ~1387, asks the window's xterm what the screen shows and answers the prompt from that; the native deck needs no view
+for it: since `feat/trust-from-screen` its core keeps the tile's screen itself, core/deck/trustscreen.hpp. Corrected 2026-12-17.)
 
 ### Calls
 
@@ -243,7 +245,7 @@ this is the native side. `core/PROTOCOL.md` "A remote desk and the deck's own wi
 | `DeckOptions` (`core/deck/deck.hpp`) | default | what it is | why that default |
 |---|---|---|---|
 | `remoteDeskIsAWindow` | **false** | false = THE REMOTE-DESK RULE: one home per session, `windowHolding` / `inWindow`, the leaving mark and hibernation's `shownBy` are decided among the deck's OWN windows; a remote desk's layout evicts nothing and is never evicted, comes back whole when a desk reconnects, and a desk is told `inWindow: null`; an asleep session is woken when it ARRIVES on a remote's screen. true = what `main.js` on `main` does today (a desk is a window like any other for one-window and for sleep) | it is a decided rule, not a proposal: "'it only shows one place' should only be on the same box … the other things panes drive (going to sleep) shouldn't impact it from a remote session" / "I should be able to open and see all of them here in different panes without impacting the desk at all". The `true` path stays so the old rule's tests keep running and a deck can be made to match `main` until it is merged there |
-| `driverClaim` | **false** | true = the driver as a claim (`driverrule.*`): `auto \| office \| phone \| remote` (`desk` accepted as `office`), a remote desk is its own kind of screen, `sizeBy` on every tile, the office's `mirror` = the pty's own size, `meta.remoteDesk = { name, kind }`, a desk's typing marks `driver: 'remote'`, R10 locks the office when another kind drives. false = this tree's words and rules exactly, and neither `sizeBy` nor `remoteDesk` is sent | it is a PROPOSAL, not yet accepted. **The day it is, the default flips in ONE line: `bool driverClaim = false;` in `core/deck/deck.hpp`** — `LocalDeckOptions::driverClaim` is initialised from it, `buildDeckOptions` hands it on, nothing else holds a default |
+| `driverClaim` | **true in the app's own real run**, false under `--state-dir` (2026-11-19; `shippingOwnerSwitchesHere`; it said false here until 2026-12-17) | true = the driver as a claim (`driverrule.*`): `auto \| office \| phone \| remote` (`desk` accepted as `office`), a remote desk is its own kind of screen, `sizeBy` on every tile, the office's `mirror` = the pty's own size, `meta.remoteDesk = { name, kind }`, a desk's typing marks `driver: 'remote'`, R10 locks the office when another kind drives. false = this tree's words and rules exactly, and neither `sizeBy` nor `remoteDesk` is sent | it is a PROPOSAL, not yet accepted. **The day it is, the default flips in ONE line: `bool driverClaim = false;` in `core/deck/deck.hpp`** — `LocalDeckOptions::driverClaim` is initialised from it, `buildDeckOptions` hands it on, nothing else holds a default |
 | `deskSilentMs` / `deskProbeMs` | 10000 / 3000 | the desk slot: a new `deskInit` takes over from a desk not heard from for 10 s that then fails a 3 s ping | `lib/phone.js` `DESK_SILENT_MS` / `DESK_PROBE_MS` (a test shortens them) |
 
 `LocalDeckOptions` carries `remoteDeskIsAWindow` and `driverClaim` with the same defaults; `buildDeckOptions` is
@@ -560,7 +562,7 @@ separate inbox folders (each its own state folder): the on-call writes to whiche
 
 ### Cloud sessions
 
-Three switches, all OFF, all the owner's: `cloudPolling` (reads each account's token and asks
+Three switches, all the owner's, and the first two on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test (this said "all OFF" until 2026-12-17): `cloudPolling` (reads each account's token and asks
 `https://api.anthropic.com/v1/code/sessions…`, as usage polling does — never run for real), `allowCloudCreate`
 (`claude --cloud "<task>"` may be started; needs `allowClaude` too — never run for real), and the pane itself: a
 cloud tile's view is its `claude.ai` page in a web view, which is the shell's (WebView2) and not built. With all
@@ -619,12 +621,12 @@ the Swift shell's.
 
 **(b) Needs the owner's decision:**
 - account moves through userswitch (row 8: it copies transcripts between their accounts) and "Move every session";
-- usage polling (32: it reads each account's sign-in token), cloud polling and making cloud sessions (18, 42, 49);
-- the account editor writing the alias file userswitch reads (80); keeping shell tiles across restarts
+- (decided 2026-11-19: usage polling (32), cloud polling and making cloud sessions (18, 42, 49), the account editor (80)
+  and the driver as a claim (85b) are on in the app's own real run, off under `--state-dir`); keeping shell tiles across restarts
   (`persistShells`, difference 1);
 - whether restarts go through a launcher of theirs (`relaunch.json`, 58) and pointing their keep-alive task at the native
   deck's `running.json` (84);
-- the driver as a claim (85b: a proposal, off) and merging the review branch `native-remote-server` (the remote-desk rule is
+- merging the review branch `native-remote-server` (the remote-desk rule is
   already the default here: 61, 62, 85a);
 - merging this branch, `native-windows` (the sharing refactor), into `main`;
 - code signing beyond the GPG-signed releases (an Authenticode certificate in their name: a cost);
@@ -656,7 +658,7 @@ the Swift shell's.
 | 5 | startup dialogs: the Settings Warning Continue, `waiting` on a dialog, its toast (`lib/startupprompts.js`) | done (fixtures from the recorded dialogs) |
 | 6 | kill: Ctrl+C ×3, the 2.5 s grace, the tree kill (`killPty`, `platform.killTree`) | done — real for shells |
 | 7 | close / restart / refresh (`browser` kept across starts) | done |
-| 8 | account moves through userswitch (`moveTile`, `usw --start`) | partial — the command and environment are built and tested; needs `allowClaude`, Git Bash and `userswitch` on the box; never run. **[OWNER]** (it copies transcripts between their accounts) |
+| 8 | account moves through userswitch (`moveTile`, `usw --start`) | partial — the command and environment are built and tested; needs `allowClaude`, Git Bash and `userswitch` (in every package since 2026-12-17: `bin\userswitch` beside the exe, parity row A14; `~\.local\bin` first); never run from a test. **[OWNER]** (it copies transcripts between their accounts) |
 | 9 | move every session of an account, `continue` after a usage notice (`moveAll`, `sayContinueWhenReady`) | done (fakes) |
 | 10 | a Claude session started by hand in a shell tile (`lib/shellhost.js`, `scanShellHosted`) | done — the process tree and console hosts are read natively (no hidden PowerShell); never seen a real one |
 | 11 | account discovery from the alias file, emails and context windows (`lib/accounts.js`, `refreshAccounts`) | done — Windows, and darwin on the POSIX twin of the fakes (2026-11-19: that run found the account folders normalised with Windows rules on every platform, fixed in `rules.cpp`); a Mac's extra alias files (`.zshrc`, `.bashrc`) are read by `platform::aliasFiles`, the editing of them is the Swift shell's |
@@ -666,7 +668,7 @@ the Swift shell's.
 | 15 | `killAll` when the last window closes | done (`shutdown`) |
 | 16 | `running.json` for the keep-alive supervisor (`markRunning`) | done — `{ pid, at }` at start, removed on every deliberate quit (`shutdown`), left behind by a crash |
 | 17 | the on-call's desks as tiles: `desk` kept on the tile, `--model` + first message on one start | done — opened by the desk-open inbox (row 50); `CLAUDE_ONCALL_KIND`, the model and the message last, on that start only |
-| 18 | cloud tiles (`claude --cloud`, `cloudCreated`, a tile that runs nothing here) | partial — done on the fake process seam (the run, the link read off its output, the tile becoming the session, saved, restored, retry). **[OWNER]** `allowCloudCreate` (off; never run for real) and the pane (a claude.ai web view: the shell's) |
+| 18 | cloud tiles (`claude --cloud`, `cloudCreated`, a tile that runs nothing here) | partial — done on the fake process seam (the run, the link read off its output, the tile becoming the session, saved, restored, retry). **[OWNER]** `allowCloudCreate` (on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test; never run for real from a test) and the pane (a claude.ai web view: the shell's) |
 
 ### Hibernation and the memory guard — 5 done
 
@@ -694,7 +696,7 @@ the Swift shell's.
 |---|---|---|
 | 30 | the poller: once per account per 3 min, sooner when the credentials change, the cache, 401, 429 + back-off (`lib/usage.js`) | done (the real class on a fake `fetch` as fixtures) |
 | 31 | `refreshUsage`, `meta.usage` | done |
-| 32 | reading the token and asking the endpoint on Windows (`platform.readOAuth`, `fetch`) | partial — `WinCredentials` + `WinHttpGet` are written and tested on a made-up file and this test's own loopback listener; **switched off**. **[OWNER]** `usagePolling`; never run against the real endpoint |
+| 32 | reading the token and asking the endpoint on Windows (`platform.readOAuth`, `fetch`) | partial — `WinCredentials` + `WinHttpGet` are written and tested on a made-up file and this test's own loopback listener; on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test. **[OWNER]** `usagePolling`; never run against the real endpoint from a test |
 | 33 | the macOS Keychain read | missing (the Swift shell's `Credentials`) |
 
 ### Transcripts and live state — 5 done
@@ -714,7 +716,7 @@ the Swift shell's.
 | 39 | sessions running elsewhere on the box (`externalSessions`) | done (local sessions) |
 | 40 | past sessions on disk (`pastSessions`, `quickTitle`, `quickCwd`) | done |
 | 41 | adopt: end it there, resume it here (`adoptSession`) | done, refused while `allowClaude` is off — it ends another process. Covered by **[OWNER]** `allowClaude` |
-| 42 | cloud sessions in Elsewhere, `openCloud` | partial — done (`externalSessions` rows, `adoptSession({ cloudId })`); the list itself needs cloud polling. **[OWNER]** `cloudPolling` |
+| 42 | cloud sessions in Elsewhere, `openCloud` | partial — done (`externalSessions` rows, `adoptSession({ cloudId })`); the list itself needs cloud polling. **[OWNER]** `cloudPolling` (on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test) |
 
 ### Ask pages and deck.json — 6 done
 
@@ -731,7 +733,7 @@ the Swift shell's.
 
 | | Responsibility | Status |
 |---|---|---|
-| 49 | `lib/cloud.js` (the poller, cloud meta), the claude.ai pane and its guards | partial — the poller and `cloudMeta` are done on a fake Http with made-up tokens; **switched off**. **[OWNER]** `cloudPolling` (it reads the accounts' tokens); never run against the real endpoint. The pane is the shell's; its guards vanish with Electron |
+| 49 | `lib/cloud.js` (the poller, cloud meta), the claude.ai pane and its guards | partial — the poller and `cloudMeta` are done on a fake Http with made-up tokens; on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test. **[OWNER]** `cloudPolling` (it reads the accounts' tokens); never run against the real endpoint from a test. The pane is the shell's; its guards vanish with Electron |
 
 ### The desk-open inbox (the on-call's desks) — 1 done
 
@@ -793,7 +795,7 @@ the Swift shell's.
 | 77 | `DEFAULT_SETTINGS`, the merge over a saved file, a BOM, an unreadable file kept aside | done |
 | 78 | `applySettings`: every clamp and whitelist | done (first build's fixtures) |
 | 79 | `getSettings` in its two shapes; a remote never sees or changes the token | done |
-| 80 | the account editor writes the alias file (`saveAccountRows`, `writeAliasFile`) | partial — done and tested on fake files, **switched off**. **[OWNER]** `allowAccountEdit` (userswitch reads that file too) |
+| 80 | the account editor writes the alias file (`saveAccountRows`, `writeAliasFile`) | partial — done and tested on fake files; on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test. **[OWNER]** `allowAccountEdit` (userswitch reads that file too) |
 | 81 | `settings.phone` drives the server | done |
 
 ### The single-instance lock, installers, auto-start — 2 done, 1 partial
@@ -810,14 +812,14 @@ the Swift shell's.
 |---|---|---|
 | 85 | `CLAUDE_DECK_TILE` / `CLAUDE_DECK_STATE` at spawn, `deck-state.json` (`lib/presence.js`), `meta.presence`, `meta.remoteDesk` | done — the environment, the file and `meta.presence` (fixtures from the branch's module; real: a shell tile echoes its tile id and finds the file); the shell reports a key anywhere in the window (`Deck::windowKey`; **shell.ps1** `state`); `meta.remoteDesk` goes out with the driver claim (85b); the version is `core/deck/version.hpp`'s |
 | 85a | the remote-desk rule: a remote desk is not one of the deck's own windows (`lib/remoterule.js`) | done — ON by default (`remoteDeskIsAWindow` false); fixtures from the branch's module + scenarios |
-| 85b | the driver as a claim (`lib/driverrule.js`: `auto \| office \| phone \| remote`, `sizeBy`, `remoteDesk`, R10 by kind) | partial BY DESIGN — ported, wired and tested, **OFF** (`driverClaim`): a proposal. **[OWNER]** accept it and one initialiser flips |
+| 85b | the driver as a claim (`lib/driverrule.js`: `auto \| office \| phone \| remote`, `sizeBy`, `remoteDesk`, R10 by kind) | done — ported, wired and tested; on in the app's own real run since 2026-11-19 (the user, an ask page: `localdeck.hpp` `shippingOwnerSwitchesHere`), off under `--state-dir` and so in every test (it said "OFF: a proposal" here until 2026-12-17) |
 | 85c | the wheel from a remote desk (R8 narrowed) | done — no server filter, as the branch; counted as one wheel notch, never as typing |
 
 ### What simply vanishes with Electron (12)
 
 `render-process-gone` reload; the renderer file watch (`watchRendererFiles`); `rebuildWindow`; `drag:rescue` and
 `lib/dragtrace.js`; the webview guards and cloud partitions (`guardWebview`, `cloudPartition`); `screen:probe`
-(unused in main.js too); `did-finish-load` re-attach; DevTools; the `--user-data-dir` pin; the Mac menu / Dock /
+(main.js uses it for the trust prompt; the native core reads its own copy of the screen, trustscreen.hpp); `did-finish-load` re-attach; DevTools; the `--user-data-dir` pin; the Mac menu / Dock /
 quit confirmation (the Swift shell's own); `hookAskDownloads` (a page's own Done button downloading in a webview);
 `openAskLink` / `open:external` as Electron calls (their RULES are in the core now — `askOpenLink`, `openExternal` —
 and the opening is `Lifecycle`'s).
@@ -838,7 +840,8 @@ Deliberate, and each one written down in the code where it happens:
    whether a shell-only local deck ships with it on.
 2. **`meta.cloudOption` is false unless the deck may make a cloud session** (`allowClaude` and `allowCloudCreate`;
    main.js: always true), so a view offers one exactly when the call would not be refused.
-3. **A heartbeat.** `lib/phone.js` on `main` has none: a phone that goes out of range without closing stays
+3. **A heartbeat** (no longer a difference: `lib/phone.js` has had one since 2026-11-18, lib/phone.js:32-41; this said
+   "on `main` has none" until 2026-12-17). Without one a phone that goes out of range without closing stays
    "attached" — and the driver, under auto — until TCP gives up. Here every socket is pinged every 15 s and dropped
    after two unanswered (any message counts as an answer), and a silent desk loses the one desk slot to the next
    (10 s + a 3 s ping). The review branch has exactly this; it stops being a difference when the owner merges it.

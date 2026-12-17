@@ -72,7 +72,7 @@ jobs:
         if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: |
-          clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck
+          clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck
           /tmp/deck-deck core/test/fixtures/deck "$PWD" > /tmp/deck-win.txt || true
           /tmp/deck-deck core/test/fixtures/deck "$PWD" --posix > /tmp/deck-posix.txt || true
           grep -E "^FAIL|passed" /tmp/deck-win.txt | head -200
@@ -89,10 +89,12 @@ jobs:
         id: bridge
         if: ${{ !inputs.app_only }}
         continue-on-error: true
+        # (-iquote .: the repo root for the quoted "core/..." includes only; as -I it lets <version> find the VERSION file on a
+        # case-blind disk)
         run: |
-          clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
+          clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
             core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp \
-            mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge | tail -5
+            mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge | tail -5
       - name: swift build (mac/)
         id: swift
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.swift }}
@@ -123,10 +125,10 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p mac/test-out
-          clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
+          clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
             core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp mac/Sources/DeckCoreBridge/DeckBridge.cpp \
             mac/Sources/DeckMacSeams/PosixSeams.cpp mac/Sources/DeckMacSeams/MacPty.cpp mac/Sources/DeckMacSeams/MacListener.cpp \
-            mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
+            mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
             -x objective-c++ -fobjc-arc mac/Sources/DeckMacSeams/MacHttp.mm -x c++ mac/Tests/seams_smoke.cpp \
             -framework Foundation -framework CoreFoundation -o /tmp/deck-seams > mac/test-out/seams-build.txt 2>&1 || { tail -60 mac/test-out/seams-build.txt; exit 1; }
           rc=0; perl -e 'alarm 120; exec @ARGV' /tmp/deck-seams > mac/test-out/seams.txt 2>&1 || rc=$?

@@ -38,6 +38,7 @@ class WinProcessList : public core::ProcessList {
   void killTree(uint32_t pid) override;
   bool commit(double& used, double& limit) override;
   bool snapshot(std::vector<core::ProcInfo>& out) override;
+  bool holders(const std::vector<std::string>& files, std::vector<uint32_t>& pids) override;   // the Restart Manager's list
 };
 
 // Starts each process in a pseudoconsole. Its two threads (conpty.hpp) hand bytes and the exit to `post`, which

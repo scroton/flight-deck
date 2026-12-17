@@ -1,0 +1,452 @@
+{
+ "screens": [
+  {
+   "name": "2.1.334: No first with the focus",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "2.1.334: after Down, the marker on Yes",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    "   No, exit",
+    " ❯ Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "a folder with hooks: No, continue without these permissions",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " ❯ No, continue without these permissions",
+    "   Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "a repository: Yes, I trust this folder and its repository",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    "   No, exit",
+    " ❯ Yes, I trust this folder and its repository",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "older builds: Yes first with the focus",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " ❯ Yes, I trust this folder",
+    "   No, exit",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "the plain > marker",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " > Yes, I trust this folder",
+    "   No, exit",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "the marker touching its option",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    "❯No, exit",
+    "  Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "the heading painted, the options not yet",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    ""
+   ],
+   "prompt": true,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "an empty screen",
+   "lines": [],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "blank rows",
+   "lines": [
+    "",
+    "",
+    ""
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "the resume prompt behind it (Enter to confirm alone is not the prompt)",
+   "lines": [
+    " Resume from summary (recommended)",
+    " ❯ Resume full session as-is",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "the last marker on screen decides",
+   "lines": [
+    "❯ Yes, I trust this folder",
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "a line with both markers: Yes",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    " ❯ No, exit  ❯ Yes, I trust this folder"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "the prompt gone: another screen",
+   "lines": [
+    " Claude Code v2.1.334",
+    " > "
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "the option without a marker",
+   "lines": [
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session only.",
+    "",
+    "   No, exit",
+    "   Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel"
+   ],
+   "prompt": true,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "a non-breaking space inside the words",
+   "lines": [
+    " Quick safety check",
+    " ❯ Yes, I trust this folder"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "the dialog's words in a conversation, its input box (2.x: two rules, the footer) below",
+   "lines": [
+    "> what does the deck do with the trust prompt?",
+    " Quick safety check: Is this a project you created or one you trust?",
+    " ❯ Yes, I trust this folder",
+    "   No, exit",
+    " Enter to confirm",
+    "",
+    " The deck answers it for you, once, at the start.",
+    "",
+    "────────────────────────────────────────────────────────────",
+    "> ",
+    "────────────────────────────────────────────────────────────",
+    "  ? for shortcuts"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": false,
+   "composer": true,
+   "fresh": "opened",
+   "entered": "opened"
+  },
+  {
+   "name": "the dialog's words in a conversation, no input box yet",
+   "lines": [
+    "> what does the deck do with the trust prompt?",
+    " Quick safety check: Is this a project you created or one you trust?",
+    " ❯ Yes, I trust this folder",
+    "   No, exit",
+    " Enter to confirm",
+    "",
+    " The deck answers it for you, once, at the start."
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "the dialog's words alone at the end of the screen: they stand (position is all a screen tells)",
+   "lines": [
+    "> what does the deck do with the trust prompt?",
+    " Quick safety check: Is this a project you created or one you trust?",
+    " ❯ Yes, I trust this folder",
+    "   No, exit",
+    " Enter to confirm"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "the input box: ❯ between two rules, no footer",
+   "lines": [
+    "hello",
+    "────────────────────────────────────────────────────────────",
+    "❯ ",
+    "────────────────────────────────────────────────────────────"
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": true,
+   "fresh": "opened",
+   "entered": "opened"
+  },
+  {
+   "name": "the input box drawn with box edges",
+   "lines": [
+    "hello",
+    "╭────────────────────────────────────────╮",
+    "│ > │",
+    "╰────────────────────────────────────────╯"
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": true,
+   "fresh": "opened",
+   "entered": "opened"
+  },
+  {
+   "name": "a rule over a numbered dialog is not the input box",
+   "lines": [
+    "────────────────────────────────────────────────────────────",
+    " ❯ 1. Yes, proceed",
+    "   2. No, exit",
+    "────────────────────────────────────────────────────────────"
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "\">>\" between rules is not the input box",
+   "lines": [
+    "────────────────────────────────────────────────────────────",
+    ">> quoted",
+    "────────────────────────────────────────────────────────────"
+   ],
+   "prompt": false,
+   "marker": "",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "answered"
+  },
+  {
+   "name": "a box's bottom edge as the last row is the dialog's own",
+   "lines": [
+    " Quick safety check",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " Enter to confirm",
+    "╰────────────────────────────────────────╯"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "...a row after it that is not the dialog's: not standing",
+   "lines": [
+    " Quick safety check",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " Enter to confirm",
+    "╰────────────────────────────────────────╯",
+    "more"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": false,
+   "composer": false,
+   "fresh": "wait",
+   "entered": "wait"
+  }
+ ],
+ "streams": {
+  "recorded": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n ❯ No, exit\u001b[109C\r\n   Yes, I trust this folder\u001b[93C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
+  "recordedYes": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n   No, exit\u001b[111C\r\n ❯ Yes, I trust this folder\u001b[91C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
+  "olderBuild": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n ❯ Yes, I trust this folder\u001b[91C\r\n   No, exit\u001b[111C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
+  "hooks": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n ❯ No, continue without these permissions\u001b[79C\r\n   Yes, I trust this folder\u001b[93C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
+  "hooksYes": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n   No, continue without these permissions\u001b[81C\r\n ❯ Yes, I trust this folder\u001b[91C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
+  "cursorDrawn": "\u001b[2J\u001b[H Quick safety check: Is this a project you created or one you trust?\r\n\u001b[5;4HNo, exit\u001b[6;4HYes, I trust this folder\u001b[6;2H❯\u001b[8;2HEnter to confirm · Esc to cancel",
+  "cursorMisread": "\u001b[2J\u001b[H Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ \u001b[4;4HNo, exit\u001b[3;4HYes, I trust this folder\u001b[6;2HEnter to confirm · Esc to cancel",
+  "other": "\u001b[2J\u001b[H Claude Code v2.1.334\r\n\r\n > \u001b[K"
+ },
+ "streamReading": {
+  "recorded": "down",
+  "recordedYes": "enter",
+  "olderBuild": "enter",
+  "hooks": "down",
+  "hooksYes": "enter",
+  "cursorDrawn": "wait",
+  "cursorMisread": "down",
+  "other": "wait"
+ }
+}

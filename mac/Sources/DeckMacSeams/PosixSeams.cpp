@@ -7,6 +7,7 @@
 // (tailscaleAddress / tailscaleServeUrl's bin list), main.js (armExitWatchdog, restartDeck).
 #include "MacSeams.hpp"
 #include "MacMemory.hpp"
+#include "MacPath.hpp"            // release 41: the Mac's program folders on the deck's PATH (pure; tested on Windows)
 #include "DeckMacSeams.h"
 #include "core/deck/edition.hpp"     // the state folder's name (claude-deck-native in this copy)
 
@@ -211,6 +212,14 @@ MacEnv::MacEnv(bool login) {
       env_ = std::move(l);
     }
   }
+  // release 41 ("any AI"): the places a Mac keeps programs in, after the PATH's own (MacPath.hpp): Claude Code, agy, Codex and
+  // Grok are found - and what they run, an npm codex's `node` - even when the app came from Finder with a short PATH
+  std::string h; for (const auto& kv : env_) if (kv.first == "HOME") h = kv.second;
+  if (h.empty()) h = homeDir();
+  const auto isDir = [](const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); };
+  bool hasPath = false;
+  for (auto& kv : env_) if (kv.first == "PATH") { kv.second = macPathWithProgramFolders(kv.second, h, isDir); hasPath = true; }
+  if (!hasPath) env_.push_back({ "PATH", macPathWithProgramFolders(std::string(), h, isDir) });
 }
 core::EnvList MacEnv::environment() { return env_; }
 std::string MacEnv::get(const std::string& name) { for (const auto& kv : env_) if (kv.first == name) return kv.second; return std::string(); }
@@ -237,6 +246,31 @@ std::string MacEnv::resolvePath(const std::string& p) {
 bool MacProcessList::alive(double pid) {
   if (!(pid > 0) || pid > 4194304.0) return false;
   return ::kill((pid_t)pid, 0) == 0 || errno == EPERM;      // lib/sessions.js pidAlive: EPERM = it is there, not ours
+}
+bool MacProcessList::programs(std::vector<core::ProcInfo>& out) {
+  int n = proc_listallpids(nullptr, 0);
+  if (n <= 0) return false;
+  std::vector<pid_t> pids((size_t)n + 64);
+  n = proc_listallpids(pids.data(), (int)(pids.size() * sizeof(pid_t)));
+  for (int i = 0; i < n && i < (int)pids.size(); i++) {
+    if (pids[(size_t)i] <= 0) continue;
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(pids[(size_t)i], PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) continue;   // another user's
+    core::ProcInfo p; p.pid = (uint32_t)pids[(size_t)i]; p.ppid = (uint32_t)info.pbi_ppid;
+    char path[PROC_PIDPATHINFO_MAXSIZE]; const int got = proc_pidpath(pids[(size_t)i], path, sizeof path);
+    if (got > 0) { p.path.assign(path, (size_t)got); const size_t cut = p.path.rfind('/'); p.name = cut == std::string::npos ? p.path : p.path.substr(cut + 1); }
+    else p.name = info.pbi_name[0] ? info.pbi_name : info.pbi_comm;
+    out.push_back(std::move(p));
+  }
+  return !out.empty();
+}
+bool MacProcessList::holders(const std::vector<std::string>& files, std::vector<uint32_t>& pids) {
+  for (const std::string& f : files) {
+    pid_t buf[64];
+    const int bytes = proc_listpidspath(PROC_ALL_PIDS, 0, f.c_str(), 0, buf, (int)sizeof buf);      // (a file that is gone: -1, no holder)
+    for (int i = 0; i < bytes / (int)sizeof(pid_t); i++) if (buf[i] > 0) pids.push_back((uint32_t)buf[i]);
+  }
+  return true;
 }
 bool MacProcessList::parents(std::map<uint32_t, uint32_t>& out) {
   int n = proc_listallpids(nullptr, 0);                      // VERIFY: returns the COUNT of pids when the buffer is null

@@ -1,6 +1,8 @@
 # windows/package/make-package.ps1 - assemble the native deck as a folder that runs without a checkout, and zip it.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windows/package/make-package.ps1 [-Exe <FlightDeck.exe>]
-#       [-Version 0.1.0] [-OutDir <folder>] [-IncludeUserswitch] [-NoZip]
+#       [-Version 0.9.0] [-OutDir <folder>] [-NoUserswitch] [-NoZip]
+# -Version: by default the repo's VERSION file (the number people see; 0.9.0 = release 41, 1.0.0 = release 42), which the
+# exe's own version must say too (the package refuses an exe that says another); it names the package and goes into it.
 # Output: <OutDir>\FlightDeck-<version>\  and  <OutDir>\FlightDeck-<version>-win-x64.zip
 # and, with the zip, the RELEASE FOLDER <OutDir>\release-<version>\ holding exactly the files a release publishes and
 # sign-release.ps1 signs: FlightDeck.exe, ClaudeDeckNative.exe (the same bytes: THE BRIDGE, see below) and the zip.
@@ -18,10 +20,18 @@
 #   renderer\phone\*                     the phone page, its icons, manifest and service worker (core/deck/server.cpp)
 #   renderer\index.html, style.css, js\*.js, desk\bridge.js      the browser desk (deskFileAllowed)
 #   lib\layout.js, lib\trustprompt.js    the two lib files the desk page loads (renderer\index.html; core/deck/server.cpp deskFileAllowed)
+#   lib\codexprompts.js, lib\grokprompts.js   a Codex and a Grok tile's prompts: /codexprompts.js, /grokprompts.js for the
+#                                        phone, ../lib/ for the desk (2026-12-17)
 #   node_modules\@xterm\...              the three xterm files the routes serve, where the routes look for them
-#   LICENSES\, README.txt, install.ps1, uninstall.ps1, import-from-electron.ps1, ShortcutTools.ps1, setup.ps1
-#   setup\claude-setup-prompt.md        the prompt setup.ps1 hands to a Claude Code session (from setup\ in the repo)
-#   skills\<name>\**, skills-gemini\<name>\**, skills-codex\<name>\**   THE DECK'S SKILLS, for each kind of session
+#   LICENSES\, README.txt, install.ps1, uninstall.ps1, uninstall.vbs (what the Apps & features entry runs: uninstall.ps1
+#                                        with no console), import-from-electron.ps1, ShortcutTools.ps1, setup.ps1
+#   docs\USER-GUIDE.md, docs\setup-guide.html   the user guide and the setup guide, to read later (the palette's "Open the
+#                                        user guide"; Electron ships them in resources\docs: parity row A13)
+#   bin\userswitch                       the account-move script (core/deck/platform.cpp userswitchPath looks in <asset
+#                                        root>\bin after ~\.local\bin): without it a person with two Claude accounts cannot
+#                                        move a session (parity row A14). In both editions; -NoUserswitch leaves it out
+#   setup\setup-prompt.md               the prompt setup.ps1 hands to the setup session of the person's agent (from setup\ in the repo)
+#   skills\<name>\**, skills-gemini\<name>\**, skills-codex\<name>\**, skills-grok\<name>\**   THE DECK'S SKILLS, for each kind of session
 #                                        (2026-12-16): every folder of the three that holds a SKILL.md, found by LISTING
 #                                        (a new skill needs no change here), without tests, __pycache__, dot files and a
 #                                        settings.json somebody's use of one left. The deck installs them from here
@@ -36,7 +46,8 @@ param(
   [string]$Version = '',
   [string]$OutDir = '',
   [string]$Root = '',
-  [switch]$IncludeUserswitch,
+  [switch]$IncludeUserswitch,    # (the default since 2026-12-17; kept so an older call still works)
+  [switch]$NoUserswitch,
   [switch]$NoZip
 )
 $ErrorActionPreference = 'Stop'
@@ -57,9 +68,11 @@ if (-not $Exe) {
 if (-not (Test-Path -LiteralPath $Exe)) { throw "no exe at $Exe" }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 
+$exeVersion = ('' + (Get-Item -LiteralPath $Exe).VersionInfo.FileVersion).Trim()
+$repoVersion = if (Test-Path -LiteralPath (Join-Path $Root 'VERSION')) { ([IO.File]::ReadAllText((Join-Path $Root 'VERSION'))).Trim() } else { '' }
+if ($repoVersion -and $exeVersion -and $exeVersion -ne $repoVersion) { throw "the exe says version $exeVersion but VERSION says ${repoVersion}: build it from this tree (windows/build.ps1), or make the two the same" }
 if (-not $Version) {
-  $vi = (Get-Item -LiteralPath $Exe).VersionInfo
-  $Version = ('' + $vi.FileVersion).Trim()
+  $Version = if ($repoVersion) { $repoVersion } else { $exeVersion }
   if (-not $Version) { $Version = '0.0.0' }
 }
 if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') { throw "not a usable version: '$Version'" }
@@ -107,6 +120,8 @@ foreach ($f in [IO.Directory]::GetFiles((Join-Path $Root 'renderer\js'), '*.js')
 }
 Add-File (Join-Path $Root 'lib\layout.js') 'lib\layout.js'
 Add-File (Join-Path $Root 'lib\trustprompt.js') 'lib\trustprompt.js'   # index.html loads it since the trust-prompt fix (2026-12-02)
+Add-File (Join-Path $Root 'lib\codexprompts.js') 'lib\codexprompts.js'   # a Codex tile's prompts, for both pages (2026-12-17)
+Add-File (Join-Path $Root 'lib\grokprompts.js') 'lib\grokprompts.js'     # ...and a Grok tile's
 
 # ---- the vendor files, at the paths the routes read (node_modules\@xterm\...), each package with its licence
 $xterm = Join-Path $Root 'node_modules\@xterm'
@@ -115,17 +130,26 @@ Add-File (Join-Path $xterm 'xterm\css\xterm.css') 'node_modules\@xterm\xterm\css
 Add-File (Join-Path $xterm 'xterm\LICENSE') 'node_modules\@xterm\xterm\LICENSE'
 Add-File (Join-Path $xterm 'addon-fit\lib\addon-fit.js') 'node_modules\@xterm\addon-fit\lib\addon-fit.js'
 Add-File (Join-Path $xterm 'addon-fit\LICENSE') 'node_modules\@xterm\addon-fit\LICENSE'
+Add-File (Join-Path $xterm 'addon-unicode11\lib\addon-unicode11.js') 'node_modules\@xterm\addon-unicode11\lib\addon-unicode11.js'   # wide characters in two cells
+Add-File (Join-Path $xterm 'addon-unicode11\LICENSE') 'node_modules\@xterm\addon-unicode11\LICENSE'
 function Package-Version([string]$pkgJson) { try { return (Get-Content -LiteralPath $pkgJson -Raw | ConvertFrom-Json).version } catch { return '?' } }
 $xtermVer = Package-Version (Join-Path $xterm 'xterm\package.json')
 $fitVer = Package-Version (Join-Path $xterm 'addon-fit\package.json')
+$u11Ver = Package-Version (Join-Path $xterm 'addon-unicode11\package.json')
 
-# ---- optional: the account-move script (core/deck/platform.cpp userswitchPath looks in <asset root>\bin after
-# ~\.local\bin). Off by default: on the owner's box it is in ~\.local\bin already.
-if ($IncludeUserswitch) { Add-File (Join-Path $Root 'bin\userswitch') 'bin\userswitch' }
+# ---- the account-move script (core/deck/platform.cpp userswitchPath looks in <asset root>\bin after ~\.local\bin): in
+# every package since 2026-12-17 (Electron always shipped it); a box that has its own in ~\.local\bin keeps using that one
+if (-not $NoUserswitch) { Add-File (Join-Path $Root 'bin\userswitch') 'bin\userswitch' }
+# ---- the number people see (the repo's VERSION): install.ps1 puts it in the Apps & features entry
+if ($repoVersion) { Add-File (Join-Path $Root 'VERSION') 'VERSION' }
+# ---- the guides, to read later (Electron: resources\docs): the user guide, and the setup guide the Electron installer opens
+Add-File (Join-Path $Root 'docs\USER-GUIDE.md') 'docs\USER-GUIDE.md'
+Add-File (Join-Path $Root 'build\guide\setup-guide.html') 'docs\setup-guide.html'
 
 # ---- licences, collected from the tree
 Add-File (Join-Path $xterm 'xterm\LICENSE') 'LICENSES\xterm.js-LICENSE.txt'
 Add-File (Join-Path $xterm 'addon-fit\LICENSE') 'LICENSES\xterm-addon-fit-LICENSE.txt'
+Add-File (Join-Path $xterm 'addon-unicode11\LICENSE') 'LICENSES\xterm-addon-unicode11-LICENSE.txt'
 Add-File (Join-Path $Root 'core\third_party\nlohmann\LICENSE.MIT') 'LICENSES\nlohmann-json-LICENSE.MIT.txt'
 Add-File (Join-Path $Root 'core\third_party\miniz-tinfl\LICENSE.Unlicense') 'LICENSES\miniz-tinfl-LICENSE.Unlicense.txt'
 $wv = Join-Path $Root 'windows\third_party\webview2'
@@ -156,6 +180,7 @@ In $exeName (compiled in)
 Served to a browser (files beside the exe)
   xterm.js $xtermVer            MIT                 xterm.js-LICENSE.txt
   @xterm/addon-fit $fitVer     MIT                 xterm-addon-fit-LICENSE.txt
+  @xterm/addon-unicode11 $u11Ver MIT              xterm-addon-unicode11-LICENSE.txt
 
 Fonts (assets\fonts, read by the exe and served to a browser desk)
   Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata
@@ -169,17 +194,17 @@ ask pane and the cloud panes show a card with a link instead of a page.
 Set-Content -LiteralPath (Join-Path $stage 'LICENSES\THIRD-PARTY.txt') -Value $third -Encoding UTF8
 
 # ---- the scripts that install it, and the README
-foreach ($s in 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1') { Add-File (Join-Path $PSScriptRoot $s) $s }
+foreach ($s in 'install.ps1', 'uninstall.ps1', 'uninstall.vbs', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1') { Add-File (Join-Path $PSScriptRoot $s) $s }
 # the edition's names for those scripts (no source tree beside them): windows\edition.ps1 reads edition.json
 Add-File (Join-Path $Root 'windows\edition.ps1') 'edition.ps1'
 [IO.File]::WriteAllText((Join-Path $stage 'edition.json'), ($DeckEdition | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 # the setup session's prompt
-Add-File (Join-Path $Root 'setup\claude-setup-prompt.md') 'setup\claude-setup-prompt.md'
+Add-File (Join-Path $Root 'setup\setup-prompt.md') 'setup\setup-prompt.md'
 # the deck's skills, for each kind of session, by listing (a kind with no folder, or an empty one, has none). What is left
 # out is what core/deck/skills.cpp `ships` leaves out
 $skillSkip = '(^|\\)(tests?|__pycache__|\.[^\\]*)(\\|$)|\.pyc$|^settings\.json$'
 $skillCount = 0
-foreach ($set in 'skills', 'skills-gemini', 'skills-codex') {
+foreach ($set in 'skills', 'skills-gemini', 'skills-codex', 'skills-grok') {
   $setDir = Join-Path $Root $set
   if (-not (Test-Path -LiteralPath $setDir -PathType Container)) { continue }
   foreach ($d in [IO.Directory]::GetDirectories($setDir)) {
@@ -189,7 +214,7 @@ foreach ($set in 'skills', 'skills-gemini', 'skills-codex') {
     $skillCount++
   }
 }
-if (-not $skillCount) { throw 'no skill in skills\, skills-gemini\ or skills-codex\: the package would ship none' }
+if (-not $skillCount) { throw 'no skill in skills\, skills-gemini\, skills-codex\ or skills-grok\: the package would ship none' }
 Add-File (Join-Path $Root 'skills\shipped.json') 'skills\shipped.json'   # their version (tools/gen-skills-version.js)
 # the two commands some of them run
 foreach ($s in 'deck-link', 'deck-tile-model') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }
@@ -197,7 +222,7 @@ $readme = @"
 $($DeckEdition.Shortcut) $Version
 ===========================
 
-All Claude Code sessions in one window: the native (C++) $($DeckEdition.Product) for Windows 10 / 11, x64.
+Your AI coding agents' sessions in one window (Claude Code, Gemini's agy, Codex, Grok): the native (C++) $($DeckEdition.Product) for Windows 10 / 11, x64.
 One program, $exeName, and the files it reads beside itself. No runtime to install, no admin.
 $(if ($legacyExeName -and $legacyExeName -ne $exeName) { "$legacyExeName is the same program under the name it had until 2026-12-09: decks on release 32 or older update
   themselves by that name. You can ignore it (install.ps1 does not install it)." })
@@ -213,22 +238,29 @@ START IT
   $exeName --forget asks again. Ctrl+Shift+P has "Connect to another deck..." and
   "Use this PC" to change it later.
 
-SET IT UP (accounts first, then the rest with Claude Code)
+SET IT UP (which agents you use, then the rest by one of them)
       powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Setup
-  installs, then asks for your Claude accounts and their short labels (vv / ms / ts) when the deck has no
-  settings yet - or takes them from the Electron deck - and offers a Claude Code session for what a script
-  cannot do: the account folders and sign-ins, the companion files, Tailscale. setup.ps1 alone does the same
-  for an installed deck. The prompt it hands over is setup\claude-setup-prompt.md: read it first if you like,
-  or paste it into a session you open yourself. Nothing runs as administrator except, if you say yes, the one
+  installs, then asks which AI coding agents you use (Claude Code, Gemini's agy, Codex, Grok) and shows which
+  are on this PC; offers each missing one's own installer; for Claude Code, your accounts and their short
+  labels (vv / ms / ts); for Grok, the two lines that keep it from reading Claude's settings. Then one of your
+  agents does what a script cannot: the sign-ins, the deck's skills, Tailscale. setup.ps1 alone does the same
+  for an installed deck. The prompt it hands over is setup\setup-prompt.md: read it first if you like, or paste
+  it into a session you open yourself. Nothing runs as administrator except, if you say yes, the one
   machine-wide Tailscale install (one UAC prompt).
 
 INSTALL IT (optional; per user, no admin)
   Running the exe from this folder is enough. To put it in the Start menu from a fixed place:
       powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
-  copies this folder to %LOCALAPPDATA%\Programs\$($DeckEdition.ProgramsDir) and makes the Start-menu entry
-  "$($DeckEdition.Shortcut)" (it starts the exe with --local). Add -AutoStart to start the deck when you sign in,
-  -Mode ask for an entry without --local. Every destination is a parameter (see the top of install.ps1).
+  copies this folder to %LOCALAPPDATA%\Programs\$($DeckEdition.ProgramsDir), makes the Start-menu entry
+  "$($DeckEdition.Shortcut)" (it starts the exe with --local) and its entry in Settings > Apps > Installed apps
+  (its Uninstall button removes the program and keeps your settings and sessions). Add -AutoStart to start the
+  deck when you sign in, -DesktopShortcut for a shortcut on the Desktop (setup.ps1 asks too; default no), -Mode ask
+  for an entry without --local. Every destination is a parameter (see the top of install.ps1).
   Run a newer package's install.ps1 over it to update; close the deck first.
+
+THE GUIDES
+  docs\USER-GUIDE.md (every feature, every key) and docs\setup-guide.html (accounts, keywords, the phone view).
+  In the deck: Ctrl+Shift+P, "Open the user guide" / "Open the setup guide".
 
 KEEP THIS FOLDER TOGETHER
   The exe looks beside itself for assets\fonts (the bundled console fonts), for renderer\, lib\ and
@@ -249,8 +281,10 @@ THE PHONE AND THE BROWSER DESK
   Never tailscale funnel.
 
 UNINSTALL
+  Settings > Apps > Installed apps > $($DeckEdition.Shortcut) > Uninstall, or
       powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Programs\$($DeckEdition.ProgramsDir)\uninstall.ps1"
-  removes what install.ps1 put there: the program folder's files, the Start-menu entry, the auto-start entry.
+  removes what install.ps1 put there: the program folder's files, the Start-menu entry, the auto-start and Desktop
+  shortcuts, the Apps entry.
   It does NOT remove your state (%APPDATA%\$($DeckEdition.StateDir)): delete that folder yourself if you want it gone.
   Not installed, only unzipped? Delete this folder; the exe made one Start-menu entry of its own the first time
   it ran ("$($DeckEdition.Shortcut)" - delete it too).
@@ -263,8 +297,9 @@ Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Value $readme -Encodin
 # ---- what must be there, and what must not
 $must = $exeName, $(if ($legacyExeName) { $legacyExeName }), 'edition.ps1', 'edition.json', 'renderer\phone\index.html', 'renderer\phone\app.js', 'renderer\phone\style.css', 'renderer\phone\sw.js',
   'renderer\phone\manifest.webmanifest', 'renderer\phone\icon-192.png', 'renderer\phone\icon-512.png', 'renderer\index.html', 'renderer\style.css',
-  'renderer\desk\bridge.js', 'renderer\js\90-boot.js', 'lib\layout.js', 'lib\trustprompt.js', 'assets\fonts\fonts.css', 'assets\fonts\families.json',
-  'node_modules\@xterm\xterm\lib\xterm.js', 'node_modules\@xterm\xterm\css\xterm.css', 'node_modules\@xterm\addon-fit\lib\addon-fit.js'
+  'renderer\desk\bridge.js', 'renderer\js\90-boot.js', 'lib\layout.js', 'lib\trustprompt.js', 'lib\codexprompts.js', 'lib\grokprompts.js', 'assets\fonts\fonts.css', 'assets\fonts\families.json',
+  'node_modules\@xterm\xterm\lib\xterm.js', 'node_modules\@xterm\xterm\css\xterm.css', 'node_modules\@xterm\addon-fit\lib\addon-fit.js', 'node_modules\@xterm\addon-unicode11\lib\addon-unicode11.js',
+  'uninstall.vbs', 'docs\USER-GUIDE.md', 'docs\setup-guide.html', $(if (-not $NoUserswitch) { 'bin\userswitch' })
 foreach ($m in $must) { if (-not (Test-Path -LiteralPath (Join-Path $stage $m))) { throw "the package lacks $m" } }
 # every file the desk page itself names must be in the package (a new script in index.html must not be forgotten)
 $index = Get-Content -LiteralPath (Join-Path $stage 'renderer\index.html') -Raw
@@ -274,7 +309,7 @@ foreach ($m in [regex]::Matches($index, '(?:src|href)="([^"#?:]+)"')) {
   if (-not (Test-Path -LiteralPath $p)) { throw "renderer\index.html names $ref, which is not in the package" }
 }
 $files = [IO.Directory]::GetFiles($stage, '*', 'AllDirectories')
-$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|\.git|__pycache__)\\' -or ($_ -match '\\docs\\' -and $_ -notmatch '^\\skills[^\\]*\\') -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
+$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|\.git|__pycache__)\\' -or ($_ -match '\\docs\\' -and $_ -notmatch '^\\skills[^\\]*\\' -and $_ -notmatch '^\\docs\\(USER-GUIDE\.md|setup-guide\.html)$') -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
 if ($bad.Count) { throw "the package holds what it must not: $($bad -join ', ')" }
 $bytes = 0; foreach ($f in $files) { $bytes += (Get-Item -LiteralPath $f).Length }
 Write-Host ("package  {0}" -f $stage)

@@ -61,11 +61,22 @@ struct AskRound { bool found = false; std::string sid; json state; json round; j
 // of each that changed. With 126 files that is about 130 file calls every 4 s; on a busy disk they stopped the deck's
 // main thread for 23.6 s. AskFeed::lookPlan() says what the feed has; askLookAt() does the file calls and touches
 // nothing else (any thread); AskFeed::scanWith() applies what it found and does the rest of a scan.
-struct AskLookPlan { std::string dir; bool win = false; uint64_t seq = 0; std::map<std::string, std::pair<double, uint64_t>> known; };   // sid -> (mtimeMs, size)
+// pages: the answered pages the ask log links to (only while pagesBeside: AskFeed::lookPagesBeside); the look stats each.
+// A Codex or Grok tile's own ask folder (row 3.3, 2026-12-17): <the running tile's start folder>/.flight-deck/asks/,
+// where the deck's ask-page skill for that kind writes (Codex may write there without an approval; the deck makes
+// nothing there). Read with the state folder, beside the main thread, every look (they are few). A state file there
+// names its tile in `deck_tile` (CLAUDE_DECK_TILE, set at every start): `tiles` maps each tile that scans this folder
+// to its session id, so two tiles in one folder never get each other's pages; a state with no tile, or another, is
+// nobody's (session "no-tile-<file>", its name says so), never guessed. A round whose page is not an ask_*.html file IN
+// this folder (a link, "..", another folder) is left out: a page from a folder is content, nothing more.
+struct AskAgentDir { std::string dir, kind; std::map<std::string, std::string> tiles; };
+struct AskLookPlan { std::string dir; bool win = false; uint64_t seq = 0; std::map<std::string, std::pair<double, uint64_t>> known;   // sid -> (mtimeMs, size)
+  std::vector<std::string> pages; std::vector<AskAgentDir> agents; };
 struct AskLook {
   struct File { std::string sid; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; nlohmann::ordered_json data; };
   uint64_t seq = 0;
   std::vector<File> files;
+  std::map<std::string, bool> pages;       // each of the plan's pages: is it there
 };
 AskLook askLookAt(Files& files, const AskLookPlan& plan);
 
@@ -77,9 +88,15 @@ class AskFeed {
   AskFeed& operator=(const AskFeed&) = delete;
   void scan();                             // scan() incl. prune / logRead / migrate / the signature + onChange
   std::shared_ptr<AskLookPlan> lookPlan() const;   // scan() = scanWith(askLookAt(files, *lookPlan()))
+  void setAgentDirs(std::vector<AskAgentDir> dirs);   // the Codex and Grok tiles' own ask folders, for the next look
   bool scanWith(AskLook& look);            // false = a scan came between the plan and this: the look is dropped, nothing done
   json view();                             // meta.asks
   json logView();                          // meta.askLog
+  // The ask log's links (meta.askLog[].url) need each answered page's file to be there: a stat per page at EVERY meta, on
+  // the deck's main thread (release 39, 2026-12-17: three stalls of 1.1 to 8.1 s). With this on, the scan's look stats
+  // them too, beside the main thread, and logView takes what the last look found (a page not looked at yet: no link until
+  // the next look, which then counts as a change). Off (the default, and a deck without a quick worker): stat in place.
+  void lookPagesBeside(bool on);
   json draft(const std::string& pageId);   // the state, or null
   bool setDraft(const std::string& pageId, const json& payload);
   void clearDraft(const std::string& pageId);

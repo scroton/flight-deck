@@ -2,6 +2,11 @@
 // link mark, the quad cells, the effort tag (restart pending, ultracode, max), the effort-colour border and its
 // animations, the usage bars (session / week / Fable / context, labels, reset or countdown, the note), tooltips, the
 // insertion bar on a reorder, and the pane name's own face (provider colour, cloud mark, ask mark, hover, tooltip).
+// 2026-12-17 (release 41, "any AI"): every tint and label colour from AgentTone (AgentTiles.swift, the one table); a Codex or Grok
+// tile's effort (Codex: the last word of codexModel when the meta has none), bars (Codex: its own limits; Grok: its context alone;
+// the context bar in the three colours of codexContext / grokContext `level`) and tips; the per-level effort look
+// (`settings.effortLook`: show tag / colour / both / none, an own colour, motion) over `effortStyle` (whose "none" is now
+// honoured: no tag, no colour). UNBUILT on a Mac.
 // (`TileFace` is the registry type in Registries.swift, so this file is TileFacePieces.)
 // UNBUILT, UNTESTED (written on Windows; no Swift toolchain). Windows counterpart: windows/src/sidebar.cpp `tile` / `bars`
 // / `linkMark`, windows/src/app.cpp `drawPane` / `paneNameTip`. Electron: renderer/js/30-tiles.js updateTile, applyBars,
@@ -26,26 +31,87 @@ enum TileFacePieces {
   static func isClaude(_ t: Tile) -> Bool { t.kind == "claude" || t.kind == "cloud" }          // windows `hasA`
   static func isCloud(_ t: Tile) -> Bool { t.kind == "cloud" }
   static func isAgy(_ t: Tile) -> Bool { t.kind == "agy" }
-  static let geminiBlue = Theme.rgb(0x8ab4f8), claudeWarm = Theme.rgb(0xc39a86)                // account word: .tile.agy / .tile.claude .t-abbr
+  static func isCodex(_ t: Tile) -> Bool { t.kind == "codex" }
+  static func isGrok(_ t: Tile) -> Bool { t.kind == "grok" }
+  /// a tile that reports an effort and wears the tag (sidebar.cpp: claude, agy, codex, grok; a cloud tile as a Claude one here)
+  static func hasEffort(_ t: Tile) -> Bool { isClaude(t) || isAgy(t) || isCodex(t) || isGrok(t) }
 
-  /// style.css .tile.agy / .tile.claude (2026-12-09: "very slight and hint"): rest, hover, selected fill, selected border; nil = the neutral grey (a shell)
+  /// style.css .tile.agy / .tile.claude (2026-12-09: "very slight and hint"), and Codex's and Grok's: rest, hover, selected fill,
+  /// selected border, from the one table (AgentTone); nil = the neutral grey (a shell)
   static func palette(_ t: Tile) -> (rest: NSColor, hover: NSColor, sel: NSColor, selB: NSColor)? {
-    if isAgy(t) { return (Theme.rgb(0x15181e), Theme.rgb(0x191d25), Theme.rgb(0x1e232d), Theme.rgb(0xaebbd2)) }
-    if isClaude(t) { return (Theme.rgb(0x191715), Theme.rgb(0x1d1a18), Theme.rgb(0x25211e), Theme.rgb(0xcfbfb3)) }
-    return nil
+    guard let k = AgentTone.of(tile: t) else { return nil }
+    return (Theme.rgb(k.rest), Theme.rgb(k.hover), Theme.rgb(k.sel), Theme.rgb(k.selBorder))
   }
-  static func abbrColor(_ t: Tile, busy: Bool) -> NSColor { busy ? Theme.green : isAgy(t) ? geminiBlue : isClaude(t) ? claudeWarm : Theme.fgDim }
+  /// the label word's colour on the tile and on the pane's name: green while busy, else its agent's label colour
+  static func abbrColor(_ t: Tile, busy: Bool) -> NSColor { busy ? Theme.green : AgentTone.of(tile: t).map { Theme.rgb($0.label) } ?? Theme.fgDim }
 
   // ------------------------------------------------------------------------------------------------ geometry shared with TileListView
-  /// settings.effortStyle: "tag" (the default) or "color" (a coloured border instead of the tag)
+  /// settings.effortStyle: "tag" (the default) or "color" (a coloured border instead of the tag); "none" = neither
   static func effortColorStyle(_ m: DeckMeta) -> Bool { m.setting.str("effortStyle") == "color" }
-  static func effortText(_ t: Tile) -> String {
-    guard isClaude(t) || isAgy(t) else { return "" }
-    if t.bool("modelPending") { return "restart pending" }       // a model / effort change waits for the next idle
-    if t.kind == "claude" && t.ultracode { return "ultracode" }
-    return t.effort
+  /// the effort word a tile reports: its meta `effort`; a Codex tile's, when the deck sends none, the last word of its codexModel
+  /// ("gpt-6.3-astra low", sidebar.cpp)
+  static func effortWord(_ t: Tile) -> String {
+    if !t.effort.isEmpty || !isCodex(t) { return t.effort }
+    let m = t.str("codexModel")
+    guard let sp = m.lastIndex(of: " "), m.index(after: sp) < m.endIndex else { return "" }
+    return String(m[m.index(after: sp)...])
   }
-  static func showsEffort(_ t: Tile, _ m: DeckMeta) -> Bool { !effortColorStyle(m) && !effortText(t).isEmpty }
+  /// the level, lower case ("" for a tile that has none)
+  static func level(_ t: Tile) -> String { hasEffort(t) ? effortWord(t).lowercased() : "" }
+  static func effortText(_ t: Tile) -> String {
+    guard hasEffort(t) else { return "" }
+    if (isClaude(t) || isAgy(t)) && t.bool("modelPending") { return "restart pending" }       // a model / effort change waits for the next idle
+    if t.kind == "claude" && t.ultracode { return "ultracode" }
+    return effortWord(t)
+  }
+
+  // ---- the per-level look (settings.effortLook, 2026-12-17: "can we move more granular display of effort levels to user settings?")
+  /// one level's look: the tag, the colour on the tile's edge (and its border when selected), a colour of the person's own (nil =
+  /// the built-in one; max's rainbow and ultracode's purple ARE the built-in ones), and whether max drifts and ultracode pulses
+  struct EffortLook { var tag = true, edge = false, motion = true; var color: NSColor? = nil }
+  /// the levels Settings lists, in its order (the keys of settings.effortLook)
+  static let effortLevels = ["low", "medium", "high", "xhigh", "max", "ultracode"]
+  /// which entry a tile reads: "ultracode" for an ultracode tile, else its level; any other word a program reports reads high's;
+  /// "" = none (no level reported: effortStyle alone, as core/deck/rules.cpp effortLookFor)
+  static func lookKey(_ t: Tile) -> String {
+    if t.ultracode && hasEffort(t) { return "ultracode" }
+    let l = level(t)
+    if l.isEmpty { return "" }
+    return ["low", "medium", "high", "xhigh", "max"].contains(l) ? l : "high"
+  }
+  /// settings.effortLook[key] = { show: "" | "tag" | "color" | "both" | "none", color: "" | "#rrggbb", motion: Bool } over
+  /// settings.effortStyle ("" show = as effortStyle). A missing object, key or field = exactly the look before (the core's settings
+  /// check drops unknown words and bad colours; a bad one that reaches the shell is read as none).
+  static func look(_ t: Tile, _ m: DeckMeta) -> EffortLook {
+    let base = m.setting.str("effortStyle")
+    var k = EffortLook(tag: base != "color" && base != "none", edge: base == "color")
+    let key = lookKey(t)
+    let e: JSONObject = key.isEmpty ? [:] : m.settings.obj("effortLook").obj(key)
+    switch e.str("show") {
+    case "tag": k.tag = true; k.edge = false
+    case "color": k.tag = false; k.edge = true
+    case "both": k.tag = true; k.edge = true
+    case "none": k.tag = false; k.edge = false
+    default: break
+    }
+    k.color = Providers.hex(e.str("color").lowercased())
+    if let mo = e["motion"] as? Bool { k.motion = mo }
+    return k
+  }
+  /// the colour on the tile's edge (unselected) and its border (selected) when its look shows the colour: the person's own, else
+  /// low / medium / xhigh's built-in greys and white; nil = none of its own (high; max and ultracode draw their rainbow / purple)
+  static func edgeColour(_ t: Tile, _ m: DeckMeta) -> NSColor? {
+    let lk = look(t, m)
+    guard lk.edge, hasEffort(t) else { return nil }
+    if let own = lk.color { return own }
+    switch level(t) {
+    case "low": return Theme.rgb(0x4a4a4a)
+    case "medium": return Theme.rgb(0x8a8a8a)
+    case "xhigh": return .white
+    default: return nil
+    }
+  }
+  static func showsEffort(_ t: Tile, _ m: DeckMeta) -> Bool { look(t, m).tag && !effortText(t).isEmpty }
   static let effortAttrs: [NSAttributedString.Key: Any] = [.font: Theme.effortFont, .kern: 0.2]       // .t-effort { letter-spacing: 0.2px }
   /// the effort tag's outer width: its text + 4 + 4 padding
   static func effortWidth(_ t: Tile) -> CGFloat { ceil(NSAttributedString(string: effortText(t), attributes: effortAttrs).size().width) + 8 }
@@ -103,24 +169,27 @@ enum TileFacePieces {
   /// (style.css ultra-pulse-border, desk-attn-pulse, ask-pulse, rainbow-hue)
   static func frame(_ c: TileFaceContext) -> CGFloat {
     let t = c.tile, l = c.list, r = c.rect, anim = DeckAnimation.shared
-    let an = anim.on, active = t.id == l.selected
-    let level = (isClaude(t) || isAgy(t)) ? t.effort.lowercased() : ""
+    let active = t.id == l.selected
+    let level = self.level(t)
+    let lk = look(t, c.meta), own = lk.color
+    let an = anim.on && lk.motion                                               // effortLook motion: max's drift and ultracode's pulse
     let ultra = t.ultracode, maxLvl = level == "max"
-    let color = effortColorStyle(c.meta), right = c.meta.setting.str("sidebarSide") == "right"
+    let fancyMax = maxLvl && own == nil, fancyUltra = ultra && own == nil      // an own colour replaces the rainbow / the purple
+    let color = lk.edge, right = c.meta.setting.str("sidebarSide") == "right"
     var border: NSColor?, rainbowRing = false, moves = false
     if color {
-      let lv: NSColor? = level == "low" ? Theme.rgb(0x4a4a4a) : level == "medium" ? Theme.rgb(0x8a8a8a) : level == "xhigh" ? .white : nil
+      let lv = edgeColour(t, c.meta)
       if active {
         if let lv = lv { border = lv }
-        if maxLvl { border = nil; rainbowRing = true }
-        if ultra { border = Theme.rgb(0xa855f7); rainbowRing = false }
+        if fancyMax { border = nil; rainbowRing = true }
+        if ultra { border = own ?? Theme.rgb(0xa855f7); rainbowRing = false }
       } else if let lv = lv {                                                    // the outer edge only
         lv.setFill(); CGRect(x: right ? r.maxX - 1 : r.minX, y: r.minY, width: 1, height: r.height).fill()
       }
     }
     var ring: Double?
-    if an {
-      if color && active && ultra { border = Tint.mix(Theme.rgb(0x6d28d9), Theme.rgb(0xd8b4fe), anim.pulse(2400)); moves = true }
+    if anim.on {
+      if color && active && fancyUltra { if an { border = Tint.mix(Theme.rgb(0x6d28d9), Theme.rgb(0xd8b4fe), anim.pulse(2400)); moves = true } }
       else if t.attention { let p = anim.pulse(1600); border = Tint.mix(Theme.rgb(0x8a6a1c), Theme.attention, p); ring = p; moves = true }
     }
     if let b = border { b.setStroke(); NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5)).stroke() }
@@ -137,19 +206,19 @@ enum TileFacePieces {
       NSGraphicsContext.restoreGraphicsState()
       moves = moves || an
     }
-    if color && !active && (maxLvl || ultra) {                                   // ::before strip on the outer edge
+    if color && !active && (fancyMax || fancyUltra) {                           // ::before strip on the outer edge
       let top = CGPoint(x: 0, y: r.minY), bottom = CGPoint(x: 0, y: r.maxY)
-      if ultra && maxLvl {                                                       // 2 purple + 1 rainbow
+      if fancyUltra && fancyMax {                                                // 2 purple + 1 rainbow
         let px = right ? r.maxX - 2 : r.minX, rx = right ? r.maxX - 3 : r.minX + 2
         fillGradient(Tint.gradient(Tint.purple, alpha: breath), CGRect(x: px, y: r.minY, width: 2, height: r.height), from: top, to: bottom)
         fillGradient(Tint.gradient(Tint.rainbow, alpha: breath), CGRect(x: rx, y: r.minY, width: 1, height: r.height), from: top, to: bottom)
       } else {
-        fillGradient(ultra ? Tint.gradient(Tint.purple, alpha: breath) : Tint.gradient(Tint.rainbow, hue: hue),
+        fillGradient(fancyUltra ? Tint.gradient(Tint.purple, alpha: breath) : Tint.gradient(Tint.rainbow, hue: hue),
                      CGRect(x: right ? r.maxX - 2 : r.minX, y: r.minY, width: 2, height: r.height), from: top, to: bottom)
       }
       moves = moves || an
     }
-    if color && active && maxLvl && ultra {                                      // selected ultracode at max: a rainbow line just inside the purple edge
+    if color && active && fancyMax && fancyUltra {                              // selected ultracode at max: a rainbow line just inside the purple edge
       fillGradient(Tint.gradient(Tint.rainbow, alpha: breath), CGRect(x: right ? r.maxX - 3 : r.minX + 1, y: r.minY + 1, width: 2, height: r.height - 2),
                    from: CGPoint(x: 0, y: r.minY), to: CGPoint(x: 0, y: r.maxY))
       moves = moves || an
@@ -167,7 +236,8 @@ enum TileFacePieces {
       let s = NSAttributedString(string: a, attributes: [.font: Theme.abbrFont, .foregroundColor: abbrColor(t, busy: t.busy).withAlphaComponent(c.dim)])
       let w = s.size().width
       s.draw(at: CGPoint(x: c.x, y: c.y + 1))
-      if isAgy(t) { TileHits.add(l, t.id, "abbr", CGRect(x: c.x, y: c.y, width: w, height: 17), "Gemini (agy)") }
+      let who = isAgy(t) ? "Gemini (agy)" : isCodex(t) ? "Codex" : isGrok(t) ? "Grok" : ""
+      if !who.isEmpty { TileHits.add(l, t.id, "abbr", CGRect(x: c.x, y: c.y, width: w, height: 17), who) }
       c.x += w + 6
       if isCloud(t) {                                                            // .t-cloud: 13 px, margin-left -3
         drawCloud(at: CGPoint(x: c.x - 3, y: c.y + 2), size: 13, color: (t.busy ? Theme.green : Theme.cloud).withAlphaComponent(c.dim))
@@ -205,6 +275,8 @@ enum TileFacePieces {
     return 0
   }
 
+  /// the last tooltip each tile's age got (driven runs only)
+  static var ageTips: [String: String] = [:]
   /// the age's tooltip (the age itself is the builtin piece): asleep since / awake / cloud / Gemini
   static func ageTip(_ c: TileFaceContext) -> CGFloat {
     let t = c.tile, l = c.list
@@ -217,9 +289,22 @@ enum TileFacePieces {
     } else if isCloud(t) {
       tip = t.str("cloudError").isEmpty ? "cloud session: runs on claude.ai, never sleeps" : "cloud session; its status could not be read: " + t.str("cloudError")
     } else if isAgy(t) {
-      tip = t.str("conversationId").isEmpty ? "Gemini (agy): its conversation is kept from its first prompt on; never sleeps"
-        : "Gemini (agy), conversation \(t.str("conversationId")): never sleeps; a refresh or restart resumes it"
+      tip = t.str("conversationId").isEmpty ? "Gemini (agy): its conversation is kept from its first prompt on"
+        : "Gemini (agy), conversation \(t.str("conversationId")): a refresh, a restart or its wake resumes it"
+    } else if isCodex(t) {
+      tip = t.str("codexSession").isEmpty ? "Codex: its session is kept once Codex has made it"
+        : "Codex, session \(t.str("codexSession")): a refresh, a restart or its wake resumes it"
+    } else if isGrok(t) {
+      tip = t.str("grokSession").isEmpty ? "Grok: its session is kept from its start"
+        : "Grok, session \(t.str("grokSession")): a refresh, a restart or its wake resumes it"
     }
+    // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41, feat/agent-links; sidebar.cpp :1543): the same words
+    if isAgy(t) || isCodex(t) || isGrok(t) {
+      if t.asleep { tip = "asleep since " + (t.num("sleptAt").flatMap { $0 > 0 ? localTime($0) : nil } ?? "?") + ": " + tip }
+      else if !t.str("sleepBlocker").isEmpty { tip += "\nawake: " + t.str("sleepBlocker") }
+      else { tip += "\nawake: may sleep at the next check" }
+    }
+    if TestHooks.active { ageTips[t.id] = tip }                               // (`dump m22` says it)
     if !tip.isEmpty { TileHits.add(l, t.id, "age", CGRect(x: c.right + 6, y: c.y, width: w, height: 17), tip) }
     return 0
   }
@@ -254,8 +339,10 @@ enum TileFacePieces {
   static func effort(_ c: TileFaceContext) -> CGFloat {
     let t = c.tile, l = c.list, anim = DeckAnimation.shared
     guard showsEffort(t, c.meta) else { return 0 }
-    let text = effortText(t), level = t.effort.lowercased()
-    let ultra = t.ultracode, maxLvl = level == "max", an = anim.on
+    let lk = look(t, c.meta), own = lk.color
+    let text = effortText(t), level = self.level(t)
+    let ultra = t.ultracode, maxLvl = level == "max", an = anim.on && lk.motion
+    let fancyMax = maxLvl && own == nil, fancyUltra = ultra && own == nil
     let w = effortWidth(t), er = CGRect(x: c.right - w, y: c.y + 1, width: w, height: 15)
     var ec = Theme.rgb(0xcfcbc4), eb = Theme.rgb(0x4a4a4a), ebg: NSColor? = Theme.rgb(0x1f1f1f)
     switch level {
@@ -267,12 +354,13 @@ enum TileFacePieces {
     default: break
     }
     if ultra { ec = Theme.rgb(0xd8b4fe); eb = Theme.rgb(0x7c3aed); ebg = Theme.rgb(0x1d1530) }
-    if an && ultra {                                                             // ultra-pulse-text
+    if an && fancyUltra {                                                        // ultra-pulse-text
       let p = anim.pulse(2400)
       ec = Tint.mix(Theme.rgb(0xa78bfa), Theme.rgb(0xf3e8ff), p); eb = Tint.mix(Theme.rgb(0x5b21b6), Theme.rgb(0xc084fc), p)
     }
+    if let o = own { ec = o; eb = Tint.mix(o, .black, 0.5); if ebg == nil { ebg = Theme.rgb(0x1f1f1f) } }   // the person's colour: the text, a darker border
     if let bg = ebg { bg.setFill(); er.fill() }
-    if maxLvl && ultra {                                                         // the ultracode text in a rainbow frame
+    if fancyMax && fancyUltra {                                                  // the ultracode text in a rainbow frame
       let ring = NSBezierPath(rect: er); ring.append(NSBezierPath(rect: er.insetBy(dx: 1, dy: 1))); ring.windingRule = .evenOdd
       NSGraphicsContext.saveGraphicsState(); ring.addClip()
       Tint.gradient(Tint.rainbow)?.draw(from: CGPoint(x: er.minX, y: 0), to: CGPoint(x: er.maxX, y: 0), options: [])
@@ -280,7 +368,7 @@ enum TileFacePieces {
     } else { eb.setStroke(); NSBezierPath(rect: er.insetBy(dx: 0.5, dy: 0.5)).stroke() }
     let hue = an ? anim.hueDeg(4500) : 0
     let s = NSMutableAttributedString(string: text, attributes: effortAttrs.merging([.foregroundColor: ec]) { $1 })
-    if maxLvl && !ultra {                                                        // a window onto a rainbow three boxes wide, the whole tag turning through the hues when animated
+    if fancyMax && !ultra {                                                      // a window onto a rainbow three boxes wide, the whole tag turning through the hues when animated
       let n = s.length, stops = Tint.rainbow + [(1.0, 0xff5f6d as UInt32)]
       for i in 0..<n {
         let f = n > 1 ? CGFloat(i) / CGFloat(n - 1) / 3 : 0
@@ -288,8 +376,10 @@ enum TileFacePieces {
       }
     }
     s.draw(at: CGPoint(x: er.minX + 5, y: er.minY + 1))
-    if an && (ultra || maxLvl) { anim.moving(l) }
+    if an && (fancyUltra || fancyMax) { anim.moving(l) }
+    let model = isCodex(t) ? t.str("codexModel") : t.str("grokModel")
     let tip = isAgy(t) ? (t.str("agyModel").isEmpty ? "effort" : t.str("agyModel"))
+      : (isCodex(t) || isGrok(t)) ? (model.isEmpty ? "effort" : model)
       : t.bool("modelPending") ? "a model / effort change takes effect when this tile next goes idle; the first answer after it re-reads its context"
       : ultra ? "ultracode on \u{00B7} effort " + (t.effort.isEmpty ? "?" : t.effort) : "effort level of the last answer"
     TileHits.add(l, t.id, "effort", er, tip)
@@ -326,25 +416,45 @@ enum TileFacePieces {
   struct BarRow { let key: String; let cfg: BarCfg; let used: Double; let has: Bool }
   struct BarsLayout {
     var rows: [BarRow] = [], sLbl = false, wLbl = false, lblCol = false, ok = false, countdown = false
+    /// a week read off the program's own screen (a Grok tile's footer, grokUsage.seen; sidebar.cpp :781): the week bar alone, its
+    /// label the time it was seen (Grok says no reset time there)
+    var seen = false
     var u: JSONObject = [:], note = "", noteH: CGFloat = 0, H: CGFloat = 0, rowsH: CGFloat = 0
+    /// a Codex or Grok tile's context, by its own three levels (codexContext / grokContext: green | yellow | red; "" = the ramp) and
+    /// the words its bar's tooltip adds (" used (Nk of Mk tokens): ...")
+    var ctxLevel = "", ctxTip = ""
     var total: CGFloat { H + (note.isEmpty ? 0 : 6 + noteH) }
   }
   static let noteFont = NSFont.systemFont(ofSize: 10)
-  /// 30-tiles.js applyBars: what the bars of this tile are, and how tall (`width` = the tile's inner width). nil = none
+  /// 30-tiles.js applyBars: what the bars of this tile are, and how tall (`width` = the tile's inner width). nil = none.
+  /// A Gemini tile's are agy's quota, a Codex tile's Codex's own limits (codexUsage, the tile's else the deck's); a Grok tile has its
+  /// context alone (sidebar.cpp ctxOnly: Grok writes no limits on disk), with no reset labels.
   static func barsLayout(_ t: Tile, _ m: DeckMeta, width: CGFloat) -> BarsLayout? {
-    guard barsShown, isClaude(t) || isAgy(t) else { return nil }
-    var u = isAgy(t) ? (t.dict("agyUsage").isEmpty ? m.dict("agyUsage") : t.dict("agyUsage")) : m.usage.obj(t.account)
-    if isAgy(t) && u.isEmpty { return nil }
-    if u["error"] != nil && isAgy(t) { u = ["state": "error", "error": u["error"] as Any] }
+    guard barsShown, hasEffort(t) else { return nil }
+    // a Grok tile: its week as its footer said it (grokUsage, 2026-12-17), else its context alone
+    let ctxOnly = isGrok(t) && t.dict("grokUsage").isEmpty
+    let own = isAgy(t) || isCodex(t) || (isGrok(t) && !ctxOnly)
+    if ctxOnly && t.num("context") == nil { return nil }
+    var u: JSONObject = [:]
+    if isAgy(t) { u = t.dict("agyUsage").isEmpty ? m.dict("agyUsage") : t.dict("agyUsage") }
+    else if isCodex(t) {                                                          // the tile's own, else its account's newest (2026-12-17), else the deck's
+      let acct = m.dict("codexUsageByAccount").dict(t.str("codexAccount"))
+      u = !t.dict("codexUsage").isEmpty ? t.dict("codexUsage") : !acct.isEmpty ? acct : m.dict("codexUsage")
+    }
+    else if isGrok(t) { u = t.dict("grokUsage") }
+    else if !ctxOnly { u = m.usage.obj(t.account) }
+    if own && u.isEmpty { return nil }
+    if u["error"] != nil && own { u = ["state": "error", "error": u["error"] as Any] }
     var b = BarsLayout(); b.u = u
     let sess = u.obj("session"), week = u.obj("week")
-    b.ok = !sess.isEmpty && !week.isEmpty
+    b.seen = !ctxOnly && u.bool("seen") && !week.isEmpty
+    b.ok = ctxOnly || b.seen || (!sess.isEmpty && !week.isEmpty)
     let lbl = m.settings.obj("barLabels")
     let lTime = lbl.isEmpty ? true : lbl.bool("time"), lDay = lbl.isEmpty ? true : lbl.bool("day")
     b.countdown = m.settings.str("barLabelMode") == "countdown"
     var same = false
     if b.countdown && b.ok, let a = parseTime(sess["resetsAt"]), let w = parseTime(week["resetsAt"]) { same = abs(a - w) < 60000 }
-    b.sLbl = lTime; b.wLbl = lDay && !same; b.lblCol = lTime || lDay
+    b.sLbl = lTime && !ctxOnly && !b.seen; b.wLbl = (lDay || b.seen) && !same && !ctxOnly; b.lblCol = (lTime || lDay || b.seen) && !ctxOnly
     var fable: JSONObject?                                                        // the Fable-scoped weekly window, only on a tile whose model is Fable
     if t.model.lowercased().contains("fable") { fable = u.arr("scoped").compactMap { $0 as? JSONObject }.first { $0.str("model").lowercased().contains("fable") } }
     func add(_ key: String, _ seg: JSONObject?, avail: Bool, isCtx: Bool = false) {
@@ -355,10 +465,20 @@ enum TileFacePieces {
       else if avail, let seg = seg, let v = seg.num("used") { used = v; has = true }
       b.rows.append(BarRow(key: key, cfg: cfg, used: max(0, min(100, used)), has: has))
     }
-    add("session", sess.isEmpty ? nil : sess, avail: b.ok)
-    add("week", week.isEmpty ? nil : week, avail: b.ok)
-    add("fable", fable, avail: b.ok)
+    if !ctxOnly {
+      if !b.seen { add("session", sess.isEmpty ? nil : sess, avail: b.ok) }
+      add("week", week.isEmpty ? nil : week, avail: b.ok)
+      add("fable", fable, avail: b.ok)
+    }
     add("context", nil, avail: true, isCtx: true)
+    if isCodex(t) || isGrok(t) {                                                  // core/deck/codex.hpp contextOf; grok.hpp the same three levels
+      let cx = t.dict(isGrok(t) ? "grokContext" : "codexContext")
+      b.ctxLevel = cx.str("level")
+      if !b.ctxLevel.isEmpty {
+        let k = Int(((cx.num("tokens") ?? 0) / 1000).rounded()), wnd = Int(((cx.num("window") ?? 0) / 1000).rounded())
+        b.ctxTip = " used (\(k)k of \(wnd)k tokens)" + (b.ctxLevel == "red" ? ": compact at the next safe moment" : b.ctxLevel == "yellow" ? ": prepare for compaction" : "")
+      }
+    }
     let lblsH: CGFloat = (b.sLbl ? 9 : 0) + (b.wLbl ? 9 : 0)
     b.rowsH = b.rows.isEmpty ? 0 : 4 * CGFloat(b.rows.count) + 3 * CGFloat(b.rows.count - 1)
     b.H = max(lblsH, b.rowsH)
@@ -389,6 +509,7 @@ enum TileFacePieces {
       let lf = NSFont.systemFont(ofSize: 9)
       func label(_ seg: JSONObject, session: Bool) -> String {
         guard b.ok, !seg.isEmpty, seg.num("used") != nil else { return "\u{2014}" }
+        if b.seen && !session { return seenClock(b.u.num("at")) }                // when it was seen (sidebar.cpp :841 fmtClock)
         let iso = seg["resetsAt"]
         if session { return b.countdown ? untilHours(iso, now) : resetTime(iso) }
         return b.countdown ? untilDays(iso, now) : resetDay(iso)
@@ -418,10 +539,12 @@ enum TileFacePieces {
       if (r.has && r.used > 0) || usedNow > 0.01 {
         let fw = bar.width * CGFloat(usedNow / 100), fr = CGRect(x: bar.minX, y: bar.minY, width: fw, height: 4)
         let tt = usedNow / 100
-        let g = NSGradient(starting: Tint.ramp(r.cfg.from, r.cfg.to, max(0, tt - 0.12)).withAlphaComponent(alpha), ending: Tint.ramp(r.cfg.from, r.cfg.to, tt).withAlphaComponent(alpha))
+        var c1 = Tint.ramp(r.cfg.from, r.cfg.to, max(0, tt - 0.12)), c2 = Tint.ramp(r.cfg.from, r.cfg.to, tt)
+        if r.key == "context", let lv = contextLevelColour(b.ctxLevel) { c1 = lv; c2 = lv }      // a Codex (or Grok) tile's own three levels
+        let g = NSGradient(starting: c1.withAlphaComponent(alpha), ending: c2.withAlphaComponent(alpha))
         fillGradient(g, fr, from: CGPoint(x: fr.minX, y: 0), to: CGPoint(x: max(fr.minX + 0.01, fr.maxX), y: 0))
       }
-      TileHits.add(l, t.id, "bar-" + r.key, bar.insetBy(dx: 0, dy: -1.5), r.has ? r.cfg.name + ": \(Int((r.used).rounded()))%" : r.cfg.name)
+      TileHits.add(l, t.id, "bar-" + r.key, bar.insetBy(dx: 0, dy: -1.5), (r.has ? r.cfg.name + ": \(Int((r.used).rounded()))%" : r.cfg.name) + (r.key == "context" ? b.ctxTip : ""))
       ry += 7
     }
     if !b.note.isEmpty {
@@ -429,6 +552,16 @@ enum TileFacePieces {
         .draw(with: CGRect(x: x, y: y + b.H + 6, width: w, height: b.noteH), options: [.usesLineFragmentOrigin])
     }
     return 2 + b.total + 1
+  }
+
+  /// codexContext / grokContext `level`: red, yellow, green (sidebar.cpp bars); nil = the bar's own ramp
+  static func contextLevelColour(_ level: String) -> NSColor? {
+    switch level {
+    case "red": return Theme.rgb(0xef4444)
+    case "yellow": return Theme.rgb(0xfbbf24)
+    case "green": return Theme.rgb(0x22c55e)
+    default: return nil
+    }
   }
 
   // ---- the labels (windows/src/sidebar.cpp fmtResetTime / fmtResetDay / fmtUntilHours / fmtUntilDays; 30-tiles.js)
@@ -440,6 +573,12 @@ enum TileFacePieces {
     if let d = f.date(from: s) { return d.timeIntervalSince1970 * 1000 }
     f.formatOptions = [.withInternetDateTime]
     return f.date(from: s).map { $0.timeIntervalSince1970 * 1000 }
+  }
+  /// sidebar.cpp fmtClock: "h:mm" of a time in ms
+  static func seenClock(_ ms: Double?) -> String {
+    guard let ms = ms else { return "\u{2014}" }
+    let d = Calendar.current.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: ms / 1000)), h = d.hour ?? 0
+    return String(format: "%d:%02d", h % 12 == 0 ? 12 : h % 12, d.minute ?? 0)
   }
   static func resetTime(_ iso: Any?) -> String {
     guard let ms = parseTime(iso) else { return "\u{2014}" }

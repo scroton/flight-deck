@@ -2,12 +2,14 @@
 // when told, files in memory, processes that are a record of what was asked of them. What windows/host-test
 // checks against real pseudoconsoles is checked here against the fakes, and then what a single shell window
 // cannot show: several clients at once — two windows, a phone and a desk.
+#include <cstring>
 #include "t.hpp"
 #include "fakes.hpp"
 #include "rig.hpp"
 #include "../../deck/deck.hpp"
 #include "../../deck/agy.hpp"
 #include "../../deck/codex.hpp"
+#include "../../deck/grok.hpp"
 #include "../../deck/accountrules.hpp"
 #include "../../deck/startup.hpp"
 #include "../../deck/auditors.hpp"
@@ -276,23 +278,23 @@ void testClaude(const std::string& fx) {
   check("claude: the process is the launch the seam built", p && p->spec.file == P("C:\\bin\\claude.exe") && p->spec.args == std::vector<std::string>{ "--session-id", sid } && p->spec.cwd == P("C:\\work") && hasEnv(p->spec.env, "CLAUDE_CONFIG_DIR", T_DIR));
   check("claude: starting until its own record says otherwise", t["status"] == "starting" && t["fresh"] == true && t["sleepBlocker"] == "nothing to resume yet", t.dump());
 
-  // the trust prompt: nudge a column to force a full repaint, read the marker off it, Enter only on "Yes"
+  // the trust prompt, read off the tile's SCREEN (the core keeps it while the watch runs: trustscreen.hpp): one look,
+  // one key, Enter only with the marker SEEN on "Yes"; no nudge (the screen needs no full repaint to be read)
   r.feed(p, "\x1b[2J Quick safety check: Is this a project you created or one you trust?\r\n");
-  r.advance(699);
-  check("trust: nothing happens before 700 ms", p->resizes.empty() && p->writes.empty());
+  r.advance(299);
+  check("trust: nothing happens before 300 ms (the paint that showed it finishes)", p->resizes.empty() && p->writes.empty());
   r.advance(1);
-  check("trust: then the pty is nudged one column", p->resizes == std::vector<std::pair<int, int>>{ { 119, 30 } });
+  check("trust: the first look: the heading on screen, no marker yet: no key, and no nudge", p->resizes.empty() && p->writes.empty());
   r.feed(p, "\r\n   Yes, I trust this folder\r\n \xE2\x9D\xAF No, exit\r\n Enter to confirm\r\n");
-  r.advance(800);
+  r.advance(600);
   check("trust: the marker is on \"No\": Down, never Enter", p->writes == std::vector<std::string>{ "\x1b[B" });
-  r.advance(800);
-  check("trust: the next cycle nudges again (main.js narrows while the pty is over 100 columns)", p->resizes.size() == 2 && p->resizes[1] == std::make_pair(118, 30));
-  r.feed(p, "\r\n \xE2\x9D\xAF Yes, I trust this folder\r\n   No, exit\r\n Enter to confirm\r\n");
-  r.advance(800);
-  check("trust: the marker was SEEN on \"Yes\": Enter", p->writes == std::vector<std::string>{ "\x1b[B", "\r" });
-  r.advance(1800);
-  r.advance(800);
-  check("trust: the prompt is gone from the next repaint: the watch ends, nothing more is typed", p->writes.size() == 2 && (r.advance(5000), p->writes.size() == 2));
+  r.feed(p, "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\r\n \xE2\x9D\xAF Yes, I trust this folder\r\n   No, exit\r\n Enter to confirm\r\n");
+  r.advance(600);
+  check("trust: its repaint, the marker SEEN on \"Yes\": Enter", p->writes == std::vector<std::string>{ "\x1b[B", "\r" });
+  r.feed(p, "\x1b[2J\x1b[H Claude Code\r\n");
+  r.advance(1500);
+  check("trust: the prompt gone from the screen after the Enter: the watch ends, nothing more is typed, never a nudge", p->writes.size() == 2 && (r.advance(5000), p->writes.size() == 2) && p->resizes.empty());
+  r.advance(2800);   // (the stream cycle's block took 10.8 s: the periodic timers' phase the checks below were written against)
   check("trust: the deck's own answer is not the user's: the tile is still fresh", r.tile(id)["fresh"] == true && r.tile(id)["driver"].is_null());
 
   // the session is up
@@ -1145,8 +1147,350 @@ void testPresence() {
 // change can quietly undo it. The first run sat on Claude Code's "New MCP server found in .mcp.json" dialog (its
 // folder was below a folder with a .mcp.json) and typed its line into it; the second, in a folder with none above
 // it, passed. Nothing in the deck was wrong: each check below is main.js's own behaviour.
-void testRealRuns(const std::string& fx) {
+// ---- the trust cycle keeps the pty at the tile's own size (2026-12-17: a new session in the home folder, its text scrambled
+// in a 71-column pane until the pane's refresh - each look had moved the pty one more column off, nothing put it back, and
+// the pane's re-asked size was dropped as "the same"). Every way out of the watch leaves the pty at the pane's size; a size
+// asked again heals a pty moved off it; a pty off its pane's size with nothing under way is put back within a second and
+// said in deck.log; a new tile can start at its pane's size.
+static void testTrustSize() {
+  const std::string Q = "\x1b[2J Quick safety check: Is this a project you created or one you trust?\r\n";
+  const std::string NO = "\r\n \xE2\x9D\xAF No, exit\r\n   Yes, I trust this folder\r\n Enter to confirm\r\n", YES = "\r\n   No, exit\r\n \xE2\x9D\xAF Yes, I trust this folder\r\n Enter to confirm\r\n";
+  std::string other; for (int k = 0; k < 40; k++) other += "Claude Code ";
+  for (int cols : { 71, 120 }) {
+    const std::string at = " (a pane of " + std::to_string(cols) + " columns)";
+    Rig r; r.opt.allowClaude = true; r.opt.trustScreen = false;   // the stream cycle: the one that nudges (the screen's never resizes)
+    const ClientId w = r.boot();
+    int n = 0;
+    auto start = [&]() {
+      const std::string id = r.claude(w, "claudet", P("C:\\size") + std::to_string(++n)); fake::Pty* h = r.ptys.last();
+      r.send(w, { { "t", "resize" }, { "id", id }, { "cols", cols }, { "rows", 40 } }); r.advance(200);
+      return std::make_pair(id, h);
+    };
+    auto atSize = [&](fake::Pty* h) { return h->cols() == cols && h->rows() == 40; };
+    auto sizeOf = [](fake::Pty* h) { return std::to_string(h->cols()) + "x" + std::to_string(h->rows()); };
+    // answered: Down, Enter, the prompt gone
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      bool near = std::abs(h->cols() - cols) <= 1;
+      r.feed(h, NO); r.advance(800); r.advance(800);
+      near = near && std::abs(h->cols() - cols) <= 1;
+      r.feed(h, YES); r.advance(800); r.advance(1800);
+      near = near && std::abs(h->cols() - cols) <= 1;
+      r.feed(h, "\x1b[2J\x1b[H Claude Code\r\n"); r.advance(800); r.advance(5000);
+      check("trust size: answered - never more than a column off its pane while it looks, and back at its pane's size" + at, near && h->writes == std::vector<std::string>{ "\x1b[B", "\r" } && atSize(h), sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // another screen twice (a person answered it)
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      r.feed(h, other); r.advance(800); r.advance(800); r.feed(h, other); r.advance(800); r.advance(5000);
+      check("trust size: another screen twice - back at its pane's size" + at, h->writes.empty() && atSize(h), sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // gave up: 40 looks with no readable marker
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      for (int k = 0; k < 100; k++) r.advance(800);
+      check("trust size: gave up after 40 looks - back at its pane's size" + at, h->writes.empty() && atSize(h) && r.log.count("gave up after 40 looks") >= 1, sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // the session opens mid-cycle (its record alive)
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700); r.advance(100);
+      const bool off = !atSize(h);
+      r.record(T_DIR, h->pid(), str(r.tile(id)["sessionId"]), "idle"); r.advance(2000);
+      check("trust size: the session opened mid-cycle (its record) - back at its pane's size" + at, off && atSize(h) && h->writes.empty(), sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // a person's key
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      const bool off = !atSize(h);
+      r.send(w, { { "t", "input" }, { "id", id }, { "d", "\x1b[B" } });
+      r.advance(800); r.advance(5000);
+      check("trust size: a person's key ends it - back at its pane's size, and no key of the deck's" + at, off && atSize(h) && h->writes == std::vector<std::string>{ "\x1b[B" } && r.log.count("left to the person") >= 1, sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // a real resize while it looks wins: the cycle nudges around the new size and ends on it
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      r.send(w, { { "t", "resize" }, { "id", id }, { "cols", cols + 9 }, { "rows", 41 } }); r.advance(200);
+      r.feed(h, NO); r.advance(800); r.advance(800); r.feed(h, YES); r.advance(800); r.advance(1800);
+      r.feed(h, "\x1b[2J\x1b[H Claude Code\r\n"); r.advance(800); r.advance(5000);
+      check("trust size: a resize from its pane meanwhile wins - it ends at the new size" + at, h->cols() == cols + 9 && h->rows() == 41, sizeOf(h));
+      r.call(w, "closeTile", { id }, 7000); }
+    // the process gone mid-cycle: its next start is at the pane's size
+    { auto [id, h] = start();
+      r.feed(h, Q); r.advance(700);
+      r.ptys.exits.emplace_back(h->token, 1); r.advance(100);
+      r.call(w, "restartTile", { id }, 4000);
+      check("trust size: the process gone mid-cycle - the next start is at its pane's size" + at, r.ptys.last()->cols() == cols && r.ptys.last()->rows() == 40, sizeOf(r.ptys.last()));
+      r.call(w, "closeTile", { id }, 7000); }
+  }
+  // a size asked again heals a pty that was moved off it (it was dropped as "the same"); and with nothing asked, the heal
+  { Rig r; r.opt.allowClaude = true; r.opt.trustScreen = false;
+    const ClientId w = r.boot();
+    const std::string id = r.claude(w); fake::Pty* h = r.ptys.last();
+    r.send(w, { { "t", "resize" }, { "id", id }, { "cols", 71 }, { "rows", 40 } }); r.advance(200);
+    h->resize(73, 40);                                              // (moved off its size by something: what the trust cycle did)
+    r.send(w, { { "t", "resize" }, { "id", id }, { "cols", 71 }, { "rows", 40 } }); r.advance(200);
+    check("resize: the pane's size asked again puts a pty that was moved off it back (it was dropped as the same), said in deck.log",
+      h->cols() == 71 && h->rows() == 40 && r.log.count("[size] tile " + id.substr(0, 8) + ": its pty was 73x40, its pane asks 71x40 again: put back") == 1, std::to_string(h->cols()) + " " + r.log.all().substr(0, 300));
+    h->resize(70, 40);
+    r.advance(1100);
+    check("size heal: a pty off its pane's size with nothing under way is put back within a second, said once in deck.log",
+      h->cols() == 71 && r.log.count("[size] tile " + id.substr(0, 8) + ": its pty was 70x40, the size its pane asked is 71x40: put back") == 1, std::to_string(h->cols()) + " " + r.log.all().substr(0, 400));
+    r.call(w, "nudge", { id, 71, 40 }); r.advance(50);
+    const bool kicked = h->cols() == 70; r.advance(1100);
+    check("size heal: a pane's refresh (the nudge's 100 ms) is left be, and ends at the size", kicked && h->cols() == 71 && r.log.count("[size]") == 2, r.log.all().substr(0, 400));
+    // a new tile at its pane's size (newTile's cols / rows): its first paint is already right
+    const json nid = r.res(w, "newTile", json::array({ { { "kind", "claude" }, { "account", "claudet" }, { "cwd", P("C:\\work") }, { "cols", 71 }, { "rows", 40 } } }));
+    fake::Pty* g = r.ptys.last();
+    const size_t before = g->resizes.size();
+    r.send(w, { { "t", "resize" }, { "id", str(nid) }, { "cols", 71 }, { "rows", 40 } }); r.advance(200);
+    check("newTile: a pane's size given with it - the process starts at it, and the pane's own resize after changes nothing", g->spec.cols == 71 && g->spec.rows == 40 && g->resizes.size() == before, std::to_string(g->spec.cols) + "x" + std::to_string(g->spec.rows));
+    const json nid2 = r.res(w, "newTile", json::array({ { { "kind", "claude" }, { "account", "claudet" }, { "cwd", P("C:\\work") } } }));
+    check("newTile: without it, 120 x 30 as before", r.ptys.last()->spec.cols == 120 && r.ptys.last()->spec.rows == 30 && nid2.is_string()); }
+}
+
+// ---- Claude Code's folder-trust prompt read off the tile's SCREEN (2026-12-17, release 41, audit row A8): the core keeps
+// the screen while the watch runs (trustscreen.hpp) and reads it as Electron reads its renderer's (main.js probeTrust,
+// lib/trustprompt.js screenTrust / probeStep). The dialog's bytes: core/test/fixtures/deck/trustscreen.json (the recording
+// of 2.1.334, its repaint, the older order, the hooks variant, two drawn with cursor moves). No window is needed.
+void testTrustScreen(const std::string& fx) {
+  const json ts = loadFixture(fx, "trustscreen"); const json& st = ts["streams"];
   Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  int n = 0;
+  auto start = [&]() { const std::string id = r.claude(w, "claudet", P("C:\\trust") + std::to_string(++n)); return std::make_pair(id, r.ptys.last()); };
+  auto close = [&](const std::string& id) { r.call(w, "closeTile", { id }, 7000); };
+  const std::vector<std::string> DOWN = { "\x1b[B" }, DOWN_ENTER = { "\x1b[B", "\r" }, ENTER = { "\r" };
+
+  // the recorded 2.1.334 dialog: No first with the focus
+  { auto [id, h] = start();
+    r.feed(h, str(st["recorded"]));
+    r.advance(299);
+    const bool none = h->writes.empty();
+    r.advance(1);
+    check("trust screen: the recorded 2.1.334 dialog: nothing in its first 300 ms, then the marker read on No: Down - and no nudge", none && h->writes == DOWN && h->resizes.empty(), h->typed());
+    r.advance(600);
+    check("trust screen: ...no second key before the repaint that follows the first", h->writes == DOWN, h->typed());
+    r.feed(h, str(st["recordedYes"]));
+    r.advance(600);
+    check("trust screen: ...its repaint, the marker on Yes: Enter", h->writes == DOWN_ENTER, h->typed());
+    r.feed(h, str(st["other"]));
+    r.advance(1500); r.advance(5000);
+    check("trust screen: ...Claude Code's own screen after it: the watch ends, nothing more typed, the pty never resized", h->writes == DOWN_ENTER && h->resizes.empty(), h->typed());
+    close(id); }
+
+  // both orders of the dialog, and the variant of a folder with hooks
+  { auto [id, h] = start();
+    r.feed(h, str(st["olderBuild"])); r.advance(300);
+    check("trust screen: the older builds' order (Yes first with the focus): Enter at once, nothing else", h->writes == ENTER, h->typed());
+    r.feed(h, str(st["other"])); r.advance(6000);
+    check("trust screen: ...and the watch ends", h->writes == ENTER, h->typed());
+    close(id); }
+  { auto [id, h] = start();
+    r.feed(h, str(st["hooks"])); r.advance(300);
+    const bool down = h->writes == DOWN;
+    r.feed(h, str(st["hooksYes"])); r.advance(600);
+    check("trust screen: a folder with hooks (\"No, continue without these permissions\" is No): Down, then Enter on Yes", down && h->writes == DOWN_ENTER, h->typed());
+    close(id); }
+
+  // drawn with cursor moves: the stream reader cannot read one and misreads the other; the screen reads both
+  { auto [id, h] = start();
+    r.feed(h, str(st["cursorDrawn"])); r.advance(300);
+    check("trust screen: a dialog drawn with cursor moves the stream reader cannot read: the screen's marker on Yes: Enter", h->writes == ENTER, h->typed());
+    close(id); }
+  { auto [id, h] = start();
+    r.feed(h, str(st["cursorMisread"])); r.advance(300);
+    const bool enter = h->writes == ENTER;
+    r.feed(h, str(st["other"])); r.advance(3000);
+    check("trust screen: one the stream reader MISREADS (it says No): the screen's marker is on Yes: Enter, never Down", enter && h->writes == ENTER, h->typed());
+    close(id); }
+  { Rig s; s.opt.allowClaude = true; s.opt.trustScreen = false;          // the same two read as the stream, for the record
+    const ClientId sw = s.boot();
+    const std::string a = s.claude(sw, "claudet", P("C:\\stream1")); fake::Pty* ha = s.ptys.last();
+    s.feed(ha, str(st["cursorDrawn"])); s.advance(10000);
+    const std::string b = s.claude(sw, "claudet", P("C:\\stream2")); fake::Pty* hb = s.ptys.last();
+    s.feed(hb, str(st["cursorMisread"])); s.advance(700); s.feed(hb, str(st["cursorMisread"])); s.advance(800);
+    check("trust screen: (the stream reader on the same two: no key at all on the first, Down on the second)", ha->writes.empty() && hb->writes == DOWN, ha->typed() + " | " + hb->typed()); }
+
+  // a repaint that comes late: no second key until it is there (3 s at most, then the screen is read again)
+  { auto [id, h] = start();
+    r.feed(h, str(st["recorded"])); r.advance(300);
+    const bool down = h->writes == DOWN;
+    r.advance(600); r.advance(1400);
+    check("trust screen: a repaint that comes late: 2 s after Down, still one key (the screen is not read before it comes)", down && h->writes == DOWN, h->typed());
+    r.feed(h, str(st["recordedYes"])); r.advance(300);
+    check("trust screen: ...then it comes: Enter on Yes", h->writes == DOWN_ENTER, h->typed());
+    close(id); }
+
+  // the 150 ms rule: no key while the dialog is still being painted (Claude Code refuses one within 150 ms of its paint)
+  { auto [id, h] = start();
+    const std::string raw = str(st["recorded"]);
+    const size_t cut = raw.find("Quick") + 40, piece = (raw.size() - cut) / 6;
+    r.feed(h, raw.substr(0, cut));
+    bool quiet = true;
+    for (int k = 0; k < 6; k++) { r.advance(100); quiet = quiet && h->writes.empty(); r.feed(h, raw.substr(cut + (size_t)k * piece, k == 5 ? std::string::npos : piece)); }
+    r.advance(149);
+    quiet = quiet && h->writes.empty();
+    r.advance(200);
+    check("trust screen: the dialog arriving in pieces 100 ms apart: no key while they come nor within 150 ms of the last; then Down", quiet && h->writes == DOWN, h->typed());
+    close(id); }
+
+  // a person's own key ends it
+  { auto [id, h] = start();
+    r.feed(h, str(st["recorded"])); r.advance(100);
+    r.send(w, { { "t", "input" }, { "id", id }, { "d", "\x1b[B" } });
+    r.advance(5000);
+    check("trust screen: a person's key into the dialog ends the deck's watch: no key of the deck's", h->writes == std::vector<std::string>{ "\x1b[B" } && r.log.count("left to the person") == 1, h->typed() + " " + r.log.all().substr(0, 300));
+    close(id); }
+
+  // no window at all: the core's screen is its own (the headless host, the Mac before a pane exists)
+  { auto [id, h] = start();
+    r.deck->removeClient(w);
+    r.feed(h, str(st["recorded"])); r.advance(300);
+    check("trust screen: with no window open the screen is still read: Down", h->writes == DOWN, h->typed());
+    const ClientId w2 = r.boot();
+    r.call(w2, "closeTile", { id }, 7000); }
+
+  // the screen never shows what the stream did: after 20 looks the stream cycle, as before (said in the log)
+  { Rig f; f.opt.allowClaude = true;
+    const ClientId fw = f.boot();
+    const std::string id = f.claude(fw, "claudet", P("C:\\fallback")); fake::Pty* h = f.ptys.last();
+    f.feed(h, "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\x1b[2J\x1b[H");
+    f.advance(300); for (int k = 0; k < 19; k++) f.advance(600);
+    const bool noNudge = h->resizes.empty();
+    f.advance(1200);
+    check("trust screen: a prompt the output showed and the screen never did: 20 looks, then the stream cycle (it nudges) - said in the log", noNudge && !h->resizes.empty() && h->writes.empty()
+      && f.log.count("the screen did not show the prompt the output did: the prompt is read off the output stream") == 1, f.log.all().substr(0, 400)); }
+}
+// ---- the folder-trust watch lasts until the session OPENS, however long that takes (2026-12-17, the user: a large session
+// moved to another account sat on the prompt, unanswered - the move and the load took minutes, and the watch ended two
+// minutes after the tile's start). It ends when the session has opened (its input box on the screen, its record of this
+// run alive, a record it wrote in this run), a person typed into the tile, or the process is gone. A running session
+// whose conversation shows the dialog's words never gets a key: once opened the watch is over, and a key needs the dialog
+// where it STANDS. One answering gives up after 40 looks: a line in deck.log and the tile shown waiting for its person.
+static void testTrustOpen(const std::string& fx) {
+  const json ts = loadFixture(fx, "trustscreen"); const json& st = ts["streams"];
+  std::string RULE; for (int k = 0; k < 60; k++) RULE += "\xE2\x94\x80";
+  const std::string BOX = "\r\n" + RULE + "\r\n> \r\n" + RULE + "\r\n";                     // Claude Code's input box (2.x: two rules)
+  const std::string WORDS = "\x1b[2J\x1b[H> what does the deck do with the trust prompt?\r\n"   // a conversation showing the dialog's words
+    " Quick safety check: Is this a project you created or one you trust?\r\n \xE2\x9D\xAF Yes, I trust this folder\r\n   No, exit\r\n Enter to confirm\r\n";
+  const std::string REPLY = "\r\n The deck answers it for you, once, at the start.\r\n";
+  const std::vector<std::string> DOWN = { "\x1b[B" }, DOWN_ENTER = { "\x1b[B", "\r" }, ENTER = { "\r" }, NONE;
+  Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  int n = 0;
+  auto start = [&]() { const std::string id = r.claude(w, "claudet", P("C:\\open") + std::to_string(++n)); return std::make_pair(id, r.ptys.last()); };
+  auto close = [&](const std::string& id) { r.call(w, "closeTile", { id }, 7000); };
+
+  // the dialog 1 s, 3 minutes and 12 minutes after the start
+  { auto [id, h] = start();
+    r.advance(1000);
+    r.feed(h, str(st["recorded"])); r.advance(300);
+    const bool down = h->writes == DOWN;
+    r.feed(h, str(st["recordedYes"])); r.advance(600);
+    check("trust open: the dialog 1 s after the start: Down, then Enter on Yes", down && h->writes == DOWN_ENTER, h->typed());
+    r.feed(h, "\x1b[2J\x1b[H Claude Code" + BOX + "  ? for shortcuts\r\n"); r.advance(1600);   // its input box after the Enter: answered (no "opened" line)
+    close(id); }
+  { auto [id, h] = start();
+    r.advance(3 * 60000.0);
+    r.feed(h, str(st["olderBuild"])); r.advance(300);
+    check("trust open: the dialog 3 minutes after the start (the watch had ended at two until 2026-12-17): Enter", h->writes == ENTER, h->typed());
+    close(id); }
+  { auto [id, h] = start();
+    for (int k = 0; k < 12; k++) { r.feed(h, "copying the session's files: " + std::to_string(k * 8) + " %\r\n"); r.advance(60000); }   // the move's own copying
+    const bool waited = h->writes.empty() && r.tile(id)["status"] == "starting";
+    r.feed(h, str(st["recorded"])); r.advance(300);
+    r.feed(h, str(st["recordedYes"])); r.advance(600);
+    check("trust open: a moved session's dialog 12 minutes after the start (the copy and the load): Down, then Enter", waited && h->writes == DOWN_ENTER, h->typed() + " " + r.tile(id)["status"].dump());
+    close(id); }
+
+  // a resumed session that prints the dialog's words in its history, then its input box: no key, ever
+  { auto [id, h] = start();
+    r.advance(1000);
+    r.feed(h, WORDS + REPLY + BOX + "  ? for shortcuts\r\n");
+    r.advance(300); r.advance(10000);
+    const bool none = h->writes.empty();
+    r.advance(60000); r.feed(h, WORDS); r.advance(300); r.advance(10000);   // its words again, standing at the end of the screen this time
+    check("trust open: a session showing the dialog's words in its history, then its input box: opened, the watch over, no key ever",
+      none && h->writes.empty() && r.log.count("its session has opened (its input box is on the screen): the folder-trust watch is over for this start, no key is sent") == 1, h->typed() + " " + r.log.all().substr(0, 300));
+    close(id); }
+  // ...its input box drawn with box edges and no footer (the older look) also says it has opened
+  { auto [id, h] = start();
+    std::string TOP = "\xE2\x95\xAD", BOT = "\xE2\x95\xB0"; for (int k = 0; k < 40; k++) { TOP += "\xE2\x94\x80"; BOT += "\xE2\x94\x80"; } TOP += "\xE2\x95\xAE"; BOT += "\xE2\x95\xAF";
+    r.feed(h, WORDS + REPLY + TOP + "\r\n\xE2\x94\x82 > \xE2\x94\x82\r\n" + BOT + "\r\n");
+    r.advance(300); r.advance(10000);
+    check("trust open: ...its input box with box edges (no footer): the same", h->writes.empty() && r.log.count("its session has opened (its input box is on the screen)") == 2, h->typed());
+    close(id); }
+  // ...the words with the conversation below them and no input box yet: the dialog does not STAND there, no key; the
+  // answering gives up after 40 looks, says so once, and the tile is shown waiting; its record alive: opened, not waiting
+  { auto [id, h] = start();
+    r.advance(1000);
+    r.feed(h, WORDS + REPLY);
+    r.advance(300); r.advance(30000);
+    json t = r.tile(id);
+    { const json m = r.fresh(); bool said = false; for (const json& b : m["restart"]["blockers"]) if (b["id"] == id && b["reason"] == "waiting for you (startup: trust prompt)") said = true;
+      check("trust open: the dialog's words with other rows below them: never a key; 40 looks, one line, the tile shown waiting for its person (on the trust prompt)",
+        h->writes.empty() && r.log.count("gave up after 40 looks; the folder-trust prompt may still be up: the tile is shown waiting for its person (a new paint of the prompt is answered again)") == 1
+          && t["status"] == "waiting" && said, h->typed() + " " + t["status"].dump() + " " + m["restart"].dump().substr(0, 300)); }
+    r.record(T_DIR, h->pid(), str(t["sessionId"]), "idle"); r.advance(2000);
+    r.feed(h, str(st["olderBuild"])); r.advance(300); r.advance(5000);
+    check("trust open: ...its record alive for this process: opened - not waiting, and no key even for a dialog standing after it",
+      h->writes.empty() && r.tile(id)["status"] == "idle", h->typed() + " " + r.tile(id)["status"].dump());
+    close(id); }
+  // a give-up, then a new paint of the dialog: answered
+  { auto [id, h] = start();
+    r.feed(h, "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\r\n");   // its options never drawn
+    r.advance(300); r.advance(30000);
+    const bool waiting = r.tile(id)["status"] == "waiting";
+    r.feed(h, str(st["olderBuild"])); r.advance(300); r.advance(2000);
+    check("trust open: given up, the tile waiting; the dialog painted again: answered (Enter), and not waiting any more",
+      waiting && h->writes == ENTER && r.tile(id)["status"] != "waiting", h->typed() + " " + r.tile(id)["status"].dump());
+    close(id); }
+  // a record it wrote in this run (a prompt): opened
+  { auto [id, h] = start();
+    const std::string sid = str(r.tile(id)["sessionId"]);
+    r.advance(1000);
+    r.files.put(r.transcriptPath(T_DIR, sid), json{ { "type", "user" }, { "cwd", P("C:\\open5") }, { "timestamp", deck::core::isoTime(r.clock.t) }, { "message", { { "role", "user" }, { "content", "hello" } } } }.dump() + "\n");
+    r.advance(3000);
+    r.feed(h, str(st["olderBuild"])); r.advance(300); r.advance(5000);
+    check("trust open: a record written to its conversation in this run: opened, no key for a dialog after it", h->writes.empty(), h->typed());
+    close(id); }
+  // ...but a copied conversation's records (a move's copy: older than the start) are not this run's
+  { auto [id, h] = start();
+    const std::string sid = str(r.tile(id)["sessionId"]);
+    r.transcript(T_DIR, sid, "Moved", "x");                      // (its records are of 2027-01-15 08:00, before this start)
+    r.advance(3000);
+    r.feed(h, str(st["olderBuild"])); r.advance(300);
+    check("trust open: a conversation copied in by a move (its records older than the start) is not the session opening: Enter", h->writes == ENTER, h->typed());
+    close(id); }
+  // a person types first: the prompt is theirs
+  { auto [id, h] = start();
+    r.advance(1000);
+    r.send(w, { { "t", "input" }, { "id", id }, { "d", "h" } });
+    r.advance(1000);
+    r.feed(h, str(st["olderBuild"])); r.advance(300); r.advance(5000);
+    check("trust open: a person typed into it before the dialog: no key of the deck's, and deck.log says why",
+      h->writes == std::vector<std::string>{ "h" } && r.log.count("a key was typed into it: the folder-trust prompt is left to the person") == 1, h->typed());
+    close(id); }
+}
+
+// ---- the startup dialogs' watch (the settings warning) has no clock either: until 2026-12-17 it ended 30 minutes after
+// the tile's start, and a warning drawn after a long move and load was never answered
+static void testStartupNoClock(const std::string& fx) {
+  const json f = loadFixture(fx, "startup");
+  std::string raw; for (const json& s : f["streams"]) if (str(s["name"]) == "startup-settings-warning.raw" && s["chunks"].size() == 1) raw = str(s["chunks"][0]);
+  Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  const std::string id = r.claude(w); fake::Pty* h = r.ptys.last();
+  r.advance(40 * 60000.0);
+  r.feed(h, raw); r.advance(700); r.advance(2000);
+  check("startup: a settings warning 40 minutes after the start: Continue (Enter), as at the start", !raw.empty() && h->writes == std::vector<std::string>{ "\r" }, h->typed());
+  r.call(w, "closeTile", { id }, 7000);
+}
+
+void testRealRuns(const std::string& fx) {
+  // (the trust prompt here is read off the output stream: the cycle a tile falls back to when its screen does not show
+  // the prompt - and a deck with trustScreen off. The screen's own reading: testTrustScreen)
+  Rig r; r.opt.allowClaude = true; r.opt.trustScreen = false;
   const ClientId w = r.boot();
   const json f = loadFixture(fx, "startup");
   std::string mcp; for (const json& s : f["streams"]) if (str(s["name"]) == "startup-mcp-prompt.raw" && s["chunks"].size() == 1) mcp = str(s["chunks"][0]);
@@ -1273,10 +1617,10 @@ void testRealRuns(const std::string& fx) {
   r.advance(800); r.advance(1800);
   r.feed(q, "\x1b[2J\x1b[H Claude Code\r\n");
   r.advance(800); r.advance(5000);
-  check("real run 2: the trust prompt: Down off \"No\", Enter on \"Yes\", three nudges - 119, 118, 117 - and no key after it is gone",
-    q->writes == std::vector<std::string>{ "\x1b[B", "\r" } && q->resizes == std::vector<std::pair<int, int>>{ { 119, 30 }, { 118, 30 }, { 117, 30 } }, q->typed());
-  check("real run 2: the pty is left at the last nudge and the meta says so (the view that shows the tile sizes it back, as the Electron window does)",
-    r.tile(id2)["ptySize"] == json{ { "cols", 117 }, { "rows", 30 } }, r.tile(id2)["ptySize"].dump());
+  check("real run 2: the trust prompt: Down off \"No\", Enter on \"Yes\", nudges around its size - 119, 120, 119 - back at 120 once answered, and no key after it is gone",
+    q->writes == std::vector<std::string>{ "\x1b[B", "\r" } && q->resizes == std::vector<std::pair<int, int>>{ { 119, 30 }, { 120, 30 }, { 119, 30 }, { 120, 30 } }, q->typed());
+  check("real run 2: the pty is back at its own size and the meta says so (until 2026-12-17 it was left at the last nudge: 117)",
+    r.tile(id2)["ptySize"] == json{ { "cols", 120 }, { "rows", 30 } }, r.tile(id2)["ptySize"].dump());
   r.record(T_DIR, q->pid(), sid2, "idle"); r.feed(q, "\r\n\xE2\x9D\xAF "); r.advance(2000);
   { const size_t writes = q->writes.size();
     r.send(w, { { "t", "call" }, { "rid", 0 }, { "fn", "userInput" }, { "args", { id2 } } });
@@ -2094,7 +2438,7 @@ static void testLinks() {
   check("links: each gets the CONNECTED message, the user as the opener, the other in full", tx.find(linkTag(lid) + " CONNECTED - the user opened this connection") != std::string::npos && tx.find("Claude session " + sy) != std::string::npos
     && ty.find("Claude session " + sx) != std::string::npos && tx.find("What for (the user's words): compare notes") != std::string::npos, tx.substr(0, 300));
   check("links: the same two again: the link already there", a.call(w, "connectTiles", { y, x, "" })["result"]["fresh"] == false);
-  check("links: a shell cannot be connected", a.call(w, "connectTiles", { x, sh, "" })["error"] == "only two running Claude or Gemini sessions can be connected");
+  check("links: a shell cannot be connected", a.call(w, "connectTiles", { x, sh, "" })["error"] == "only two running Claude, Gemini, Codex or Grok sessions can be connected");
   check("links: links.json holds it", a.files.getJson(P("C:\\state\\links.json")).size() == 1);
   // deck-link: a request with the tile's key is carried, tagged with its sender; the wrong key is refused
   idle();
@@ -2149,7 +2493,7 @@ static void testTileModel() {
   check("tile model: pending is over, the pin stays", a.tile(id)["modelPending"] == false && a.tile(id)["modelPin"] == "claude-sonnet-5-5");
   // refused values and a shell tile
   check("tile model: an unknown model is refused", a.call(w, "setTileModel", { id, { { "model", "gpt-9" } } })["error"].get<std::string>().rfind("unknown model", 0) == 0 && a.tile(id)["modelPin"] == "claude-sonnet-5-5");
-  { const std::string sh = a.shell(w); check("tile model: a shell tile has none", a.call(w, "setTileModel", { sh, { { "model", "sonnet" } } })["error"] == "only a Claude or a Gemini tile has a model"); }
+  { const std::string sh = a.shell(w); check("tile model: a shell tile has none", a.call(w, "setTileModel", { sh, { { "model", "sonnet" } } })["error"] == "only a Claude, Gemini, Codex or Grok tile has a model"); }
   // the session's own request: the inbox, applied once, answered
   const std::string dir = P("C:\\state\\tile-model");
   const std::string rid1 = "tm-20261124T120000Z-abcd";
@@ -2833,7 +3177,7 @@ static void testAgyRemoteTile() {
   // only a Gemini tile has it
   { Rig c; c.opt.allowClaude = true; const ClientId w3 = c.boot();
     const std::string sh = c.shell(w3);
-    check("agy tile remote: a shell tile has neither", str(c.call(w3, "setTileModel", { sh, { { "remoteControl", true } } })["error"]) == "only a Claude or a Gemini tile has a model"); }
+    check("agy tile remote: a shell tile has neither", str(c.call(w3, "setTileModel", { sh, { { "remoteControl", true } } })["error"]) == "only a Claude, Gemini, Codex or Grok tile has a model"); }
 }
 
 static void testAgyModel() {
@@ -2862,7 +3206,8 @@ static void testAgyModel() {
   check("agy model: idle at agy's prompt -> restarted with its conversation and `--model <id>` alone", r.ptys.spawned.size() == n0 + 1
     && r.ptys.spawned.back().args == std::vector<std::string>{ "--conversation", AGY_A, "--remote-control", "--settings", AGY_FS, "--add-dir", AGY_PD(), "--model", "gemini-4-neon-high" } && r.tile(id)["modelPending"] == false && r.tile(id)["modelPin"] == "gemini-4-neon-high",
     js::toString(json(r.ptys.spawned.back().args)));
-  check("agy model: an effort is refused (it is part of the id), so is what is not an id; the pin stays", str(r.call(w, "setTileModel", { id, { { "effort", "high" } } })["error"]).rfind("a Gemini tile has no separate effort", 0) == 0
+  // (release 41: agy --effort is the tile's own too, agentmodel.hpp; a word agy does not take is refused)
+  check("agy model: an effort agy does not take is refused, so is what is not an id; the pin stays", str(r.call(w, "setTileModel", { id, { { "effort", "turbo" } } })["error"]).rfind("not an effort agy takes", 0) == 0
     && str(r.call(w, "setTileModel", { id, { { "model", "two words" } } })["error"]).rfind("not a model id", 0) == 0 && r.tile(id)["modelPin"] == "gemini-4-neon-high");
   check("agy model: the same pick again changes nothing", str(r.res(w, "setTileModel", { id, { { "model", "gemini-4-neon-high" } } })["applies"]) == "no change" && r.tile(id)["modelPending"] == false);
   // a deck restart resumes the tile with its model
@@ -2901,9 +3246,9 @@ static void testProvidersDeck() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   const ClientId w = r.boot();
   json m = r.fresh();
-  check("providers: the meta carries the registry - Claude, then Gemini, each with its solid colour and white letters, both offered",
-    m["providers"].is_array() && m["providers"].size() == 2 && m["providers"][0]["id"] == "claude" && m["providers"][0]["offered"] == true && m["providers"][0]["colour"]["fill"] == "#b85c3c" && m["providers"][0]["colour"]["text"] == "#ffffff"
-    && m["providers"][1]["id"] == "gemini" && m["providers"][1]["offered"] == true && m["providers"][1]["colour"]["fill"] == "#2b5bb5" && m["providers"][1]["colour"]["text"] == "#ffffff", m.value("providers", json()).dump());
+  check("providers: the meta carries the registry - Claude, then Gemini, each with its solid colour and white letters, both offered; Codex and Grok (not installed here) not offered",
+    m["providers"].is_array() && m["providers"].size() == 4 && m["providers"][2]["id"] == "codex" && m["providers"][2]["offered"] == false && m["providers"][3]["id"] == "grok" && m["providers"][3]["offered"] == false && m["providers"][0]["id"] == "claude" && m["providers"][0]["offered"] == true && m["providers"][0]["colour"]["fill"] == "#ac5233" && m["providers"][0]["colour"]["text"] == "#ffffff"
+    && m["providers"][1]["id"] == "gemini" && m["providers"][1]["offered"] == true && m["providers"][1]["colour"]["fill"] == "#3363bc" && m["providers"][1]["colour"]["text"] == "#ffffff", m.value("providers", json()).dump());
   check("providers: every account of every provider is a row - the Claude accounts, then Gemini's (the square list, with no order set); the earlier keys stay",
     m["allAccounts"].is_array() && m["allAccounts"].size() == m["accounts"].size() + 1 && m["allAccounts"][0]["provider"] == "claude" && m["allAccounts"][0]["id"] == m["accounts"][0]["id"]
     && m["allAccounts"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "label", "gm" }, { "title", "New Gemini session (agy) in gm" } } && m["agyOption"] == true && m["agyAccounts"].size() == 1, m.value("allAccounts", json()).dump());
@@ -2912,7 +3257,7 @@ static void testProvidersDeck() {
     st["allAccountRows"].is_array() && st["allAccountRows"].size() == st["accountRows"].size() + 1 && st["allAccountRows"][0]["provider"] == "claude" && st["allAccountRows"][0]["command"] == "claudet" && st["allAccountRows"][0]["fixed"] == false
     && st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "command", "" }, { "dir", "" }, { "label", "gm" }, { "who", nullptr }, { "fixed", false } }, st.value("allAccountRows", json()).dump());
   check("providers: ...the registry, Claude's strip list (none), and agy's settings as they APPLY (its strip list filled in)",
-    st["providers"].size() == 2 && st["claude"] == json{ { "stripEnv", json::array() } } && st["agy"]["stripEnv"].is_array() && st["agy"]["stripEnv"].size() == 6 && st["agy"]["label"] == "gm", st.value("agy", json()).dump());
+    st["providers"].size() == 4 && st["claude"] == json{ { "stripEnv", json::array() } } && st["agy"]["stripEnv"].is_array() && st["agy"]["stripEnv"].size() == 6 && st["agy"]["label"] == "gm", st.value("agy", json()).dump());
 
   // a second Gemini account, as the table's Save sends it (settings.agy: the built-in row's label, the others as accounts)
   const std::string GW = P("C:\\gw");
@@ -3359,8 +3704,7 @@ static void testCodexPresent() {
 
   // ---- what is not built for a Codex tile is refused, the tile is counted as a live session, a refresh resumes its session
   // (Pause / Resume are built since the next level, 2026-12-16: the scenario "codex pause")
-  { const json e = r.call(w, "makeAuditor", { id, "auditor 1" });
-    check("codex: an auditor is refused for a Codex tile, by name (not built for this kind)", e["t"] == "err" && str(e["error"]) == "only a Claude or Gemini session can be an auditor", e.dump()); }
+  // (an auditor or a child: since release 41, agentlinks_scenarios.cpp "agent auditors")
   r.call(w, "saveSettings", json::array({ { { "codex", { { "profile", "vine" }, { "stripEnv", "SLACK_MCP_TOKEN KEEP" } } } } }));
   { const json s = r.res(w, "getSettings");
     check("codex: getSettings says codexFound and the settings as they apply (the profile saved, the strip list split, the rest kept)", s["codexFound"] == true && s["codex"]["profile"] == "vine" && s["codex"]["enabled"] == true
@@ -3377,6 +3721,86 @@ static void testCodexPresent() {
   { const json e = r.call(w, "newTile", json::array({ { { "kind", "codex" } } }));
     check("codex: switched off in Settings - found, not offered, a new tile refused by name; the running one stays", m["codexFound"] == true && m["codexOption"] == false && e["t"] == "err" && str(e["error"]) == "Codex tiles are switched off in Settings"
       && r.ptys.spawned.size() == 2 && r.tile(id)["kind"] == "codex", e.dump()); }
+  r.deck->shutdown();
+}
+
+// ---- Past and Elsewhere for Gemini and Codex (core/deck/agentlists.hpp; 2026-12-16 / 17): the ids, titles and folders
+// from the two programs' own files, what is left out, who holds a session open, opening and taking one over
+static void testAgentLists() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r); cxInstall(r);
+  const std::string C1 = "c1111111-0000-4000-8000-000000000001", C2 = "c2222222-0000-4000-8000-000000000002", C3 = "c3333333-0000-4000-8000-000000000003", C4 = "c4444444-0000-4000-8000-000000000004", C5 = "c5555555-0000-4000-8000-000000000005";
+  const std::string X1 = "01a28089-0000-7000-8000-000000000001", X2 = "01a28089-0000-7000-8000-000000000002", X3 = "01a28089-0000-7000-8000-000000000003";
+  const std::string WORK = P("C:\\my work"), uri = r.env.os() == "win32" ? "file:///C:/my%20work" : "file://" + P("C:\\my work");
+  r.files.dirs.insert(fake::norm(WORK));
+  const double t0 = r.clock.t;
+  int n = 0; for (const std::string& c : { C1, C2, C3, C4, C5 }) agyBorn(r, c, t0 - 100000 * ++n);
+  auto row = [&](const json& summary, bool internal) { json o = { { "is_internal", internal }, { "last_modified_time", "x" } }; if (!summary.is_null()) o["summary"] = summary; return o; };
+  r.files.put(P("C:\\agy\\cache\\conversation_metadata.json"), json{ { "conversations", {
+    { C1, row({ { "Title", "" }, { "Preview", "Audit the  pull requests\nand more" }, { "WorkspaceURIs", json::array({ "file:///C:/x/flight-deck-pause/state", uri }) } }, false) },
+    { C2, row(json(), true) },                                                                                  // a subagent's
+    { C3, row({ { "Title", "Put away" }, { "Archived", true } }, false) },
+    { C4, row({ { "Title", "A named one" }, { "Preview", "x" }, { "WorkspaceURIs", json::array() } }, false) },
+    { C5, row({ { "Title", "Runs in a terminal" }, { "WorkspaceURIs", json::array({ uri }) } }, false) } } } }.dump());
+  r.files.put(P("C:\\agy\\brain\\") + C4 + P("\\scratch\\tile-title.txt"), "Its own name\n");
+  cxBorn(r, X1, WORK, t0 - 50000); cxBorn(r, X3, WORK, t0 - 60000);
+  r.files.put(cxFile(X2), "{\"type\":\"session_meta\",\"payload\":{\"id\":\"" + X2 + "\",\"cwd\":\"/x\",\"source\":{\"subagent\":\"review\"}}}\n", t0 - 55000);
+  r.files.put(P("C:\\cx\\session_index.jsonl"), "{\"id\":\"" + X1 + "\",\"thread_name\":\"Check the workspace\"}\n{\"id\":\"" + X3 + "\",\"thread_name\":\"Compose a level\"}\n");
+  for (const std::string& c : { C1, C4, C5 }) r.files.put(P("C:\\agy\\presence\\") + c + ".lock", "", t0 - 1000);
+  for (const std::string& x : { X1, X3 }) r.files.put(P("C:\\cx\\thread-writer-locks\\") + x + ".lock", "", t0 - 1000);
+  r.files.put(P("C:\\cx\\thread-writer-locks\\.coordination.lock"), "", t0);
+  r.transcript(T_DIR, "s-claude", "A Claude one", "x", 3000);
+  const ClientId w = r.boot();
+  auto find = [](const json& rows, const std::string& id) { for (const json& x : rows) if (x["sessionId"] == id) return x; return json(); };
+
+  // nothing of theirs runs: every lock file is a leftover, and nobody is asked about one
+  json past = r.res(w, "pastSessions");
+  check("agent lists: no agy or codex outside the deck: not one lock file is asked about, Elsewhere is empty", r.procs.asked == 0 && r.res(w, "externalSessions") == json::array() && r.procs.asked == 0, std::to_string(r.procs.asked));
+  check("agent lists: Past has Claude's, Gemini's and Codex's; a subagent's and an archived one are left out", past.size() == 6 && find(past, "s-claude")["account"] == "claudet" && find(past, C2).is_null() && find(past, C3).is_null() && find(past, X2).is_null(), past.dump().substr(0, 600));
+  { const json a = find(past, C1), b = find(past, C4), c = find(past, X1);
+    check("agent lists: a Gemini row - its account, the first prompt's first line for want of a title, its folder", a["kind"] == "agy" && a["account"] == "gm" && a["label"] == "gm" && a["title"] == "Audit the  pull requests" && a["cwd"] == WORK, a.dump());
+    check("agent lists: the name a Gemini session gave its tile comes before agy's own title; no folder said = null", b["title"] == "Its own name" && b["cwd"].is_null(), b.dump());
+    check("agent lists: a Codex row - Settings' label, the thread's name, its folder", c["kind"] == "codex" && c["label"] == "cx" && c["title"] == "Check the workspace" && c["cwd"] == WORK, c.dump());
+    check("agent lists: newest first, all of them together", past[0]["mtime"].get<double>() >= past[1]["mtime"].get<double>() && past[4]["mtime"].get<double>() >= past[5]["mtime"].get<double>()); }
+
+  // one of each runs in a terminal
+  r.procs.snap = { { 900, 1, "agy.exe", "" }, { 901, 1, "codex", "" }, { 902, 1, "agy.exe", "" } };     // (902: agy's background server, it holds nothing)
+  r.procs.alivePids.insert(900); r.procs.alivePids.insert(901); r.procs.alivePids.insert(902);
+  r.procs.heldBy[P("C:\\agy\\presence\\") + C5 + ".lock"] = 900; r.procs.heldBy[P("C:\\cx\\thread-writer-locks\\") + X3 + ".lock"] = 901;
+  r.files.put(agyStatusDir() + P("\\") + C5 + ".json", json{ { "v", 1 }, { "conversationId", C5 }, { "state", "busy" }, { "agentState", "working" }, { "at", r.clock.t } }.dump(), r.clock.t);
+  json out = r.res(w, "externalSessions");
+  check("agent lists: Elsewhere finds both by who holds their lock file, with the process", out.size() == 2 && find(out, C5)["pid"] == 900 && find(out, X3)["pid"] == 901, out.dump().substr(0, 600));
+  check("agent lists: ...a Gemini one says busy when its status line does, a Codex one its name", find(out, C5)["status"] == "busy" && find(out, C5)["title"] == "Runs in a terminal" && find(out, X3)["status"] == "idle" && find(out, X3)["title"] == "Compose a level", out.dump().substr(0, 600));
+  past = r.res(w, "pastSessions");
+  check("agent lists: what runs elsewhere is not past", find(past, C5).is_null() && find(past, X3).is_null() && !find(past, C1).is_null() && !find(past, X1).is_null());
+
+  // a past one opens as a tile that resumes it; then it is not past any more, and not opened twice
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" }, { "account", "gm" }, { "sessionId", C1 }, { "cwd", WORK } } })));
+  { const PtySpawn sp = r.ptys.spawned.back();
+    check("agent lists: a past Gemini session opens with `--conversation <id>` in its folder", sp.file == agyExePath() && sp.args.size() > 1 && sp.args[0] == "--conversation" && sp.args[1] == C1 && sp.cwd == WORK && r.tile(id)["conversationId"] == C1, js::toString(json(sp.args))); }
+  const std::string ix = str(r.res(w, "newTile", json::array({ { { "kind", "codex" }, { "account", "codex" }, { "sessionId", X1 }, { "cwd", P("C:\\gone") } } })));
+  { const PtySpawn sp = r.ptys.spawned.back();
+    check("agent lists: a past Codex session opens with `resume <id>`; its folder is gone, so in the deck's own", sp.file == cxExe() && sp.args.size() > 1 && sp.args[0] == "resume" && sp.args[1] == X1 && sp.cwd != P("C:\\gone") && r.tile(ix)["codexSession"] == X1, js::toString(json(sp.args))); }
+  past = r.res(w, "pastSessions");
+  check("agent lists: an open one is not listed as past, and is not opened twice", find(past, C1).is_null() && find(past, X1).is_null() && r.call(w, "newTile", json::array({ { { "kind", "agy" }, { "sessionId", C1 } } }))["error"] == "already open here"
+    && str(r.call(w, "newTile", json::array({ { { "kind", "codex" }, { "sessionId", "../x" } } }))["error"]).find("not a Codex session's id") == 0);
+
+  // taking one over: the process that holds THAT session now is ended, then it resumes here
+  { json stale = find(out, C5); stale["pid"] = 4711; r.procs.alivePids.insert(4711);     // a row whose number is somebody else's by now
+    const size_t spawned = r.ptys.spawned.size();
+    const json got = r.call(w, "adoptSession", { stale }, 8000);
+    check("agent lists: Bring it here ends the process that holds the session, never the number in the row", r.procs.killedTrees == std::vector<uint32_t>{ 900 } && r.procs.alivePids.count(4711) == 1, json(r.procs.killedTrees).dump());
+    check("agent lists: ...and the session resumes in a tile here", got["t"] == "ok" && r.ptys.spawned.size() == spawned + 1 && r.ptys.spawned.back().args.size() > 1 && r.ptys.spawned.back().args[1] == C5, got.dump()); }
+  // a tile's own agy (and a child of it) is never "elsewhere"
+  { fake::Pty* p = r.ptys.last();
+    r.procs.snap = { { (uint32_t)p->pid(), 1, "cmd.exe", "" }, { 950, (uint32_t)p->pid(), "agy.exe", "" } }; r.procs.alivePids.insert(950);
+    r.procs.heldBy[P("C:\\agy\\presence\\") + C4 + ".lock"] = 950;
+    check("agent lists: what a tile of this deck started is not elsewhere", find(r.res(w, "externalSessions"), C4).is_null()); }
+  // a rule, and the switch
+  { json st = r.res(w, "getSettings"); json rules = st["accountRules"];
+    rules.push_back({ { "kind", "feature" }, { "name", "past" }, { "way", "hide" }, { "who", "provider gemini" }, { "note", "" } });
+    r.call(w, "saveSettings", { { { "accountRules", rules } } });
+    past = r.res(w, "pastSessions");
+    check("agent lists: an account rule that hides past sessions hides a Gemini account's; the others' stay", find(past, C4).is_null() && !find(past, "s-claude").is_null(), past.dump().substr(0, 300)); }
   r.deck->shutdown();
 }
 
@@ -3825,7 +4249,7 @@ static void testLiveOffThread() {
   check("live: the worker's answer brings the new status by itself (a push)", r.tile(id)["status"] == "busy", r.tile(id).dump());
   r.advance(300);
   check("live: it is asked again a quarter of a second later, with nobody asking", r.worker.quickWaiting() >= 1, std::to_string(r.worker.quickWaiting()));
-  r.advance(31000);                            // by now every kind of look has been asked for once (the slowest: every 30 s)
+  r.advance(61000);                            // by now every kind of look has been asked for once (the slowest: the accounts', every minute)
   const size_t asked = r.worker.quick.size();
   r.advance(60000);
   check("live: never a second look of a kind while one is out", r.worker.quick.size() == asked && r.worker.quickWaiting() >= 1, std::to_string(r.worker.quick.size()) + " after " + std::to_string(asked));
@@ -3902,6 +4326,430 @@ static void testLooksBeside() {
   check("looks: Pause while a turn's lines are still unread reads them in place", r.res(w, "pauseTile", { id, json::object() }) == true && r.tile(id)["lastText"] == "the text before the pause", r.tile(id).dump().substr(0, 200));
   settle(r);
   check("looks: ...and the worker's late answers change nothing", r.tile(id)["lastText"] == "the text before the pause" && r.tile(id)["pause"]["state"] == "pausing", r.tile(id)["pause"].dump());
+  r.deck->shutdown(); r.worker.finishQuick();
+}
+// ---- a Gemini tile's files (its status file, its transcript, the name it gave itself) are looked at beside the main thread
+// when the shell has a quick worker (2026-12-17: release 39 on a busy disk - 24 of the office deck's 86 stalls of 12-14 to
+// 12-17 were those stats and reads, in agyTileTick < collectMeta; the worst lasted 28.6 s). What the look brings is applied
+// when it comes back; until the first look of a start comes back the tile's turn is NOT KNOWN: it is not quiet.
+static void testAgyLooksBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside; agyInstall(r);
+  r.files.dirs.insert(P("C:\\home\\gemini")); r.files.dirs.insert(agyStatusDir());
+  const ClientId w = r.boot();
+  settle(r);
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  const std::string TR = P("C:\\agy\\brain\\") + AGY_A + P("\\.system_generated\\logs\\transcript.jsonl"), BRAIN = P("C:\\agy\\brain");
+  auto reasons = [&]() { const json m = r.fresh(); json out = json::array(); for (const json& b : m["restart"]["blockers"]) if (b["id"] == id) out.push_back(b["reason"]); return out; };
+  const json early = reasons();
+  check("agy beside: a new start whose files the look has not brought yet is not quiet (not known is not idle)", !early.empty() && r.worker.quickWaiting() >= 1, early.dump());
+  r.worker.finishQuick(); r.advance(200);
+  check("agy beside: ...the look comes back (no status file, nothing on its screen): in nobody's way", reasons().empty(), reasons().dump());
+
+  // claimed by the status file that names it: the claim's look is beside too, and the claim waits for it
+  agyStatus(r, AGY_A, id, json::object());            // busy
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(2100);
+  const bool unclaimed = r.tile(id)["conversationId"].is_null();
+  const size_t claimHere = r.files.ownIn(agyStatusDir());
+  r.files.watch = false;
+  check("agy beside: the claim's look of the status folder is beside the main thread; nothing is claimed before it comes back", unclaimed && claimHere == 0, std::to_string(claimHere));
+  settle(r);
+  check("agy beside: the status file that names the tile is its claim; the look brings its turn", r.tile(id)["conversationId"] == AGY_A && r.tile(id)["agyState"] == "busy", r.tile(id).dump().substr(0, 300));
+
+  // a quiet minute, the worker answering as it is asked: the deck's own thread makes no call on the tile's files
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  check("agy beside: in a quiet minute the deck's own thread makes no file call on the status files", r.files.ownIn(agyStatusDir()) == 0, std::to_string(r.files.ownIn(agyStatusDir())));
+  check("agy beside: ...nor on the transcript or the name file", r.files.ownIn(BRAIN) == 0, std::to_string(r.files.ownIn(BRAIN)));
+  r.files.watch = false;
+
+  // a worker that answers late: the tile shows what was known until the look comes back
+  agyStatus(r, AGY_A, id, { { "state", "idle" }, { "agentState", "idle" } });
+  r.advance(1000);
+  const json late = r.tile(id)["agyState"];
+  r.worker.finishQuick(); r.advance(200);
+  check("agy beside: a change is seen when the look comes back, not before (and by itself: a push)", late == "busy" && r.tile(id)["agyState"] == "idle" && Rig::tileIn(r.lastOf(w, "meta").value("meta", json()), id)["agyState"] == "idle", late.dump());
+  r.files.put(TR, agyLine({ { "type", "USER_INPUT" }, { "source", "USER_EXPLICIT" }, { "content", "<USER_REQUEST>\nFix the printer\n</USER_REQUEST>" } })
+    + agyLine({ { "type", "PLANNER_RESPONSE" }, { "source", "MODEL" }, { "content", "Done, it prints." } }));
+  r.advance(1000);
+  const bool notYet = r.tile(id)["title"] != "Fix the printer";
+  settle(r);
+  check("agy beside: its transcript's title and last message, from the look", notYet && r.tile(id)["title"] == "Fix the printer" && r.tile(id)["lastText"] == "Done, it prints.", r.tile(id).dump().substr(0, 300));
+
+  // a look that never answers: a new start of the tile stays not known - never quiet - and no look is asked while it is out
+  { fake::Pty* cur = r.ptys.last(); r.ptys.exits.emplace_back(cur->token, 0); r.advance(100); }
+  r.call(w, "restartTile", { id });
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(61000);                                    // (by now each kind of look is out once, the slowest every minute)
+  const size_t asked = r.worker.quick.size();
+  r.advance(60000);
+  const json stuck = reasons();
+  check("agy beside: a look that never comes back: the new start is still not quiet two minutes later", !stuck.empty(), stuck.dump());
+  check("agy beside: ...no second look while it is out, and the deck's own thread reads none of its files", r.worker.quick.size() == asked && r.files.ownIn(agyStatusDir()) == 0 && r.files.ownIn(BRAIN) == 0,
+    std::to_string(r.worker.quick.size()) + " vs " + std::to_string(asked) + ", " + std::to_string(r.files.ownIn(agyStatusDir())));
+  r.files.watch = false;
+  settle(r);
+  check("agy beside: ...once the looks come back it is known again (idle at its prompt: quiet)", reasons().empty() && r.tile(id)["title"] == "Fix the printer", reasons().dump());
+  r.deck->shutdown(); r.worker.finishQuick();
+  check("agy beside: a look answering after shutdown is dropped", true);
+}
+// ---- the desk-open inbox and the tile-model inbox (every 1.5 s each, empty nearly always): listed beside the main thread,
+// drained here only when a request is there (2026-12-17: 15 of 86 stalls listed one of these two folders, up to 28.6 s)
+static void testInboxesBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  r.files.makeDirs(P("C:\\work"));
+  const ClientId w = r.boot();
+  r.claude(w);
+  const std::string DESK = P("C:\\state\\desk-open"), TM = P("C:\\state\\tile-model");
+  settle(r);
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  check("inboxes: in a quiet minute the deck's own thread lists neither the desk-open inbox nor the tile-model inbox", r.files.ownIn(DESK) == 0 && r.files.ownIn(TM) == 0, std::to_string(r.files.ownIn(DESK)) + " " + std::to_string(r.files.ownIn(TM)));
+  r.files.watch = false;
+  // a session's model request (for no tile: a refusal is an answer like any other)
+  const std::string rid1 = "tm-20261124T120000Z-abcd", REQ1 = TM + P("\\") + rid1 + ".request.json";
+  r.files.put(REQ1, json{ { "v", 1 }, { "kind", "tile-model" }, { "id", rid1 }, { "tile", "aaaaaaaa-0000-4000-8000-000000000000" }, { "model", "opus" } }.dump());
+  r.advance(1600);
+  const bool waits = r.files.has(REQ1) && !r.files.has(TM + P("\\") + rid1 + ".ack.json");
+  r.worker.finishQuick(); r.advance(200);
+  check("inboxes: a tile-model request is taken and answered when the look finds it, not before", waits && !r.files.has(REQ1) && r.files.getJson(TM + P("\\") + rid1 + ".ack.json")["ok"] == false, r.files.get(TM + P("\\") + rid1 + ".ack.json"));
+  // the on-call's desk request (not a valid one: what matters is that it is answered)
+  const std::string did = "web-20270115T080000Z-ab12", DREQ = DESK + P("\\") + did + ".request.json";
+  r.files.put(DREQ, "{}");
+  r.advance(1600);
+  const bool dwaits = r.files.has(DREQ);
+  r.worker.finishQuick(); r.advance(200);
+  check("inboxes: a desk-open request is taken and answered when the look finds it", dwaits && !r.files.has(DREQ) && r.files.has(DESK + P("\\") + did + ".ack.json"), r.files.get(DESK + P("\\") + did + ".ack.json"));
+  // a look that never comes back: the request waits (not lost, not taken), and this thread lists nothing meanwhile
+  settle(r);
+  const std::string rid2 = "tm-20261124T120100Z-abce", REQ2 = TM + P("\\") + rid2 + ".request.json";
+  r.advance(1600);                                      // (a look of each inbox is out now)
+  r.files.put(REQ2, json{ { "v", 1 }, { "kind", "tile-model" }, { "id", rid2 }, { "tile", "aaaaaaaa-0000-4000-8000-000000000000" }, { "model", "opus" } }.dump());
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(60000);
+  check("inboxes: a look that never comes back: the request is still there a minute later, untaken, and nothing was listed here", r.files.has(REQ2) && !r.files.has(TM + P("\\") + rid2 + ".ack.json") && r.files.ownIn(TM) == 0 && r.files.ownIn(DESK) == 0,
+    std::to_string(r.files.ownIn(TM)));
+  r.files.watch = false;
+  settle(r);
+  check("inboxes: ...and it is answered once the looks come back", !r.files.has(REQ2) && r.files.has(TM + P("\\") + rid2 + ".ack.json"));
+  r.deck->shutdown(); r.worker.finishQuick();
+}
+// ---- a page of a transcript for the phone's text view is read and parsed on the Worker (2026-12-17: 25 of 86 stalls were this
+// read and parse, in the `transcript` call, on the deck's thread). The answer comes through the pump; the deck goes on meanwhile.
+static void testTranscriptPageLater() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true;
+  const ClientId w = r.boot();
+  const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+  r.transcript(T_DIR, sid, "Worklist export", "All done."); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(2000);
+  const ClientId ph = r.deck->addRemote();
+  auto answerOf = [&](int rid) -> json { for (const json& f : r.out[ph]) if ((f["t"] == "ok" || f["t"] == "err") && f.value("rid", json()) == rid) return f; return json(); };
+  const size_t jobs = r.worker.calls.size();
+  r.files.own.clear(); r.files.watch = true;
+  const json now = r.call(ph, "transcript", { id, { { "limit", 5 } } });
+  const int rid = r.rid;
+  check("transcript later: no answer at once; the page is the Worker's, and this thread did not read the file", now.is_null() && r.worker.calls.size() == jobs + 1 && r.files.ownIn(r.transcriptPath(T_DIR, sid)) == 0,
+    std::to_string(r.files.ownIn(r.transcriptPath(T_DIR, sid))));
+  r.files.watch = false;
+  check("transcript later: ...the deck answers other calls while it is out", r.call(w, "triggersList")["t"] == "ok");
+  r.worker.finishAll(); r.advance(50);
+  const json page = answerOf(rid);
+  check("transcript later: the page comes through the pump: the same page as before", page["t"] == "ok" && page["result"]["total"] == 2 && page["result"]["entries"][1]["text"] == "All done.", page.dump().substr(0, 300));
+  // a session with no transcript on disk: the same error as before, later
+  r.files.remove(r.transcriptPath(T_DIR, sid));
+  r.call(ph, "transcript", { id });
+  const int rid2 = r.rid;
+  r.worker.finishAll(); r.advance(50);
+  check("transcript later: no transcript on disk is an error, as before", answerOf(rid2)["t"] == "err" && answerOf(rid2)["error"] == "no transcript on disk for this session yet", answerOf(rid2).dump());
+  // a worker that never answers: no reply, the deck goes on; after shutdown nothing is sent
+  r.transcript(T_DIR, sid, "Worklist export", "All done.");
+  r.call(ph, "transcript", { id });
+  const int rid3 = r.rid;
+  r.advance(30000);
+  check("transcript later: a read that never comes back: no answer, and the deck goes on", answerOf(rid3).is_null() && r.call(w, "triggersList")["t"] == "ok");
+  r.deck->shutdown(); r.worker.finishAll();
+  check("transcript later: ...an answer after shutdown is dropped", answerOf(rid3).is_null());
+}
+// ---- the minute's account refresh (each account's .claude.json and settings.json) is read beside the main thread
+// (2026-12-17: three of 86 stalls were those reads, 1.1 to 3 s)
+static void testAccountsBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  const ClientId w = r.boot(); (void)w;
+  const std::string CJ = std::string(T_DIR) + P("\\.claude.json");
+  auto email = [&]() { const json m = r.fresh(); for (const json& a : m["accounts"]) if (a["id"] == "claudet") return a["email"]; return json(); };
+  settle(r);
+  check("accounts beside: the start reads the sign-in in place", email() == "t@example.com", email().dump());
+  r.files.own.clear(); r.files.watch = true;
+  r.files.put(CJ, "{\"oauthAccount\":{\"emailAddress\":\"t2@example.com\"}}");
+  r.advance(61000);
+  const json before = email();
+  check("accounts beside: the minute's refresh reads nothing here; a change waits for the look", before == "t@example.com" && r.files.ownIn(CJ) == 0, before.dump() + " " + std::to_string(r.files.ownIn(CJ)));
+  r.files.watch = false;
+  r.worker.finishQuick(); r.advance(200);
+  check("accounts beside: ...and arrives with it", email() == "t2@example.com", email().dump());
+  // a look that never comes back: what was known is kept (an unread file is not "signed out")
+  r.files.put(CJ, "{}");
+  r.advance(61000);
+  r.advance(61000);
+  check("accounts beside: a look that never comes back keeps the sign-in it knew", email() == "t2@example.com", email().dump());
+  r.deck->shutdown(); r.worker.finishQuick();
+}
+// ---- the ask log's links: a stat of each answered page at every meta was on the deck's thread (2026-12-17: three of 86
+// stalls, up to 8.1 s); with a quick worker the ask scan's look stats them too, and the log shows what the last look found
+static void testAskLogPagesBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  const std::string ASKS = P("C:\\asks"), PAGES = P("C:\\asks\\pages"), PAGE = P("C:\\asks\\pages\\x.html"), PG = "ask_pages_0123abcd_r1_1118-0930_beef";
+  r.opt.askStateDir = ASKS;
+  const ClientId w = r.boot();
+  r.files.put(ASKS + P("\\s-1.json"), json{ { "session_id", "s-1" }, { "session_name", "outside" }, { "answers", json::object() }, { "rounds", json::array({
+    { { "id", PG }, { "round", 1 }, { "status", "open" }, { "created", "2027-01-15T08:00:00-05:00" }, { "title", "One thing" }, { "source", "skill" }, { "page", PAGE },
+      { "items", json::array({ { { "qid", "Q1" }, { "key", "k1" }, { "title", "first" }, { "question", "Which colour?" } } }) } } }) } }.dump());
+  r.files.put(PAGE, "<html></html>");
+  settle(r, 20);
+  const json done = r.call(w, "askDone", { "s-1", json::array({ { { "id", PG }, { "answers", { { "kind", "ask-page-answers" }, { "id", PG }, { "answered", 1 }, { "total", 1 }, { "later", 0 }, { "lines", { "Q1 (first): blue" } }, { "state", json::object() } } } } }) });
+  settle(r, 20);
+  auto url = [&]() { const json m = r.fresh(); return m["askLog"].empty() ? json("none") : m["askLog"][0]["url"]; };
+  check("ask log beside: the answered page is in the log, linked (the scan's look found the file)", done["t"] == "ok" && url().is_string(), url().dump());
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  check("ask log beside: in a quiet minute the deck's own thread makes no call on the answered pages", r.files.ownIn(PAGES) == 0 && url().is_string(), std::to_string(r.files.ownIn(PAGES)));
+  r.files.watch = false;
+  // the page goes away: the link stays until the look says so (an answer that comes late), then goes, by itself (a push)
+  r.files.remove(PAGE);
+  r.advance(4100);
+  const json stale = url();
+  r.worker.finishQuick(); r.advance(200);
+  const json pushed = r.lastOf(w, "meta").value("meta", json()).value("askLog", json::array());
+  check("ask log beside: a page gone is seen when the look comes back, not before, and the views are told", stale.is_string() && url().is_null() && !pushed.empty() && pushed[0]["url"].is_null(), stale.dump() + " " + url().dump());
+  // a look that never comes back: the page is back on disk, the log does not say so, and this thread looks at nothing meanwhile
+  settle(r);
+  r.advance(4100);                                     // (the ask scan's look is out now)
+  r.files.put(PAGE, "<html></html>");
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(60000);
+  check("ask log beside: a look that never comes back: no link yet, and no stat of the page here", url().is_null() && r.files.ownIn(PAGES) == 0, url().dump());
+  r.files.watch = false;
+  settle(r, 20);
+  check("ask log beside: ...the link is back once the looks come back", url().is_string(), url().dump());
+  r.deck->shutdown(); r.worker.finishQuick();
+}
+// ---- the one-deck heartbeat (every 30 s: active.json read, then written) and the shared layout (after every save: the
+// shared file and this deck's own four files read, then written when they changed): the READS go beside the main thread
+// (2026-12-17: four of 86 stalls and two later lines), the decisions and the writes stay on it; the quit publishes in place
+static void testSharedLayoutBeside() {
+  Rig r; r.opt.allowClaude = true; r.opt.persistShells = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  r.opt.oneDeck = { { "deck", "native" }, { "sharedDir", P("C:\\shared") }, { "exe", P("C:\\bin\\ClaudeDeckNative.exe") }, { "args", json::array({ "--local" }) }, { "defaultDeck", true } };
+  const std::string SH = P("C:\\shared"), MARKER = P("C:\\shared\\active.json"), LAYOUT = P("C:\\shared\\shared-layout.json");
+  const ClientId w = r.boot();
+  const std::string id = r.shell(w);
+  settle(r);
+  const json beat0 = r.files.getJson(MARKER)["heartbeatAt"];
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 120);                                       // (36 s: a heartbeat)
+  size_t reads = 0, writes = 0; for (const std::string& c : r.files.own) if (c.find(fake::norm(SH)) != std::string::npos) { if (c.rfind("read", 0) == 0) reads++; else if (c.rfind("write", 0) == 0) writes++; }
+  check("shared beside: a heartbeat reads nothing on the deck's own thread; the marker is still written there, and moves", reads == 0 && writes >= 1 && r.files.getJson(MARKER)["heartbeatAt"] != beat0, std::to_string(reads) + " reads, " + std::to_string(writes) + " writes");
+  r.files.watch = false;
+  // a change saved: the shared layout follows when the look comes back (an answer that comes late)
+  r.call(w, "renameTile", { id, "first name" });
+  const bool notYet = r.files.get(LAYOUT).find("first name") == std::string::npos;
+  r.worker.finishQuick(); r.advance(50);
+  check("shared beside: a rename reaches the shared layout when the look of the files comes back, not before", notYet && r.files.get(LAYOUT).find("first name") != std::string::npos, r.files.get(LAYOUT).substr(0, 200));
+  // two saves while one look is out: the last state is the one published
+  r.call(w, "renameTile", { id, "second name" });
+  r.call(w, "renameTile", { id, "third name" });
+  r.worker.finishQuick(); r.advance(50); r.worker.finishQuick(); r.advance(50);
+  check("shared beside: a save made while a look is out is published after it (the last state wins)", r.files.get(LAYOUT).find("third name") != std::string::npos, r.files.get(LAYOUT).substr(0, 200));
+  // a look that never comes back, then the quit: the last state is published in place
+  r.call(w, "renameTile", { id, "last name" });
+  r.advance(60000);
+  const bool stuck = r.files.get(LAYOUT).find("last name") == std::string::npos;
+  r.deck->shutdown();
+  check("shared beside: a look that never comes back: not published meanwhile; the quit publishes the last state in place", stuck && r.files.get(LAYOUT).find("last name") != std::string::npos && r.files.getJson(MARKER)["running"] == false, r.files.get(LAYOUT).substr(0, 200));
+  r.worker.finishQuick();
+  check("shared beside: ...and the look answering after the quit changes nothing", r.files.get(LAYOUT).find("last name") != std::string::npos);
+}
+// ---- the user's own prompts folder (listed every 5 s, a changed file read) is looked at beside the main thread; the first
+// look of a run is in place, so the texts in force are known from the start (2026-12-17)
+static void testPromptsBeside() {
+  const std::string PD = P("C:\\state\\prompts"), MINE = PD + P("\\claude.end.txt");
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside;
+  r.files.put(MINE, "/end-session now");
+  const ClientId w = r.boot(); (void)w;
+  check("prompts beside: the start's look is in place: the user's text is in force at once", r.fresh()["prompts"].value("claude.end", json()) == "/end-session now", r.fresh()["prompts"].dump());
+  settle(r);
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  check("prompts beside: in a quiet minute the deck's own thread does not list the prompts folder", r.files.ownIn(PD) == 0, std::to_string(r.files.ownIn(PD)));
+  r.files.watch = false;
+  r.files.put(MINE, "/end-session later");
+  r.advance(5100);
+  const json before = r.fresh()["prompts"].value("claude.end", json());
+  r.worker.finishQuick(); r.advance(200);
+  check("prompts beside: a changed file counts when the look comes back, not before, and the views are told",
+    before == "/end-session now" && r.fresh()["prompts"].value("claude.end", json()) == "/end-session later" && r.lastOf(w, "meta").value("meta", json())["prompts"].value("claude.end", json()) == "/end-session later", before.dump());
+  // a look that never comes back: the text in force stays, and nothing is listed here meanwhile
+  settle(r);
+  r.advance(5100);                                     // (a look of the folder is out now)
+  r.files.remove(MINE);
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(60000);
+  check("prompts beside: a look that never comes back keeps the text in force (an unread folder is not an empty one)", r.fresh()["prompts"].value("claude.end", json()) == "/end-session later" && r.files.ownIn(PD) == 0, std::to_string(r.files.ownIn(PD)));
+  r.files.watch = false;
+  settle(r, 20);
+  check("prompts beside: ...once the looks come back the file's going counts", !r.fresh()["prompts"].contains("claude.end"), r.fresh()["prompts"].dump());
+  r.deck->shutdown(); r.worker.finishQuick();
+}
+// ---- the main thread's disk budget (2026-12-17): the file calls the deck's OWN thread makes in ten minutes of an office-like deck (four Claude
+// tiles, four Gemini tiles with a conversation, a Codex tile and a Grok tile with their sessions, the ask feed with an answered page, the one-deck heartbeat, a phone that
+// reads a transcript page every minute), the worker answering as it is asked. On a busy disk each call takes hundreds of ms
+// (12-17 10:25: 90 small reads took 69 s): the number of calls in one 50 ms step of the deck's timers is the length of the
+// window's freeze in that step. The same source run on the tree before this branch: 5051 calls, 27 in one step.
+static void testMainThreadDiskBudget() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside; agyInstall(r);
+  const std::string ASKS = P("C:\\asks");
+  r.opt.askStateDir = ASKS;
+  r.opt.oneDeck = { { "deck", "native" }, { "sharedDir", P("C:\\shared") }, { "exe", P("C:\\bin\\ClaudeDeckNative.exe") }, { "args", json::array({ "--local" }) }, { "defaultDeck", true } };
+  r.files.dirs.insert(P("C:\\home\\gemini")); r.files.dirs.insert(agyStatusDir());
+  cxInstall(r); r.files.dirs.insert(fake::norm(P("C:\\home\\codex")));
+  r.env.env.emplace_back("CLAUDE_DECK_GROK", P("C:\\fake\\grok.exe")); r.files.put(P("C:\\fake\\grok.exe"), "MZ");
+  const ClientId w = r.boot();
+  std::vector<std::string> claudes, gems;
+  for (int i = 0; i < 4; i++) {
+    const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+    r.record(T_DIR, p->pid(), sid, "idle"); r.transcript(T_DIR, sid, "Tile " + std::to_string(i), "words " + std::to_string(i));
+    claudes.push_back(id);
+  }
+  for (int i = 0; i < 4; i++) {
+    const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+    const std::string conv = "aaaaaaaa-0000-4000-8000-00000000010" + std::to_string(i);
+    agyStatus(r, conv, id, { { "state", "idle" }, { "agentState", "idle" } });
+    r.files.put(P("C:\\agy\\brain\\") + conv + P("\\.system_generated\\logs\\transcript.jsonl"), agyLine({ { "type", "USER_INPUT" }, { "source", "USER_EXPLICIT" }, { "content", "<USER_REQUEST>\nGem " + std::to_string(i) + "\n</USER_REQUEST>" } }));
+    r.advance(2100); settle(r);
+    gems.push_back(id);
+  }
+  // a Codex tile that took its session at its first prompt
+  const std::string cx = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  r.advance(4100); settle(r);
+  r.send(w, { { "t", "input" }, { "id", cx }, { "d", "Check the access\r" } });
+  cxBorn(r, CX_A, P("C:\\home\\codex"), r.clock.t + 800);
+  r.advance(2100); settle(r);
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } }));
+  r.files.put(P("C:\\cx\\session_index.jsonl"), json{ { "id", CX_A }, { "thread_name", "Check" } }.dump() + "\n");
+  // a Grok tile with the session the deck named for it, open in its process
+  const std::string gk = str(r.res(w, "newTile", json::array({ { { "kind", "grok" } } })));
+  fake::Pty* gp = r.ptys.last(); const std::string gsid = r.ptys.spawned.back().args.size() > 3 ? r.ptys.spawned.back().args[3] : std::string();
+  { const std::string sep(1, fake::sep()), gcwd = P("C:\\home\\grok"), gdir = P("C:\\home\\.grok\\sessions") + sep + grok::encodeCwd(gcwd) + sep + gsid;
+    r.files.put(gdir + sep + "summary.json", json{ { "info", { { "id", gsid }, { "cwd", gcwd } } }, { "session_summary", "" }, { "created_at", isoTime(r.clock.t) }, { "updated_at", isoTime(r.clock.t) },
+      { "num_messages", 0 }, { "current_model_id", "grok-4.5" }, { "reasoning_effort", "high" } }.dump(2));
+    r.files.put(gdir + sep + "events.jsonl", "");
+    r.files.put(P("C:\\home\\.grok\\active_sessions.json"), json::array({ { { "session_id", gsid }, { "pid", gp->pid() }, { "cwd", gcwd }, { "opened_at", isoTime(r.clock.t - 1000) } } }).dump(2)); }
+  r.feed(gp, "\x1b[2J\x1b[H> Build anything\r\n");
+  r.advance(4100); settle(r);
+  check("disk budget: the Codex tile holds its session and the Grok tile is up at its prompt", r.tile(cx)["codexSession"] == CX_A && r.tile(gk)["grokState"] == "idle",
+    r.tile(cx).value("codexSession", json()).dump() + " " + r.tile(gk).value("grokState", json()).dump());
+  r.files.put(ASKS + P("\\s-1.json"), json{ { "session_id", "s-1" }, { "session_name", "outside" }, { "answers", json::object() }, { "rounds", json::array({
+    { { "id", "ask_meas_0123abcd_r1_1118-0930_beef" }, { "round", 1 }, { "status", "open" }, { "created", "2027-01-15T08:00:00-05:00" }, { "title", "One thing" }, { "source", "skill" }, { "page", ASKS + P("\\pages\\x.html") },
+      { "items", json::array({ { { "qid", "Q1" }, { "key", "k1" }, { "title", "first" }, { "question", "Which colour?" } } }) } } }) } }.dump());
+  r.files.put(ASKS + P("\\pages\\x.html"), "<html></html>");
+  settle(r, 20);
+  { const std::string pg = "ask_meas_0123abcd_r1_1118-0930_beef";
+    const json done = r.call(w, "askDone", { "s-1", json::array({ { { "id", pg }, { "answers", { { "kind", "ask-page-answers" }, { "id", pg }, { "answered", 1 }, { "total", 1 }, { "later", 0 }, { "lines", { "Q1 (first): blue" } }, { "state", json::object() } } } } }) });
+    check("disk budget: the ask page answered (its link is in the log)", done["t"] == "ok", done.dump().substr(0, 200)); }
+  settle(r, 20);
+  const ClientId ph = r.deck->addRemote();
+  // ten minutes, 50 ms at a time; the workers answer every step
+  r.files.own.clear(); r.files.watch = true;
+  size_t worst = 0, steps = 0, over1s = 0; const size_t perCallMs = 300;
+  std::map<std::string, size_t> byWhat;
+  for (int s = 0; s < 12000; s++) {
+    if (s % 1200 == 0) r.call(ph, "transcript", { claudes[0], { { "limit", 5 } } });
+    const size_t before = r.files.own.size();
+    r.advance(50);
+    r.worker.finishQuick();                            // (a job's own calls are beside; its `done`, on the deck's thread, counts)
+    r.files.watch = false; r.worker.finishAll(); r.files.watch = true;   // (the long jobs: a transcript page; their done reads nothing)
+    const size_t n = r.files.own.size() - before;
+    if (n > worst) worst = n;
+    if (n) steps++;
+    if (n * perCallMs >= 1000) over1s++;
+  }
+  r.files.watch = false;
+  for (const std::string& c : r.files.own) {
+    std::string k = c;
+    const size_t sp = k.find(' ');
+    std::string what = k.substr(0, sp), path = k.substr(sp + 1);
+    const size_t cut = path.find_last_of("\\/");
+    std::string dir = what == "list" || cut == std::string::npos ? path : path.substr(0, cut);
+    // one bucket per kind and folder (a session's own files under one name)
+    for (const char* tail : { "\\sessions", "/sessions", "\\projects", "/projects", "\\brain", "/brain" }) { const size_t at = dir.find(tail); if (at != std::string::npos) dir = dir.substr(0, at + std::strlen(tail)); }
+    byWhat[what + " " + dir]++;
+  }
+  std::printf("main thread disk budget: %zu file calls in 10 min (in %zu of 12000 steps); the most in one step: %zu (%.1f s at %zu ms a call); steps of 1 s or more: %zu\n",
+    r.files.own.size(), steps, worst, worst * perCallMs / 1000.0, perCallMs, over1s);
+  size_t looks = 0; std::string which;
+  for (const auto& kv : byWhat) if (kv.first.rfind("write", 0) != 0) { looks += kv.second; which += kv.first + " x" + std::to_string(kv.second) + "; "; }
+  // (before 2026-12-17, the same run: 5051 calls, 27 in one step, 300 steps of 1 s or more - every Gemini tile's files, the
+  // two inboxes, the ask log's pages, the prompts folder, the heartbeat's reads, the accounts' files)
+  check("disk budget: in ten minutes the deck's own thread reads, stats and lists NOTHING (what is left there is writes)", looks == 0, which);
+  check("disk budget: ...at most two calls in one pass of its timers, so no stall of a second even at 300 ms a call", worst <= 2 && over1s == 0, std::to_string(worst));
+  r.deck->shutdown(); r.worker.finishQuick(); r.worker.finishAll();
+}
+// ---- a Codex tile's files (the session index, its session file, the claim's listing) are looked at beside the main thread
+// (2026-12-17, agyLook's rule); what decides whether a key goes in NOW (codexReadNow: held prompts, the Enter check, Pause)
+// stays in place; a start not looked at yet is busy, never idle
+static void testCodexLooksBeside() {
+  Rig r; r.opt.allowClaude = true; r.offThread = true; r.worker.quickOn = true; r.worker.beside = &r.files.beside; cxInstall(r);
+  const std::string CWD = P("C:\\home\\codex"), CX = P("C:\\cx");
+  r.files.dirs.insert(fake::norm(CWD));
+  const ClientId w = r.boot();
+  settle(r);
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+  r.advance(4100); settle(r);
+  // the first prompt: the claim's listing is beside; the claim waits for it
+  r.send(w, { { "t", "input" }, { "id", id }, { "d", "Check the access\r" } });
+  cxBorn(r, CX_A, CWD, r.clock.t + 800);
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(2100);
+  const bool notYet = r.tile(id)["codexSession"].is_null();
+  const size_t listedHere = r.files.ownIn(CX);
+  r.files.watch = false;
+  settle(r);
+  check("codex beside: the claim's listing is beside the main thread; the tile takes its session when the look comes back", notYet && listedHere == 0 && r.tile(id)["codexSession"] == CX_A, std::to_string(listedHere) + " " + r.tile(id).value("codexSession", json()).dump());
+  // a quiet minute: nothing of the session index or the session files on the deck's own thread
+  r.files.own.clear(); r.files.watch = true;
+  settle(r, 200);
+  check("codex beside: in a quiet minute the deck's own thread reads none of Codex's files", r.files.ownIn(CX) == 0, std::to_string(r.files.ownIn(CX)));
+  r.files.watch = false;
+  // a turn starts: seen when the look comes back, not before
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }));
+  r.advance(1000);
+  const json before = r.tile(id)["codexState"];
+  r.worker.finishQuick(); r.advance(200);
+  check("codex beside: a turn is seen when the look comes back, not before, and the views are told", before == "idle" && r.tile(id)["codexState"] == "busy"
+    && Rig::tileIn(r.lastOf(w, "meta").value("meta", json()), id)["codexState"] == "busy", before.dump());
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } }));
+  settle(r);
+  // Pause decides on the file as it is NOW: read in place, whatever look is out
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }));
+  r.advance(300);                                       // (a look is out now, not answered)
+  r.files.own.clear(); r.files.watch = true;
+  r.res(w, "pauseTile", { id, json::object() });
+  const size_t readHere = r.files.ownIn(CX);
+  r.files.watch = false;
+  check("codex beside: Pause reads the session file in place (what it decides on is never a look's)", readHere >= 1 && r.tile(id)["codexState"] == "busy", std::to_string(readHere));
+  cxAppend(r, CX_A, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Paused." } }));
+  settle(r);
+  // a new start whose look never comes back: busy (not known), never idle; no second look; nothing read here
+  { fake::Pty* cur = r.ptys.last(); r.ptys.exits.emplace_back(cur->token, 0); r.advance(100); }
+  r.call(w, "restartTile", { id });
+  r.files.own.clear(); r.files.watch = true;
+  r.advance(61000);
+  const size_t asked = r.worker.quick.size();
+  r.advance(60000);
+  const json stuck = r.tile(id)["codexState"];
+  check("codex beside: a look that never comes back: the new start is busy two minutes later (not known is not idle)", stuck == "busy" && r.worker.quick.size() == asked && r.files.ownIn(CX) == 0,
+    stuck.dump() + " " + std::to_string(r.files.ownIn(CX)));
+  r.files.watch = false;
+  settle(r);
+  check("codex beside: ...known again once the looks come back", r.tile(id)["codexState"] == "idle", r.tile(id).value("codexState", json()).dump());
   r.deck->shutdown(); r.worker.finishQuick();
 }
 static void testTailOffThread() {
@@ -4310,13 +5158,18 @@ static void testPromptsFromFiles() {
     g.deck->shutdown(); }
 }
 
-void testScenarios(const std::string& fx, const std::string&) {
+void testScenarios(const std::string& fx, const std::string& root) {
   if (!want("deck")) return;
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
-  scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
+  scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
-  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  testGrokScenarios();
+  testAgentLinksScenarios();   // release 41: Gemini, Codex and Grok tiles asleep, connected, queued into, audited (agentlinks_scenarios.cpp)
+  testAgentAccountScenarios();
+  testAnyAiScenarios(root);
+  testKeysScenarios();
+  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

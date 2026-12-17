@@ -240,7 +240,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     numField("Zoomed pane font size", [("set-zoomfont", "", num(s["zoomFontSize"], "0"))],
              tip: "Font size while a pane is zoomed to fill the terminal area (double-click its name / F6). 0 = same as Font size.")
     fontRow(s.str("fontFamily").trimmingCharacters(in: .whitespaces))
-    hint("Any font installed on this Mac works. The list names the deck's own (Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata, Ubuntu Mono) and the ones used before here; the Mac app does not bundle them yet, so each works once it is installed. Blank = Cascadia Mono if installed, else SF Mono, Menlo or Monaco.")
+    hint("Any font installed on this Mac works. The list names the deck's own (Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata, Ubuntu Mono) and the ones used before here; none of them was found bundled with this copy of the app (assets/fonts), so each works once it is installed. Blank = Cascadia Mono if installed, else SF Mono, Menlo or Monaco.")
     textField("New session folder", "set-cwd", s.str("cwd"))
     checkField("Answer the home-folder trust prompt automatically", "set-autotrust", on(s, "autoTrust", true))
     selectField("Large-session resume prompt", "set-resume", s.str("resumeChoice"))

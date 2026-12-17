@@ -16,6 +16,10 @@ final class TerminalPane {
   var scrollOffset = 0 { didSet { if scrollOffset != oldValue { markAllDirty() } } }
   // the selection is the ENGINE's (core/vt/selection.hpp, db_term_selection_*; audit package M03): this view only paints it
   private(set) var selectionActive = false, selectionEmpty = true
+  /// OSC 52 sequences the program has written (a copy of its own; ProgramDrag.swift), and when the deck last copied from this
+  /// pane (the Ctrl+C guard: the next Ctrl+C with nothing selected within 3 s is not sent; app.cpp copiedAt)
+  var osc52 = 0
+  var copiedAt: TimeInterval = 0
   var hasSelection: Bool { selectionActive && !selectionEmpty }
   /// DEC 2026: since when the application has held the picture (0 = not held); `isHeld` = it is held now (1 s at most)
   private(set) var syncSince: TimeInterval = 0
@@ -69,6 +73,7 @@ final class TerminalPane {
   /// back as input; a REMOTE drops them (R8: a remote sends real keystrokes only).
   func feed(_ bytes: UnsafePointer<CChar>, count: Int) -> [UInt8] {
     let before = scrollback
+    osc52 += ProgramDrag.countOSC52(bytes, count)                            // (release 41: a copy of the program's own)
     db_term_feed(term, bytes, count)
     if db_term_selection_take_changed(term) != 0 { selectionChanged() }     // the engine moved it with its text, or dropped it
     refresh()
@@ -178,6 +183,14 @@ enum TerminalKeys {
     let n = db_key_bytes(key, mods, appCursor ? 1 : 0, &out, 16)
     return n < 0 ? nil : out.prefix(Int(n)).map { UInt8(bitPattern: $0) }
   }
+  /// ...for a key into a tile of `kind` (release 41): Shift+Enter as that kind's box in Settings says (core/input/newline.hpp)
+  static func bytes(key: Int32, mods: Int32, appCursor: Bool, kind: String, settings: String) -> [UInt8]? {
+    var out = [CChar](repeating: 0, count: 16)
+    let n = db_tile_key_bytes(key, mods, appCursor ? 1 : 0, kind, settings, &out, 16)
+    return n < 0 ? nil : out.prefix(Int(n)).map { UInt8(bitPattern: $0) }
+  }
+  /// the settings part a tile's keys read: `{"newlineKeys": ...}` of the meta's settings
+  static func newlineSettings(_ meta: DeckMeta) -> String { JSON.text(["newlineKeys": meta.settings["newlineKeys"] ?? NSNull()]) }
   /// a file dropped on a pane: its path quoted for the shell (20-terminals.js quotePath, POSIX)
   static func quotePath(_ path: String) -> String { String(cString: db_quote_path(path, 0)) }
   /// xterm's paste: line ends to CR, bracketed when the application asked

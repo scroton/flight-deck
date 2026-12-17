@@ -256,6 +256,108 @@ std::string trustMarkerLine(const std::string& s) {
   }
   return found;
 }
+// /[❯>]\s*Yes,\s*I\s*trust/ and /[❯>]\s*No,/ anywhere in one line of the screen
+static void lineMarker(const std::string& s, bool& yes, bool& no) {
+  for (size_t p = 0; p < s.size(); p++) {
+    size_t q;
+    if (s[p] == '>') q = p + 1;
+    else if (s.compare(p, 3, MARK) == 0) q = p + 3;
+    else continue;
+    q = skipSpace(s, q);
+    if (matchWords(s, q, { "Yes,", "I", "trust" }) != npos) yes = true;
+    else if (matchWords(s, q, { "No," }) != npos) no = true;
+  }
+}
+// ---- where a dialog stands, and the input box (the native deck's own: screenTrust's standing / composer)
+// a screen row without its leading blanks (spaces, tabs, no-break spaces) and box sides (U+2502)
+static std::string rowBody(const std::string& s) {
+  size_t i = 0;
+  for (;;) {
+    if (i < s.size() && (s[i] == ' ' || s[i] == '\t')) { i++; continue; }
+    if (s.compare(i, 2, "\xC2\xA0") == 0) { i += 2; continue; }
+    if (s.compare(i, 3, "\xE2\x94\x82") == 0) { i += 3; continue; }
+    break;
+  }
+  return s.substr(i);
+}
+// a rule: nothing but box-drawing characters (U+2500..U+257F) and blanks, at least 8 of them horizontal
+static bool isRule(const std::string& s) {
+  int across = 0;
+  for (size_t i = 0; i < s.size();) {
+    if (s[i] == ' ') { i++; continue; }
+    if (i + 2 < s.size() && (unsigned char)s[i] == 0xE2 && ((unsigned char)s[i + 1] == 0x94 || (unsigned char)s[i + 1] == 0x95)) {
+      const unsigned b = (unsigned char)s[i + 1], c = (unsigned char)s[i + 2];
+      if ((b == 0x94 && (c == 0x80 || c == 0x81 || c == 0x84 || c == 0x85 || c == 0x88 || c == 0x89)) || (b == 0x95 && (c == 0x90 || c == 0x8C || c == 0x8D))) across++;
+      i += 3; continue;
+    }
+    return false;
+  }
+  return across >= 8;
+}
+// after the marker (U+276F / ">") and the blanks after it
+static std::string afterMarker(const std::string& body) {
+  size_t i = 0;
+  if (body.compare(0, 3, "\xE2\x9D\xAF") == 0) i = 3; else if (!body.empty() && body[0] == '>') i = 1;
+  while (i < body.size() && (body[i] == ' ' || body[i] == '\t' || body.compare(i, 2, "\xC2\xA0") == 0)) i += body[i] == '\xC2' ? 2 : 1;
+  return body.substr(i);
+}
+// one of a dialog's options: "Yes, ...", "No, ...", "1. ..." (with or without its marker)
+static bool isOption(const std::string& body) {
+  const std::string a = afterMarker(body);
+  if (a.compare(0, 4, "Yes,") == 0 || a.compare(0, 3, "No,") == 0) return true;
+  size_t i = 0; while (i < a.size() && isDigit(a[i])) i++;
+  return i > 0 && i < a.size() && a[i] == '.';
+}
+static bool isFooter(const std::string& body) { return body.find("Enter to confirm") != std::string::npos || body.compare(0, 6, "Esc to") == 0; }
+bool composerSeen(const std::vector<std::string>& lines) {
+  for (size_t i = 0; i < lines.size(); i++) {
+    const std::string b = rowBody(lines[i]);
+    if (b.compare(0, 15, "? for shortcuts") == 0) return true;
+    size_t m = 0;
+    if (b.compare(0, 3, "\xE2\x9D\xAF") == 0) m = 3; else if (!b.empty() && b[0] == '>') m = 1; else continue;
+    if (m < b.size() && b[m] != ' ' && b[m] != '\t' && b.compare(m, 2, "\xC2\xA0") != 0) continue;   // (">>" and the like: not the box)
+    if (isOption(b)) continue;
+    if (i == 0 || !isRule(lines[i - 1])) continue;
+    for (size_t j = i + 1; j < lines.size() && j <= i + 12; j++) if (isRule(lines[j])) return true;
+  }
+  return false;
+}
+ScreenTrust screenTrust(const std::vector<std::string>& lines) {
+  ScreenTrust r;
+  size_t at = lines.size();                                  // the last marker line
+  for (size_t k = 0; k < lines.size(); k++) {
+    const std::string& s = lines[k];
+    if (s.empty()) continue;
+    if (trustPromptSeen(s)) r.prompt = true;
+    bool yes = false, no = false;
+    lineMarker(s, yes, no);
+    if (yes) r.marker = "yes";                               // (a line with both: Yes, as the JS's if / else if)
+    else if (no) r.marker = "no";
+    if (yes || no) at = k;
+  }
+  if (!r.marker.empty()) {
+    // below the marked option: only the dialog's own rows (its other options, its footer), at most 4, and a box's bottom
+    // edge only as the last thing on the screen
+    size_t last = lines.size(); while (last > at + 1 && rowBody(lines[last - 1]).empty()) last--;
+    int rows = 0; bool ok = true;
+    for (size_t k = at + 1; k < last && ok; k++) {
+      const std::string b = rowBody(lines[k]);
+      if (b.empty()) continue;
+      if (isOption(b) || isFooter(b) || (k + 1 == last && isRule(lines[k]))) rows++; else ok = false;
+    }
+    r.standing = ok && rows <= 4;
+  }
+  r.composer = composerSeen(lines);
+  return r;
+}
+std::string trustScreenStep(const ScreenTrust& sc, bool entered) {
+  if (sc.composer) return "opened";
+  if (!sc.prompt) return entered ? "answered" : "wait";
+  if (!sc.standing) return "wait";
+  if (sc.marker == "yes") return "enter";
+  if (sc.marker == "no") return "down";
+  return "wait";
+}
 std::string trustStreamStep(const std::string& s, bool entered) {
   if (trustOptionSeen(s)) { const std::string at = trustMarkerLine(s); return at == "yes" ? "enter" : at == "no" ? "down" : "wait"; }
   std::string body;                                          // s.replace(/[ \t\r\n]+/g, '')

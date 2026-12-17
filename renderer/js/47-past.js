@@ -1,13 +1,13 @@
 'use strict';
 /* global deck */
-// "past": every Claude session on disk across the accounts that is not open here and not running elsewhere,
+// "past": every session on disk across the accounts (Claude; Gemini, Codex and Grok where the deck lists them) that is not open here and not running elsewhere,
 // newest first, with a filter box. Picking one confirms in place, then opens it in a new tile under its
 // account. Shares the upward-opening menu container (and confirmRow) with "elsewhere".
 const pastBtn = document.getElementById('past-btn');
 let pastList = [];
 
 function pastRow(s) {
-  const row = document.createElement('div'); row.className = 'pull-row';
+  const row = document.createElement('div'); row.className = 'pull-row' + pullTone(s);   // in its agent's colours (45-elsewhere.js)
   const abbr = document.createElement('span'); abbr.className = 'pr-abbr'; abbr.textContent = s.label;
   const title = document.createElement('span'); title.className = 'pr-title'; title.textContent = s.title || s.sessionId.slice(0, 8);
   const age = document.createElement('span'); age.className = 'pr-status'; age.textContent = fmtAge(Date.now() - s.mtime);
@@ -16,7 +16,7 @@ function pastRow(s) {
     ev.stopPropagation();
     confirmRow(row, `Open this ${s.label} session here?`, 'Open here', async () => {
       pullMenu.hidden = true;
-      try { const id = await deck.newTile({ kind: 'claude', account: s.account, sessionId: s.sessionId, cwd: s.cwd || undefined }); createTerm(id); placeNew(id); }
+      try { const id = await deck.newTile({ kind: s.kind || 'claude', account: s.account, sessionId: s.sessionId, cwd: s.cwd || undefined }); createTerm(id); placeNew(id); }
       catch (e) { reportToActive(e); }
     });
   });
@@ -25,7 +25,7 @@ function pastRow(s) {
 function renderPastList(filter) {
   const words = (filter || '').toLowerCase().split(/\s+/).filter(Boolean);
   const box = document.getElementById('past-rows'); box.innerHTML = '';
-  const shown = pastList.filter(s => words.every(w => `${s.label} ${s.title || ''} ${s.account}`.toLowerCase().includes(w)));
+  const shown = pastList.filter(s => words.every(w => `${s.label} ${s.title || ''} ${s.account} ${s.kind === 'agy' ? 'gemini' : s.kind || 'claude'}`.toLowerCase().includes(w)));
   if (!shown.length) { const d = document.createElement('div'); d.className = 'pull-empty'; d.textContent = pastList.length ? 'No match.' : 'No past sessions found.'; box.appendChild(d); return; }
   for (const s of shown.slice(0, 60)) box.appendChild(pastRow(s));
 }

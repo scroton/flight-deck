@@ -29,7 +29,9 @@ enum Auditors {
   /// (unless it is a child), set as the child of another auditor, un-childed, and sent its auditor's files waiting for
   /// Send. `flat` (the palette): one "Set as child of <auditor>" row per auditor instead of a submenu.
   static func items(_ t: Tile, _ tiles: [Tile], flat: Bool) -> [Item] {
-    guard t.kind == "claude", !t.exited else { return [] }
+    // a Claude tile, and a Codex or Grok tile (release 41, feat/agent-links; app.cpp auditorItems); a Gemini tile's come through
+    // GeminiTile's own registration (asClaude)
+    guard t.kind == "claude" || t.kind == "codex" || t.kind == "grok", !t.exited else { return [] }
     if let a = t.auditor {
       let n = a.arr("children").count
       return [

@@ -3,16 +3,16 @@
 # Sourced by ../ci-run.sh; uses its `run <name> <check> <driver args...>`. A test deck has Claude off and no agy, so the meta is made up
 # with the driver's addtile / fakeset (mac/Tests/TESTDRIVER.md); `'` stands for `"` inside the JSON. The step m08new and `dump m08`
 # are Providers.swift's own. A call the window sends is checked in `dump calls`, so no real session is needed.
-M08_ACCTS="fakeset accounts [{'id':'a1','label':'A1'}]; fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]"
+M08_ACCTS="fakeset accounts [{'id':'a1','label':'A1'}]; fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]; fakeset providers [{'id':'claude','offered':true},{'id':'gemini','offered':true},{'id':'codex','offered':true},{'id':'grok','offered':true}]; fakeset agyFound true"
 M08_TILE="addtile {'id':'f-agy','kind':'agy','title':'Gemini one','status':'shell','agyAccount':'default','conversationId':'C0FFEE00-1111-2222-3333-444455556666','agyState':'idle'}"
 
-# the squares: Gemini blue with white letters (core/deck/providers.cpp), Claude's terracotta; the Gemini one is zone new-agy
-run m08-square-colour "log:m08 square provider=gemini id=agy label=gm fill=#2b5bb5 hover=#3a6bc7 dim=0 zone=new-agy" \
+# the squares: Gemini blue with white letters, Claude's terracotta (AgentTone: 2026-12-17, over the registry's); the Gemini one is zone new-agy
+run m08-square-colour "log:m08 square provider=gemini id=agy label=gm fill=#3363bc hover=#4071cb dim=0 zone=new-agy" \
   --after 1200 \
   --do "$M08_ACCTS; wait 700; dump m08; dump zones; shot squares"
 
 # this deck has Claude off: the Claude square is dimmed, the Gemini one is not
-run m08-claude-off "log:m08 square provider=claude id=a1 label=A1 fill=#b85c3c hover=#c96d4c dim=1 zone=new-acct" \
+run m08-claude-off "log:m08 square provider=claude id=a1 label=A1 fill=#ac5233 hover=#b75d3d dim=1 zone=new-acct" \
   --after 1200 \
   --do "$M08_ACCTS; wait 700; dump m08; shot claudeoff"
 
@@ -35,7 +35,7 @@ CLAUDE_DECK_AGY="$m08_agy" run m08-found-agy "log:m08 square provider=gemini" \
   --do "wait 800; dump m08; dump zones"
 
 # a Gemini tile wears its account's label word in Gemini blue (the face's own colour), and agy's turn is its agyState's
-run m08-tile-label "log:m08 tile f-agy label=gm labelColour=#8ab4f8 busy=0 waiting=0" \
+run m08-tile-label "log:m08 tile f-agy label=gm labelColour=#92b5ef busy=0 waiting=0" \
   --after 1200 \
   --do "$M08_TILE; wait 600; dump m08; shot gmtile"
 run m08-tile-busy "log:busy=1 waiting=0" \

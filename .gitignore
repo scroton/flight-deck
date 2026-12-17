@@ -1,5 +1,7 @@
 node_modules/
-build/
+# what a build makes; build/guide (the setup guide every package carries) is source
+**/build/*
+!/build/guide/
 windows/test/out/
 windows/host-test/out/
 windows/web-test/out/

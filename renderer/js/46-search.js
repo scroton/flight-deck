@@ -8,7 +8,7 @@ state.search = '';
 
 function tileMatches(t, words) {
   if (!words.length) return true;
-  const hay = [t.title || '', t.lastText || '', acctLabel(t.account), t.effort || '', t.kind === 'shell' ? `shell terminal ${shellName()}` : t.kind === 'agy' ? 'gemini agy' : 'claude'].join(' ').toLowerCase();
+  const hay = [t.title || '', t.lastText || '', acctLabel(t.account), t.effort || '', t.kind === 'shell' ? `shell terminal ${shellName()}` : t.kind === 'agy' ? 'gemini agy' : t.kind === 'codex' ? 'codex openai' : t.kind === 'grok' ? 'grok xai' : 'claude'].join(' ').toLowerCase();
   return words.every(w => hay.includes(w));
 }
 function applySearchFilter() {

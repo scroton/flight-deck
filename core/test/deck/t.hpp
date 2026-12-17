@@ -44,6 +44,22 @@ inline std::pair<size_t, std::string> editionBody(const json& res) {
   return { t.size(), deck::core::hexOf(deck::core::sha256(t)) };
 }
 
+// whether a served `body` is the recorded one: byte for byte, or with its line ends as the recording checkout had them. The
+// route fixtures were recorded on Windows, where git checks the pages out with CRLF; a Mac or Linux checkout serves the same
+// files with LF (29 "route" checks failed on the Mac for that alone, 2026-12-17). So the body is also tried with every lone
+// LF made CRLF, and with every CRLF made LF: either checkout passes, and any other difference still fails.
+inline bool sameBody(const std::string& body, const json& res) {
+  const auto eb = editionBody(res);
+  auto is = [&](const std::string& b) { return b.size() == eb.first && deck::core::hexOf(deck::core::sha256(b)) == eb.second; };
+  if (is(body)) return true;
+  std::string crlf; crlf.reserve(body.size() + body.size() / 16);
+  for (size_t i = 0; i < body.size(); i++) { if (body[i] == '\n' && (i == 0 || body[i - 1] != '\r')) crlf += '\r'; crlf += body[i]; }
+  if (crlf != body && is(crlf)) return true;
+  std::string lf; lf.reserve(body.size());
+  for (size_t i = 0; i < body.size(); i++) if (!(body[i] == '\r' && i + 1 < body.size() && body[i + 1] == '\n')) lf += body[i];
+  return lf != body && is(lf);
+}
+
 void testScenarios(const std::string& fixtures, const std::string& repoRoot);   // deck_scenarios.cpp
 void testServer(const std::string& fixtures, const std::string& repoRoot);      // deck_server.cpp
 void testAsks(const std::string& fixtures);                                     // asks_test.cpp      (lib/asks.js)
@@ -59,6 +75,12 @@ void testTuiMode(const std::string& fixtures);                                  
 void testCloud(const std::string& fixtures);                                    // cloud_test.cpp     (lib/cloud.js)
 void testAgy(const std::string& fixtures);                                      // agy_test.cpp       (lib/agy.js, lib/agyusage.js)
 void testCodex(const std::string& fixtures);                                    // codex_test.cpp     (core/deck/codex.cpp: no JS twin yet)
+void testGrok(const std::string& fixtures);                                     // grok_test.cpp      (core/deck/grok.cpp: from Grok's source, no JS twin)
+void testAnyAiScenarios(const std::string& root);                                                       // anyai_scenarios.cpp (release 41: no Claude, the four found anywhere; section deck)
+void testGrokScenarios();                                                        // grok_scenarios.cpp (the deck around it, section deck)
+void testKeysScenarios();                                                        // keys_scenarios.cpp (a plain claude login, new-line keys, Codex's question as buttons; section deck)
+void testAgentLinksScenarios();                                                  // agentlinks_scenarios.cpp (release 41: sleep, links, queue, auditors; section deck)
+void testAgentAccountScenarios();                                                // accounts_scenarios.cpp: Codex and Grok accounts (section deck)
 void testProviders(const std::string& fixtures);                                // providers_test.cpp (lib/providers.js)
 void testAccountRules(const std::string& fixtures);                             // accountrules_test.cpp (lib/accountrules.js)
 void testRemoteRules(const std::string& fixtures);                              // remoterule_test.cpp: lib/remoterule.js, lib/driverrule.js, and the deck under them

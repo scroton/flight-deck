@@ -3,6 +3,7 @@
 // Windows counterpart: the seam members and constructor of windows/host/localdeck.cpp (LocalDeck::Impl) /
 // windows/src/deckhost.hpp (DeckHost::create). JS mirrored: main.js's requires (node-pty, fs, http, lib/platform.js).
 #include "MacSeams.hpp"
+#include "MacWorker.hpp"
 #include "DeckMacSeams.h"
 
 #include <atomic>
@@ -22,12 +23,14 @@ struct MacHost : DBHost {
   std::unique_ptr<deck::core::Credentials> credentialsS;
   std::unique_ptr<deck::mac::MacRunner> runnerS;       // the Gemini quota poll's hidden process (windows: WinRunner)
   std::unique_ptr<deck::mac::MacFileLog> logS;         // <state dir>/deck.log (windows: WinFileLog)
+  std::unique_ptr<deck::mac::MacWorker> workerS;       // the deck's file looks and long reads, beside its thread (windows: WinWorker)
 
   explicit MacHost(const DMSOptions& o) {
     envS.reset(new deck::mac::MacEnv(o.login_environment != 0));
     ptysS.reset(new deck::mac::MacPtyHost(inbox));
     clock = &clockS; files = &filesS; random = &randomS; procs = &procsS; env = envS.get(); ptys = ptysS.get();
     runnerS.reset(new deck::mac::MacRunner(inbox)); runner = runnerS.get();   // only USED by a Gemini tile; starts nothing by itself
+    workerS.reset(new deck::mac::MacWorker(inbox)); worker = workerS.get();   // (2026-12-17: no file look waits on a busy disk on the main thread)
     if (o.log_path && *o.log_path) { logS.reset(new deck::mac::MacFileLog(o.log_path)); log = logS.get(); }
     if (o.server) {
       listenerS.reset(new deck::mac::MacListener(inbox, o.test_port_low, o.test_port_high));
@@ -43,7 +46,8 @@ struct MacHost : DBHost {
   // db_deck_shutdown: the listener was stopped by the bridge (its thread joined); a request in flight is dropped.
   // The pty reader threads end by themselves when their children do (Deck::shutdown killed them).
   // The runner ends a run still going (its process group killed, its thread joined); no `done` is called after that.
-  void quiesce() override { httpS.reset(); http = nullptr; runnerS.reset(); runner = nullptr; }
+  // The worker is told to stop, its jobs not begun dropped, its threads joined: no `done` of it runs after this.
+  void quiesce() override { httpS.reset(); http = nullptr; runnerS.reset(); runner = nullptr; workerS.reset(); worker = nullptr; }
 };
 }  // namespace
 

@@ -298,7 +298,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     func sub(_ title: String, _ build: (NSMenu) -> Void) -> NSMenu { let i = NSMenuItem(); main.addItem(i); let m = NSMenu(title: title); i.submenu = m; build(m); return m }
     let name = Edition.productName
     _ = sub(name) { m in
-      m.addItem(withTitle: "About \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+      let about = NSMenuItem(title: "About \(name)", action: #selector(AboutTarget.show(_:)), keyEquivalent: "")   // release 41: "<name> 0.9.0, build <tag>" (AppVersion.swift)
+      about.target = AboutTarget.shared; m.addItem(about)
       m.addItem(.separator())
       let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: ""); let sm = NSMenu(title: "Services"); services.submenu = sm; NSApp.servicesMenu = sm; m.addItem(services)
       m.addItem(.separator())

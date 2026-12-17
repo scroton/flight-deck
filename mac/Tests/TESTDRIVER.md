@@ -14,7 +14,7 @@ Counts in this file (from the code, 2026-12-10):
 |---|---|---|
 | step words | 89 (36 core + 10 M03 + 43 package) | the `case "..."` words of `exec` and `m03Step` in `TestDriver.swift`, and the `m<nn>...` / `mfx1...` words of each `TestSteps.step`; `sort -u \| wc -l` |
 | dumps | 28 (9 core + 5 M03 + 14 package) | the `case` words of `dump` and `m03Dump`, and the `what == ...` of each `TestSteps.dump` |
-| zone kinds | 64 | `grep -oh 'TestZone("[a-z-]*"' *.swift \| sort -u` gives 53; plus 11 kinds that are passed as variables (below) |
+| zone kinds | 70 | `grep -oh 'TestZone("[a-z-]*"' *.swift \| sort -u` gives 59 (release 41 adds `cx-ask <tile>` and `cx-answer <tile> <index>` (Codex's question and its options), `square-menu <zone>` (a Gemini or Grok square's right-click menu, popped), `programs` (the found line, id `line`), `diverged` (arg force\|target\|stay) and `diverged-text`); plus 11 kinds that are passed as variables (below) |
 
 ## How a step is found
 
@@ -109,8 +109,13 @@ selected tile's id in `call` and `event`.
 | `dragby` | `<dx> <dy>` | (M03) `drag` to the last point + (dx, dy); the pointer may leave the window | TestDriver.swift (M03) |
 | `downcell` / `dragcell` / `upcell` / `dblcell` | `<row> <col>` | (M03) the same at the middle of a cell of the selected pane (from 0); `dblcell` = a double click; `upcell` alone = where the last one was | TestDriver.swift (M03) |
 | `wheel` | `<lines>` | (M03) the selected pane's scrollback by `lines` (positive = back), through the pane, not through an `NSEvent` | TestDriver.swift (M03) |
-| `m08new` | `<zone id>` | click that new-session square (`agy` = the Gemini install the deck found) | Providers.swift |
+| `m04mod` | `<shift\|rshift\|ctrl\|option\|cmd\|caps> down\|up` | (release 41) that modifier's flagsChanged as macOS sends it, the held set kept with `shift down\|up`'s; Caps Lock: down = on, up = off | ShiftTap.swift |
+| `m04sticky` | `on\|off\|real` | (release 41) macOS's Sticky Keys as the Shift tap reads it (`real` = the system's preference) | ShiftTap.swift |
+| `m04wheel` | — | (release 41) the event monitor's own handling of a wheel event (a run cannot post one a monitor sees) | ShiftTap.swift |
+| `m04tapthen` | — | (release 41) a tap of Shift and at once a key (x) through the window: a key inside the quiet moment | ShiftTap.swift |
+| `m08new` | `<zone id>` | click that new-session square (`agy` = the Gemini install the deck found; `codex` / `grok` = theirs) | Providers.swift |
 | `m09set` | `<id> <value>` | a Settings control: `on`/`off` for a box, the item's value or title for a list, the text for a field | SettingsProviders.swift |
+| `sscroll` | `[kind] <id>` | Settings scrolled so that control (an id as `m09set` takes it) is 120 points under the panel's top, as Windows' `sscroll`, for a `shot` below the fold (`sscroll end`: the panel's bottom, the version line); logs `sscroll <id> y=<n>`, or `NO SETTING: …` | SettingsProviders.swift |
 | `m09save` | — | the Settings panel's Save button | SettingsProviders.swift |
 | `m10prompt` | `<text>` | type into the open inline group-name prompt and commit | Groups.swift |
 | `m10groupsmenu` | — | the groups button's menu (for the next `menu <row>`) | Groups.swift |
@@ -160,7 +165,7 @@ All 28. `dump` with a name no one takes fails with `BAD DUMP:`. Every `dump` fir
 | `tiles` | `tile <id> kind= account= status= asleep= exited= busy= [SELECTED] title='…'` per tile, then `tiles: <n>` | TestDriver.swift |
 | `layout` | `layout grid=<r>x<c> empty= zoomed=`, `layout <id> cells=…`, `visible <id> frame=… term=<cols>x<rows>` | TestDriver.swift |
 | `screen` | `screen <id> <cols>x<rows>`, then the selected pane's viewport, each row as `\|text` | TestDriver.swift |
-| `calls` | `calls: <n>` and every deck call, input, resize and attach the window sent, plus the remote rules' notes (`click report`, `own layout kept (not sent)`, `paste: held`, `note …`, `input refused`) | TestDriver.swift |
+| `calls` | `calls: <n>` and every deck call, input, resize and attach the window sent, plus the remote rules' notes (`click report`, `own layout kept (not sent)`, `paste: held`, `note …`, `input refused`; release 41: `refused <tile id, or -> : <the deck's words>` for a refused call) | TestDriver.swift |
 | `face` | (M06) per tile `face <id>` + its kind, fill (the provider's tint), effort word, bar rows, link mark; then `face pieces: <names>` | TestDriver.swift |
 | `anim` | (M06) `anim: on 0\|1 clock <ms> ms, timer 0\|1, views that move, ticks, age timer` and `anim timer 0\|1` | TestDriver.swift |
 | `walk` | (M04) `walk=on\|off selected= zoomed= chromeKeys= emptySlot= leaving= leavingElsewhere= rail= title=` | TestDriver.swift |
@@ -169,19 +174,21 @@ All 28. `dump` with a name no one takes fails with `BAD DUMP:`. Every `dump` fir
 | `clipboard` | (M03) `clipboard [<escaped text>]` of the **test pasteboard**: a driven run copies to a pasteboard of its own (`app.claude-deck.native.test`), never the runner's | TestDriver.swift (M03) |
 | `cell <row> <col>` | (M03) `cell <r> <c> ch=U+XXXX block=0\|1 flags=0x.. size=<w>x<h> fg= bg=` (`block=1` = drawn as a shape) | TestDriver.swift (M03) |
 | `block <hex> <w> <h>` | (M03) a block element's rectangles in a cell of w x h pixels: `block U+2588 8x17: x0,y0,x1,y1@alpha …` | TestDriver.swift (M03) |
+| `shifttap` | (release 41) `shifttap sides= waiting= blocked=<-\|'why'> sticky=` | ShiftTap.swift |
 | `m08` | Gemini squares: `m08 claudeAllowed=`, `m08 square provider= id= label= fill= hover= dim= zone=`, `m08 tile …` per Gemini tile, `m08 models …` | Providers.swift |
-| `m09` | Settings: `m09 flags …`, `m09 check <id>=`, `m09 select`, `m09 edit`, `m09 account <i> …`, `m09 toolhide`, rules, `m09 folds`, `m09 fonts <n>`; `m09 settings not open` when shut | SettingsProviders.swift |
+| `m09` | Settings (release 41 adds `m09 program <kind> found= path= looked= typedMissing=`, `m09 claude found= rows= shown=`, `m09 skills …`, `m09 prompts '<the prompts folder line>'`, `m09 fonts <n> reddit=0\|1`, `m09 check set-mac-login=`, `m09 rc <provider>:<id> '<the cell>' remote=` per saved account row; `m09 version '<the version line>'`, `m09 deckbuild '<getSettings deckBuild>'`, `m09 version-other-deck '…'` (the line beside a deck of another build); `m09 labels <provider>:<id>='…' name='<the row's name>'`; the new-line boxes are `m09 check set-nl-shift:<kind>` / `set-nl-bs:<kind>`; `m09set acct:last:<kw|dir|label>` = the row just added): `m09 flags …`, `m09 check <id>=`, `m09 select`, `m09 edit`, `m09 account <i> …`, `m09 toolhide`, rules, `m09 folds`, `m09 fonts <n>`; `m09 settings not open` when shut | SettingsProviders.swift |
 | `m10` | groups: `groups grouped= meta= bars= rows= collapsed=`, `group-bar <name> count= collapsed= label= frame=`, `group-row <id> section= visible=`, `groups-button …`, `prompt none\|open …` | Groups.swift |
 | `m11` | Send panel: `m11 panel=open action= sub= … canSend=`, `m11 send label= status= question=`, `m11 row <id> on= why= …`, `m11 acct <id> <label>`; `m11 panel=closed` | SendMany.swift |
-| `m12` | Elsewhere / Past: `m12 badge elsewhere= past=`, `m12 panel=<past\|elsewhere> rows= total= confirm= …`, `m12 row <i> …`, `m12 ask …`; `m12 panel=closed` | PullPanels.swift |
+| `m12` | Elsewhere / Past: `m12 badge elsewhere= past=`, `m12 panel=<past\|elsewhere> rows= total= confirm= …`, `m12 row <i> …`, `m12 tone <i> kind= fill= hover= hoverBorder= label=` (the row's agent colours, 2026-12-17), `m12 ask …`; `m12 panel=closed` | PullPanels.swift |
 | `m13` | Move-all: `m13 panel=open from= to= advanced= continue= …`, `m13 text`, `m13 bars`, `m13 select from\|to options=`, `m13 row <id> on= …`; `m13 panel=closed` | MoveAll.swift |
 | `m14` | restart strip and driver button: `m14 strip shown= armed= offer= settling= …`, `m14 buttons`, `m14 restartbtn`, `m14 clock`, `m14 drive …` lines | RestartStrip.swift |
 | `m15` | connect: `m15 pick=on from= lit= hint=` / `pick=off`, `m15 sheet=open\|none`, `m15 tile <id> linkKind= links= candidates=` per tile | Connect.swift |
 | `m16` | search and palette: `m16 search open= text= count= shown= total= tiles=`, `m16 search focus= selected=`, `m16 palette rows=<n>\|closed`, `m16 palette row <i> <section> \| <title>` | SearchPane.swift |
-| `m17` | cloud panes: `m17 cloud panes= web= base= grace=`, `m17 pane <id> …`, `m17 log …`, and the dialog `m17 dialog open=0\|1 …` | CloudPane.swift |
+| `m17` | cloud panes: `m17 cloud panes= web= base= grace=`, `m17 closeAfter=<s>` (release 41: 900), `m17 pane <id> …`, `m17 log …`, and the dialog `m17 dialog open=0\|1 …` | CloudPane.swift |
 | `m18` | local deck: `m18 options persist= usage= cloud= … driverClaim=`, `m18 side …`, `m18 window zoomed=`, `m18 stall running= thresholdMs= seen=` | LocalExtras.swift |
 | `m18log` | the state folder's `deck.log`: `m18log exists=0\|1 lines=<n>` and the `[spawn]` / `[stall]` lines | LocalExtras.swift |
 | `m21` | first run: `m21 <link status>` (never the link), `m21 mode:`, `start:`, `store:`, `this window:`, `switch:`, `box answer:`, `box: open\|none` (+ the box's zones `m21 zone <kind> <id> <label>`), `sheet:` | FirstRun.swift |
+| `m22` | release 41, any AI: `m22 claudeFound= codexOption= grokOption=`, `m22 agyStatusCommand=<the command or ->`, `m22 asksTip '<the asks tile's tooltip>'`, `m22 line2 <id> '<line 2's words>'` (each Claude, cloud and shell tile), `m22 remote <id> can= own= account= next= refresh='…'` (each tile with meta remote), `m22 week <id> seen=1 used= label=` (a Grok tile's week read off its footer), `m22 shiftenter <kind> <hex>` (what Shift+Enter sends a tile of that kind now), `m22 agetip <id> '<the age's tooltip, lines joined by |>'`; `dump m23` = `m23 copy claude= agy= codex= grok=` (copy when the program does not; steps `m23clip` = another program copied, `m23copyset <kind> on|off`; the log's `program drag: …` and `ctrl+c not sent: just copied`), `m22 square provider= id= fill= hover= zone=` per new-session square, and per agent tile (Claude, cloud, Gemini, Codex, Grok) `m22 tile <id> kind= label= labelColour= busy= fill= selBorder= words='' wordsColour= effort='' showsTag= look=<tag\|edge\|tag+edge\|none>[,colour=#..][,still] edgeColour= bars= ctx=` and `m22 pane <id> word= colour=` | AgentTiles.swift |
 | `mfx1` | the tool row: `toolrow settings= inside= order-ok= some-hidden= sidebar=<w> hidden=<keys>` and a `toolrow-zone <kind> <id> x= right=` line per tool | FixupSteps.swift |
 
 ## Zones: what each view reports
@@ -208,6 +215,7 @@ no frame (no rectangle) cannot be clicked with the mouse; `zone` runs its `activ
 | `new-tile` | `SidebarView` tool row | — | the `>_` button (New terminal) |
 | `new-acct` | `SidebarView` account buttons | account id | one per account button; label = its tooltip |
 | `new-agy` | `Providers` (M08) | `agy` | the Gemini square |
+| `new-codex` / `new-grok` | `Providers` (release 41) | `codex` / `grok` | Codex's and Grok's squares (`m08new codex` clicks one) |
 | `new-acct-window` | `TileStrip.newWindowZones` (M05) | account id | "New session in a new window" |
 | `elsewhere`, `past` | `SidebarView` tool row | — | the two links |
 | `tool` | `SidebarView` tool row, `SearchPaneView` | see the list above | label = what the button does |

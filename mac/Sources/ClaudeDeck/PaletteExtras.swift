@@ -52,12 +52,30 @@ enum PaletteExtras {
           row("This session", "Open in \(a.label)", "confirm on the tile") { [weak c] in if c != nil { ask(TileStrip.Confirm(kind: "move", account: aid)) } }
         }
       }
+      // a Codex or Grok tile: "Open in <label>" for each other account of its provider (release 41; the tile's ↪ buttons)
+      if (t.kind == "codex" || t.kind == "grok") && !t.exited, let accts = AgentAccounts.list(meta, t.kind) {
+        for a in accts where a.str("id") != t.str(t.kind + "Account") {
+          let aid = a.str("id")
+          row("This session", "Open in \(AgentAccounts.label(meta, t.kind, aid))", "confirm on the tile") { ask(TileStrip.Confirm(kind: "move", account: aid)) }
+        }
+      }
       if t.kind != "cloud" && !t.isShell {
         if t.kind == "claude" && t.raw["browser"] != nil {
           let on = t.bool("browser")
           row("This session", on ? "Refresh session without the browser" : "Refresh session with the browser", "confirm on the tile") { ask(TileStrip.Confirm(kind: "refresh", browser: on ? 0 : 1)) }
         }
+        // with / without remote control, where that differs from what its next start uses (app.cpp :2747; meta remote, 2026-12-17)
+        for rc in AgentAccounts.refreshChoices(t) { let on = rc.on ? 1 : 0; row("This session", "Refresh session " + rc.words, "confirm on the tile") { ask(TileStrip.Confirm(kind: "refresh", remote: on)) } }
         row("This session", "Close session", "confirm on the tile") { ask(TileStrip.Confirm(kind: "close")) }
+      }
+    }
+
+    // ---- deck: "Copy a selection even when <program> does not" for the selected tile's kind (app.cpp :2874; ProgramDrag.swift), local only
+    if c0.conn.isLocal, let id = selected, let t = meta.tile(id), ProgramDrag.kinds.contains(t.kind) {
+      let k = t.kind, isOn = ProgramDrag.on(k), name = k == "claude" ? "Claude Code" : ProgramDrag.name(k)
+      row("Deck", "Copy a selection even when \(name) does not: " + (isOn ? "turn off" : "turn on"),
+          isOn ? "on: a drag that program took and did not copy is copied by the deck (this Mac)" : "off: a drag that program takes is its own to copy (this Mac)") { [weak c] in
+        ProgramDrag.set(k, !isOn); c?.note(isOn ? "The deck leaves such a drag to the program" : "The deck copies a drag the program did not", seconds: 2.5)
       }
     }
 

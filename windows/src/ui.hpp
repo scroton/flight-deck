@@ -113,7 +113,31 @@ inline std::string pauseWords(const json& t) {
   auto flag = [&](const char* k) { auto f = p->find(k); return f != p->end() && f->is_boolean() && f->get<bool>(); };
   return "\xe2\x80\x96 " + st + (flag("want") ? ", resume queued" : flag("untilRestart") ? " until restart" : "");
 }
+// 30-tiles.js pauseTipOf: what the deck did, when the pointer rests on the pause mark (UTF-8; "" = the tile has no mark).
+// The reasons' words are PAUSE_KINDS' `for` (lib/pause.js KINDS: deck, pc, account, wifi; anything else reads as deck).
+inline std::string pauseTip(const json& t) {
+  if (pauseWords(t).empty()) return "";
+  const json& p = t["pause"];
+  auto sv = [&](const char* k) { auto f = p.find(k); return f != p.end() && f->is_string() ? f->get<std::string>() : std::string(); };
+  if (sv("state") == "resuming") return "the deck typed RESUME; plain again once that turn ends";
+  const std::string k = sv("kind");
+  const std::string why = k == "pc" ? "a PC restart" : k == "account" ? "an account switch" : k == "wifi" ? "a Wi-Fi drop" : "a deck restart";
+  if (sv("by") == "resume") return "Resume picked (not paused): the RESUME for " + why + " goes when its turn ends";
+  return (sv("by") == "prompt" ? std::string("a PAUSE prompt was sent to this session") : "paused by the deck for " + why) + "; the mark goes with the next prompt it gets (RESUME or any other)";
+}
+// 30-tiles.js: the state line's own title (line 3, where the conversation stands): what it is, then the line in full. `busy` =
+// a turn is running (mid-turn the session's own words are "Working on").
+inline std::string stateLineTip(const json& state, bool busy) {
+  if (!state.is_object()) return "";
+  auto sv = [&](const char* k) { auto f = state.find(k); return f != state.end() && f->is_string() ? f->get<std::string>() : std::string(); };
+  const std::string text = sv("text"), from = sv("from");
+  if (text.empty()) return "";
+  auto nf = state.find("needsYou"); const bool needs = nf != state.end() && nf->is_boolean() && nf->get<bool>();
+  const bool working = busy && from == "latest";
+  return std::string(needs ? "Needs you" : from == "waiting" ? "Waiting on" : from == "recap" ? "Recap" : working ? "Working on" : "Last message") + ": " + text;
+}
 
+struct TextLayer;                        // textsel.hpp: the text the panels draw, selectable (parity row A15)
 // renderer/js/00-state.js `state`, the parts a native view needs
 struct State {
   std::string selected;                 // the selected tile id ('' = none)
@@ -143,7 +167,7 @@ struct State {
   // ---- what the Electron tile keeps in the DOM or in state.confirm (30-tiles.js)
   // state.confirm[tileId] = { kind: move | refresh | close | hold, account?, browser? }: the selected tile's
   // action row asks its question in place. browser: -1 = not said, 0 = off, 1 = on (the right-click variants).
-  struct Confirm { std::string kind, account; int browser = -1; };
+  struct Confirm { std::string kind, account; int browser = -1; int remote = -1; };   // remote: -1 = as it is, 0 / 1 = without / with remote control (2026-12-17)
   std::map<std::string, Confirm> confirm;
   std::string renaming;                 // the tile whose title is an <input class="rename"> ('' = none)
   EditBox* renameEdit = nullptr;
@@ -186,6 +210,9 @@ struct State {
   // every test run that does not set the clock itself, the sidebar shot harness).
   bool transOn = false;
   double transMs = 0;
+  // the app's record of the text its panels draw (textsel.hpp): a panel's painter adds what it draws between begin() and
+  // end(); the sidebar's own tiles never do (they are not selectable, as in the Electron deck). nullptr = nothing recorded
+  TextLayer* texts = nullptr;
 };
 
 // a zone of an overlay (a menu row, a popup's control): what a click there is
@@ -219,6 +246,7 @@ void drawHoldPop(Gfx& g, const json& meta, const State& st, HoldForm& f, float v
 // the menu it came from STAYS (2026-12-07); Left closes the deepest panel
 struct MenuItem { std::wstring label; bool sep = false, checked = false, dim = false; std::function<void()> run; std::vector<MenuItem> sub;
   std::string icon; bool iconOff = false; Rgba iconColor;   // a sidebar tool icon before the label (the "..." menu); its colour
+  std::wstring tip;                                         // 35-groups.js `title`: what the row does, shown when the pointer rests on it ('' = none)
 };
 struct CtxMenu {
   bool open = false, prompt = false;    // prompt: the menu is one text box (promptInline)
@@ -286,8 +314,21 @@ inline void rgbToHsv(unsigned rgb, float& h, float& s, float& v) {
   if (mx == r) h = 60 * std::fmod((g - b) / d + 6, 6.f); else if (mx == g) h = 60 * ((b - r) / d + 2); else h = 60 * ((r - g) / d + 4);
 }
 
+// THE COLOURS OF EACH KIND OF AGENT, one table for every place that shows one: its tile and the tile's label, the pane's
+// name, the New terminal squares, the rows of Elsewhere and Past (2026-12-17: "can they get the same colors as the
+// tiles in the left panel"). `kind` is a tile's or a row's kind; "" and "cloud" are Claude's. A shell has none of these.
+// Balanced 2026-12-17 (the user, ask page r43): one lightness and one strength per column, each agent its own hue, white on every
+// square and hover at 4.5 to 1 or more. Change a value here and the others of its column with it.
+struct Tone { unsigned label, rest, hover, sel, selBorder, square, squareHover; };
+inline Tone toneOf(const std::string& kind) {
+  if (kind == "agy") return { 0x92b5ef, 0x15181d, 0x191d23, 0x1e232c, 0xafbdd5, 0x3363bc, 0x4071cb };
+  if (kind == "codex") return { 0xbfa6dc, 0x19171c, 0x1d1b22, 0x24212b, 0xc0b7d1, 0x794ec7, 0x865ed4 };
+  if (kind == "grok") return { 0x9dcfc8, 0x121a18, 0x151f1d, 0x192624, 0xa2c5bf, 0x097773, 0x168581 };   // teal: Grok's own choice (asked 2026-12-17; its second was rose, square #7a2e4a)
+  return { 0xd5a58d, 0x1c1613, 0x221b17, 0x2a211b, 0xd1b6a7, 0xac5233, 0xb75d3d };
+}
+
 // 45-elsewhere.js / 47-past.js (css #pull-menu): the rows shown, the one asking "bring it here?", the Past filter
-struct PullRow { std::wstring label, title, status; bool busy = false, cloud = false; };
+struct PullRow { std::wstring label, title, status; bool busy = false, cloud = false; std::string kind; };
 struct PullMenu {
   bool open = false; std::string which;             // elsewhere | past
   std::vector<PullRow> rows; int confirm = -1, hover = -1; float scroll = 0, contentH = 0;
@@ -313,7 +354,7 @@ struct SendMany {
   bool open = false, asking = false, busy = false;
   std::string action = "compact"; std::map<std::string, std::string> sub;   // the chosen action; per action its sub-choice
   std::set<std::string> want;                       // ticked tile ids (a wish: a tile that cannot act shows unticked)
-  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label; "g:<id>" a Gemini account, "c:codex" the Codex tiles)
+  std::vector<SendManyRow> rows; std::vector<std::pair<std::string, std::wstring>> accts;   // the list; the quick pick per account (id, label; "g:<id>" a Gemini account, "c:codex" the Codex tiles, "x:grok" the Grok tiles)
   bool anyPaused = false;                         // a session here is paused: the Paused quick pick is offered
   std::wstring actionLabel, subLabel, sendLabel, status, question; bool hasSub = true, canSend = false;
   std::map<std::string, std::wstring> refused;      // tile id -> why it refused, after a send
@@ -331,7 +372,8 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
 // provider has one now: every row can be removed and moved (2026-12-08).
 // labels: its own labels for the account rules ("company, test"); why: its "why" view is open (both under "What each
 // account sees").
-struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key; std::string provider = "claude"; bool fixed = false; bool why = false; };
+// remote: its remote control at every start ("" = as the program decides, "on", "off"; settings.accountRemote, 2026-12-17)
+struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key; std::string provider = "claude"; bool fixed = false; bool why = false; std::string remote; };
 // One row of Settings > Accounts > What each account sees (core/deck/accountrules.hpp; 50-settings.js ruleRow): a thing
 // (kind + name; a feature's name is one of the deck's: `feature`), the way (hide = hidden from, keep = kept to), who, a note.
 struct SettingsRule { EditBox name, who, note; std::string kind = "variable", way = "hide", feature; };
@@ -353,16 +395,43 @@ struct Settings {
   bool providersSent = false;                    // getSettings sent `providers`: Settings > Providers shows (a deck of an earlier build sends none)
   bool agyFound = false;                         // getSettings agyFound: the Gemini (agy) section exists only while agy is installed (50-settings.js paintAgySettings)
   bool codexFound = false;                       // getSettings codexFound: the Codex section exists only while Codex is installed (2026-12-16)
+  bool grokFound = false;                        // getSettings grokFound: the Grok section, likewise (2026-12-17)
+  bool codexRows = false, grokRows = false;      // getSettings sent codexAccounts / grokAccounts: their accounts are rows of the table, saved back (2026-12-17)
+  bool remoteSent = false;                       // getSettings sent accountRemote: each row has its remote control (2026-12-17)
+  // release 41, "any AI": Claude Code on this computer (getSettings claudeFound; a deck of an earlier build sends none =
+  // found): its own settings show only then. `programs`: where the deck looked for each of the four and what it found
+  // (getSettings programs: { <kind>: { found, path, looked, typed, typedMissing } }); sent = Providers lists all four,
+  // each with a path box (settings.programs), and Save sends them.
+  bool claudeFound = true; json programs; bool programsSent = false;
   json skills;                                   // what the deck's deckSkills() answered (core/deck/skills.hpp view): `lines` a line for each kind of session; null = not (yet) told: nothing shows
   std::wstring skillsSaid; bool skillsBusy = false;   // under its button: the answer of the last click; a click is being carried out
   bool bundledFonts = true;                      // the bundled fonts' files were found (Gfx::loadFontFolder): the hint under the control says so when not
   std::wstring status, phoneState;
+  std::wstring about;                            // the last line: "Flight Deck 0.9.0, build 20261217-abcdef0" (the app fills it: openSettings)
   std::wstring phoneAssets;                      // phoneStatus.assets === 'missing' (the native deck's own field): the pages the server serves were not found
   RectF box; std::vector<OZone> zones;
   std::vector<OZone> tips;                       // the rows that carry a title="" of their own (index.html): the tooltip there, under any control's own
+  std::map<std::string, float> where;            // "<kind> <id>" -> its place in the content (the last measuring pass): a test's `sscroll`
   std::vector<OZone> boxes;                      // what the last paint drew whole in view: a checkbox row's label + box, every hint (a test's overlap check)
 };
 void settingsFill(Settings& m, const json& s);                 // openSettings: the controls take the deck's values
+// the providers a NEW account row can be (its provider button cycles through them): Claude, then Gemini, Codex and Grok
+// where the deck has them (Codex and Grok only from a deck that keeps their accounts as rows)
+inline std::vector<std::string> acctProviders(const Settings& m) {
+  std::vector<std::string> out = { "claude" };
+  if (m.agyFound) out.push_back("gemini");
+  if (m.codexFound && m.codexRows) out.push_back("codex");
+  if (m.grokFound && m.grokRows) out.push_back("grok");
+  return out;
+}
+inline const wchar_t* providerName(const std::string& p) { return p == "gemini" ? L"Gemini" : p == "codex" ? L"Codex" : p == "grok" ? L"Grok" : L"Claude"; }
+// what a row's remote control may be: Claude and Gemini all three; Grok "off" only (no start option switches it on); Codex
+// none (its remote control is a service for the whole computer, `codex remote-control start`)
+inline std::vector<std::string> remoteChoices(const std::string& provider) {
+  if (provider == "codex") return {};
+  if (provider == "grok") return { "", "off" };
+  return { "", "on", "off" };
+}
 void settingsPhone(Settings& m, const json& phoneStatus);      // paintPhone
 json settingsPayload(const Settings& m);                       // what Save sends, less `aliases`
 const std::vector<std::pair<std::string, std::wstring>>& settingsOptions(const Settings& m, const std::string& key);   // a select's value/label pairs
@@ -396,6 +465,7 @@ bool parseTimeMs(const json& v, double& ms);                // an ISO time or a 
 //   "new-tile"    the New terminal tile               "new-acct"    an account button on it (id = account id)
 //   "new-agy"     a Gemini (agy) square (meta allAccounts; id = "agy" for the install the deck found, else the Gemini account's id)
 //   "new-codex"   the Codex square (meta codexOption; id = "codex")
+//   "new-grok"    the Grok square (meta grokOption; id = "grok")
 //   "elsewhere" "past"                                the two links on the New terminal tile
 //   "tool"        a button of #sb-tools (id = the element id: collapse, search-btn, groups-btn, msgs-btn,
 //                 bars-btn, moveall-btn, drive-btn, restart-btn, settings-btn)
@@ -406,6 +476,81 @@ struct Hit {
   RectF rect;
   explicit operator bool() const { return !kind.empty(); }
 };
+
+// ---- THE KEYBOARD THROUGH A PANEL (parity row A9; what Chromium's sequential focus navigation gives the Electron deck's
+// real <input> / <select> / <button> elements). Settings, Move every session, Send to several and the special-prompt
+// form: Tab / Shift+Tab go from control to control in the order a person reads them (rows top to bottom, a row left to
+// right); Space ticks a box or presses a button; Up / Down (Left / Right) step a closed list, Alt+Down, F4, Space or Enter
+// open it; Enter presses a button; a text box takes the caret with its text selected. Esc, and Enter anywhere else, do
+// what they did. The ring (:focus-visible) shows only after a key moved the focus; a click moves the focus without it.
+// Every panel's painter already records its controls as zones (kind, id, arg, rect): roleOf says which zones are
+// controls and of what sort. That table is all a panel has to say; the walk, the order and the ring are these few lines.
+enum class Role { None, Edit, Check, Select, Button };
+struct FocusTarget { std::string kind, id, arg; RectF rect; Role role = Role::None; bool list = false; };   // list: a row of a list that scrolls by itself (the move / send panels' tick lists)
+inline Role roleOf(const std::string& panel, const std::string& kind, const std::string& id, const std::string& arg) {
+  if (panel == "settings") {
+    if (kind == "edit") return Role::Edit;
+    if (kind == "set-check") return Role::Check;
+    if (kind == "set-select") return Role::Select;
+    if (kind == "set-btn" || kind == "set-fold" || kind == "set-color" || kind == "tb-default") return Role::Button;
+  } else if (panel == "moveall") {
+    if (kind == "move-select") return Role::Select;
+    if (kind == "move-pick" || kind == "move-continue") return Role::Check;
+    if (kind == "move-mode" || kind == "move-yes" || kind == "move-no" || kind == "move-go") return Role::Button;
+  } else if (panel == "sendmany") {
+    if (kind == "edit") return Role::Edit;
+    if (kind == "sm-select") return Role::Select;
+    if (kind == "sm-pick" || kind == "sm-typed") return Role::Check;
+    if (kind == "sm-quick" || kind == "sm-yes" || kind == "sm-no" || kind == "sm-send") return Role::Button;
+  } else if (panel == "hold") {                          // the special-prompt form in the selected tile (30-tiles.js renderHoldForm)
+    if (kind == "edit" && id.rfind("hold-", 0) == 0) return Role::Edit;
+    if (kind == "hold" && arg != "cal") return Role::Button;   // the kinds, the reset-time picks, add, cancel (the calendar icon is the time box's own: Alt+Down)
+  }
+  (void)id; return Role::None;
+}
+// The controls in Tab order: one per control (a box and its label are one zone kind / id / arg: the first drawn is kept,
+// the box itself), rows top to bottom (centres within 8 px are one row), a row left to right.
+inline std::vector<FocusTarget> focusOrder(const std::vector<FocusTarget>& raw) {
+  std::vector<FocusTarget> out;
+  for (const FocusTarget& t : raw) {
+    if (t.role == Role::None || t.rect.w <= 0 || t.rect.h <= 0) continue;
+    bool seen = false; for (const FocusTarget& o : out) if (o.kind == t.kind && o.id == t.id && o.arg == t.arg) { seen = true; break; }
+    if (!seen) out.push_back(t);
+  }
+  std::stable_sort(out.begin(), out.end(), [](const FocusTarget& a, const FocusTarget& b) { return a.rect.y + a.rect.h / 2 < b.rect.y + b.rect.h / 2; });
+  std::vector<int> row(out.size(), 0); float top = 0; int r = -1;
+  for (size_t i = 0; i < out.size(); i++) { const float c = out[i].rect.y + out[i].rect.h / 2; if (r < 0 || c - top > 8) { r++; top = c; } row[i] = r; }
+  std::vector<size_t> ix(out.size()); for (size_t i = 0; i < ix.size(); i++) ix[i] = i;
+  std::stable_sort(ix.begin(), ix.end(), [&](size_t a, size_t b) { return row[a] != row[b] ? row[a] < row[b] : out[a].rect.x < out[b].rect.x; });
+  std::vector<FocusTarget> sorted; for (size_t i : ix) sorted.push_back(out[i]);
+  return sorted;
+}
+// Which control has the keyboard in which panel. `ring`: it got there by a key (the ring shows). `pending`: a Tab that
+// scrolled the panel first; it is taken once the panel has been drawn again (its zones are then the new ones).
+struct KeyFocus {
+  std::string panel, kind, id, arg; bool ring = false; int pending = 0;
+  bool has() const { return !panel.empty() && !kind.empty(); }
+  bool is(const FocusTarget& t) const { return kind == t.kind && id == t.id && arg == t.arg; }
+  void set(const std::string& p, const FocusTarget& t, bool byKey) { panel = p; kind = t.kind; id = t.id; arg = t.arg; ring = byKey; pending = 0; }
+  void clear() { panel.clear(); kind.clear(); id.clear(); arg.clear(); ring = false; pending = 0; }
+};
+inline int focusIndex(const std::vector<FocusTarget>& order, const KeyFocus& f) {
+  for (size_t i = 0; i < order.size(); i++) if (f.is(order[i])) return (int)i;
+  return -1;
+}
+// the next control from the focused one (dir +1 / -1), wrapping; from none: the first (or the last); -1 = the panel has none
+inline int focusStep(const std::vector<FocusTarget>& order, const KeyFocus& f, int dir) {
+  const int n = (int)order.size(); if (!n) return -1;
+  const int i = focusIndex(order, f);
+  if (i < 0) return dir > 0 ? 0 : n - 1;
+  return ((i + dir) % n + n) % n;
+}
+// Chromium's default focus ring on a dark page, as the special-prompt form's text box already draws it: 1 px white, 1 px #101010 outside it
+inline void drawFocusRing(Gfx& g, const RectF& r) {
+  const RectF q(std::round(r.x), std::round(r.y), std::round(r.w), std::round(r.h));
+  g.stroke(RectF(q.x - 1, q.y - 1, q.w + 2, q.h + 2), Rgba::hex(0xffffff), 1);
+  g.stroke(RectF(q.x - 2, q.y - 2, q.w + 4, q.h + 4), Rgba::hex(0x101010), 1);
+}
 
 // css cubic-bezier(x1, y1, x2, y2): y for x in 0..1 (`ease` = .25 .1 .25 1, `ease-out` = 0 0 .58 1)
 inline float cubicBezier(float x1, float y1, float x2, float y2, float x) {

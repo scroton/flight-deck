@@ -45,5 +45,23 @@ std::string trustMarkerLine(const std::string& text);   // "yes" | "no" | "" —
 // One look of the stream cycle (lib/trustprompt.js streamStep): "enter" | "down" | "answered" | "quiet" | "wait".
 // A look without text is never "answered" (2026-12-07: a repaint later than the cycle's 800 ms ended the watch).
 std::string trustStreamStep(const std::string& text, bool entered);
+// The SCREEN's reading (lib/trustprompt.js screenTrust): the lines of a terminal's CURRENT screen (never its scrollback:
+// an old frame's marker there must not outvote the one on screen) -> the prompt is up, and where its marker is: "yes" |
+// "no" | "" (the last marker line on screen decides). The core's own screen of a tile is trustscreen.hpp.
+// standing (the native deck's own, 2026-12-17): the marked option with nothing below it on the screen but the dialog's
+// other options, its footer ("Enter to confirm ...") and at most a box's bottom edge: the dialog stands where Claude Code
+// draws it, at the end of what is on screen. The dialog's words in a conversation (a resumed session's history, a file
+// shown) have the conversation and the input box below them: never standing, and no key is ever sent for them.
+// composer: the program's own input box is on the screen (composerSeen): the session has opened.
+struct ScreenTrust { bool prompt = false; std::string marker; bool standing = false; bool composer = false; };
+ScreenTrust screenTrust(const std::vector<std::string>& lines);
+// Claude Code's input box on a screen: a ">" / U+276F row (not one of a dialog's options) with a rule right above it
+// and another within the 12 rows below it (the box's edges, or the two rules of 2.x), or its "? for shortcuts" footer.
+bool composerSeen(const std::vector<std::string>& lines);
+// What one look at that screen does (lib/trustprompt.js probeStep, for a screen that is always there - the core's own is
+// fed as the output arrives): "enter" (the marker on Yes) | "down" (on No) | "answered" (the prompt gone after the
+// deck's Enter) | "opened" (the program's input box on the screen: the session has opened, never a key) | "wait" (no
+// prompt yet before any Enter, the prompt without its marker yet, or its words not STANDING where the dialog is drawn)
+std::string trustScreenStep(const ScreenTrust& screen, bool entered);
 
 }}  // namespace deck::core

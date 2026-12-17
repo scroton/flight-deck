@@ -65,11 +65,18 @@ input { font: inherit; }
 .tile.renaming .t-abbr, .tile.renaming .t-age { display: none; }
 .tile.renaming .t-title { flex: 1 1 100%; }
 .t-title input.rename { display: block; width: 100%; height: 28px; background: #0f0f0f; border: 1px solid #555; color: var(--fg); border-radius: 0; padding: 2px 8px; font-size: 13.5px; }
-/* the provider's tint (2026-12-09: "very slight and hint, not be overpowering"): a Gemini tile sits a touch cool,
-   a Claude tile (cloud too) a touch warm, a shell tile stays the neutral grey. Only the surface and the selected border
-   move; the effort colours, the busy green and the amber of a desk keep their own rules */
-.tile.agy { --tile: #15181e; --tile-hover: #191d25; --tile-sel: #1e232d; --tile-sel-border: #aebbd2; }
-.tile.claude { --tile: #191715; --tile-hover: #1d1a18; --tile-sel: #25211e; --tile-sel-border: #cfbfb3; }
+/* THE COLOURS OF EACH KIND OF AGENT, in this ONE place (windows/src/ui.hpp toneOf is the table; 2026-12-17, ask
+   r43: "a balanced set for all four"). Per kind: its label, its tile, the tile hovered, selected, the selected border, its
+   new-session square and that square hovered; --ag-hover-border is the selected border at 45 %. Everything that wears an
+   agent's colour reads these: a tile and its label, the pane's name, the new-session squares, the rows of Elsewhere and
+   Past (2026-12-17: "the same colors as the tiles in the left panel"). A cloud tile is Claude's. A shell has none. */
+.tile.claude, .abbr.claude, .ag-claude { --ag-label: #d5a58d; --ag-tile: #1c1613; --ag-hover: #221b17; --ag-sel: #2a211b; --ag-sel-border: #d1b6a7; --ag-square: #ac5233; --ag-square-hover: #b75d3d; --ag-hover-border: rgba(209, 182, 167, 0.45); }
+.tile.agy, .abbr.agy, .ag-agy { --ag-label: #92b5ef; --ag-tile: #15181d; --ag-hover: #191d23; --ag-sel: #1e232c; --ag-sel-border: #afbdd5; --ag-square: #3363bc; --ag-square-hover: #4071cb; --ag-hover-border: rgba(175, 189, 213, 0.45); }
+.tile.codex, .abbr.codex, .ag-codex { --ag-label: #bfa6dc; --ag-tile: #19171c; --ag-hover: #1d1b22; --ag-sel: #24212b; --ag-sel-border: #c0b7d1; --ag-square: #794ec7; --ag-square-hover: #865ed4; --ag-hover-border: rgba(192, 183, 209, 0.45); }
+.tile.grok, .abbr.grok, .ag-grok { --ag-label: #9dcfc8; --ag-tile: #121a18; --ag-hover: #151f1d; --ag-sel: #192624; --ag-sel-border: #a2c5bf; --ag-square: #097773; --ag-square-hover: #168581; --ag-hover-border: rgba(162, 197, 191, 0.45); }
+/* the provider's tint (2026-12-09: "very slight and hint, not be overpowering"): only the surface and the selected
+   border move; the effort colours, the busy green and the amber of a desk keep their own rules; a shell stays grey */
+.tile.claude, .tile.agy, .tile.codex, .tile.grok { --tile: var(--ag-tile); --tile-hover: var(--ag-hover); --tile-sel: var(--ag-sel); --tile-sel-border: var(--ag-sel-border); }
 .tile:hover { background: var(--tile-hover, #1b1b1b); }
 .tile.active { background: var(--tile-sel, #222); border-color: var(--tile-sel-border, #bdbdbd); }
 .tile.dragging { opacity: 0.45; }
@@ -99,12 +106,10 @@ input { font: inherit; }
 .t-sub { margin-top: -2px; }
 .t-abbr { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--fg-dim); }
 .t-abbr.busy { color: var(--green); }
-/* a Gemini (agy) tile wears its label in Gemini's blue, as does the gm button (2026-12-03, through his Gemini
-   session: "a distinct accent colour") */
-.tile.agy .t-abbr { color: #8ab4f8; }
-/* and a Claude tile wears its account in a muted clay (2026-12-09); a busy tile's label is green whatever the provider */
-.tile.claude .t-abbr { color: #c39a86; }
-.tile.agy .t-abbr.busy, .tile.claude .t-abbr.busy { color: var(--green); }
+/* each tile wears its label in its agent's colour (a Gemini tile since 2026-12-03, Claude 2026-12-09, Codex and Grok
+   2026-12-17: the table above); a busy tile's label is green whatever the provider */
+.tile.claude .t-abbr, .tile.agy .t-abbr, .tile.codex .t-abbr, .tile.grok .t-abbr { color: var(--ag-label); }
+.tile.claude .t-abbr.busy, .tile.agy .t-abbr.busy, .tile.codex .t-abbr.busy, .tile.grok .t-abbr.busy { color: var(--green); }
 .t-title { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 1.25; color: var(--fg);
   white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .t-title.untitled { color: var(--fg-dim); font-style: italic; }
@@ -162,45 +167,58 @@ input { font: inherit; }
 body.sb-wide .t-msg { -webkit-line-clamp: var(--msg-lines-wide); }   /* sidebar wider than 400px */
 
 /* effort as colour: left border by level; the whole border when the tile is selected.
-   A clear ramp: dark grey (low) → grey (medium) → high unchanged → white (xhigh) → terracotta (max). */
-body.effort-color .tile.effort-low { border-left-color: #4a4a4a; }
-body.effort-color .tile.effort-medium { border-left-color: #8a8a8a; }
-body.effort-color .tile.effort-xhigh { border-left-color: #ffffff; }
+   A clear ramp: dark grey (low) → grey (medium) → high unchanged → white (xhigh) → terracotta (max).
+   PER TILE (2026-12-17: Settings -> each effort level; 30-tiles.js applyEffortLook): .e-color = its edge shows, .e-tag =
+   its tag shows (each from effortStyle, or its level's own choice), .e-own = a colour of its own in --e-own (the tag's
+   border --e-own-dark), which every built-in value below gives way to, the max rainbow and ultracode purple included;
+   .e-still = no drift, no pulse. A level with no built-in edge (high, a word of another program's) takes its own too. */
+body .tile.e-color.e-own { border-left-color: var(--e-own); }
+body .tile.e-color.e-own.active { border-color: var(--e-own); }
+body .tile.e-color.effort-low { border-left-color: var(--e-own, #4a4a4a); }
+body .tile.e-color.effort-medium { border-left-color: var(--e-own, #8a8a8a); }
+body .tile.e-color.effort-xhigh { border-left-color: var(--e-own, #ffffff); }
 /* max, unselected: a 1px rainbow strip drawn over the LEFT border only (a border-image would paint all four sides) */
-body.effort-color .tile.effort-max:not(.active)::before,
-body.effort-color .tile.ultracode:not(.active)::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 2px; pointer-events: none; z-index: 1; }   /* 2px: the border pixel plus one inward; nothing else moves */
-body.effort-color .tile.effort-max:not(.active)::before { background: linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff); }
+body .tile.e-color.effort-max:not(.active)::before,
+body .tile.e-color.ultracode:not(.active)::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 2px; pointer-events: none; z-index: 1; }   /* 2px: the border pixel plus one inward; nothing else moves */
+body .tile.e-color.effort-max:not(.active)::before { background: var(--e-own, linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff)); }
 /* ultracode (the mode is on, at any effort): purple; pulsing when animations are on; strip unselected, full border selected */
-body.effort-color .tile.ultracode:not(.active)::before { background: linear-gradient(180deg, #c084fc, #6d28d9); }
-body.effort-color .tile.active.ultracode { border-color: #a855f7; }
-body.anim-on.effort-color .tile.ultracode:not(.active)::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
-body.anim-on.effort-color .tile.active.ultracode { animation: ultra-pulse-border 2.4s ease-in-out infinite; }
+body .tile.e-color.ultracode:not(.active)::before { background: var(--e-own, linear-gradient(180deg, #c084fc, #6d28d9)); }
+body .tile.e-color.active.ultracode { border-color: var(--e-own, #a855f7); }
+body.anim-on .tile.e-color.ultracode:not(.active)::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
+body.anim-on .tile.e-color.active.ultracode { animation: ultra-pulse-border 2.4s ease-in-out infinite; }
 @keyframes ultra-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @keyframes ultra-pulse-border { 0%, 100% { border-color: #6d28d9; } 50% { border-color: #d8b4fe; } }
-body.effort-color .tile.active.effort-low { border-color: #4a4a4a; }
-body.effort-color .tile.active.effort-medium { border-color: #8a8a8a; }
-body.effort-color .tile.active.effort-xhigh { border-color: #ffffff; }
+@keyframes e-own-pulse-border { 0%, 100% { border-color: var(--e-own-dark); } 50% { border-color: var(--e-own); } }   /* ...in a colour of one's own */
+body.anim-on .tile.e-color.e-own.active.ultracode { animation-name: e-own-pulse-border; }
+body .tile.e-color.active.effort-low { border-color: var(--e-own, #4a4a4a); }
+body .tile.e-color.active.effort-medium { border-color: var(--e-own, #8a8a8a); }
+body .tile.e-color.active.effort-xhigh { border-color: var(--e-own, #ffffff); }
 /* max, selected: the rainbow border is an overlay pseudo-element, so its hue can be animated without touching the tile's content */
-body.effort-color .tile.active.effort-max { border-color: transparent; }
-body.effort-color .tile.active.effort-max::after { content: ""; position: absolute; inset: -1px; pointer-events: none; z-index: 1;
+body .tile.e-color.active.effort-max { border-color: var(--e-own, transparent); }
+body .tile.e-color.e-own.active.effort-max::after { display: none; }   /* a colour of one's own: a plain border of it, no rainbow */
+body .tile.e-color.active.effort-max::after { content: ""; position: absolute; inset: -1px; pointer-events: none; z-index: 1;
   border: 1px solid transparent; border-image: linear-gradient(135deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) 1; }
-body.anim-on.effort-color .tile.active.effort-max::after { animation: rainbow-hue 4.5s linear infinite; }
+body.anim-on .tile.e-color.active.effort-max::after { animation: rainbow-hue 4.5s linear infinite; }
 /* effort as tag: same ramp, brighter than the age text */
 .t-effort { font-weight: 600; color: #cfcbc4; border-color: #4a4a4a; background: #1f1f1f; }
-.tile.effort-low .t-effort { color: #7a7a7a; border-color: #3a3a3a; }
-.tile.effort-medium .t-effort { color: #a8a8a8; border-color: #4a4a4a; }
-.tile.effort-high .t-effort { color: #d8d4cc; border-color: #555; }
-.tile.effort-xhigh .t-effort { color: #ffffff; border-color: #8a8a8a; background: #2a2a2a; }
+.tile.e-own .t-effort { color: var(--e-own); border-color: var(--e-own-dark); }
+.tile.effort-low .t-effort { color: var(--e-own, #7a7a7a); border-color: var(--e-own-dark, #3a3a3a); }
+.tile.effort-medium .t-effort { color: var(--e-own, #a8a8a8); border-color: var(--e-own-dark, #4a4a4a); }
+.tile.effort-high .t-effort { color: var(--e-own, #d8d4cc); border-color: var(--e-own-dark, #555); }
+.tile.effort-xhigh .t-effort { color: var(--e-own, #ffffff); border-color: var(--e-own-dark, #8a8a8a); background: #2a2a2a; }
 .tile.effort-max .t-effort { color: transparent; -webkit-background-clip: text; background-clip: text; border-color: #7a7a7a; font-weight: 700;
   background-image: linear-gradient(90deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff, #ff5f6d); background-size: 300% 100%; }   /* max: rainbow, as Claude Code paints it */
 /* the drift is a hue rotation of the whole element: text clipped to a background is cached by Chromium and a
    moving background-position never repaints it, whereas a filter is re-composited every frame */
 body.anim-on .tile.effort-max .t-effort { animation: rainbow-hue 4.5s linear infinite; will-change: filter; }
-body.anim-on.effort-color .tile.effort-max:not(.active)::before { animation: rainbow-hue 4.5s linear infinite; }   /* the strip only, never the tile */
+body.anim-on .tile.e-color.effort-max:not(.active)::before { animation: rainbow-hue 4.5s linear infinite; }   /* the strip only, never the tile */
 @keyframes rainbow-hue { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
+/* max in a colour of one's own: plain text of it, no rainbow to drift */
+.tile.e-own.effort-max .t-effort { color: var(--e-own); border-color: var(--e-own-dark); -webkit-background-clip: border-box; background-clip: border-box; background-image: none; }
+body.anim-on .tile.e-own.effort-max .t-effort { animation: none; }
 /* Selected ultracode: purple, whatever the level. Written after the level rules on purpose: with the same
    specificity, the xhigh white used to win whenever animations were off (the pulse hid it when they were on). */
-body.effort-color .tile.active.ultracode { border-color: #a855f7; }
+body .tile.e-color.active.ultracode { border-color: var(--e-own, #a855f7); }
 /* ultracode at max vs ultracode at any other level (2026-09-29: "slightly different depending on which
    ultracode"). Purple always means ultracode, and the max rainbow joins it only at max, as a line of its own, so
    the difference holds with animations off too. Everything pulses like ultracode, because the max hue drift
@@ -209,21 +227,27 @@ body.effort-color .tile.active.ultracode { border-color: #a855f7; }
      selected     the ultracode purple border all round, with a rainbow line just inside its edge
                   (instead of the max rainbow border)
      tag          the ultracode text in a rainbow frame */
-body.effort-color .tile.effort-max.ultracode:not(.active)::before { width: 3px;
-  background: linear-gradient(180deg, #c084fc, #6d28d9) left top / 2px 100% no-repeat,
-              linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) right top / 1px 100% no-repeat; }
-body.anim-on.effort-color .tile.effort-max.ultracode:not(.active)::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
-body.effort-color .tile.active.effort-max.ultracode::after { display: none; }
-body.effort-color .tile.active.effort-max.ultracode::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; pointer-events: none; z-index: 1;
+body .tile.e-color.effort-max.ultracode:not(.active)::before { width: 3px;
+  background: var(--e-own, linear-gradient(180deg, #c084fc, #6d28d9) left top / 2px 100% no-repeat,
+              linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) right top / 1px 100% no-repeat); }
+body.anim-on .tile.e-color.effort-max.ultracode:not(.active)::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
+body .tile.e-color.active.effort-max.ultracode::after { display: none; }
+body .tile.e-color.active.effort-max.ultracode::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; pointer-events: none; z-index: 1;
   background: linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff); }
-body.anim-on.effort-color .tile.active.effort-max.ultracode::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
+body.anim-on .tile.e-color.active.effort-max.ultracode::before { animation: ultra-pulse 2.4s ease-in-out infinite; }
+body .tile.e-color.e-own.active.effort-max.ultracode::before { display: none; }
 .tile.effort-max.ultracode .t-effort { border-image: linear-gradient(90deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) 1; }
+.tile.e-own.effort-max.ultracode .t-effort { border-image: none; }
 body.anim-on .tile.effort-max.ultracode .t-effort { filter: none; }
 /* ultracode tag: purple text, pulsing when animations are on */
-.tile.ultracode .t-effort { color: #d8b4fe; border-color: #7c3aed; background: #1d1530; -webkit-background-clip: border-box; background-clip: border-box; background-image: none; }
+.tile.ultracode .t-effort { color: var(--e-own, #d8b4fe); border-color: var(--e-own-dark, #7c3aed); background: #1d1530; -webkit-background-clip: border-box; background-clip: border-box; background-image: none; }
 body.anim-on .tile.ultracode .t-effort { animation: ultra-pulse-text 2.4s ease-in-out infinite; }
 @keyframes ultra-pulse-text { 0%, 100% { color: #a78bfa; border-color: #5b21b6; } 50% { color: #f3e8ff; border-color: #c084fc; } }
-body:not(.effort-tag) .t-effort { display: none !important; }
+body.anim-on .tile.e-own.ultracode .t-effort { animation-name: e-own-pulse-text; }
+@keyframes e-own-pulse-text { 0%, 100% { color: var(--e-own-dark); border-color: var(--e-own-dark); } 50% { color: var(--e-own); border-color: var(--e-own); } }
+/* motion off for this level (its entry's motion: false): no drift, no pulse, whatever Animations says */
+.tile.e-still, .tile.e-still::before, .tile.e-still::after, .tile.e-still .t-effort { animation: none !important; }
+body .tile:not(.e-tag) .t-effort { display: none !important; }
 
 /* actions: one row of buttons, never wrapping; a confirm question sits on its own line above */
 .t-actions { display: flex; flex-direction: column; gap: 2px; margin-top: 1px; }
@@ -288,10 +312,12 @@ body:not(.effort-tag) .t-effort { display: none !important; }
    with white letters"; they were light fills with dark words since 2026-12-03). The colours come from the registry
    (lib/providers.js, the meta's `providers`) as --sq-*; the values here are the same ones, for a deck of an earlier
    build that sends none. */
-.new-accts button { background: var(--sq-fill, #b85c3c); border-color: var(--sq-border, #b85c3c); color: var(--sq-text, #ffffff); }
-.new-accts button:hover { background: var(--sq-hover, #c96d4c); }
-.new-accts button.agy-new { background: var(--sq-fill, #2b5bb5); border-color: var(--sq-border, #2b5bb5); color: var(--sq-text, #ffffff); }
-.new-accts button.agy-new:hover { background: var(--sq-hover, #3a6bc7); }
+.new-accts button { background: var(--sq-fill, var(--ag-square)); border-color: var(--sq-border, var(--ag-square)); color: var(--sq-text, #ffffff); }
+.new-accts button:hover { background: var(--sq-hover, var(--ag-square-hover)); }
+/* (each square carries its kind's .ag-* class; a square of no known kind is Claude's, as before) */
+.new-accts button:not([class*="ag-"]) { --ag-square: #ac5233; --ag-square-hover: #b75d3d; }
+/* a computer with no Claude (meta claudeFound false, 2026-12-17): the line that says what the deck found and what not */
+.new-found { margin-top: 4px; font-size: 10.5px; line-height: 1.35; color: var(--fg-faint); }
 #sb-tools { display: flex; justify-content: space-between; align-items: center; }
 /* "elsewhere": live Claude sessions running in other windows that the deck can take over */
 .pull-btn { background: transparent; border: 1px solid var(--btn-border); color: var(--fg-dim); font-size: 10.5px; padding: 0 5px; height: 16px; line-height: 14px; margin-right: 4px; }
@@ -300,9 +326,11 @@ body:not(.effort-tag) .t-effort { display: none !important; }
 /* elsewhere / past: anchored to the top of the bottom block, grows upward (max height set on open), scrolls with no bar */
 #pull-menu { position: absolute; left: var(--pad-x); right: var(--pad-x); bottom: calc(100% + 8px); overflow-y: auto; scrollbar-width: none; z-index: 15;
   background: #1c1c1c; border: 1px solid #333; padding: 4px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 8px 24px #000a; }
-.pull-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; font-size: 12px; }
-.pull-row:hover { background: #2a2a2a; }
-.pull-row .pr-abbr { font-weight: 600; color: var(--fg-dim); flex: 0 0 auto; }
+/* a row reads as its agent's tile does in the sidebar (the table above; windows/src/overlays.hpp): its tile colour, its
+   label colour (busy: green), hovered the selected colour with the selected border at 45 %; 2 px between rows */
+.pull-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; font-size: 12px; background: var(--ag-tile, transparent); }
+.pull-row:hover { background: var(--ag-sel, #2a2a2a); box-shadow: inset 0 0 0 1px var(--ag-hover-border, transparent); }
+.pull-row .pr-abbr { font-weight: 600; color: var(--ag-label, var(--fg-dim)); flex: 0 0 auto; }
 .pull-row .pr-abbr.busy { color: var(--green); }
 .pull-row .pr-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .pull-row .pr-status { color: var(--fg-faint); font-size: 10.5px; flex: 0 0 auto; }
@@ -310,7 +338,7 @@ body:not(.effort-tag) .t-effort { display: none !important; }
 /* in-place confirm: the clicked row stays as a title on top, the dialog under it, one white 1px bound around both */
 .pull-confirm-wrap { border: 1px solid #ffffff; display: flex; flex-direction: column; }
 .pull-confirm-wrap .pull-row.as-title { cursor: default; }
-.pull-confirm-wrap .pull-row.as-title:hover { background: #161616; }
+.pull-confirm-wrap .pull-row.as-title, .pull-confirm-wrap .pull-row.as-title:hover { background: var(--ag-tile, #161616); box-shadow: none; }
 .pull-confirm .btn-row button { background: var(--btn); border: 1px solid var(--btn-border); color: var(--fg); font-size: 11px; height: 17px; padding: 0 6px; }
 .pull-confirm .btn-row button.danger { border-color: var(--danger); color: #f2b3b3; }
 .pull-empty { padding: 6px; font-size: 11.5px; color: var(--fg-faint); }
@@ -381,6 +409,13 @@ body.hide-bars .tile .t-bars { display: none !important; }
 .panel-body::-webkit-scrollbar { display: none; }
 .panel-body h3 { margin: 10px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #b4b4b4; font-weight: 600; }   /* a step brighter than the hints under it */
 .hint { margin: 0; font-size: 11.5px; color: #8c8c8c; }
+/* Animations off covers EVERYTHING that moves (D3 of the three-deck audit, decided "as native": windows/PARITY.md:166):
+   the pin fade, the bar ease, the chevron turn, the Settings rise, the drifts and pulses - they jump. No script waits for
+   a transition's end. */
+body:not(.anim-on) *, body:not(.anim-on) *::before, body:not(.anim-on) *::after { transition: none !important; animation: none !important; }
+.hint.dim { color: #7a7a7a; }
+#sb-tools .icon-btn.folded { display: none; }   /* (81-toolfold.js: in the "..." menu, by the person's hide order) */          /* Settings > Providers: a program not found, a remote control the deck never turns on */
+.hint.warn { color: #d08a5a; }         /* ...a typed path that is not a program (windows/src/settings.hpp: the same colours) */
 /* account editor: ONE grid for all rows so columns line up; cells centre vertically and rows grow with their text */
 #alias-rows { display: grid; grid-template-columns: 62px minmax(80px, 1.1fr) minmax(110px, 1.5fr) 44px minmax(60px, auto) 20px; gap: 5px 6px; align-items: center; font-size: 12px; }
 .acct-row .a-prov { color: var(--fg-dim); font-size: 11px; min-width: 0; width: 100%; }
@@ -413,6 +448,13 @@ body.hide-bars .tile .t-bars { display: none !important; }
 .tb-settings .tb-default { color: var(--fg-dim); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; }
 .tb-settings .tb-default svg { width: 12px; height: 12px; display: block; }
 .tb-settings .tb-label { width: 96px; box-sizing: border-box; }
+/* Settings -> Each effort level: level, shown as, own colour (a tick and the colour), moves */
+.effort-look { display: grid; grid-template-columns: 1fr auto auto 40px; gap: 3px 8px; align-items: center; font-size: 12px; }
+.effort-look .el-head { color: var(--fg-faint); font-size: 10.5px; }
+.effort-look .el-colour { display: inline-flex; align-items: center; gap: 4px; }
+.effort-look input[type="color"] { width: 32px; height: 18px; padding: 0; border: 1px solid #4e4e4e; background: #111; }
+.effort-look input[type="color"]:disabled { opacity: 0.35; }
+.effort-look .el-moves { text-align: center; }
 .bar-settings { display: grid; grid-template-columns: 18px 1fr 34px 34px; gap: 4px 6px; align-items: center; font-size: 12px; }
 .bar-settings input[type=color] { width: 34px; height: 20px; padding: 0; border: 1px solid #333; background: #0f0f0f; }
 .inline-fields { display: inline-flex; align-items: center; gap: 4px; }
@@ -494,7 +536,7 @@ input:focus { outline: 1px solid #555; }
 .past-head { display: flex; align-items: center; gap: 6px; padding: 2px 2px 4px; }
 .past-head input { flex: 1 1 auto; min-width: 0; background: #0f0f0f; border: 1px solid #333; color: var(--fg); padding: 2px 6px; font-size: 12px; }
 #pull-menu::-webkit-scrollbar { display: none; }
-#past-rows { overflow: visible; }
+#past-rows { overflow: visible; display: flex; flex-direction: column; gap: 2px; }
 .palette { position: fixed; inset: 0; background: #0008; z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
 .pal-box { width: min(560px, 90vw); background: #161616; border: 1px solid #3a3a3a; box-shadow: 0 12px 40px #000c; display: flex; flex-direction: column; }
 .pal-box input { background: #0f0f0f; border: 0; border-bottom: 1px solid #333; color: var(--fg); padding: 9px 12px; font-size: 14px; outline: none; }
@@ -574,8 +616,7 @@ body.anim-on .term.growing .pane-name { animation: label-grow 0.8s step-end infi
   background: rgba(12, 12, 12, 0.82); border-bottom-right-radius: 4px; pointer-events: auto; }
 .term .pane-name:empty { display: none; }
 .term .pane-name .abbr { font-weight: 600; color: var(--fg-dim); }
-.term .pane-name .abbr.claude { color: #c39a86; }   /* the provider's colour, as on its tile (2026-12-09) */
-.term .pane-name .abbr.agy { color: #8ab4f8; }
+.term .pane-name .abbr.claude, .term .pane-name .abbr.agy, .term .pane-name .abbr.codex, .term .pane-name .abbr.grok { color: var(--ag-label); }   /* the provider's colour, as on its tile (the table at the top) */
 .term .pane-name .abbr.busy { color: var(--green); }
 /* a file is being dragged over this pane: outline it, the way Finder outlines a drop target */
 .term.dropping::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid #3b78ff; background: rgba(59, 120, 255, 0.06); }
@@ -610,14 +651,15 @@ body.sb-right #app { flex-direction: row-reverse; }
 body.sb-right #collapse svg, body.sb-right #expand svg { transform: scaleX(-1); }
 body.sb-right #sb-tools { flex-direction: row-reverse; }         /* .tools-right is display:contents, so its two buttons reverse with the rest */
 body.sb-right #sb-resize { right: auto; left: 0; }
-body.sb-right.effort-color .tile.effort-low { border-left-color: transparent; border-right-color: #4a4a4a; }
-body.sb-right.effort-color .tile.effort-medium { border-left-color: transparent; border-right-color: #8a8a8a; }
-body.sb-right.effort-color .tile.effort-xhigh { border-left-color: transparent; border-right-color: #ffffff; }
-body.sb-right.effort-color .tile.effort-max:not(.active)::before,
-body.sb-right.effort-color .tile.ultracode:not(.active)::before { left: auto; right: -1px; }
+body.sb-right .tile.e-color.e-own { border-left-color: transparent; border-right-color: var(--e-own); }
+body.sb-right .tile.e-color.effort-low { border-left-color: transparent; border-right-color: var(--e-own, #4a4a4a); }
+body.sb-right .tile.e-color.effort-medium { border-left-color: transparent; border-right-color: var(--e-own, #8a8a8a); }
+body.sb-right .tile.e-color.effort-xhigh { border-left-color: transparent; border-right-color: var(--e-own, #ffffff); }
+body.sb-right .tile.e-color.effort-max:not(.active)::before,
+body.sb-right .tile.e-color.ultracode:not(.active)::before { left: auto; right: -1px; }
 /* ultracode at max on a right-hand sidebar: the purple stays on the outer side, the rainbow line inside */
-body.sb-right.effort-color .tile.effort-max.ultracode:not(.active)::before { background-position: right top, left top; }
-body.sb-right.effort-color .tile.active.effort-max.ultracode::before { left: auto; right: 0; }
+body.sb-right .tile.e-color.effort-max.ultracode:not(.active)::before { background-position: right top, left top; }
+body.sb-right .tile.e-color.active.effort-max.ultracode::before { left: auto; right: 0; }
 /* the pin lives half outside the tile's OUTER corner, so it belongs to the frame, not the content:
    it follows the mirror like the effort marks do */
 body.sb-right .t-pin { left: auto; right: -5px; }
@@ -728,8 +770,8 @@ body.asks-focus #tiles .tile.active { border-color: transparent; background: var
 /* ...and no pane carries the selected lines: what shows as selected is what the zoom key acts on (2026-12-09) */
 body.asks-focus .term.grid.placed.active::after { border-color: #1e1e1e; }
 /* ...nor does its tile keep the effort ring of the selected look (the level's colour, the rainbow, the purple pulse) */
-body.asks-focus.effort-color #tiles .tile.active { border-color: transparent; animation: none; }
-body.asks-focus.effort-color #tiles .tile.active.effort-max::after, body.asks-focus.effort-color #tiles .tile.active.effort-max.ultracode::before { display: none; }
+body.asks-focus #tiles .tile.e-color.active { border-color: transparent; animation: none; }
+body.asks-focus #tiles .tile.e-color.active.effort-max::after, body.asks-focus #tiles .tile.e-color.active.effort-max.ultracode::before { display: none; }
 
 /* the pane: over the whole terminal area, as F6's zoom is; the session tiles and their panes stay where they are */
 #ask-pane { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); outline: none; }
@@ -787,6 +829,15 @@ body.no-ask-marks #tiles .t-ask, body.no-ask-marks .pane-name .pane-ask { displa
 /* a move refused as DIVERGED: the strip with both copies and three buttons */
 .t-diverged { display: flex; flex-direction: column; gap: 2px; font-size: 10px; line-height: 13px; color: #c9c9c9; background: var(--box); padding: 3px 4px; min-width: 0; border-left: 2px solid #f0b429; }
 .t-diverged[hidden] { display: none; }
+/* a question Codex asked, its options as buttons (30-tiles.js renderCodexAsk): plain, one row that wraps */
+.t-cxask { display: flex; flex-direction: column; gap: 2px; font-size: 10px; line-height: 13px; color: #c9c9c9; min-width: 0; margin-top: 1px; }
+.t-cxask[hidden] { display: none; }
+.t-cxask .cx-q { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.t-cxask .cx-opts { display: flex; flex-wrap: wrap; gap: 4px; }
+.t-cxask .cx-opts button { flex: none; max-width: 100%; font-size: 10px; line-height: 13px; padding: 1px 6px; cursor: pointer; color: #e6e6e6; background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-cxask .cx-opts button:hover { background: #3a3a3a; }
+.t-cxask .cx-opts button.chosen { border-color: #c0b7d1; background: #24212b; }
+.t-cxask .cx-note { color: #9a9a9a; }
 .t-diverged .dv-title { color: #f0b429; }
 .t-diverged .dv-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; margin-top: 2px; }
 .t-diverged .dv-row button { flex: none; max-width: 100%; font-size: 10px; padding: 1px 6px; cursor: pointer; color: #e6e6e6; background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 3px; }

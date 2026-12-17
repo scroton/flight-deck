@@ -172,6 +172,64 @@ static void testStartup(const std::string& fx) {
   { std::string acc; for (const json& c : f["trust"]["raw"]["chunks"]) acc = trustAppend(acc, str(c)); check("the recorded trust prompt, in pieces", acc == str(f["trust"]["raw"]["text"])); }
   i = 0;
   for (const json& c : f["trust"]["steps"]) { const std::string got = trustStreamStep(str(c["text"]), c["entered"].get<bool>()); check("trust look #" + std::to_string(i++), got == str(c["out"]), got + " != " + str(c["out"])); }
+
+  // ---- the SCREEN (2026-12-17, audit row A8): lib/trustprompt.js screenTrust + probeStep, the real ones
+  // (node core/test/deck/gen-trustscreen.js), and the core's own screen of a tile fed the dialog's bytes (trustscreen.hpp)
+  const json ts = loadFixture(fx, "trustscreen");
+  for (const json& c : ts["screens"]) {
+    std::vector<std::string> lines; for (const json& l : c["lines"]) lines.push_back(str(l));
+    const ScreenTrust sc = screenTrust(lines);
+    const std::string name = "trust screen: " + str(c["name"]);
+    check(name + " (the reading)", sc.prompt == c["prompt"].get<bool>() && sc.marker == str(c["marker"]), std::to_string(sc.prompt) + " " + sc.marker);
+    check(name + " (where it stands, the input box: as lib/trustprompt.js reads them)", sc.standing == c["standing"].get<bool>() && sc.composer == c["composer"].get<bool>(), std::to_string(sc.standing) + " " + std::to_string(sc.composer));
+    check(name + " (the step, before and after the deck's Enter)", trustScreenStep(sc, false) == str(c["fresh"]) && trustScreenStep(sc, true) == str(c["entered"]), trustScreenStep(sc, false) + " " + trustScreenStep(sc, true));
+  }
+  const json& st = ts["streams"];
+  for (auto it = ts["streamReading"].begin(); it != ts["streamReading"].end(); ++it)
+    check("trust screen: the stream reader on '" + it.key() + "' is lib/trustprompt.js streamStep's", trustStreamStep(trustAppend("", str(st[it.key()])), false) == str(it.value()), trustStreamStep(trustAppend("", str(st[it.key()])), false));
+  auto shown = [&](std::initializer_list<const char*> keys, int cols = 120, int rows = 30) {
+    TrustScreen scr(cols, rows);
+    for (const char* k : keys) scr.feed(str(st[k]), cols, rows);
+    return screenTrust(scr.lines());
+  };
+  ScreenTrust sc = shown({ "recorded" });
+  check("trust screen: the recorded 2.1.334 dialog on the core's screen: the prompt, the marker on No", sc.prompt && sc.marker == "no", sc.marker);
+  sc = shown({ "recorded", "recordedYes" });
+  check("trust screen: its repaint after Down, over it: the marker on Yes (the last frame, not an earlier one)", sc.prompt && sc.marker == "yes", sc.marker);
+  sc = shown({ "olderBuild" });
+  check("trust screen: the older builds' order (Yes first with the focus): on Yes", sc.marker == "yes", sc.marker);
+  sc = shown({ "hooks" });
+  check("trust screen: a folder with hooks (No, continue without these permissions): on No", sc.marker == "no", sc.marker);
+  sc = shown({ "cursorDrawn" });
+  check("trust screen: drawn with cursor moves the stream reader cannot read: the screen has the marker on Yes", sc.prompt && sc.marker == "yes", sc.marker);
+  sc = shown({ "cursorMisread" });
+  check("trust screen: drawn with cursor moves the stream reader MISREADS (it says No): the screen has it on Yes", sc.prompt && sc.marker == "yes", sc.marker);
+  sc = shown({ "recorded", "other" });
+  check("trust screen: Claude Code's own screen after it: no prompt", !sc.prompt && sc.marker.empty(), sc.marker);
+  // where the dialog STANDS, and the input box (the native deck's own, 2026-12-17): every fixture screen with a marker
+  // stands; the dialog's words in a conversation with the input box below them do not, and the box says "opened"
+  for (const char* k : { "recorded", "olderBuild", "hooks", "cursorDrawn", "cursorMisread" }) { sc = shown({ k }); check(std::string("trust screen: '") + k + "' stands where the dialog is drawn, no input box", sc.standing && !sc.composer); }
+  { std::string RULE; for (int k = 0; k < 60; k++) RULE += "\xE2\x94\x80";
+    const std::vector<std::string> words = { "> what does the deck do with the trust prompt?", " Quick safety check: Is this a project you created or one you trust?",
+      " \xE2\x9D\xAF Yes, I trust this folder", "   No, exit", " Enter to confirm", "", " The deck answers it for you, once, at the start." };
+    std::vector<std::string> a = words; a.insert(a.end(), { "", RULE, "> ", RULE, "  ? for shortcuts", "", "" });
+    sc = screenTrust(a);
+    check("trust screen: the dialog's words in a conversation, its input box below: the words are not standing; the box is seen", sc.prompt && sc.marker == "yes" && !sc.standing && sc.composer);
+    std::vector<std::string> b = words; b.insert(b.end(), { RULE, "\xE2\x9D\xAF ", RULE });
+    check("trust screen: the box with the U+276F marker and no footer: seen", composerSeen(b) && !screenTrust(b).standing);
+    std::string TOP = "\xE2\x95\xAD", BOT = "\xE2\x95\xB0"; for (int k = 0; k < 40; k++) { TOP += "\xE2\x94\x80"; BOT += "\xE2\x94\x80"; } TOP += "\xE2\x95\xAE"; BOT += "\xE2\x95\xAF";
+    check("trust screen: the box drawn with edges (\xE2\x95\xAD ... \xE2\x94\x82 > \xE2\x94\x82 ... \xE2\x95\xB0): seen", composerSeen({ "hello", TOP, "\xE2\x94\x82 > \xE2\x94\x82", BOT }));
+    check("trust screen: a '>' row with no rules around it, or a rule over an option row, is not the box",
+      !composerSeen({ "Claude Code v2.1.334", "> " }) && !composerSeen({ RULE, " \xE2\x9D\xAF 1. Yes, proceed", "   2. No, exit", RULE }) && !composerSeen({ RULE, ">> quoted", RULE }));
+    std::vector<std::string> c = words; c.resize(5);
+    check("trust screen: the words alone at the end of the screen: standing (a key is sent only for this)", screenTrust(c).standing);
+    std::vector<std::string> d = { " Quick safety check", " \xE2\x9D\xAF No, exit", "   Yes, I trust this folder", " Enter to confirm", TOP };
+    check("trust screen: a box's bottom edge as the last row is the dialog's own", screenTrust(d).standing);
+    d.push_back("more");
+    check("trust screen: ...a row after it that is not the dialog's: not standing", !screenTrust(d).standing); }
+  { TrustScreen scr(120, 30);
+    scr.feed(str(st["recorded"]), 80, 24);
+    check("trust screen: the screen follows the pty's size", scr.cols() == 80 && scr.rows() == 24 && scr.lines().size() == 24); }
 }
 
 // ---------------------------------------------------------------- special prompts (lib/queue.js)
@@ -363,13 +421,14 @@ int main(int argc, char** argv) {
   if (args.size() == 6 && args[2] == "askcards-emit") return askCardsEmit(args[3], args[4], args[5]);   // core/test/deck/askcards-read.js
   if (args.size() > 2) only = args[2];
   if (fake::posix()) {
-    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server\n");
+    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server, grok\n");
     testScenarios(fx, repo);
     testHostingAndOptions(fx);
     testRemoteRules(fx);
     testServer(fx, repo);
     testOneDeck(fx);
     if (want("skills")) testSkills();                       // (a posix section too: $posixSections in build.ps1)
+    testGrok(fx);                                           // a Grok tile on a Mac: its launch has --sandbox workspace there
     std::printf("\n%d passed, %d failed  (posix mode)\n", passed, failed);
     return failed ? 1 : 0;
   }
@@ -395,6 +454,7 @@ int main(int argc, char** argv) {
   testCloud(fx);
   testAgy(fx);
   testCodex(fx);
+  testGrok(fx);
   testProviders(fx);
   testAccountRules(fx);
   testScenarios(fx, repo);

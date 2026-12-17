@@ -2,6 +2,7 @@
 // (lib/queue.js is core/deck/held.cpp), hibernation + the memory guard, restart when quiet + the update offer,
 // sessions elsewhere / past, adopt, account moves, and the shell-host scan (lib/shellhost.js).
 #include "deck_impl.hpp"
+#include "agentmodel.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -133,7 +134,13 @@ void D::initMore() {
     if (t->s.kind == "agy") { h.status = agyTurn(*t, true); h.promptSeen = agy::promptVisible(t->replay.all()) ? 1 : 0; h.compactedAt = t->agyHasView ? t->agyView.compactedAt : 0; }
     // a Codex tile: its turn is its session file's (codex.hpp turnOf); its own setup screen counts as still starting,
     // and its prompt is taken as up whenever it is idle (what its composer draws is not read)
-    else if (t->s.kind == "codex") { const std::string turn = codexTurn(*t); h.status = turn == "setup" ? std::string("starting") : turn; h.promptSeen = turn == "idle" ? 1 : 0; h.compactedAt = t->codexHasView ? t->codexView.compactedAt : 0; }
+    // (both read their files NOW, in place: whether a prompt may go in is never decided on a look beside the main thread)
+    else if (t->s.kind == "codex") { codexReadNow(*t); const std::string turn = codexTurn(*t); h.status = turn == "setup" ? std::string("starting") : turn; h.promptSeen = turn == "idle" ? 1 : 0; h.compactedAt = t->codexHasView ? t->codexView.compactedAt : 0; h.turnAt = t->codexHasView ? t->codexView.turnAt : 0;
+      h.composerEmpty = t->composer.empty();   // (an answer to its question: deck_keys.cpp) - the question open: its file's, else (not read yet since a restart) the one saved with the tile
+      h.askedAt = t->codexHasView ? (t->codexView.asked ? t->codexView.askedAt : 0) : t->codexAskAt; }
+    // a Grok tile: its turn is its session's files' (grok.hpp turnOf), its first-run screens count as still starting; no
+    // turn-over or after-compaction way in while it works (held.hpp: a Grok tile is typed into only at its idle prompt)
+    else if (t->s.kind == "grok") { grokReadNow(*t); const std::string turn = grokTurn(*t); h.status = turn == "setup" ? std::string("starting") : turn; h.promptSeen = turn == "idle" ? 1 : 0; h.turnAt = t->grokHasView ? t->grokView.turnAt : 0; }
     // a session Claude Code calls busy only because a background agent of it runs: when its own turn ended (main.js held deps)
     // (not while the tail's first read is still on the worker: it knows nothing of the file's history yet)
     // ...and when its last compaction was done (held.cpp afterCompact)
@@ -142,18 +149,32 @@ void D::initMore() {
     return h;
   };
   hd.recentOutput = [this](const std::string& id) { Tile* t = tileById(id); return t ? t->replay.all() : std::string(); };
-  hd.write = [this](const std::string& id, const std::string& data) { Tile* t = tileById(id); if (t && t->pty) { t->pty->write(data); codexNoteEnter(*t, data); } };
+  hd.write = [this](const std::string& id, const std::string& data) { Tile* t = tileById(id); if (t && t->pty) { t->pty->write(data); codexNoteEnter(*t, data); if (data.find('\r') != std::string::npos) t->typedText = false; } };
+  // a prompt's text, the way the tile's kind takes it (a Grok tile on Windows: one line, no escape; grok.hpp typed)
+  hd.paste = [this](const std::string& id, const std::string& text) { Tile* t = tileById(id); if (t && t->pty) { t->pty->write(pasteFor(*t, text)); grokNoteTyped(*t, text); } };
   hd.noteInput = [this](const std::string& id) { if (Tile* t = tileById(id)) { t->s.hadInput = true; t->s.lastInputFrom = "deck"; t->s.lastInputAt = now(); } };
   hd.triggerRisenAt = [this](const std::string& name) { return triggerRisenAt(name); };
   // Prepare for compaction on a Codex tile: what its answer to the checkpoint prompt says (codex.hpp checkpointOf)
   hd.checkpoint = [this](const std::string& id, double askedAt) {
     HeldCheckpoint c; Tile* t = tileById(id);
-    if (!t || t->s.kind != "codex") return c;
-    const codex::Checkpoint is = codex::checkpointOf(t->codexHasView ? &t->codexView : nullptr, askedAt, c.why);
+    if (!t || (t->s.kind != "codex" && t->s.kind != "grok")) return c;
+    if (t->s.kind == "grok") grokReadNow(*t);                // (a Grok tile's answer is the one in its files now)
+    else codexReadNow(*t);                                   // (a Codex tile's too)
+    const codex::Checkpoint is = t->s.kind == "grok" ? grok::checkpointOf(t->grokHasView ? &t->grokView : nullptr, askedAt, c.why) : codex::checkpointOf(t->codexHasView ? &t->codexView : nullptr, askedAt, c.why);
     c.state = is == codex::Checkpoint::Ready ? HeldCheckpoint::Ready : is == codex::Checkpoint::NotReady ? HeldCheckpoint::NotReady : HeldCheckpoint::Waiting;
     return c;
   };
   hd.said = [this](const std::string& id, const std::string& line) { logEvent("prompts", id8(id) + ": " + line); };
+  // a BUSY Codex tile, Codex's own queue switched on (row 3.9, release 41): Prepare for compaction's first prompt (its
+  // checkpoint ask) and End session's go through `codex queue` at once; a prompt of the person's own waits as ever
+  hd.queue = [this](const std::string& id, const json& item, std::function<void(bool, const std::string&)> done) {
+    Tile* t = tileById(id);
+    if (!t || t->s.kind != "codex") return false;
+    const std::string text = js::str(js::get(item, "text"));
+    const bool prep = js::get(item, "checkpoint") == "ask", end = !text.empty() && text == promptText("codex.end");
+    if (!prep && !end) return false;
+    return codexQueue(*t, text, prep ? std::string("Prepare for compaction") : std::string("End session"), std::move(done));
+  };
   hd.onChange = [this] { pushMeta(); };
   hd.later = [this](double ms, std::function<void()> fn) { setTimer(ms, std::move(fn)); };
   held.reset(new HeldPrompts(std::move(hd)));
@@ -187,20 +208,80 @@ D::HView D::hibernateView(Tile& t, double at) {
   // (its transcript still being read for the first time: what runs in it is not known yet, so it counts as some)
   v.background = (t.pty && t.s.kind == "claude" && t.tail) ? (tailUnread(t) ? 1 : (int)t.tail->background(t.s.startedAt, at).size()) : 0;
   v.lastActivityAt = std::max(std::max(t.s.startedAt, t.s.lastStoppedAt), std::max(t.s.lastInputAt, t.s.busySince));
+  if (agentKind(t.s.kind)) agentSleepView(t, at, v);       // a Gemini, Codex or Grok tile: its own facts (release 41)
+  v.moving = beingMoved(t);
   return v;
 }
-// lib/hibernate.js sleepBlocker: may this tile sleep? (the reason strings are core/session/meta.cpp's; here only yes / no)
-static bool maySleep(const D::HView& t, double now, const session::HibernateConfig& cfg) {
-  if (!cfg.enabled) return false;
-  if (t.kind != "claude" || !t.hasSession) return false;
-  if (!t.resumable) return false;
-  if (t.asleep || !t.running) return false;
-  if (cfg.keepPinned && t.pinned) return false;
-  if (!t.shownBy.empty()) return false;
-  if (t.held > 0) return false;
-  if (t.status != "idle") return false;
-  if (t.background > 0) return false;
-  return (now - t.lastActivityAt) >= cfg.idleMinutes * 60000.0;
+// lib/hibernate.js sleepBlocker: why this tile may not sleep, "" = it may (the reason strings are core/session/meta.cpp's,
+// which a Claude tile's meta still says; a Gemini, Codex or Grok tile's meta says these: agentSleepBlocker). The same
+// rules for the four kinds (row 3.7), and for those three one more: text typed into its prompt and not sent.
+static std::string sleepWhy(const D::HView& t, double now, const session::HibernateConfig& cfg) {
+  if (!cfg.enabled) return "hibernation is off";
+  if ((t.kind != "claude" && !D::agentKind(t.kind)) || !t.hasSession) return "not a resumable session";
+  if (!t.resumable) return "nothing to resume yet";
+  if (t.asleep) return "already asleep";
+  if (t.moving) return "being moved to another account";
+  if (!t.running) return "not running";
+  if (cfg.keepPinned && t.pinned) return "pinned";
+  if (!t.shownBy.empty()) { std::string s; for (const std::string& x : t.shownBy) s += (s.empty() ? "" : ", ") + x; return "on screen (" + s + ")"; }
+  if (t.held > 0) return "holding a prompt";
+  if (t.status != "idle") return "status: " + t.status;
+  if (t.background > 0) return "background work running (" + std::to_string(t.background) + ")";
+  if (t.composer) return "text typed into its prompt and not sent";
+  const double quiet = now - t.lastActivityAt;
+  if (!(quiet >= cfg.idleMinutes * 60000.0)) return "active " + js::numberText(std::max(0.0, js::round(quiet / 1000))) + "s ago";
+  return std::string();
+}
+static bool maySleep(const D::HView& t, double now, const session::HibernateConfig& cfg) { return sleepWhy(t, now, cfg).empty(); }
+
+// ---- a Gemini, Codex or Grok tile (2026-12-17, release 41, row 3.7). Its session is resumed at its wake (agy
+// --conversation, codex resume, grok --resume), so it may sleep only once that session is ON DISK: a Gemini conversation
+// whose transcript the deck has read, a Codex session whose file it found, a Grok session whose folder it found. Never
+// while busy, waiting for its person, in a setup screen, with a background job of its own still running, or with text
+// typed into its prompt and not sent. Everything below is what the looks beside the main thread last brought: no file is
+// read here (the restore guard's rule: a start whose files were not looked at yet is busy, never idle).
+bool D::agentResumable(const Tile& t) const {
+  if (t.accountGone) return false;
+  if (t.s.kind == "agy") return !t.agyConversation.empty() && t.agyHasView;
+  if (t.s.kind == "codex") return !t.codexSession.empty() && !t.codexFile.empty();
+  if (t.s.kind == "grok") return !t.grokSession.empty() && !t.grokDir.empty();
+  return false;
+}
+void D::agentSleepView(Tile& t, double at, HView& v) {
+  v.hasSession = !pauseSidOf(t).empty();                 // its conversation / session id is known
+  v.resumable = v.hasSession && agentResumable(t);
+  v.composer = t.typedText;
+  if (!t.pty || t.s.asleep || t.s.waking) return;        // (status: asleep, starting or off, as hibernateView said)
+  double last = 0;
+  if (t.s.kind == "agy") {
+    const agy::Quiet q = agyQuiet(t, at);
+    v.status = q.status; v.background = (int)q.tasks.size();
+    if (const agy::Status* a = agyLive(t)) last = a->at;
+    if (t.agyHasView) last = std::max(last, std::max(t.agyView.lastAt, std::max(t.agyView.textAt, t.agyView.promptAt)));
+  } else if (t.s.kind == "codex") {
+    const codex::View* cv = t.codexHasView ? &t.codexView : nullptr;
+    v.status = codex::shownTurn(codexTurn(t), cv);       // (a question of its own still open = waiting)
+    v.background = (int)codex::jobsOf(cv, t.s.startedAt).size();
+    if (cv) last = std::max(cv->lastAt, std::max(cv->doneAt, cv->turnAt));
+  } else if (t.s.kind == "grok") {
+    const grok::View* gv = t.grokHasView ? &t.grokView : nullptr;
+    v.status = grokTurn(t);
+    v.background = (int)grok::jobsOf(gv, t.s.startedAt).size();
+    if (gv) last = std::max(gv->lastAt, std::max(gv->doneAt, gv->turnAt));
+  }
+  v.lastActivityAt = std::max(v.lastActivityAt, last);
+}
+std::string D::agentSleepBlocker(Tile& t, double at) {
+  return sleepWhy(hibernateView(t, at), at, session::hibernateConfig(js::get(settings, "hibernate")));
+}
+// a sleep the person asked for (the tile's sleep button): as on a Claude tile, whatever Settings say, whether it is on
+// screen, pinned or was just used - but never a turn, a question, a setup screen, a job, unsent text or a session that
+// could not be resumed (its wake would start a new one)
+std::string D::agentSleepRefusal(Tile& t, double at) {
+  HView v = hibernateView(t, at);
+  v.shownBy.clear(); v.held = 0; v.pinned = false;
+  session::HibernateConfig c; c.enabled = true; c.idleMinutes = 0; c.keepPinned = false;
+  return sleepWhy(v, at, c);
 }
 void D::hibernateTick() {
   const double at = now();
@@ -269,6 +350,16 @@ std::vector<session::QuietView> D::quietViews(double at) {
       v.waitingFor = t->codexApproval ? json("a yes or no to a command") : json();
       // ...and each command of its that still runs after the turn (a question it asked is no reason: it is asked again, or kept)
       for (const std::string& name : codex::jobsOf(t->codexHasView ? &t->codexView : nullptr, t->s.startedAt)) { session::BackgroundWork b; b.id = name; b.kind = "task"; b.label = name; v.background.push_back(b); }
+    }
+    // ...and a Grok tile: its turn, what it waits for, its first-run screens, the background tasks it left running
+    if (t->s.kind == "grok" && t->pty) {
+      const std::string turn = grokTurn(*t);
+      const grok::View* gv = t->grokHasView ? &t->grokView : nullptr;
+      v.status = turn == "setup" ? std::string("starting") : turn;
+      if (!(t->s.agyLast && (*t->s.agyLast == "busy" || *t->s.agyLast == "waiting"))) v.busySince = 0;
+      const std::string why = grok::limitVisible(t->grokRecent) ? "limit" : grok::waitingFor(gv);
+      v.waitingFor = turn != "waiting" ? json() : why == "question" ? json("its question") : why == "plan" ? json("its plan review") : why == "limit" ? json("its usage limit") : json("a yes or no");
+      for (const std::string& name : grok::jobsOf(gv, t->s.startedAt)) { session::BackgroundWork b; b.id = name; b.kind = "task"; b.label = name; v.background.push_back(b); }
     }
     out.push_back(v);
   }
@@ -485,10 +576,68 @@ static std::vector<json> externalRows(Files& files, ProcessList& procs, const st
 }
 std::set<std::string> D::hostedSessionIds() const {
   std::set<std::string> hosted;
-  for (const auto& t : tiles) if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+  for (const auto& t : tiles) {
+    if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+    if (!t->agyConversation.empty()) hosted.insert(t->agyConversation);
+    if (!t->codexSession.empty()) hosted.insert(t->codexSession);
+    if (!t->grokSession.empty()) hosted.insert(t->grokSession);
+  }
   return hosted;
 }
-json D::externalSessions() { return externalFinish(externalRows(*sm.files, *sm.procs, accountsFor("elsewhere"), hostedSessionIds())); }   // (not an account a rule hides them for)
+std::vector<agentlists::Source> D::agentSources(const char* feature) const {
+  std::vector<agentlists::Source> out;
+  const json rules = accountRules();
+  if (agyOn()) for (const json& a : agy::accountsOf(js::get(js::get(settings, "agy"), "accounts"))) {
+    const std::string id = js::str(js::get(a, "id"));
+    if (accountrules::featureRule(rules, ruleAcct("gemini", id), feature) >= 0) continue;
+    const agy::Dirs dirs = agy::accountDirs(a, *sm.env, home);
+    std::string label = js::str(js::get(a, "label")); if (label.empty()) label = id;
+    agentlists::Source s; s.kind = "agy"; s.account = id; s.label = label; s.dir = dirs.conversations; s.statusDir = dirs.status;
+    out.push_back(s);
+  }
+  // Codex and Grok: one source per account (2026-12-17), each its own folder
+  if (codexOn()) for (const json& a : agentAccounts("codex")) {
+    const std::string id = js::str(a["id"]), own = js::str(a["home"]);
+    if (accountrules::featureRule(rules, ruleAcct("codex", id), feature) >= 0) continue;
+    agentlists::Source s; s.kind = "codex"; s.account = id; s.label = js::str(a["label"]);
+    s.dir = codexSessionsFor(own); s.index = codexIndexFor(own);
+    out.push_back(s);
+  }
+  if (grokOn()) for (const json& a : agentAccounts("grok")) {
+    const std::string id = js::str(a["id"]), gh = grokHomeFor(js::str(a["home"]));
+    if (accountrules::featureRule(rules, ruleAcct("grok", id), feature) >= 0) continue;
+    agentlists::Source s; s.kind = "grok"; s.account = id; s.label = js::str(a["label"]);
+    s.dir = joinPath(gh, "sessions"); s.index = joinPath(gh, "active_sessions.json");   // (its live sessions, with their pid)
+    out.push_back(s);
+  }
+  return out;
+}
+void D::takeAgentSession(const json& row, SpawnSpec& sp) const {
+  const json& sid = js::get(row, "sessionId");
+  if (!sid.is_string() || sid.get<std::string>().empty()) return;
+  const std::string id = sid.get<std::string>();
+  for (const auto& t : tiles) if (lowerAscii(sp.kind == "agy" ? t->agyConversation : sp.kind == "grok" ? t->grokSession : t->codexSession) == lowerAscii(id)) throw std::runtime_error("already open here");
+  // a Codex or Grok row names the account it is kept under (2026-12-17)
+  if ((sp.kind == "codex" || sp.kind == "grok") && !sp.agentAccount && js::get(row, "account").is_string()) sp.agentAccount = js::get(row, "account").get<std::string>();
+  if (sp.kind == "grok") {
+    if (!grok::isSessionId(id)) throw std::runtime_error("not a Grok session's id: " + id);
+    sp.grokSession = lowerAscii(id);
+  } else if (sp.kind == "agy") {
+    if (!agy::isConversationId(id)) throw std::runtime_error("not a Gemini conversation's id: " + id);
+    sp.conversationId = id;
+    if (!sp.agyAccount && js::get(row, "account").is_string()) sp.agyAccount = js::get(row, "account").get<std::string>();   // the account it is kept under
+  } else {
+    if (!codex::isSessionId(id)) throw std::runtime_error("not a Codex session's id: " + id);
+    sp.codexSession = id;
+  }
+  // a folder that is gone would stop it from starting: the provider's own folder then, the session is the same
+  if (sp.cwd && !sm.files->isDir(*sp.cwd)) sp.cwd.reset();
+}
+json D::externalSessions() {
+  std::vector<json> rows = externalRows(*sm.files, *sm.procs, accountsFor("elsewhere"), hostedSessionIds());
+  for (json& r : agentlists::elsewhere(*sm.files, *sm.procs, agentSources("elsewhere"), ownPidsNow(), hostedSessionIds(), now())) rows.push_back(std::move(r));
+  return externalFinish(std::move(rows));
+}   // (not an account a rule hides them for)
 json D::externalFinish(std::vector<json> out) {
   // Cloud sessions of every account that no tile holds (lib/cloud.js lists them once a minute). Opening one here
   // touches nothing: it keeps running in the cloud, and the tile is its page.
@@ -535,7 +684,16 @@ static json pastRows(Files& files, ProcessList& procs, const std::vector<Account
   }
   return top;
 }
-json D::pastSessions(size_t limit) { return pastRows(*sm.files, *sm.procs, accountsFor("past"), hostedSessionIds(), limit); }
+// the providers' rows among Claude's, newest first; `limit` is each one's own, so a busy Claude week hides no Gemini session
+static json pastWith(json claude, std::vector<json> agents) {
+  if (agents.empty()) return claude;
+  for (json& r : agents) claude.push_back(std::move(r));
+  std::stable_sort(claude.begin(), claude.end(), [](const json& x, const json& y) { return js::toNumber(js::get(y, "mtime")) < js::toNumber(js::get(x, "mtime")); });
+  return claude;
+}
+json D::pastSessions(size_t limit) {
+  return pastWith(pastRows(*sm.files, *sm.procs, accountsFor("past"), hostedSessionIds(), limit), agentlists::past(*sm.files, *sm.procs, agentSources("past"), ownPidsNow(), hostedSessionIds(), limit));
+}
 
 // The same two for a caller that can wait (every `call`): the file side on the shell's Worker, the answer through the
 // pump. One of each is out at a time; a second asker while it is out gets the same answer (the list is seconds old at
@@ -549,7 +707,11 @@ void D::pastSessionsLater(std::function<void(const json&)> done) {
   Files* files = sm.files; ProcessList* procs = sm.procs;
   const std::vector<Account> accts = accountsFor("past"); const std::set<std::string> hosted = hostedSessionIds();
   const std::shared_ptr<bool> alive = tailAlive;
-  sm.worker->run([res, files, procs, accts, hosted](const std::atomic<bool>&) { *res = pastRows(*files, *procs, accts, hosted, 80); },
+  const std::vector<agentlists::Source> agents = agentSources("past"); const std::set<uint32_t> ours = ownPidsNow();
+  sm.worker->run([res, files, procs, accts, hosted, agents, ours](const std::atomic<bool>& stop) {
+      *res = pastRows(*files, *procs, accts, hosted, 80);
+      if (!stop) *res = pastWith(std::move(*res), agentlists::past(*files, *procs, agents, ours, hosted, 80));
+    },
     [this, alive, res] {
       if (!*alive || down) return;
       pastListing.out = false;
@@ -566,7 +728,11 @@ void D::externalSessionsLater(std::function<void(const json&)> done) {
   Files* files = sm.files; ProcessList* procs = sm.procs;
   const std::vector<Account> accts = accountsFor("elsewhere"); const std::set<std::string> hosted = hostedSessionIds();
   const std::shared_ptr<bool> alive = tailAlive;
-  sm.worker->run([rows, files, procs, accts, hosted](const std::atomic<bool>&) { *rows = externalRows(*files, *procs, accts, hosted); },
+  const std::vector<agentlists::Source> agents = agentSources("elsewhere"); const std::set<uint32_t> ours = ownPidsNow(); const double at = now();
+  sm.worker->run([rows, files, procs, accts, hosted, agents, ours, at](const std::atomic<bool>& stop) {
+      *rows = externalRows(*files, *procs, accts, hosted);
+      if (!stop) for (json& r : agentlists::elsewhere(*files, *procs, agents, ours, hosted, at)) rows->push_back(std::move(r));
+    },
     [this, alive, rows] {
       if (!*alive || down) return;
       externalListing.out = false;
@@ -576,21 +742,74 @@ void D::externalSessionsLater(std::function<void(const json&)> done) {
     });
 }
 
+// A page of a session's transcript for the phone's text view. Before 2026-12-17 the whole file was read and every line
+// parsed HERE, at each page asked for (a transcript can be hundreds of MB): 25 of the office deck's 86 stalls of 12-14 to
+// 12-17. The job touches nothing of the deck's; an answer after shutdown is dropped (the caller is gone with the deck).
+void D::transcriptLater(const std::string& configDir, const std::string& sessionId, const json& opts, std::function<void(const json&)> done, std::function<void(const std::string&)> fail) {
+  struct Out { json page; std::string error; };
+  const std::shared_ptr<Out> r = std::make_shared<Out>();
+  Files* files = sm.files;
+  const std::shared_ptr<bool> alive = tailAlive;
+  const double asked = now();
+  sm.worker->run([r, files, configDir, sessionId, opts](const std::atomic<bool>& stop) {
+      if (stop) return;
+      const std::string file = findTranscriptIn(*files, configDir, sessionId);
+      std::string text;
+      if (file.empty() || !files->read(file, text)) { r->error = "no transcript on disk for this session yet"; return; }
+      if (stop) return;
+      try { r->page = transcriptPage(text, opts); } catch (const std::exception& e) { r->error = e.what(); }
+    },
+    [this, alive, r, done, fail, asked] {
+      if (!*alive || down) return;
+      slowLookSaid("a transcript page for the phone's text view", asked);
+      if (!r->error.empty()) fail(r->error); else done(r->page);
+    });
+}
+
 // main.js adoptSession: a Claude session running elsewhere is ended there and resumed in a tile here.
 void D::adoptSession(const json& s, std::function<void(const json&)> ok, std::function<void(const std::string&)> err) {
   if (js::truthy(js::get(s, "cloudId"))) { ok(openCloud(s)); return; }   // a cloud session from Elsewhere: nothing is killed or moved
-  const std::string account = js::truthy(js::get(s, "account")) ? js::toString(js::get(s, "account")) : std::string("undefined");
-  const Account* acct = accountById(accounts, account);
-  if (!acct) throw std::runtime_error("unknown account: " + account);
-  const std::string sessionId = js::truthy(js::get(s, "sessionId")) ? js::toString(js::get(s, "sessionId")) : std::string();
-  for (const auto& t : tiles) if (t->s.sessionId && *t->s.sessionId == sessionId) throw std::runtime_error("already open here");
+  SpawnSpec sp;
+  const std::string kind = js::str(js::get(s, "kind"));
+  const bool agent = kind == "agy" || kind == "codex" || kind == "grok";   // Gemini's, Codex's or Grok's: the same, with its own way to resume
+  if (agent) {
+    if (kind == "agy" ? !agyOn() : kind == "grok" ? !grokOn() : !codexOn()) throw std::runtime_error(kind == "agy" ? "Gemini (agy) tiles are off here" : kind == "grok" ? "Grok tiles are off here" : "Codex tiles are off here");
+    sp.kind = kind;
+    if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+    takeAgentSession(s, sp);
+    if (!sp.conversationId && !sp.codexSession && !sp.grokSession) throw std::runtime_error("no session named");
+    if (kind == "codex" && agentAccountFor("codex", sp.agentAccount ? *sp.agentAccount : std::string()).is_null()) throw std::runtime_error("the Codex account \"" + (sp.agentAccount ? *sp.agentAccount : std::string()) + "\" is not in Settings > Accounts");
+    // a Grok session is never taken from where it runs when it could not start here (grok.hpp fence): said before anything ends
+    if (kind == "grok") {
+      std::string note; const bool isWin = sm.env->os() == "win32";
+      const std::string where = sp.cwd && !grok::homeOrAbove(*sp.cwd, home, isWin) ? *sp.cwd : grok::startFolder(js::get(settings, "grok"), home, *sm.files, isWin, note);
+      const json xa = agentAccountFor("grok", sp.agentAccount ? *sp.agentAccount : std::string());
+      if (xa.is_null()) throw std::runtime_error("the Grok account \"" + (sp.agentAccount ? *sp.agentAccount : std::string()) + "\" is not in Settings > Accounts");
+      const std::string why = grokFenceFor(js::str(xa["home"]), sm.env->resolvePath(where));   // (that account's own config.toml)
+      if (!why.empty()) throw std::runtime_error(why);
+    }
+  } else {
+    const std::string account = js::truthy(js::get(s, "account")) ? js::toString(js::get(s, "account")) : std::string("undefined");
+    const Account* acct = accountById(accounts, account);
+    if (!acct) throw std::runtime_error("unknown account: " + account);
+    const std::string sessionId = js::truthy(js::get(s, "sessionId")) ? js::toString(js::get(s, "sessionId")) : std::string();
+    for (const auto& t : tiles) if (t->s.sessionId && *t->s.sessionId == sessionId) throw std::runtime_error("already open here");
+    sp.kind = "claude"; sp.account = acct->id; sp.sessionId = sessionId;
+    if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+  }
   // NOT in main.js: adopting ENDS the session's process where it runs. A deck that may not start Claude would
   // end it and then fail to bring it back, so it refuses before touching anything.
   if (!opt.allowClaude) throw std::runtime_error("starting Claude sessions is switched off in the native local deck (allowClaude)");
-  const double pid = js::get(s, "pid").is_number() ? js::get(s, "pid").get<double>() : 0;
+  double pid = js::get(s, "pid").is_number() ? js::get(s, "pid").get<double>() : 0;
+  if (agent) {
+    // the row is seconds old and names a process by number: ended only if that process still holds THIS session now
+    const std::vector<agentlists::Source> sources = agentSources("elsewhere");
+    double held = 0;
+    for (const agentlists::Live& l : agentlists::live(*sm.files, *sm.procs, sources, ownPidsNow()))
+      if (l.source->kind == kind && l.id == (kind == "agy" ? *sp.conversationId : kind == "grok" ? *sp.grokSession : *sp.codexSession)) held = (double)l.pid;
+    pid = held;
+  }
   if (pid > 0) sm.procs->killTree((uint32_t)pid);
-  SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id; sp.sessionId = sessionId;
-  if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
   // wait for the process to be gone so the resume does not race the dying copy (25 looks, 200 ms apart)
   std::shared_ptr<std::function<void(int)>> step = std::make_shared<std::function<void(int)>>();
   std::weak_ptr<std::function<void(int)>> weak = step;
@@ -687,7 +906,8 @@ void D::moveTile(const std::string& id, const std::string& targetId, const json&
   Tile* tile = tileById(id);
   if (!tile) throw std::runtime_error("no such tile");
   if (tile->s.kind == "agy") { moveAgyTile(*tile, targetId, ok, err); return; }   // to another Gemini account (deck_agy.cpp)
-  if (tile->s.kind != "claude" || !tile->s.sessionId || tile->s.sessionId->empty()) throw std::runtime_error("only Claude sessions can be moved");
+  if (tile->s.kind == "codex" || tile->s.kind == "grok") { moveAgentTile(*tile, targetId, ok, err); return; }   // to another Codex / Grok account (deck_accounts.cpp)
+  if (tile->s.kind != "claude" || !tile->s.sessionId || tile->s.sessionId->empty()) throw std::runtime_error("only Claude sessions can be moved");   // (a terminal, a cloud tile; the agents above have their own)
   const Account* target = accountById(accounts, targetId);
   if (!target) throw std::runtime_error("unknown account: " + targetId);
   if (tile->s.account && target->id == *tile->s.account) throw std::runtime_error("the session is already in that account");
@@ -751,6 +971,7 @@ void D::moveAll(const std::string& fromId, const std::string& toId, bool continu
     }
     toAcct = gt; continueIfUsage = false;
   } else {
+  if (!claudeFound()) throw std::runtime_error(kNoClaude);   // no Claude Code on this computer: no Claude move (release 41)
   const Account* from = accountById(accounts, fromId); const Account* to = accountById(accounts, toId);
   if (!from || !to) throw std::runtime_error("unknown account");
   if (from->id == to->id) throw std::runtime_error("same account");
@@ -871,13 +1092,20 @@ void D::typePrompt(const std::string& id, const std::string& text, bool esc) {
     Tile* a = same(); if (!a) return;
     // Codex's approval prompt came up since: its keys ARE the answer, so neither the text nor the Enter goes in
     if (a->s.kind == "codex" && a->codexApproval) { logEvent("codex", id8(id) + ": a prompt of the deck was not typed: it waits for a yes or no to a command"); return; }
-    a->pty->write("\x1b[200~" + text + "\x1b[201~");
-    setTimer(150, [this, id, same] {
+    // a Grok tile: typed into only at its idle prompt (grok.hpp: never while it works, asks or shows a first-run screen)
+    if (a->s.kind == "grok") { grokReadNow(*a); const std::string st = grokTurn(*a); if (st != "idle") { logEvent("grok", id8(id) + ": a prompt of the deck was not typed: it is " + st); return; } }
+    a->pty->write(pasteFor(*a, text));
+    grokNoteTyped(*a, text);
+    setTimer(enterAfter(*a), [this, id, same] {
       Tile* b = same(); if (!b) return;
       if (b->s.kind == "codex" && b->codexApproval) { logEvent("codex", id8(id) + ": no Enter after the deck's prompt: it waits for a yes or no to a command"); return; }
+      if (b->s.kind == "grok") { grokReadNow(*b); const std::string st = grokTurn(*b); if (st != "idle" && st != "busy") { logEvent("grok", id8(id) + ": no Enter after the deck's prompt: it is " + st); return; } }
       b->pty->write("\r");
+      b->typedText = false;                     // (whatever stood in its prompt went with the deck's text)
       codexNoteEnter(*b, "\r");                 // a Codex tile without a session yet: this Enter makes its session file (codexClaimTick)
       b->s.lastInputFrom = "deck"; b->s.lastInputAt = now();
+      // ONE Enter into a Grok tile, never a second (on its empty composer mid-turn an Enter sends the queue and cancels the turn)
+      if (b->s.kind == "grok") return;
       // Enter once more if it did not turn busy (a paste still being read)
       setTimer(2500, [this, same] {
         Tile* c = same(); if (!c) return;
@@ -901,11 +1129,12 @@ bool D::pauseTile(const std::string& id, bool untilRestart, std::string& why, co
   const std::string kind = pauseCleanKind(kindIn);
   const bool gem = t->s.kind == "agy";       // a Gemini tile: its last answer is its transcript's (agyView), its wording its own
   const bool cdx = t->s.kind == "codex";     // a Codex tile (2026-12-16): its last answer is its session file's (codexView), its wording Codex's own
+  const bool grk = t->s.kind == "grok";      // a Grok tile (2026-12-17): its last answer is its session's updates.jsonl (grokView)
   // the text: the user's own file for this provider and reason when there is one, else the built-in (prompts.hpp:
   // claude.pause.<kind> / gemini.pause.<kind> - a Gemini tile's own wording - / codex.pause.<kind>). Blank = this
   // provider has no such prompt (none of the three kinds today): nothing is typed
   const std::string textId = prompts::providerOf(t->s.kind) + ".pause." + kind, text = promptText(textId);
-  if (text.empty()) { why = std::string("there is no Pause prompt for a ") + (cdx ? "Codex" : gem ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; }
+  if (text.empty()) { why = std::string("there is no Pause prompt for a ") + (cdx ? "Codex" : grk ? "Grok" : gem ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; }
   // a Codex tile is typed into only once its composer is up: never into its setup screen (nothing typed reaches the
   // session there), never while it is still starting, and never at a question of its own (its approval prompt above all:
   // Esc there is the person's "no" to the command, Enter the "yes"). A turn in flight gets the Esc first.
@@ -917,19 +1146,31 @@ bool D::pauseTile(const std::string& id, bool untilRestart, std::string& why, co
     if (cxTurn == "waiting") { why = t->codexApproval ? "Codex waits for your yes or no to a command: answer it first (a key typed now would be the answer)" : "Codex waits for your answer to its question: answer it first"; return false; }
     if (cxTurn != "idle" && cxTurn != "busy") { why = "the Codex session is still starting"; return false; }
   }
-  if (!cdx) sm.files->makeDirs(pauseDir());
-  if (!gem && !cdx) readTailNow(*t);         // the text it ends on NOW is what "it has answered" is measured against
-  const bool hasText = gem ? t->agyHasView && !t->agyView.lastText.empty() : cdx ? t->codexHasView && !t->codexView.lastText.empty() : t->tail && t->tail->facts().lastText;
-  const std::string before = !hasText ? std::string() : gem ? t->agyView.lastText : cdx ? t->codexView.lastText : *t->tail->facts().lastText;
+  // A Grok tile: its PAUSE goes in only at its idle prompt. Esc does not stop a Grok turn and Ctrl+C is never sent
+  // (docs/03-keyboard-shortcuts.md), and a line typed mid-turn could meet a permission card that takes its keys (digits
+  // answer it): so no queued line either. Busy = refused, with when to try again.
+  if (grk) {
+    grokReadNow(*t);
+    const std::string turn = grokTurn(*t);
+    if (turn == "setup") { why = "Grok's first-run screen is up (sign-in, folder trust or a notice): nothing typed reaches the session until it is done"; return false; }
+    if (turn == "waiting") { why = "Grok waits for your answer (a permission, a question or a plan review): answer it first (a key typed now would be the answer)"; return false; }
+    if (turn == "busy") { why = "Grok is working: its Pause goes in only at its idle prompt (Esc does not stop a Grok turn, and keys typed mid-turn can answer a permission card); pause it again when this turn is over"; return false; }
+    if (turn != "idle") { why = "the Grok session is still starting"; return false; }
+  }
+  if (!cdx && !grk) sm.files->makeDirs(pauseDir());
+  if (!gem && !cdx && !grk) readTailNow(*t);   // the text it ends on NOW is what "it has answered" is measured against
+  const bool hasText = gem ? t->agyHasView && !t->agyView.lastText.empty() : cdx ? t->codexHasView && !t->codexView.lastText.empty() : grk ? t->grokHasView && !t->grokView.lastText.empty() : t->tail && t->tail->facts().lastText;
+  const std::string before = !hasText ? std::string() : gem ? t->agyView.lastText : cdx ? t->codexView.lastText : grk ? t->grokView.lastText : *t->tail->facts().lastText;
   const std::string file = pauseFileFor(*t);   // kept with the pause (Resume names it); a /clear ends the pause
   if (cdx) codexPauseFolder(*t, file);        // (a Codex tile's is in its own start folder)
+  else if (grk) grokPauseFolder(*t, file);    // (a Grok tile's too)
   else sm.files->makeDirs(dirName(file));     // (a Gemini tile's is in its own folder: agyPauseDir)
   pauses.pause(id, now(), untilRestart, hasText, before, file, pauseSidOf(*t), kind);   // a /clear (a new session id) ends it
   saveState(); pushMeta();
-  logEvent("pause", id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
+  logEvent("pause", id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : grk ? " (grok)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
   // its placeholders are filled as ever. Esc first, to interrupt the turn - but not into an idle Codex composer (there
   // is nothing to interrupt, and Esc is a key of its own there)
-  typePrompt(id, pauseFill(text, file, ""), !cdx || cxTurn != "idle");
+  typePrompt(id, pauseFill(text, file, ""), !grk && (!cdx || cxTurn != "idle"));   // (never an Esc into a Grok tile)
   return true;
 }
 // a paused tile, or one that is not (2026-12-01: "allow the resume to be picked even if they haven't been paused")
@@ -939,11 +1180,11 @@ bool D::resumeTile(const std::string& id, std::string& why, const std::string& k
   // (a provider with no RESUME text for this reason - none of the three kinds today, until the user writes a
   // file - is told so here: a Resume that could type nothing is never queued)
   { const std::string textId = prompts::providerOf(t->s.kind) + ".resume." + (kind.empty() ? pauses.kindOf(id) : pauseCleanKind(kind));
-    if (promptText(textId).empty()) { why = std::string("there is no Resume prompt for a ") + (t->s.kind == "codex" ? "Codex" : t->s.kind == "agy" ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; } }
+    if (promptText(textId).empty()) { why = std::string("there is no Resume prompt for a ") + (t->s.kind == "codex" ? "Codex" : t->s.kind == "grok" ? "Grok" : t->s.kind == "agy" ? "Gemini" : "Claude") + " session (" + textId + "): your own goes in " + joinPath(promptsDir(), textId + ".txt"); return false; } }
   const std::string file = pauses.fileOf(id);
   const bool was = pauses.canResume(id);
   if (!pauses.resume(id, kind.empty() ? std::string() : pauseCleanKind(kind), now(), file.empty() ? pauseFileFor(*t) : file, pauseSidOf(*t))) { why = "a RESUME is going in already"; return false; }
-  logEvent("pause", id8(id) + (t->s.kind == "agy" ? " (gemini)" : t->s.kind == "codex" ? " (codex)" : "") + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
+  logEvent("pause", id8(id) + (t->s.kind == "agy" ? " (gemini)" : t->s.kind == "codex" ? " (codex)" : t->s.kind == "grok" ? " (grok)" : "") + ": Resume asked" + (was ? "" : " (not paused)") + (pauses.kindOf(id) != "deck" ? " (" + pauses.kindOf(id) + ")" : "") + " (sent once the session is idle)");
   if (t->s.asleep) wakeTile(id, "resume");
   saveState(); pushMeta(); pauseTick();
   return true;
@@ -977,11 +1218,12 @@ void D::pauseTick() {
   // nothing paused and no session whose newest prompt is a PAUSE (pasted or typed by hand: pause.hpp): nothing to do
   if (restarting) return;
   // a transcript whose history the worker is still reading says nothing yet: no pause is judged by half of one
-  for (auto& t : tiles) if (tailUnread(*t)) return;
+  for (auto& t : tiles) if (tailUnread(*t) || agyUnread(*t)) return;   // (a Gemini tile's files not looked at yet: the same)
   if (pauses.m.empty()) {
     bool any = false;
     for (auto& t : tiles) if ((t->tail && t->tail->facts().lastPromptKind && *t->tail->facts().lastPromptKind == "pause") || (t->s.kind == "agy" && t->agyHasView && t->agyView.hasPrompt && t->agyView.promptKind == "pause")
-      || (t->s.kind == "codex" && t->codexHasView && t->codexView.hasPrompt && t->codexView.promptKind == "pause")) any = true;
+      || (t->s.kind == "codex" && t->codexHasView && t->codexView.hasPrompt && t->codexView.promptKind == "pause")
+      || (t->s.kind == "grok" && t->grokHasView && t->grokView.hasPrompt && t->grokView.promptKind == "pause")) any = true;
     if (!any) return;
   }
   // a Resume waiting for a session that is asleep (hibernated while paused): wake it, so the Resume can go
@@ -1031,6 +1273,19 @@ void D::pauseTick() {
       v.hasPrompt = cv && cv->hasPrompt; v.promptKind = v.hasPrompt ? cv->promptKind : std::string(); v.promptAt = v.hasPrompt ? cv->promptAt : 0;
       v.sid = t->codexSession;
     }
+    // a Grok tile (2026-12-17): the same, from its session's files (grokView); a RESUME goes in only at its idle prompt
+    if (t->s.kind == "grok") {
+      const std::string turn = grokTurn(*t);
+      const grok::View* gv = t->grokHasView ? &t->grokView : nullptr;
+      const auto rec = pauses.m.find(t->s.id);
+      v.running = !!t->pty; v.status = turn == "setup" ? std::string("starting") : turn; v.statusAt = gv ? gv->doneAt : 0;
+      v.hold = turn != "idle";
+      v.ready = rec != pauses.m.end() && rec->second.want && turn == "idle";
+      v.hasText = gv && !gv->lastText.empty(); v.lastText = v.hasText ? gv->lastText : std::string();
+      v.lastAssistantAt = gv ? gv->textAt : 0;
+      v.hasPrompt = gv && gv->hasPrompt; v.promptKind = v.hasPrompt ? gv->promptKind : std::string(); v.promptAt = v.hasPrompt ? gv->promptAt : 0;
+      v.sid = t->grokSession;
+    }
     views.push_back(v);
   }
   bool changed = false;
@@ -1051,8 +1306,8 @@ void D::pauseTick() {
   for (const std::string& id : pauses.cleared) { logEvent("pause", id8(id) + ": another prompt after the pause, or a /clear (a new session id): no longer paused"); was.erase(id); }
   for (const std::string& id : resume) {
     Tile* t = tileById(id);
-    const bool gem = t && t->s.kind == "agy", cdx = t && t->s.kind == "codex";
-    if (!t || (!gem && !cdx && !t->s.sessionId)) continue;
+    const bool gem = t && t->s.kind == "agy", cdx = t && t->s.kind == "codex", grk = t && t->s.kind == "grok";
+    if (!t || (!gem && !cdx && !grk && !t->s.sessionId)) continue;
     const std::string saved = pauses.fileOf(id), file = saved.empty() ? pauseFileFor(*t) : saved;
     const std::string kind = pauses.kindOf(id);
     // (the user's own file when there is one, else the built-in: prompts.hpp claude.resume.<kind> / gemini.resume.<kind>
@@ -1061,8 +1316,8 @@ void D::pauseTick() {
     // no such prompt (a pause read back, or one seen in its transcript, on a Codex tile whose RESUME text is blank -
     // the public edition, or the user's file went): nothing is typed and the tile stays paused, said in the log
     // (forgotten, it would be marked again from its own transcript, whose newest prompt is still the PAUSE)
-    if (text.empty()) { logEvent("pause", id8(id) + (cdx ? " (codex)" : gem ? " (gemini)" : "") + ": no Resume prompt (" + textId + "): nothing typed, it stays paused"); pauses.stay(id); changed = true; continue; }
-    logEvent("pause", "resuming " + id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : "") + (kind != "deck" ? " (" + kind + ")" : "") + " (" + file + ")");
+    if (text.empty()) { logEvent("pause", id8(id) + (cdx ? " (codex)" : grk ? " (grok)" : gem ? " (gemini)" : "") + ": no Resume prompt (" + textId + "): nothing typed, it stays paused"); pauses.stay(id); changed = true; continue; }
+    logEvent("pause", "resuming " + id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : grk ? " (grok)" : "") + (kind != "deck" ? " (" + kind + ")" : "") + " (" + file + ")");
     typePrompt(id, pauseFill(text, file, pauseLocalStamp(deckStartedAt, sm.clock->localOffsetMs(deckStartedAt))), false);
   }
   for (const auto& kv : was) {                    // pausing -> paused (its PAUSED line); resuming -> done; a closed tile
@@ -1077,18 +1332,19 @@ void D::pauseTick() {
 // An auditor's inbox is <stateDir>/auditors/<tile id>/; a file to-<n>.md there is typed into its child n - the deck
 // typing it makes it the user's own turn - once that child is idle (never into a running turn, never while paused),
 // then moved to sent/. Making a child is the authorisation; un-childing, un-making or closing either ends it.
-// a Claude session, or a Gemini (agy) tile (2026-12-03: its turn is read from agy's statusLine, agyTurn)
-static bool auditable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty()) || t->s.kind == "agy"); }
+// a Claude session, or a Gemini (agy) tile (2026-12-03: its turn is read from agy's statusLine, agyTurn), or a Codex
+// or Grok tile (release 41, row 3.6: its turn from its own files; an auditor of theirs writes its inbox through --add-dir)
+static bool auditable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty()) || t->s.kind == "agy" || t->s.kind == "codex" || t->s.kind == "grok"); }
 static std::optional<std::string> optTitle(const std::string& s) { return s.empty() ? std::nullopt : std::optional<std::string>(s); }
 // the tile's own name, before the deck renamed it a child (main.js ownTitle)
 static std::string ownTitle(const Auditors& auditors, const Tile& t) {
   const Auditors::Kid* k = auditors.child(t.s.id);
   return k && k->hasPrev ? k->prevTitle : t.s.knownTitle && !t.s.knownTitle->empty() ? *t.s.knownTitle : (t.tail && t.tail->facts().title) ? *t.tail->facts().title
-    : t.agyTitle();
+    : t.s.kind == "codex" ? t.codexTitle() : t.s.kind == "grok" ? t.grokTitle() : t.agyTitle();
 }
 json D::makeAuditor(const std::string& id, const json& string, std::string& why) {
   Tile* t = tileById(id);
-  if (!auditable(t)) { why = "only a Claude or Gemini session can be an auditor"; return nullptr; }
+  if (!auditable(t)) { why = "only a Claude, Gemini, Codex or Grok session can be an auditor"; return nullptr; }
   const Auditors::Result r = auditors.make(id, string.is_string() ? string.get<std::string>() : std::string(), !!t->s.userTitle, t->s.userTitle ? *t->s.userTitle : std::string());
   if (!r.ok) { why = r.why; return nullptr; }
   const std::string inbox = auditorInbox(id);
@@ -1103,11 +1359,16 @@ json D::makeAuditor(const std::string& id, const json& string, std::string& why)
     deliveries.add(it, false, now());
   }
   // a Gemini auditor running without its inbox in --add-dir is started again with it (its conversation resumes); the
-  // AUDITOR prompt waits for that start's idle prompt, as it waits for any
-  if (t->s.kind == "agy" && t->pty && std::find(t->agyDirs.begin(), t->agyDirs.end(), inbox) == t->agyDirs.end()) refreshTile(id, json::object(), [] {});
+  // AUDITOR prompt waits for that start's idle prompt, as it waits for any. A Codex or Grok auditor likewise (release 41:
+  // `codex resume <id> ... --add-dir <inbox>`, `grok --resume <id> ... --add-dir <inbox>`)
+  if ((t->s.kind == "agy" || t->s.kind == "codex" || t->s.kind == "grok") && t->pty && std::find(t->agyDirs.begin(), t->agyDirs.end(), inbox) == t->agyDirs.end()) refreshTile(id, json::object(), [] {});
   logEvent("auditor", id8(id) + " " + (r.again ? "renamed" : "made") + " \"" + r.string + "\" (" + inbox + ")");
   saveState(); pushMeta(); auditorTick();
-  return { { "string", r.string }, { "inbox", inbox } };
+  json out = { { "string", r.string }, { "inbox", inbox } };
+  // said to the person (the view shows a result's note): Grok in ask mode asks before each file the auditor writes
+  if (t->s.kind == "grok") out["note"] = "Grok asks you before each file it writes: each prompt it writes for a child waits for your yes";
+  else if (t->s.kind == "codex") out["note"] = "Codex may write its inbox (--add-dir); a profile whose sandbox is read-only cannot";
+  return out;
 }
 bool D::unmakeAuditor(const std::string& id, std::string& why) {
   Auditors::Ended prev; std::vector<Auditors::Ended> kids;
@@ -1121,7 +1382,7 @@ bool D::unmakeAuditor(const std::string& id, std::string& why) {
 }
 json D::setAuditorChild(const std::string& id, const std::string& parent, std::string& why) {
   Tile* t = tileById(id);
-  if (!auditable(t)) { why = "only a Claude or Gemini session can be a child"; return nullptr; }
+  if (!auditable(t)) { why = "only a Claude, Gemini, Codex or Grok session can be a child"; return nullptr; }
   const bool hadTitle = !!t->s.userTitle; const std::string before = hadTitle ? *t->s.userTitle : std::string();
   const Auditors::Result r = auditors.setChild(id, parent);
   if (!r.ok) { why = r.why; return nullptr; }
@@ -1131,6 +1392,8 @@ json D::setAuditorChild(const std::string& id, const std::string& parent, std::s
   AuditorChildFacts f; f.cwd = t->s.cwd;
   // a Gemini child: its conversation id, and `account gemini` (the auditor then knows a prompt's text cannot grant it permissions)
   if (t->s.kind == "agy") { f.sessionId = t->agyConversation; f.account = "gemini"; f.browser = 0; }
+  // ...a Codex or Grok child (release 41): its session, `account codex` / `account grok`, the same knowledge
+  else if (t->s.kind == "codex" || t->s.kind == "grok") { f.sessionId = pauseSidOf(*t); f.account = t->s.kind; f.browser = 0; }
   else { f.sessionId = *t->s.sessionId; f.account = t->s.account ? *t->s.account : std::string(); f.browser = t->s.browser ? (*t->s.browser ? 1 : 0) : -1; }
   f.title = ownTitle(auditors, *t);
   t->s.userTitle = auditors.nameOf(id);
@@ -1241,6 +1504,24 @@ void D::auditorTick() {
   drainAuditorInboxes(at);
   bool any = false; for (const auto& i : deliveries.items) if (i.state == "queued") any = true;
   if (!any) return;
+  // a connection's message for a BUSY Codex tile, Codex's own queue switched on (row 3.9, release 41): handed to `codex
+  // queue` now instead of waiting for its idle prompt; refused, it is typed there as ever
+  if (codexQueueOn()) {
+    std::vector<std::string> ids;
+    for (const auto& i : deliveries.items) if (i.state == "queued" && i.kind == "link" && !i.noQueue) { const Tile* t = tileById(i.target); if (t && t->s.kind == "codex") ids.push_back(i.id); }
+    for (const std::string& itemId : ids) {
+      Deliveries::Item* it = deliveries.get(itemId); Tile* t = it ? tileById(it->target) : nullptr;
+      if (!it || !t) continue;
+      it->state = "sending";
+      const bool took = codexQueue(*t, it->text, "a connection's message", [this, itemId](bool ok, const std::string&) {
+        Deliveries::Item* x = deliveries.get(itemId); if (!x || x->state != "sending") return;
+        if (ok) { deliveries.last[x->target] = now(); logEvent("link", x->name + ": " + (x->fromName.empty() ? std::string("a message") : x->fromName) + " handed to Codex's own queue"); deliveries.remove(itemId); }
+        else { x->state = "queued"; x->noQueue = true; }
+        pushMeta();
+      });
+      if (!took) { if (Deliveries::Item* x = deliveries.get(itemId)) x->state = "queued"; }
+    }
+  }
   const session::LiveMap live = readLive();
   std::vector<Deliveries::View> views;
   for (auto& t : tiles) {
@@ -1251,7 +1532,28 @@ void D::auditorTick() {
     v.ready = readyAfterStart(*t, live) && free;
     v.live = !!t->pty && l && l->alive && l->statusUpdatedAt > t->s.startedAt && free;   // up after its start, idle or not (an urgent file)
     // a Gemini tile: idle at its prompt by agy's statusLine and its screen; up = a status written since this start
-    if (t->s.kind == "agy") { const agy::Status* a = agyLive(*t); v.running = !!t->pty; v.asleep = false; v.statusAt = a ? a->at : 0; v.ready = agyAtPrompt(*t) && free; v.live = !!a && free; }
+    // (asleep since release 41: woken for what waits for it, as a Claude tile is)
+    if (t->s.kind == "agy") { const agy::Status* a = agyLive(*t); v.running = !!t->pty; v.asleep = t->s.asleep && !t->s.waking; v.statusAt = a ? a->at : 0; v.ready = agyAtPrompt(*t) && free; v.live = !!a && free; }
+    // a Codex tile (release 41): idle at its prompt by its session file, no question of its own open (another session's
+    // message would read as the answer), never at its approval prompt; up = idle or in a turn (an urgent file: Esc first)
+    if (t->s.kind == "codex") {
+      const codex::View* cv = t->codexHasView ? &t->codexView : nullptr;
+      const std::string turn = codex::shownTurn(codexTurn(*t), cv);
+      // (statusAt: its newest turn's start or end - a turn begun after the typing says it took it, as a Claude record does)
+      v.running = !!t->pty; v.asleep = t->s.asleep && !t->s.waking; v.statusAt = cv ? std::max(cv->turnAt, cv->doneAt) : 0;
+      v.ready = turn == "idle" && free; v.live = (turn == "idle" || turn == "busy") && !t->codexApproval && free;
+    }
+    // a Grok tile (release 41): typed into only at its idle prompt - never mid-turn, so "up" is the same as idle (no Esc:
+    // it does not stop a Grok turn, and keys mid-turn can meet a permission card)
+    if (t->s.kind == "grok") {
+      const std::string turn = grokTurn(*t);
+      v.running = !!t->pty; v.asleep = t->s.asleep && !t->s.waking; v.statusAt = t->grokHasView ? std::max(t->grokView.turnAt, t->grokView.doneAt) : 0;
+      v.ready = turn == "idle" && free; v.live = v.ready;
+    }
+    // a message of its own still on its way through Codex's queue: nothing else is typed into it meanwhile (the order holds)
+    for (const auto& i : deliveries.items) if (i.state == "sending" && i.target == t->s.id) v.running = false;
+    // ...nor while it is being moved to another account (it waits for its start there)
+    if (beingMoved(*t)) { v.running = false; v.asleep = false; }
     views.push_back(v);
   }
   std::vector<std::string> wake;
@@ -1377,7 +1679,9 @@ void D::tileModelTick() {
   for (auto& t : tiles) {
     const int bg = (t->pty && t->s.kind == "claude" && t->tail) ? (tailUnread(*t) ? 1 : (int)t->tail->background(t->s.startedAt, at).size()) : 0;   // unread: not known yet
     // a Gemini tile is ready when agy is idle at its prompt (its statusLine and its screen: agyAtPrompt)
-    views.push_back({ { "id", t->s.id }, { "kind", t->s.kind }, { "asleep", t->s.asleep }, { "running", !!t->pty }, { "ready", t->s.kind == "agy" ? agyAtPrompt(*t) : readyAfterStart(*t, live) },
+    // ...a Codex or Grok tile when its turn is idle (its files say so; release 41)
+    const bool ready = t->s.kind == "agy" ? agyAtPrompt(*t) : t->s.kind == "codex" ? codexTurn(*t) == "idle" : t->s.kind == "grok" ? grokTurn(*t) == "idle" : readyAfterStart(*t, live);
+    views.push_back({ { "id", t->s.id }, { "kind", t->s.kind }, { "asleep", t->s.asleep }, { "running", !!t->pty }, { "ready", ready },
       { "talking", pauses.talking(t->s.id) }, { "background", bg }, { "lastKeyAt", numJ(t->s.lastKeyAt) } });
   }
   const json r = tileModelStep(pending, views, at);
@@ -1395,7 +1699,7 @@ void D::tileModelTick() {
 json D::setTileModel(const std::string& id, const json& change, std::string& why) {
   Tile* t = tileById(id);
   if (!t) { why = "no such tile"; return json(); }
-  if (t->s.kind != "claude" && t->s.kind != "agy") { why = "only a Claude or a Gemini tile has a model"; return json(); }
+  if (t->s.kind != "claude" && t->s.kind != "agy" && t->s.kind != "codex" && t->s.kind != "grok") { why = "only a Claude, Gemini, Codex or Grok tile has a model"; return json(); }
   // a Gemini tile's own remote control rides with its model: `remoteControl` true / false / null (= as Settings), the same
   // restart at its next idle (agy.hpp planRemote; 2026-12-11). The result names it only when the change did.
   const bool rcAsked = change.is_object() && change.contains("remoteControl");
@@ -1406,7 +1710,8 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
     if (!rc.ok) { why = rc.error; return json(); }
   }
   json rest = change; if (rcAsked) rest.erase("remoteControl");
-  const json p = t->s.kind == "agy" ? agy::planModel(t->s.model ? *t->s.model : std::string(), rest)
+  // (Gemini, Codex, Grok: agentmodel.hpp - the program's own model names and efforts; release 41)
+  const json p = t->s.kind != "claude" ? agentmodel::plan(t->s.kind, t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest)
     : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest);
   if (!js::truthy(js::get(p, "ok"))) { why = js::str(js::get(p, "error")); return json(); }
   const std::string m = js::str(js::get(p, "model")), e = js::str(js::get(p, "effort"));
@@ -1444,7 +1749,19 @@ void D::startTileModelInbox() {
   if (down) return;
   tileModelInbox.reset(new TileModelInbox(*sm.files, *sm.clock, joinPath(stateDir, kTileModelDir), [this](const json& req) { return applyTileModelRequest(req); }));
   tileModelInbox->start();
-  setTimer(kTileModelPollMs, [this] { if (tileModelInbox) tileModelInbox->drain(); }, kTileModelPollMs);
+  setTimer(kTileModelPollMs, [this] { tileModelInboxTick(); }, kTileModelPollMs);
+}
+// Empty nearly always (a session asks for its own model a few times a day): the folder is listed beside the main thread,
+// and only a request found there brings a drain here (deskInboxTick's pattern; 2026-12-17).
+void D::tileModelInboxTick() {
+  if (!tileModelInbox || tileModelLookOut) return;
+  const std::shared_ptr<bool> any = std::make_shared<bool>(false);
+  Files* files = sm.files;
+  const std::string dir = joinPath(stateDir, kTileModelDir);
+  const double asked = now();
+  tileModelLookOut = lookBeside([files, dir, any] { for (const std::string& n : files->list(dir)) if (isRequestFileName(n)) { *any = true; break; } },
+    [this, any, asked](bool ran) { tileModelLookOut = false; slowLookSaid("the tile-model inbox", asked); if (ran && *any && tileModelInbox && !down) tileModelInbox->drain(); });
+  if (!tileModelLookOut) tileModelInbox->drain();
 }
 
 // ---------------------------------------------------------------- connected sessions (2026-12-03; links.hpp, main.js)
@@ -1462,20 +1779,35 @@ void D::saveLinks() { if (!sm.files->writeAtomic(joinPath(stateDir, kLinksFile),
 void D::startLinksInbox() {
   if (down) return;
   linksInbox.reset(new LinksInbox(*sm.files, *sm.clock, joinPath(stateDir, kLinksDir), [this](const json& raw) { return handleLinkRequest(raw); }));
+  agentLinkInboxes.clear();
   linksInbox->start();
   setTimer(kLinksPollMs, [this] { linksInboxTick(); }, kLinksPollMs);
 }
 // The inbox is empty nearly always: its folder is listed beside the main thread, and only a request found there
 // brings a drain here (which lists again, takes each request by renaming it, and answers).
+// Since release 41 the same for each running Codex or Grok tile's own folder (<start folder>/.flight-deck/links): one
+// inbox a folder (two tiles in one folder share it: a request names its tile and proves it with its key), its log kept
+// in the deck's own links folder. A folder no running Codex or Grok tile has any more is forgotten.
 void D::linksInboxTick() {
   if (!linksInbox || linksLookOut) return;
-  const std::shared_ptr<bool> any = std::make_shared<bool>(false);
+  std::vector<std::string> dirs = { linksInbox->dir() };
+  std::set<std::string> want;
+  for (const auto& t : tiles) if ((t->s.kind == "codex" || t->s.kind == "grok") && t->pty) want.insert(agentLinksDir(*t));
+  for (auto it = agentLinkInboxes.begin(); it != agentLinkInboxes.end();) { if (!want.count(it->first)) it = agentLinkInboxes.erase(it); else ++it; }
+  for (const std::string& d : want) {
+    if (!agentLinkInboxes.count(d)) agentLinkInboxes[d].reset(new LinksInbox(*sm.files, *sm.clock, d, [this](const json& raw) { return handleLinkRequest(raw); }, linksInbox->dir()));
+    dirs.push_back(d);
+  }
+  const auto drainDir = [this](const std::string& d) {
+    if (linksInbox && d == linksInbox->dir()) { linksInbox->drain(); return; }
+    auto it = agentLinkInboxes.find(d); if (it != agentLinkInboxes.end() && it->second) it->second->drain();
+  };
+  const std::shared_ptr<std::vector<bool>> found = std::make_shared<std::vector<bool>>(dirs.size(), false);
   Files* files = sm.files;
-  const std::string dir = linksInbox->dir();
   const double asked = now();
-  linksLookOut = lookBeside([files, dir, any] { for (const std::string& n : files->list(dir)) if (linkRequestName(n, nullptr)) { *any = true; break; } },
-    [this, any, asked](bool ran) { linksLookOut = false; slowLookSaid("the links inbox", asked); if (ran && *any && linksInbox) linksInbox->drain(); });
-  if (!linksLookOut) linksInbox->drain();
+  linksLookOut = lookBeside([files, dirs, found] { for (size_t i = 0; i < dirs.size(); i++) for (const std::string& n : files->list(dirs[i])) if (linkRequestName(n, nullptr)) { (*found)[i] = true; break; } },
+    [this, dirs, found, asked, drainDir](bool ran) { linksLookOut = false; slowLookSaid("the links inbox", asked); if (!ran || down) return; for (size_t i = 0; i < dirs.size(); i++) if ((*found)[i]) drainDir(dirs[i]); });
+  if (!linksLookOut) for (const std::string& d : dirs) drainDir(d);
 }
 // what a session is told about a tile (links.hpp "a party"); the key is only for checking a request
 json D::linkParty(const Tile& t, const session::LiveMap& live) {
@@ -1485,18 +1817,33 @@ json D::linkParty(const Tile& t, const session::LiveMap& live) {
   if (title.empty() && l && js::truthy(l->name)) title = js::toString(l->name);
   return { { "id", t.s.id }, { "kind", t.s.kind }, { "title", title.empty() ? json() : json(title) }, { "account", t.s.account ? json(*t.s.account) : json() },
     { "cwd", t.s.cwd.empty() ? json() : json(t.s.cwd) },
-    { "sessionId", t.s.sessionId ? json(*t.s.sessionId) : (t.s.kind == "agy" && !t.agyConversation.empty() ? json(t.agyConversation) : json()) },   // a Gemini tile: its agy conversation
+    // a Gemini tile: its agy conversation; a Codex or Grok tile: its session (release 41)
+    { "sessionId", t.s.sessionId ? json(*t.s.sessionId) : agentKind(t.s.kind) && !pauseSidOf(t).empty() ? json(pauseSidOf(t)) : json() },
     { "name", l && js::truthy(l->name) ? l->name : json() }, { "messaging", l ? l->messaging : false }, { "key", t.linkKey.empty() ? json() : json(t.linkKey) } };
 }
 void D::queueLink(const std::string& target, const std::string& text, const std::string& link, const std::string& what) {
   Deliveries::Item it; it.kind = "link"; it.target = target; it.text = text; it.name = link; it.fromName = what;
   deliveries.add(it, false, now());
 }
-// a Claude session, or a running Gemini (agy) tile (2026-12-08; its conversation id may not exist yet)
-static bool linkable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId) || (t->s.kind == "agy" && t->pty)); }
+// a Claude session, or a running Gemini (agy) tile (2026-12-08; its conversation id may not exist yet), or a Codex or Grok
+// tile (release 41, row 3.5: the deck's own channel types into it at its next idle, as into a Gemini tile). A sleeping
+// one is woken for what is typed into it.
+static bool linkable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId) || ((t->s.kind == "agy" || t->s.kind == "codex" || t->s.kind == "grok") && (t->pty || t->s.asleep))); }
+static const std::vector<std::string> kLinkKinds = { "claude", "agy", "codex", "grok" };
+std::string D::agentLinksDir(const Tile& t) const { return joinPath(joinPath(sm.env->resolvePath(t.s.cwd), ".flight-deck"), "links"); }
+// the folder bin/deck-link writes a Codex or Grok tile's requests into, and a .gitignore of `*` beside it that keeps the
+// folder out of the repository the session works in (as its pause folder's: codexPauseFolder). deck-link makes the
+// folder itself when it is missing; what cannot be made is said in the log
+void D::agentLinksFolder(const Tile& t) {
+  if (t.s.kind != "codex" && t.s.kind != "grok") return;
+  const std::string dir = agentLinksDir(t), ignore = joinPath(dirName(dir), ".gitignore");
+  if (!sm.files->makeDirs(dir) && !sm.files->isDir(dir)) { logEvent("link", id8(t.s.id) + " (" + t.s.kind + "): its links folder could not be made: " + dir); return; }
+  if (!sm.files->isFile(ignore) && !sm.files->write(ignore, "*\n")) logEvent("link", id8(t.s.id) + " (" + t.s.kind + "): " + ignore + " could not be written");
+}
+std::string D::deckLinkCommand() const { return "node \"" + joinPath(joinPath(joinPath(home, ".local"), "bin"), "deck-link") + "\""; }
 json D::connectTiles(const std::string& aId, const std::string& bId, const json& purpose, const std::string& byIn, std::string& why) {
   Tile* a = tileById(aId); Tile* b = tileById(bId);
-  if (!linkable(a) || !linkable(b)) { why = "only two running Claude or Gemini sessions can be connected"; return json(); }
+  if (!linkable(a) || !linkable(b)) { why = "only two running Claude, Gemini, Codex or Grok sessions can be connected"; return json(); }
   if (a == b) { why = "a session cannot be connected to itself"; return json(); }
   // an account rule hides links from one of the two accounts (deck_rules.cpp): said with the rule, whoever asked
   for (const Tile* t : { a, b }) { const std::string no = featureRefusal(*t, "links"); if (!no.empty()) { why = "links are hidden from " + id8(t->s.id) + ": " + no; return json(); } }
@@ -1509,8 +1856,12 @@ json D::connectTiles(const std::string& aId, const std::string& bId, const json&
   if (!r["fresh"].get<bool>()) return r;
   const json& l = r["link"];
   const json opener = by == "user" ? json() : (by == a->s.id ? pa : pb);
-  queueLink(a->s.id, linkConnectText(l, pa, pb, opener), js::str(l["id"]), "the CONNECTED message");
-  queueLink(b->s.id, linkConnectText(l, pb, pa, opener), js::str(l["id"]), "the CONNECTED message");
+  // a Codex or Grok side: its links folder made now, and its CONNECTED message names the command whole (Grok has no
+  // skill; Codex's skill says the same)
+  agentLinksFolder(*a); agentLinksFolder(*b);
+  const auto cmdFor = [this](const Tile& t) { return t.s.kind == "codex" || t.s.kind == "grok" ? deckLinkCommand() : std::string(); };
+  queueLink(a->s.id, linkConnectText(l, pa, pb, opener, cmdFor(*a)), js::str(l["id"]), "the CONNECTED message");
+  queueLink(b->s.id, linkConnectText(l, pb, pa, opener, cmdFor(*b)), js::str(l["id"]), "the CONNECTED message");
   logEvent("link", js::str(l["id"]) + ": " + id8(a->s.id) + " <-> " + id8(b->s.id) + " (" + js::str(l["channel"]) + "; opened by " + (by == "user" ? std::string("the user") : "the session in " + id8(by)) + ")");
   saveLinks(); pushMeta(); auditorTick();
   return r;
@@ -1545,8 +1896,8 @@ void D::endLinksOf(const std::string& id) {
 json D::handleLinkRequest(const json& raw) {
   const session::LiveMap live = readLive();
   json parties = json::array();
-  for (const auto& t : tiles) if (t->s.kind == "claude" || t->s.kind == "agy") parties.push_back(linkParty(*t, live));
-  const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now());
+  for (const auto& t : tiles) if (t->s.kind == "claude" || agentKind(t->s.kind)) parties.push_back(linkParty(*t, live));
+  const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now(), kLinkKinds);
   if (!js::truthy(js::get(c, "ok"))) return c;
   const std::string op = js::str(c["op"]), fromId = js::str(c["from"]["id"]);
   if (op == "send") {

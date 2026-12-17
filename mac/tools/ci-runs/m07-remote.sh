@@ -22,6 +22,7 @@ m07_expect() {
   name="$1"; how="$2"; text="$3"; log="$OUT/$name.png.log.txt"; ok=0
   case "$how" in
     present) grep -q -F -- "$text" "$log" 2>/dev/null && ok=1 ;;
+    either)  grep -q -E -- "$text" "$log" 2>/dev/null && ok=1 ;;      # an extended regexp: one of its alternatives
     absent)  [ -f "$log" ] && ! grep -q -F -- "$text" "$log" && ok=1 ;;
     count=*) [ "$(grep -c -F -- "$text" "$log" 2>/dev/null)" = "${how#count=}" ] && ok=1 ;;
   esac
@@ -81,6 +82,8 @@ m07_expect m07-paste-fresh absent "paste: held"
 printf '\211PNG\r\n\032\n0000000000000000' > "$WORK/m07-pic.png"
 m07_remote m07-picture "log:call pasteImage" \
   "clip $WORK/m07-pic.png; paste; wait 1500; dump calls"
+# ...and its note (parity A7, app.cpp pastePicture): "Picture pasted" once the path went in, else "The picture was not taken: <why>"
+m07_expect m07-picture either "note 'Picture pasted'|note 'The picture was not taken: |note 'This deck cannot take pictures yet"
 m07_remote m07-picture-files "log:not one picture file: nothing sent" \
   "clipfile $WORK/m07-pic.png|$WORK/m07-pic.png; paste; wait 400; dump calls"
 

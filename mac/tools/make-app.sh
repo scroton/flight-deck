@@ -8,9 +8,9 @@
 #
 # The pages the deck serves to a phone or a remote desk (renderer/, lib/, assets/, node_modules/@xterm) are copied
 # into Contents/Resources: that folder is DBOptions.asset_root. bin/userswitch goes to Contents/Resources/bin.
-# The first-run setup goes to Contents/Resources/setup: open-setup-session.sh (the critical settings, then a Claude
-# Code session in Terminal; no admin) and setup/claude-setup-prompt.md beside it. The deck's skills, for each kind of
-# session (skills/, skills-gemini/, skills-codex/: every folder with a SKILL.md, without tests and caches), go to the same
+# The first-run setup goes to Contents/Resources/setup: open-setup-session.sh (which agents you use, each made ready,
+# then a session of one of them in Terminal; no admin) and setup/setup-prompt.md beside it. The deck's skills, for each kind of
+# session (skills/, skills-gemini/, skills-codex/, skills-grok/: every folder with a SKILL.md, without tests and caches), go to the same
 # names in Contents/Resources with their version (skills/shipped.json), and the two commands some of them run to
 # Contents/Resources/bin: core/deck/skills.hpp installs them from there.
 # Signed AD HOC, not notarised: it opens at once on the machine that built it; a downloaded copy has to be allowed once
@@ -26,8 +26,9 @@ APPNAME="$(edname MAC_APP)"; BUNDLE_ID="$(edname MAC_BUNDLE_ID)"; STATE_NAME="$(
 APP="$DEST/$APPNAME.app"
 BIN="${DECK_APP_BIN:-$MAC/.build/release/ClaudeDeck}"
 [ -x "$BIN" ] || { echo "make-app: build first:  (cd mac && swift build -c release)" >&2; exit 1; }
-# The phone page and the browser desk need two packages that git does not carry; without them both come up with no terminal
-for p in xterm-6.0.0 addon-fit-0.11.0; do
+# The phone page and the browser desk need three packages that git does not carry; without them both come up with no terminal
+# (addon-unicode11: wide characters in two cells, 2026-12-17)
+for p in xterm-6.0.0 addon-fit-0.11.0 addon-unicode11-0.9.0; do
   x="${p%-*}"; [ ! -f "$REPO/node_modules/@xterm/$x/package.json" ] || continue
   echo "make-app: node_modules/@xterm/$x is missing. Get it with (no npm needed), then run this again:" >&2
   echo "  mkdir -p \"$REPO/node_modules/@xterm/$x\" && curl -fsSL https://registry.npmjs.org/@xterm/$x/-/$p.tgz | tar -xzf - -C \"$REPO/node_modules/@xterm/$x\" --strip-components 1" >&2
@@ -35,7 +36,11 @@ for p in xterm-6.0.0 addon-fit-0.11.0; do
 done
 [ -z "${MISSING:-}" ] || exit 1
 BUILD="$(git -C "$REPO" log -1 --format=%cd --date=format:%Y%m%d 2>/dev/null || true)"; COMMIT="$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || true)"
-VERSION="$(sed -n 's/^#define CLAUDE_DECK_NATIVE_VERSION "\(.*\)"/\1/p' "$REPO/core/deck/version.hpp" | head -1)"
+# the version (release 41): the repo's VERSION file (its first line, e.g. 0.9.0), else core/deck/version.hpp; the build's tag:
+# DECK_BUILD_TAG when the release names one (the release's own tag), else <commit date>-<commit>. Both show in Settings and About.
+VERSION="$(head -n 1 "$REPO/VERSION" 2>/dev/null | tr -d ' \r\n' || true)"
+[ -n "$VERSION" ] || VERSION="$(sed -n 's/^#define CLAUDE_DECK_NATIVE_VERSION "\(.*\)"/\1/p' "$REPO/core/deck/version.hpp" | head -1)"
+BUILD_TAG="${DECK_BUILD_TAG:-$BUILD${COMMIT:+-$COMMIT}}"
 # Another app of this name (the Electron deck's package installs a "Flight Deck.app" too) is never replaced
 if [ -e "$APP" ]; then
   HAS="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
@@ -46,17 +51,17 @@ cp "$BIN" "$APP/Contents/MacOS/ClaudeDeck"
 for d in renderer lib assets; do [ -d "$REPO/$d" ] && cp -R "$REPO/$d" "$APP/Contents/Resources/$d"; done
 mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"
 [ -f "$REPO/bin/userswitch" ] && cp "$REPO/bin/userswitch" "$APP/Contents/Resources/bin/userswitch"
-for c in deck-link deck-tile-model; do [ ! -f "$REPO/bin/$c" ] || cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; done
-# (the public edition carries no setup/: its app goes without)
-if [ -f "$REPO/setup/claude-setup-prompt.md" ]; then
+for c in deck-link deck-tile-model; do [ ! -f "$REPO/bin/$c" ] || { cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; chmod +x "$APP/Contents/Resources/bin/$c"; }; done   # (git on Windows keeps no x bit)
+# (a tree without setup/ - the public edition's before 2026-12-17 - makes an app without it)
+if [ -f "$REPO/setup/setup-prompt.md" ]; then
 mkdir -p "$APP/Contents/Resources/setup"
-cp "$REPO/setup/claude-setup-prompt.md" "$APP/Contents/Resources/setup/claude-setup-prompt.md"
+cp "$REPO/setup/setup-prompt.md" "$APP/Contents/Resources/setup/setup-prompt.md"
 # (the edition's names in the copy: identity in this one)
 sed -e "s/claude-deck-native/$STATE_NAME/g" -e "s/Flight Deck/$APPNAME/g" "$MAC/tools/open-setup-session.sh" > "$APP/Contents/Resources/setup/open-setup-session.sh"
 chmod +x "$APP/Contents/Resources/setup/open-setup-session.sh"
 fi
 # the deck's skills, by listing: a new one needs no change here (what is left out: core/deck/skills.cpp `ships`)
-for set in skills skills-gemini skills-codex; do
+for set in skills skills-gemini skills-codex skills-grok; do
   for d in "$REPO/$set"/*/; do
     [ -f "${d}SKILL.md" ] || continue
     to="$APP/Contents/Resources/$set/$(basename "$d")"; mkdir -p "$to"
@@ -87,6 +92,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>${VERSION:-0.1.0}</string>
   <key>CFBundleVersion</key><string>${BUILD:-${VERSION:-0.1.0}}</string>
   <key>DeckCommit</key><string>${COMMIT:-}</string>
+  <key>DeckBuildTag</key><string>${BUILD_TAG:-}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -98,4 +104,4 @@ PLIST
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 echo "built $APP"
-[ ! -f "$APP/Contents/Resources/setup/open-setup-session.sh" ] || echo "first run (accounts, then the rest with Claude Code):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""
+[ ! -f "$APP/Contents/Resources/setup/open-setup-session.sh" ] || echo "first run (your agents, then the rest by one of them):  \"$APP/Contents/Resources/setup/open-setup-session.sh\""

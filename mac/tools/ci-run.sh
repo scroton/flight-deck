@@ -22,6 +22,11 @@ OUT="$HERE/../test-out"
 mkdir -p "$OUT"
 WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/deck-ci.XXXXXX")" || { echo "no scratch folder" >&2; exit 2; }
 touch "$WORK/stamp"
+# release 41: the deck looks for Claude Code itself (core/deck/deck.hpp claudeLookup) and offers it only where found. A test deck
+# keeps the Claude it had: an EMPTY file stands for it (nothing starts it - a driven run has Claude off). A run that wants no
+# Claude names a path that is not a file: `CLAUDE_DECK_CLAUDE="$WORK/no-claude" run ...` (ci-runs/m22-anyai.sh).
+: > "$WORK/fake-claude"; chmod +x "$WORK/fake-claude"
+export CLAUDE_DECK_CLAUDE="${CLAUDE_DECK_CLAUDE:-$WORK/fake-claude}"
 export BASH_SILENCE_DEPRECATION_WARNING=1      # the shell tile runs /bin/bash: no "default shell is now zsh" line on its screen
 
 PASS=0

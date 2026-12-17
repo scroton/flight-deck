@@ -97,11 +97,15 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     let close: () -> Void = { [weak c] in c?.closePanel() }
     func row(_ section: String, _ title: String, _ hint: String = "", _ run: @escaping () -> Void) { all.append(Row(section: section, title: title, hint: hint, run: { close(); run() })) }
     for t in meta.ordered {
-      let acct = t.isShell ? "terminal" : (meta.account(t.account)?.label ?? t.account)
-      row("Sessions", t.displayTitle, acct + (t.asleep ? " · asleep" : "")) { [weak c] in c?.activate(t.id) }
+      let acct = AgentTiles.accountWord(t, meta)                // a Gemini, Codex or Grok tile: its label (app.cpp paletteCommands)
+      let st = AgentTiles.busy(t) ? " · busy" : t.asleep ? " · asleep" : ""
+      row("Sessions", t.displayTitle, acct + st) { [weak c] in c?.activate(t.id) }
     }
     row("New", "New terminal") { [weak c] in c?.sidebarNewTerminal() }
-    for a in meta.accounts { row("New", "New \(a.label) session") { [weak c] in c?.sidebarNewSession(account: a.id) } }
+    if Providers.claudeFound(meta) { for a in meta.accounts { row("New", "New \(a.label) session") { [weak c] in c?.sidebarNewSession(account: a.id) } } }   // none while Claude Code is not on this computer (meta claudeFound)
+    if meta.bool("cloudOption") {                              // app.cpp:2698 (audit B11): a cloud session per account, runs on claude.ai
+      for a in meta.accounts { let id = a.id; row("New", "New cloud session: \(a.label)", "runs on claude.ai") { [weak c] in if let c = c { CloudDialog.open(c, account: id) } } }
+    }
     Providers.paletteRows(meta: meta, selected: ctx.selected, controller: c, row: row)   // M08: New Gemini session, Open in <Gemini account>, a Gemini tile's Pause / auditors
     if let id = ctx.selected, let t = meta.tile(id) {
       row("This session", "Rename") { [weak c] in c?.beginRename(id) }
@@ -143,7 +147,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     if !Edition.isPublic { row("Deck", "Move every session…") { [weak c] in c?.showPanel(.moveAll) } }   // the public build has no move-all
     // Pause / Resume every session (Pause.swift; 88-palette.js): per reason; "Resume every session" reaches the ones
     // not paused too
-    for d in Pause.deckRows(meta.tiles) { row("Deck", d.title, d.hint) { conn.call(d.fn, d.args) { [weak c] in c?.callDone($0) } } }
+    for d in Pause.deckRows(meta.tiles, meta: meta) { row("Deck", d.title, d.hint) { conn.call(d.fn, d.args) { [weak c] in c?.callDone($0) } } }   // (Gemini, Codex and Grok tiles counted where they have the texts)
     row("Deck", "Restart the deck when quiet") { conn.call("restartWhenQuiet", [true, "manual"]) }
     row("Deck", "Refresh usage") { conn.call("refreshUsage", []) }
     let cos = TerminalSelection.paletteEntry(local: conn.isLocal)          // M03: the copy-on-select switch (88-palette.js)

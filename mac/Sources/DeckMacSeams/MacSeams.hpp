@@ -66,6 +66,8 @@ class MacProcessList : public core::ProcessList {
   bool parents(std::map<uint32_t, uint32_t>& out) override;                     // libproc: every pid's pbi_ppid
   // No console hosts on a Mac: lib/platform.js answers an empty Map (not a failure), so nothing retries.
   bool consoleHosts(const std::vector<uint32_t>&, std::map<uint32_t, int64_t>&) override { return true; }
+  bool programs(std::vector<core::ProcInfo>& out) override;                     // libproc: pid, parent, name, path (snapshot stays unanswered: onedeck.hpp)
+  bool holders(const std::vector<std::string>& files, std::vector<uint32_t>& pids) override;   // libproc: proc_listpidspath
   void killTree(uint32_t pid) override;                                         // kill(-pid, SIGKILL), else kill(pid)
   // The memory guard's reading: macOS's own free percentage (sysctl kern.memorystatus_level) as { used, limit } of
   // the RAM size, as main.js commitPressure reads it on a Mac since Alex's fix (MacMemory.hpp has why). false = no

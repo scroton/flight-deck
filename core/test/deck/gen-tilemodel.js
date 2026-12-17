@@ -22,6 +22,8 @@ const views = [
   [['a', 'g', 's', 'x'], [v({ asleep: true }), v({ id: 's', kind: 'shell' }), v({ id: 'x', running: false, ready: false })]], [[], [v({})]], [['a', 'b'], [v({}), v({ id: 'b', ready: false })]],
   // a Gemini tile waits like a Claude one (its `ready` is agy idle at its prompt): 2026-12-06
   [['g'], [v({ id: 'g', kind: 'agy' })]], [['g'], [v({ id: 'g', kind: 'agy', ready: false })]], [['g'], [v({ id: 'g', kind: 'agy', running: false, ready: false })]], [['g', 'c'], [v({ id: 'g', kind: 'agy', asleep: true }), v({ id: 'c', kind: 'cloud' })]],
+  // a Codex or Grok tile too (release 41: its own model and effort; its `ready` is its turn idle)
+  [['x', 'k'], [v({ id: 'x', kind: 'codex' }), v({ id: 'k', kind: 'grok' })]], [['x', 'k'], [v({ id: 'x', kind: 'codex', ready: false }), v({ id: 'k', kind: 'grok', running: false, ready: false })]], [['k'], [v({ id: 'k', kind: 'grok', asleep: true })]],
 ];
 for (const [pending, vs] of views) out.step.push({ pending, views: vs, now: NOW, out: T.step(pending, vs, NOW) });
 const rid = n => `tm-20261124T1200${String(n).padStart(2, '0')}Z-abcd`;

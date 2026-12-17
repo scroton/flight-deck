@@ -10,13 +10,24 @@ let paletteItems = [], paletteIndex = 0;
 function paletteCommands() {
   const items = [];
   for (const t of state.tiles) {
-    const label = t.kind === 'shell' ? shellName() : t.kind === 'agy' ? `${state.agyLabel}  ${t.title || 'Gemini'}` : `${acctLabel(t.account)}  ${t.title || 'New session'}`;
+    const label = t.kind === 'shell' ? shellName() : t.kind === 'agy' ? `${state.agyLabel}  ${t.title || 'Gemini'}` : t.kind === 'codex' || t.kind === 'grok' ? `${agentAccountLabel(t)}  ${t.title || (t.kind === 'codex' ? 'Codex' : 'Grok')}` : `${acctLabel(t.account)}  ${t.title || 'New session'}`;
     items.push({ group: 'sessions', label, hint: t.status === 'busy' ? 'busy' : t.status === 'waiting' ? 'waiting for you' : '', run: () => activate(t.id) });
   }
-  for (const a of state.accounts) items.push({ group: 'new', label: `New Claude session: ${a.label}`, hint: a.email || a.id, run: async () => { const id = await deck.newTile({ kind: 'claude', account: a.id }); createTerm(id); placeNew(id); } });
-  if (state.browserOption) for (const a of state.accounts) items.push({ group: 'new', label: `New Claude session with the browser: ${a.label}`, hint: a.email || a.id, run: async () => { const id = await deck.newTile({ kind: 'claude', account: a.id, browser: true }); createTerm(id); placeNew(id); } });
-  if (state.cloudOption) for (const a of state.accounts) items.push({ group: 'new', label: `New cloud session: ${a.label}`, hint: 'runs on claude.ai', run: () => openCloudDialog(a) });
+  const claudeAccts = state.claudeFound === false ? [] : state.accounts;   // a computer with no Claude: no Claude rows (70-meta.js)
+  for (const a of claudeAccts) items.push({ group: 'new', label: `New Claude session: ${a.label}`, hint: a.email || a.id, run: async () => { const id = await deck.newTile({ kind: 'claude', account: a.id }); createTerm(id); placeNew(id); } });
+  if (state.browserOption) for (const a of claudeAccts) items.push({ group: 'new', label: `New Claude session with the browser: ${a.label}`, hint: a.email || a.id, run: async () => { const id = await deck.newTile({ kind: 'claude', account: a.id, browser: true }); createTerm(id); placeNew(id); } });
+  if (state.cloudOption) for (const a of claudeAccts) items.push({ group: 'new', label: `New cloud session: ${a.label}`, hint: 'runs on claude.ai', run: () => openCloudDialog(a) });
   if (state.agyOption) items.push({ group: 'new', label: 'New Gemini session (agy)', hint: state.agyLabel, run: () => newAgyTile() });
+  // a Codex and a Grok session, where the deck offers them (windows/src/app.cpp palette: "New Codex session", "New Grok session")
+  // Codex and Grok: one row per account (2026-12-17; a deck of an earlier build: its one)
+  for (const k of ['codex', 'grok']) {
+    if (!(k === 'codex' ? state.codexOption : state.grokOption)) continue;
+    const list = (k === 'codex' ? state.codexAccounts : state.grokAccounts) || [{ id: '', label: agentLabel(k) }], name = k === 'codex' ? 'Codex' : 'Grok';
+    for (const a of list) {
+      items.push({ group: 'new', label: list.length > 1 ? `New ${name} session: ${a.label}` : `New ${name} session`, hint: a.label, run: () => newAgentTile(k, a.id) });
+      if (k === 'grok') for (const on of remoteNewChoices('grok', a.id)) items.push({ group: 'new', label: `New ${name} session ${remoteWords(on)}: ${a.label}`, hint: a.label, run: () => newAgentTile(k, a.id, { remoteControl: on }) });
+    }
+  }
   items.push({ group: 'new', label: `New ${shellName()}`, run: async () => { const id = await deck.newTile({ kind: 'shell' }); createTerm(id); placeNew(id); } });
   const cur = state.tiles.find(t => t.id === state.active);
   if (cur && cur.kind === 'claude') {
@@ -26,6 +37,11 @@ function paletteCommands() {
   if (cur && cur.kind === 'agy' && !cur.exited) {
     for (const a of (state.agyAccounts || []).filter(x => x.id !== (cur.agyAccount || 'default'))) items.push({ group: 'this session', label: `Open in ${a.label}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'move', account: a.id, label: a.label }; actionSig.delete(cur.id); renderTiles(); } });
   }
+  // a Codex or Grok tile: its provider's other accounts (2026-12-17)
+  if (cur && (cur.kind === 'codex' || cur.kind === 'grok')) {
+    const list = cur.kind === 'codex' ? state.codexAccounts : state.grokAccounts, mine = cur.kind === 'codex' ? cur.codexAccount : cur.grokAccount;
+    if (Array.isArray(list)) for (const a of list.filter(x => x.id !== mine)) items.push({ group: 'this session', label: `Open in ${a.label}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'move', account: a.id, label: a.label }; actionSig.delete(cur.id); renderTiles(); } });
+  }
   if (cur && cur.kind === 'cloud') {
     if (cur.cloudId) items.push({ group: 'this session', label: 'Reload the cloud session\'s page', run: () => { cloudRedraw(cur.id); deck.refreshTile(cur.id); } });
     if (cur.cloudUrl) items.push({ group: 'this session', label: 'Open the cloud session in the browser', run: () => openCloudOutside(cur) });
@@ -33,6 +49,7 @@ function paletteCommands() {
     items.push({ group: 'this session', label: 'Rename tile', run: () => { const el = tileEls.get(cur.id); if (el) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); } });
   } else if (cur) {
     items.push({ group: 'this session', label: 'Refresh session', hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'refresh' }; actionSig.delete(cur.id); renderTiles(); } });
+    for (const on of remoteRefreshChoices(cur)) items.push({ group: 'this session', label: `Refresh session ${remoteWords(on)}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'refresh', remote: on }; actionSig.delete(cur.id); renderTiles(); } });
     if (cur.kind === 'claude' && 'browser' in cur) items.push({ group: 'this session', label: `Refresh session ${browserPhrase(cur)}`, hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'refresh', browser: cur.browser !== true }; actionSig.delete(cur.id); renderTiles(); } });
     items.push({ group: 'this session', label: 'Close session', hint: 'confirm on the tile', run: () => { state.confirm[cur.id] = { kind: 'close' }; actionSig.delete(cur.id); renderTiles(); } });
     for (const p of pauseItems(cur)) for (const s of p.sub) items.push({ group: 'this session', label: `${p.palette}: ${s.palette}`, hint: p.hint, run: s.run });
@@ -48,18 +65,19 @@ function paletteCommands() {
     for (const s of state.asks) if (s !== curAsk) items.push({ group: 'asks', label: `Answer ${askName(s)}`, hint: `${askOpenCount(s)} waiting`, run: () => openAskPane(s.sessionId) });
     if (state.askLog.length) items.push({ group: 'asks', label: 'Recently answered', hint: `the last ${state.askLog.length}, read-only`, run: () => openAskPane('all', RECENT) });
   }
-  if (!(state.edition && state.edition.moveAll === false)) items.push({ group: 'deck', label: 'Move every session…', run: () => openMoveMenu() });   // (not in a public native build: 70-meta.js)
+  if (!(state.edition && state.edition.moveAll === false) && state.claudeFound !== false) items.push({ group: 'deck', label: 'Move every session…', run: () => openMoveMenu() });   // (not in a public native build, nor with no Claude: 70-meta.js)
   items.push({ group: 'deck', label: 'Send to several sessions\u2026', hint: 'compact, pause, resume or a prompt, to the ones you tick', run: () => openSendMenu() });   // 61-sendmany.js
   // Pause / Resume every session (main.js pauseAll / resumeAll)
   // one row per reason (30-tiles.js PAUSE_KINDS; 2026-12-01); "Resume every session" reaches the ones not paused too
-  const awake = t => (t.kind === 'claude' || t.kind === 'agy') && !t.exited && t.status !== 'asleep' && t.status !== 'off';
-  if (state.tiles.some(t => awake(t) && !(t.pause && t.pause.state !== 'resuming'))) {
+  // (a Codex or Grok tile counts where it has the text: pauseAll / resumeAll reach it too; windows/src/app.cpp)
+  const awake = (t, name) => (t.kind === 'claude' || t.kind === 'agy' || ((t.kind === 'codex' || t.kind === 'grok') && tileHasPause(t, name))) && !t.exited && t.status !== 'asleep' && t.status !== 'off';
+  if (state.tiles.some(t => awake(t, 'pause') && !(t.pause && t.pause.state !== 'resuming'))) {
     for (const k of PAUSE_KINDS) items.push({ group: 'deck', label: `Pause every session: ${k.why}`, hint: 'Esc, then the PAUSE prompt, in each', run: () => deck.pauseAll({ kind: k.kind }) });
     for (const k of PAUSE_RESTARTS) items.push({ group: 'deck', label: `Pause every session until restart: ${k.why}`, hint: 'each resumed by itself at the next deck start', run: () => deck.pauseAll({ untilRestart: true, kind: k.kind }) });
   }
   const paused = state.tiles.filter(t => t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && !t.pause.want).length;
   if (paused) items.push({ group: 'deck', label: `Resume every paused session (${paused})`, hint: 'each when its turn ends, for what it was paused for', run: () => deck.resumeAll({}) });
-  if (state.tiles.some(t => awake(t) && !(t.pause && (t.pause.state === 'resuming' || t.pause.want)))) {
+  if (state.tiles.some(t => awake(t, 'resume') && !(t.pause && (t.pause.state === 'resuming' || t.pause.want)))) {
     for (const k of PAUSE_KINDS) items.push({ group: 'deck', label: `Resume every session: ${k.after}`, hint: 'each running session, paused or not, when its turn ends', run: () => deck.resumeAll({ all: true, kind: k.kind }) });
   }
   items.push({ group: 'deck', label: 'Search sessions', hint: 'local', run: () => openSearch() });
@@ -68,6 +86,15 @@ function paletteCommands() {
   // app this window's, for the tiles that are not Claude sessions (2026-12-03)
   { const where = typeof deck === 'object' && deck && deck._desk ? 'this browser' : 'tiles that are not Claude sessions';
     items.push({ group: 'deck', label: deskCopyOnSelectOn() ? 'Copy on select: turn off' : 'Copy on select: turn on', hint: deskCopyOnSelectOn() ? `on: a selection is copied as you make it (${where})` : `off: Ctrl+C or right-click copies (${where})`, run: () => setDeskCopyOnSelect(!deskCopyOnSelectOn()) }); }
+  // "Copy a selection even when the program does not" (20-terminals.js programDragCopy, release 41): the desktop app's,
+  // for the active tile's kind of AI (windows/src/app.cpp's palette row, the same words; this window's choice)
+  if (!(typeof deck === 'object' && deck && deck._desk)) {
+    const at = state.tiles.find(t => t.id === state.active), k = at ? at.kind : '';
+    const name = k === 'agy' ? 'Gemini' : k === 'codex' ? 'Codex' : k === 'grok' ? 'Grok' : k === 'claude' ? 'Claude Code' : '';
+    if (name) { const on = copyAnywayOn(k);
+      items.push({ group: 'deck', label: `Copy a selection even when ${name} does not: ${on ? 'turn off' : 'turn on'}`, hint: on ? 'on: a drag that program took and did not copy is copied by the deck (this window)' : 'off: a drag that program takes is its own to copy (this window)',
+        run: () => { setCopyAnyway(k, !on); paneNote(on ? 'The deck leaves such a drag to the program' : 'The deck copies a drag the program did not', 2500); } }); }
+  }
   if (typeof restartPaletteItems === 'function') items.push(...restartPaletteItems());   // 82-restart.js
   if (!Layout.isEmpty(state.layout) && !state.zoom) items.push({ group: 'deck', label: 'Reset layout', hint: 'one pane again', run: () => clearLayout() });
   const kh = (state.platform && state.platform.keyHelp) || { sidebar: 'F9', fullscreen: 'F10' };

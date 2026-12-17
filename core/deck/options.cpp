@@ -57,10 +57,14 @@ DeckBuild buildDeckOptions(const HostOptions& in, Env& env, Files& files) {
   if (!in.shellFile.empty()) { o.shellFile = in.shellFile; o.shellArgs = in.shellArgs; o.shellName = in.shellName; }
   else { const platform::Shell sh = platform::shellCommand(env); o.shellFile = sh.file; o.shellArgs = sh.args; o.shellName = sh.name; }
   o.claudeExe = platform::claudeExe(env, files, !in.claudeExe.empty() ? in.claudeExe : env.get("CLAUDE_DECK_CLAUDE"));
+  // the deck looks for Claude itself and offers it only where found (deck.hpp claudeLookup; release 41)
+  o.claudeLookup = true; o.claudeOverride = in.claudeExe;
+  o.agyStatusCommand = in.agyStatusCommand;
   o.bash = platform::bashPath(env, files, env.get("CLAUDE_DECK_BASH"));
   o.cwdOverride = env.get("CLAUDE_DECK_CWD");
   // the version: what the shell names, else the one place it is written (core/deck/version.hpp)
   o.version = !in.version.empty() ? in.version : std::string(kNativeDeckVersion);
+  o.build = in.build;
   o.labelFallback = in.labelFallback.is_object() ? in.labelFallback : nlohmann::json::object();
   // how a remote desk and this deck's own windows live together (core/deck/deck.hpp)
   o.remoteDeskIsAWindow = in.remoteDeskIsAWindow; o.driverClaim = in.driverClaim;

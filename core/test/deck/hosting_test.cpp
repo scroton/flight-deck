@@ -101,11 +101,11 @@ void testOptions() {
     files.put(P("C:\\home\\.local\\bin\\userswitch"), "#!/bin/sh");
     HostOptions h; h.stateDir = P("C:\\state"); h.home = P("C:\\home"); h.aliasFile = P("C:\\cfg\\aliases"); h.allowClaude = true; h.persistShells = true; h.allowAccountEdit = true;
     h.shellFile = "cmd.exe"; h.shellArgs = { "/d" }; h.shellName = "cmd"; h.servePort = 8811; h.exeDir = P("C:\\repo\\windows\\build"); h.usagePolling = true; h.asks = true;
-    h.cloudPolling = true; h.allowCloudCreate = true; h.deskOpenInbox = false; h.version = "9.9.9"; h.remoteDeskIsAWindow = true; h.driverClaim = true;
+    h.cloudPolling = true; h.allowCloudCreate = true; h.deskOpenInbox = false; h.version = "9.9.9"; h.build = "20261217-abcdef0"; h.remoteDeskIsAWindow = true; h.driverClaim = true;
     const DeckBuild b = buildDeckOptions(h, env, files);
     const DeckOptions& o = b.options;
     C("builder: every switch the shell names reaches the core", o.stateDir == P("C:\\state") && b.stateDir == o.stateDir && o.home == P("C:\\home") && o.aliasFile == P("C:\\cfg\\aliases") && o.allowClaude && o.persistShells
-      && o.allowAccountEdit && o.usagePolling && o.cloudPolling && o.allowCloudCreate && !o.deskOpenInbox && o.version == "9.9.9" && o.remoteDeskIsAWindow && o.driverClaim && b.wantsHttp);
+      && o.allowAccountEdit && o.usagePolling && o.cloudPolling && o.allowCloudCreate && !o.deskOpenInbox && o.version == "9.9.9" && o.build == "20261217-abcdef0" && o.remoteDeskIsAWindow && o.driverClaim && b.wantsHttp);
     C("builder: the shell's own New terminal, the env's claude / bash / cwd override", o.shellFile == "cmd.exe" && o.shellArgs == std::vector<std::string>{ "/d" } && o.shellName == "cmd"
       && o.claudeExe == P("C:\\tools\\claude-from-env.exe") && o.bash == P("C:\\Git\\bin\\bash.exe") && o.cwdOverride == P("C:\\work"), o.claudeExe);
     C("builder: the feed on with no folder named = lib/asks.js locations() (here the environment's)", o.askStateDir == P("C:\\tmp\\ask-state") && o.askDownloads == std::vector<std::string>{ P("C:\\tmp\\dl") }, o.askStateDir);

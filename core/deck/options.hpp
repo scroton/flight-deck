@@ -80,6 +80,8 @@ struct HostOptions {
   std::string shellFile; std::vector<std::string> shellArgs; std::string shellName;
   // platform.claudeExe's override. Empty = %CLAUDE_DECK_CLAUDE%, else the platform's search.
   std::string claudeExe;
+  // The Gemini status bridge: the command agy runs as a deck tile's statusLine (deck.hpp agyStatusCommand). "" = none.
+  std::string agyStatusCommand;
   // `--serve <port>`: for THIS run the server is on, on 127.0.0.1:<port>, whatever the settings say.
   int servePort = 0;
   // Where the served pages live (the folder holding renderer/, lib/, assets/, node_modules/@xterm). Empty = looked
@@ -97,6 +99,8 @@ struct HostOptions {
   bool cloudPolling = false, allowCloudCreate = false;
   // app.getVersion(), for deck-state.json. Empty = core/deck/version.hpp's kNativeDeckVersion.
   std::string version;
+  // the shell's build ("20261217-abcdef0", version.hpp DECK_BUILD_ID): getSettings `deckBuild`, beside `deckVersion` (Settings' last line)
+  std::string build;
   // labels to show when this deck's own settings have none for an account: { login e-mail: short label }, e.g. the
   // Electron deck's settings.json `aliases` (office check 2026-11-20: a first local run showed the e-mails)
   nlohmann::json labelFallback = nlohmann::json::object();

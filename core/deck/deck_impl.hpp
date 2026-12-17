@@ -4,6 +4,8 @@
 #include "onedeck.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
+#include "grok.hpp"
+#include "agentlists.hpp"
 #include "providers.hpp"
 #include "accountrules.hpp"
 #include "deck.hpp"
@@ -22,7 +24,9 @@
 #include "skills.hpp"
 #include "auditors.hpp"
 #include "edition.hpp"
+#include "platform.hpp"
 #include "startup.hpp"
+#include "trustscreen.hpp"
 #include "tilemodel.hpp"
 #include "links.hpp"
 #include "diverge.hpp"
@@ -37,6 +41,7 @@
 #include "../session/meta.hpp"
 #include "../session/replay.hpp"
 #include "../session/transcript.hpp"
+#include "../input/composer.hpp"
 
 #include <deque>
 #include <map>
@@ -45,6 +50,7 @@
 
 namespace deck { namespace core {
 struct Account;
+struct AccountFiles;                        // deck.cpp: what refreshAccounts reads for one account
 // deck.cpp: Claude Code's own records and transcripts, read with nothing of the deck's (so a Worker's job may)
 std::string findTranscriptIn(Files& files, const std::string& configDir, const std::string& sessionId);
 // `sig`: everything the answer was made of (each file's name and text, and whether its pid was alive), for "did it change"
@@ -75,11 +81,31 @@ inline json optJ(const std::optional<std::string>& s) { return s && !s->empty() 
 inline json numJ(double d) { return d == std::floor(d) && std::fabs(d) < 9e15 ? json((int64_t)d) : json(d); }
 
 extern const char* const kAskGuestReason;            // why a guest deck refuses askDone / askDraft / askClear
+extern const char* const kNoClaude;
+extern const char* const kAgentAsksEnv;               // CLAUDE_DECK_ASKS: a Codex or Grok tile's own ask folder (deck_agentasks.cpp)
+extern const char* const kAgentAsksReader;            // how Done's one line tells a Codex or Grok session to read its answers                  // a Claude tile with no Claude Code on this computer (deck_programs.cpp)
 bool terminalReply(const std::string& s);            // main.js TERMINAL_REPLY
 bool usageNotice(const std::string& text);           // main.js USAGE_NOTICE
 std::string cleanTriggerName(const std::string& name);   // lib/triggers.js cleanName ("" = not a name)
 
-struct TrustWatch { std::string text; bool done = false; double since = 0; bool answering = false; int tries = 0; bool entered = false; int quiet = 0; double answerSince = 0; };
+// main.js trustWatch. `screen`: the tile's screen as the core keeps it while the watch runs with the setting on
+// (trustscreen.hpp; 2026-12-17, audit row A8): read first, as Electron reads its renderer's (probeTrust); `byStream` = the
+// screen never showed what the output did, so the output stream is read as before (trustCycle). lastOutputAt: the
+// newest piece of output; keyAt: the deck's last key into the dialog; misses: looks in a row with no prompt on screen.
+// nudged: the stream cycle has moved the pty a column off the tile's own size to get a full repaint (it goes back on
+// every way out: D::trustEnd); baseCols / baseRows: the pty's size before its first nudge (the own size of a tile whose
+// pane has said none yet).
+struct TrustWatch { std::string text; bool done = false; double since = 0; bool answering = false; int tries = 0; bool entered = false; int quiet = 0; double answerSince = 0;
+  std::unique_ptr<TrustScreen> screen; bool byStream = false; double lastOutputAt = 0, keyAt = 0; int misses = 0;
+  bool nudged = false; int baseCols = 0, baseRows = 0;
+  // until the session OPENS (2026-12-17, the user: a large session moved to another account sat on the prompt, unanswered:
+  // the move and the load took minutes, and the watch ended two minutes after the tile's start). There is no clock on the
+  // watch: it ends when the session has opened (D::trustOpened: its input box on the screen, its record of this run
+  // alive, a record it wrote in this run), a person typed into the tile, or the process is gone. rounds: answerings
+  // given up (40 looks / two minutes each); a new paint of the prompt starts another, at most 3. waitsForPerson: given up
+  // with the prompt maybe still up: the tile is shown waiting ("startup: trust prompt"). openLookAt / openLookDue: the
+  // input-box look, at most every 250 ms while output comes (and once 260 ms after the last piece).
+  int rounds = 0; bool waitsForPerson = false; double openLookAt = 0; bool openLookDue = false; };
 
 struct Tile {
   TileState s;
@@ -96,6 +122,8 @@ struct Tile {
   // answer comes (tailJob names the read; an answer to an older one is dropped)
   bool tailBusy = false; uint64_t tailJob = 0;
   bool hasPending = false; int pendCols = 0, pendRows = 0; int resizeTimer = 0;
+  bool nudging = false;                    // nudgeTile's one-column kick is under way (its 100 ms): the size heal leaves it be
+  std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
   bool resumable = false; double resumableAt = 0;
   // a move under way (main.js tile.movePending): the account it left and when; a quick non-zero exit puts it back
@@ -133,6 +161,7 @@ struct Tile {
   bool agyHasSeen = false; std::set<std::string> agySeen;
   double agySubmitAt = 0, agyScanAt = 0; bool agyRc = false;
   std::optional<agy::Status> agyStatus;
+  uint64_t agyStart = 0; bool agyStatusRead = false;   // this start's number (Impl::agyStarts); its status file looked at since
   bool agyHasView = false; agy::View agyView;
   agy::OwnTitle agyOwnTitle;               // the name its session gave itself (agy.hpp ownTitle), empty = none
   // a Gemini tile's title: that name, else its first prompt's first line (main.js agyTitleOf)
@@ -148,10 +177,37 @@ struct Tile {
   std::string codexSession, codexFile;
   bool codexHasSeen = false; std::set<std::string> codexSeen; std::vector<double> codexEnters; double codexScanAt = 0;
   bool codexHasView = false; codex::View codexView;
+  uint64_t codexStart = 0; bool codexLooked = false;   // this start's number (Impl::codexStarts); a look of its files came back since
   double codexAskAt = 0; std::string codexAskText;   // the question it has open, saved with the tile (tiles.json codexAsked)
+  std::vector<std::string> codexAskOptions;          // ...and its options (codex.hpp View::options)
   std::string codexName; double codexNameAt = 0;
   std::string codexRecent; bool codexApproval = false;   // ...and whether its newest window title says it waits for a yes or no to a command (codex.hpp actionRequired)
   std::string codexTitle() const { return !codexName.empty() ? codexName : codexHasView ? codexView.title : std::string(); }
+  // a Grok tile (grok.hpp; kind "grok", 2026-12-17): the session it holds (the deck names it at its first start, `-s`;
+  // later starts resume it), whether that session was ever opened (else a start names a fresh one), its folder once
+  // found and what its files say, whether its process has its session open yet (its first-run screens are past), the
+  // /compact the deck typed and when, and what it last drew (its first-run screens, its window title)
+  std::string grokSession, grokDir; bool grokMade = false;
+  double grokScanAt = 0; bool grokHasView = false; grok::View grokView;
+  uint64_t grokStart = 0; bool grokLooked = false;     // this start's number (Impl::grokStarts); a look of its session came back since
+  bool grokOpen = false; double grokCompactAt = 0; std::string grokRefused;
+  std::string grokRecent; bool grokApproval = false; double grokApprovalAt = 0;
+  // what was last written into its terminal, for its kind's "\ then Enter" (core/input/newline.hpp; deck_keys.cpp): every
+  // write is watched (watchWrites); personWriting = the write going on is the person's own (personWrite)
+  input::BackslashEnter typedKeys; bool personWriting = false;
+  input::ComposerGuess composer;           // ...and what its prompt holds, as counted (core/input/composer.hpp): an answer the deck types goes in only when empty
+  std::string grokTitle() const { return grokHasView ? (!grokView.title.empty() ? grokView.title : grokView.firstPrompt) : std::string(); }
+  // a Codex or Grok tile's account (2026-12-17; deck_accounts.cpp): the id of its row in settings.codexAccounts /
+  // grokAccounts, and that row's folder as the tile last started ("" = the program's own default: CODEX_HOME / GROK_HOME
+  // as the deck has it, else ~/.codex / ~/.grok). A tile whose row is gone keeps both, says so (accountGone) and is not started.
+  std::string agentAccount, agentHome; bool agentHomeKnown = false;
+  std::string movingTo;                    // a move to another account is out (its files compared and copied beside the main thread): that account's label
+  // Grok's weekly limit as its composer's footer last said it ("Weekly limit left: 5%"; grok.hpp weeklyLeft): percent
+  // left (-1 = never seen in this tile) and when it was seen
+  double grokWeekLeft = -1, grokWeekAt = 0;
+  // a Gemini, Codex or Grok tile (2026-12-17, release 41): its person typed text into its prompt since its last Enter
+  // (agentsleep.hpp typedAfter). That text lives only in the process: the tile does not sleep while it stands.
+  bool typedText = false;
 };
 
 struct SpawnSpec {
@@ -166,6 +222,10 @@ struct SpawnSpec {
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
   std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
   std::optional<std::string> codexSession;    // kind 'codex': the session it resumes (codex resume <id>)
+  std::optional<std::string> grokSession;     // kind 'grok': the session it resumes (grok --resume <id>)
+  std::optional<std::string> agentAccount;    // kind 'codex' / 'grok': its account's id; unset = what the tile had (a new tile: the only one)
+  bool hasRemote = false; std::optional<bool> remote;   // the tile's own remote control, named (true / false; none = as its account): it keeps it
+  int cols = 0, rows = 0;                     // a new tile: the size of the pane it goes into, when the shell says it (0 = 120 x 30)
 };
 
 // A window of the deck (main.js `wins`): a real one, or a remote desk's virtual entry.
@@ -256,6 +316,7 @@ struct Deck::Impl {
   // (promptsLook, from collectMeta); every meta carries the texts in force (`prompts`) and the folder (`promptsDir`).
   // promptText(id) is THE RULE: the user's file when there is one, else the built-in.
   prompts::Store promptStore;
+  bool promptsLookOut = false;               // a look of the prompts folder is out (beside the main thread: promptsLook)
   std::string promptsDir() const { return joinPath(stateDir, "prompts"); }
   void promptsLook();                       // deck.cpp
   void promptsStart();                      // the reference copies (prompts/defaults, README.txt), then the first look
@@ -292,8 +353,19 @@ struct Deck::Impl {
   std::shared_ptr<bool> agyAlive = std::make_shared<bool>(true);
   std::shared_ptr<bool> tailAlive = std::make_shared<bool>(true);   // a worker's answer (a transcript read, a listing) after shutdown is dropped
   uint64_t tailJobs = 0;                                            // the last read handed to the worker
+  // ---- the four programs (deck_programs.cpp; 2026-12-17, "any AI"). Claude: where it was found when the shell asked the
+  // deck to look (opt.claudeLookup; "" = not on this computer), looked for again when Settings opens and every minute
+  // while it is missing. `found`: each kind as last looked for, for Settings > Providers ("where it looked").
+  std::string claudeExePath; std::map<std::string, platform::Found> found;
+  bool claudeFound() const { return !opt.claudeLookup || !claudeExePath.empty(); }
+  std::string claudeProgram() const { return opt.claudeLookup && !claudeExePath.empty() ? claudeExePath : opt.claudeExe; }
+  platform::Found lookFor(const std::string& kind);   // the override (CLAUDE_DECK_<X>), the typed path (settings.<key>.path), its places, the PATH
+  bool claudeRecheck();                     // looked for again; found now = the keyword file seeded (explicitAccounts), the meta pushed
+  void claudeWatch();                       // every minute while Claude is missing (a later install shows without a restart)
+  json programsView();                      // getSettings `programs`: { <kind>: { found, path, looked, typedMissing } }
+  bool askKindFound() const;                // a kind whose sessions can use ask pages is here (Claude, Gemini, Codex, Grok)
   bool agyOn() const;                       // installed here, switched on, and this deck may start sessions
-  json providersView() const { return providers::view({ { "claude", true }, { "gemini", agyOn() } }); }   // main.js providersView: the registry as the views get it
+  json providersView() const { return providers::view({ { "claude", claudeFound() }, { "gemini", agyOn() }, { "codex", codexOn() && !agentAccounts("codex").empty() }, { "grok", grokOn() && !agentAccounts("grok").empty() } }); }   // main.js providersView: the registry as the views get it
   bool agyRecheck();                        // Settings opened: look for agy again (one stat)
   agy::FileTimes agyFiles(const json& acct);
   bool agyClaimIn(const json& acct, const std::vector<Tile*>& list);
@@ -303,7 +375,22 @@ struct Deck::Impl {
   agy::Quiet agyQuiet(Tile& t, double at);    // for the restart check and Pause: its turn and its open background tasks (agy.hpp quiet)
   void moveAgyTile(Tile& tile, const std::string& targetId, std::function<void()> ok, std::function<void(const std::string&)> err);
   void agyClaimTick();
+  // ...and the claim's own looks (the conversations or the status folder, while a prompted tile holds none) beside it
+  bool agyClaimOut = false;
+  std::string agyClaimSig() const;           // what a claim was planned on: a look planned before a change here is dropped
   void agyTileTick();
+  // A Gemini tile's files (its status file, its transcript, the name it gave itself, its stderr file) were looked at HERE at
+  // every collectMeta: a stat or three per tile. Release 39 on a busy disk, 2026-12-17: 24 of the office deck's 86 stalls
+  // of 12-14 to 12-17 were those stats and reads (the worst lasted 28.6 s). With a quick worker they are looked at beside
+  // the main thread (agyLook: every 250 ms at most, one look out at a time) and what comes back is applied here; without
+  // one (and at the first collectMeta of a run, before readLive has found out: liveQuick), in place, as before.
+  bool agyLookOut = false; double agyNextAt = 0; uint64_t agyStarts = 0;
+  void agyLook();
+  void agyTileInPlace(Tile& t);
+  bool agyWaitingTick();                     // a permission prompt answered elsewhere: agy's statusLine moved past the tool
+  // its files not looked at since this start (its status) or since it holds its conversation (its transcript): what it does
+  // is NOT KNOWN, so nothing is judged by it - the pause tick waits and the restart check counts it busy (tailUnread's rule)
+  bool agyUnread(const Tile& t) const { return liveQuick && t.s.kind == "agy" && t.pty && (!t.agyStatusRead || (!t.agyConversation.empty() && !t.agyHasView)); }
   void agyWatch(Tile& t, const std::string& d);
   void agyErrTick(Tile& t);                // its stderr file: the remote-control refusal noted once, the file emptied past its cap
   void agyShowStderr(Tile& t);             // the file's tail into its pane (an agy that ended with an error)
@@ -313,8 +400,10 @@ struct Deck::Impl {
   json agyUsageView() const;
   // Codex tiles (codex.hpp; deck_codex.cpp): the program ("" = not installed here: no button, no key in the meta), the
   // session files' birth times, a claim made while the restore guard held, and the session index as last read
-  std::string codexExePath; codex::FileTimes codexKnown; bool codexUnsaved = false;
-  std::string codexIndexText; double codexIndexAt = 0; uint64_t codexIndexSize = 0; double codexIndexMtime = 0;
+  // (each account's sessions folder its own: the files seen there, and its session index as last read, by their paths)
+  std::string codexExePath; std::map<std::string, codex::FileTimes> codexKnown; bool codexUnsaved = false;
+  struct CodexIndex { std::string text; double at = 0; uint64_t size = 0; double mtime = 0; };
+  std::map<std::string, CodexIndex> codexIndexes;
   bool codexOn() const;                     // installed here, switched on, and this deck may start sessions
   bool codexRecheck();                      // Settings opened: look for codex again
   void codexClaimTick();
@@ -325,7 +414,81 @@ struct Deck::Impl {
   std::string codexTurn(Tile& t);           // "off" | "starting" | "setup" | "waiting" | "busy" | "idle" (codex.hpp turnOf)
   void codexPauseFolder(const Tile& t, const std::string& file);   // the folder of its pause file, made as the PAUSE goes in
   void codexReadNow(Tile& t);               // what its session file says NOW (Pause measures "it has answered" against it)
+  void codexTakeView(Tile& t, codex::View v, bool first);   // a reading of its file taken in (its open question kept)
+  // Since 2026-12-17 (agyLook's rule): the index, each tile's session file and the claim's listing are looked at beside the
+  // main thread when the shell has a quick worker; in place without one. What decides whether a key may go in NOW stays
+  // in place (codexReadNow). Until a look of this start came back its turn is NOT KNOWN: busy, never idle.
+  bool codexLookOut = false, codexClaimOut = false; double codexNextAt = 0; uint64_t codexStarts = 0;
+  void codexLook();
+  std::string codexClaimSig() const;
+  bool codexUnread(const Tile& t) const { return liveQuick && t.s.kind == "codex" && t.pty && !t.codexSession.empty() && (!t.codexLooked || (!t.codexFile.empty() && !t.codexHasView)); }
   json codexUsageView() const;              // the newest limits any Codex tile's session file carries, or null
+  // Codex's own queue for a BUSY Codex tile (deck_codex.cpp; release 41, row 3.9; off unless settings.codex.queueWhenBusy):
+  // `codex queue --thread <its session> --message <text>`, hidden, no shell between, the text one argument. false = not
+  // this way (off, no session on disk, not in a turn, at its approval prompt or a question of its own, a text too long)
+  bool codexQueueOn() const;
+  bool codexQueue(Tile& t, const std::string& text, const std::string& what, std::function<void(bool, const std::string&)> done);
+  // Grok tiles (grok.hpp; deck_grok.cpp): the program ("" = not installed here: no button, no key in the meta), and
+  // ~/.grok/active_sessions.json as last read (which session each running grok has open)
+  // (each account's own active_sessions.json, by its path)
+  struct GrokActive { std::vector<grok::Active> list; double at = 0; uint64_t size = 0; double mtime = 0; };
+  std::string grokExePath; std::map<std::string, GrokActive> grokActives;
+  bool grokUnsaved = false;
+  bool grokOn() const;                      // installed here, switched on, and this deck may start sessions
+  bool grokRecheck();                       // Settings opened: look for grok again
+  void grokTileTick();                      // each pass: its session followed, its files read
+  void grokWatch(Tile& t, const std::string& d);   // what it drew: its first-run screens, its window title
+  void grokReadNow(Tile& t);                // what its session's files say NOW
+  // The same rule as Codex's: active_sessions.json, the session's folder and its files looked at beside the main thread;
+  // grokReadNow (a key about to go in) in place; a start (or a followed session) not looked at yet is busy, never idle.
+  bool grokLookOut = false; double grokNextAt = 0; uint64_t grokStarts = 0;
+  void grokLook();
+  void grokFollow(double at);               // a /new or /resume inside a tile: it follows its process (active_sessions.json)
+  bool grokUnread(const Tile& t) const { return liveQuick && t.s.kind == "grok" && t.pty && !t.grokSession.empty() && (!t.grokLooked || (!t.grokDir.empty() && !t.grokHasView)); }
+  std::string grokTurn(Tile& t);            // "off" | "starting" | "setup" | "waiting" | "busy" | "idle" (grok.hpp turnOf)
+  void grokOpened(Tile& t);
+  bool grokApprovalNow(const Tile& t) const;   // its window title says a permission waits (or did a moment ago: it blinks)
+  void grokPauseFolder(const Tile& t, const std::string& file);   // the folder of its pause file, made as the PAUSE goes in
+  // what the deck types for a prompt's text into this tile (grok.hpp typed; every other kind: a bracketed paste), and how
+  // long after it the one Enter goes in
+  std::string pasteFor(const Tile& t, const std::string& text) const;
+  double enterAfter(const Tile& t) const { return t.s.kind == "grok" ? grok::ENTER_AFTER_MS : 150; }
+  void grokNoteTyped(Tile& t, const std::string& text);   // a /compact the deck typed: the tile counts as busy until it ends
+  // Codex and Grok accounts (deck_accounts.cpp; 2026-12-17, docs/PROVIDERS.md): settings.codexAccounts / grokAccounts
+  json agentAccounts(const std::string& provider) const;  // the rows, cleaned ([] for another provider)
+  // a tile's or a request's row: the one named; one that names none means the only row, else the one in the program's own
+  // default folder (what a view of an earlier build meant); null = not in Settings, never another account's
+  json agentAccountFor(const std::string& provider, const std::string& want) const;
+  json agentStandard(const std::string& provider) const;  // the row in the program's own default folder, or null
+  bool agentAccountsFirstStart();                          // the one account of an earlier deck becomes the first row (true = changed)
+  // a restored Codex / Grok tile's account from tiles.json (none named = an earlier deck's: the row in the default folder);
+  // false = not in Settings: the tile is kept, exited, accountGone, not started
+  bool restoreAgentAccount(Tile& b, const json& saved, SpawnSpec& sp);
+  std::string agentOwnHome(const Tile& t) const;           // its row's folder ("" = the default), or the one it last ran in when the row is gone
+  std::string codexHomeFor(const std::string& own) const;  // an account's CODEX_HOME: its own folder, else the deck's / ~/.codex
+  std::string codexSessionsFor(const std::string& own) const;
+  std::string codexIndexFor(const std::string& own) const;
+  std::string grokHomeFor(const std::string& own) const;   // an account's GROK_HOME: its own folder, else the deck's / ~/.grok
+  std::string codexSessionsOf(const Tile& t) const { return codexSessionsFor(agentOwnHome(t)); }
+  std::string grokHomeOf(const Tile& t) const { return grokHomeFor(agentOwnHome(t)); }
+  std::string agentLabel(const std::string& provider, const std::string& id) const;   // a row's label ("" = no such row)
+  json agentAccountsView(const std::string& provider) const;   // the meta's codexAccounts / grokAccounts: [{ id, label }]
+  // the fence for one Grok account (grok.hpp fence): "" = it may start
+  std::string grokFenceFor(const std::string& own, const std::string& cwd) const;
+  json codexUsageFor(const std::string& account) const;   // the newest limits a tile of that Codex account read, or null
+  json grokUsageOf(const Tile& t) const;                  // a Grok tile's weekly bar: its own reading, else its account's newest
+  void grokWeekWatch(Tile& t);                            // the footer's "Weekly limit left: N%" read off what it drew
+  // REMOTE CONTROL, as "with the browser" is (deck_accounts.cpp; 2026-12-17): settings.accountRemote { "<provider>:<id>":
+  // "on" | "off" } per account (none = as the program decides; a Gemini account with none: Settings > Providers > Gemini's
+  // switch, settings.agy.remoteControl, which earlier decks read), and a tile's own choice over it (Tile::agyRemote, any kind)
+  std::string accountRemote(const std::string& provider, const std::string& id) const;   // "on" | "off" | ""
+  std::optional<bool> remoteFor(const Tile& t) const;     // what its next start uses: on, off, or as the program decides
+  json remoteView(const Tile& t) const;                   // the tile meta's `remote`: { own, account, next, can }
+  // a Codex or Grok tile to another account of its provider (3.8): its session's files copied (never a credential, never
+  // deleted), the tile resumed there
+  void moveAgentTile(Tile& tile, const std::string& targetId, std::function<void()> ok, std::function<void(const std::string&)> err);
+  // `work` beside the main thread (lookBeside), then `then` here; with no quick worker both here, at once
+  void besideOrHere(std::function<void()> work, std::function<void()> then);
   // the shell-host scan
   std::set<std::string> shellHostSeen; std::map<std::string, int> shellConsoleFails;
   // ask pages (lib/asks.js), the page viewer (lib/viewer.js), the on-call's desks (lib/deskopen.js), cloud sessions (lib/cloud.js)
@@ -340,6 +503,9 @@ struct Deck::Impl {
   bool oneDeckOn = false, oneDeckStopped = false; std::string oneDeckStartedAt;
   int liveSessionCount() const;
   void writeDeckMarker(bool running);
+  void writeDeckMarkerWith(bool running, const json& raw);   // the marker as read (onedeck::readJson), decided and written here
+  void heartbeatTick();                       // every 30 s: the marker read beside, written here; then publishShared
+  bool markerLookOut = false, publishOut = false, publishAgain = false, quitting = false;
   // every pid this deck started (its tiles' processes, ever, and the Claude processes it learned they run): never "elsewhere"
   std::set<double> ownPids;
   // who else holds this session now (onedeck.hpp holderOf): the live records, ownPids, the other deck's tiles while it runs
@@ -367,9 +533,14 @@ struct Deck::Impl {
     for (auto& t : tiles) {
       if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && lowerAscii(*t->s.sessionId) == w) return t.get();
       if (t->s.kind == "agy" && !t->agyConversation.empty() && lowerAscii(t->agyConversation) == w) return t.get();
+      if ((t->s.kind == "codex" || t->s.kind == "grok") && agentAskSession(*t) == w) return t.get();   // (deck_agentasks.cpp)
     }
     return nullptr;
   }
+  // ---- a Codex or Grok tile's own ask pages (deck_agentasks.cpp; row 3.3, 2026-12-17)
+  std::string agentAsksDir(const std::string& cwd);   // <its start folder>/.flight-deck/asks
+  std::string agentAskSession(const Tile& t) const;   // the id its pages are filed under: its session id, lower case ("" = none yet)
+  void syncAgentAsks();                     // every running Codex and Grok tile's folder, for the feed's next look
   Tile* tileByGen(uint64_t gen) { for (auto& t : tiles) if (t->pty && t->gen == gen) return t.get(); return nullptr; }
   Client* clientById(ClientId id) { for (auto& c : clients) if (c->id == id) return c.get(); return nullptr; }
   layout::Grid grid() const;
@@ -402,6 +573,9 @@ struct Deck::Impl {
   void loadSettings();
   void loadAccounts();
   void refreshAccounts();
+  void refreshAccountsTick();                 // the minute's refresh: the two files of each account read beside the main thread
+  void applyAccountFiles(Account& a, const AccountFiles& f);
+  bool accountsLookOut = false;
   void explicitAccounts();                    // the first start with no built-in account: every provider's accounts become rows
   json agyAccountFor(const std::string& want) const;   // a Gemini tile's row: the one named, the only one when none is; null = not in Settings
   json goneView(const Tile& t) const;         // meta accountGone: { id, where } | null
@@ -464,6 +638,13 @@ struct Deck::Impl {
   void askBeatTick();
   void linksInboxTick();
   void triggerInboxTick();
+  // ...and since 2026-12-17 (release 39 on a busy disk: 15 of 86 stalls listed one of these two folders, nearly always
+  // empty) the desk-open inbox and the tile-model inbox, every 1.5 s each: listed beside, drained here only when a
+  // request is found there
+  bool deskInboxLookOut = false, tileModelLookOut = false;
+  static bool isRequestFileName(const std::string& n) { static const char k[] = ".request.json"; const size_t m = sizeof k - 1; return n.size() > m && n.compare(n.size() - m, m, k) == 0; }
+  void deskInboxTick();
+  void tileModelInboxTick();
   bool isResumable(Tile& t, double at);
 
   // meta
@@ -495,6 +676,19 @@ struct Deck::Impl {
   void reapDying();
   void watchStartup(Tile& t, uint64_t gen, const std::string& d);
   void trustCycle(const std::string& id, uint64_t gen);
+  void trustOwnSize(const Tile& t, int& cols, int& rows) const;   // the size the tile's pane last asked for (else before the nudges)
+  void trustEnd(Tile& t);                   // the watch ends, by whatever way: the pty back at the tile's own size
+  // Every second: a running tile whose pty is not at the size its pane last asked for, with no resize, nudge or trust
+  // nudge under way, is put back, and deck.log says so ("[size]"). (2026-12-17: a new session's text scrambled in a
+  // 71-column pane until the pane's refresh: the trust cycle had left the pty a column off and a re-asked size was dropped.)
+  void sizeHealTick();
+  void trustLook(const std::string& id, uint64_t gen);   // one look at the core's own screen of the tile, at most one key
+  void trustByStream(Tile& t, uint64_t gen, const std::string& why);   // from the screen to the stream cycle (trustCycle)
+  void trustGaveUp(Tile& t);                // one answering's limits reached: a deck.log line, the tile shown waiting
+  void trustUnnudge(Tile& t);               // a pty the stream cycle left a column off goes back to the tile's own size
+  void trustOpened(Tile& t, const std::string& how);   // the session has opened: the watches are over for this start
+  void trustOpenLook(const std::string& id, uint64_t gen);   // its input box on the core's screen of it?
+  void trustPersonKey(Tile& t, const std::string& data);   // a person's own key (personWrite): the watch is over
 
   // tile actions
   void closeTile(const std::string& id, std::function<void()> done);
@@ -533,6 +727,14 @@ struct Deck::Impl {
   void presenceTick();
   json remoteDesk() const;
   void writeTile(const std::string& id, const std::string& data);
+  // deck_keys.cpp: every write into a tile's terminal watched; the person's own through their kind's new-line keys
+  std::unique_ptr<Pty> watchWrites(std::unique_ptr<Pty> p, const std::string& id);
+  void personWrite(Tile& t, const std::string& data);
+  bool atOwnPrompt(Tile& t);
+  // ...and a question Codex asked, as buttons: meta codexOptions / codexAnswer, and the click (call codexAnswer)
+  void codexAskMeta(Tile& t);
+  json codexAnswerWaiting(const Tile& t) const;
+  json codexAnswer(Client& c, const std::string& id, const json& index, std::string& why);
   void windowInput(Client& c, const std::string& id, const std::string& data);
   // `from`: the kind of screen that asked — 'office' | 'phone' | 'remote'. Only the driver's size reaches the pty.
   void resizeTile(const std::string& id, double cols, double rows, const char* from);
@@ -579,9 +781,18 @@ struct Deck::Impl {
   double triggerRisenAt(const std::string& name) const;
   void drainTriggerInbox();
   // hibernation
-  struct HView { std::string id, kind, status; bool hasSession, running, resumable, asleep, pinned; std::vector<std::string> shownBy; int held, background; double lastActivityAt; };
+  struct HView { std::string id, kind, status; bool hasSession, running, resumable, asleep, pinned; std::vector<std::string> shownBy; int held, background; double lastActivityAt; bool composer = false, moving = false; };
+  // a tile on its way to another account: a Claude move (its first two minutes, main.js movePending) or a Codex / Grok one
+  bool beingMoved(const Tile& t) const { return !t.movingTo.empty() || (t.movePendingFrom && now() - t.movePendingAt < 120000); }
   HView hibernateView(Tile& t, double at);
   void hibernateTick();
+  // A Gemini, Codex or Grok tile sleeps as a Claude tile does (2026-12-17, release 41; deck_more.cpp): its own facts for
+  // the view (its turn, its jobs, its session on disk, text typed and not sent), all from what the looks beside the main
+  // thread last brought - nothing is read here. agentSleepRefusal: a sleep asked of it ("" = it may).
+  void agentSleepView(Tile& t, double at, HView& v);
+  bool agentResumable(const Tile& t) const;
+  std::string agentSleepRefusal(Tile& t, double at);
+  std::string agentSleepBlocker(Tile& t, double at);   // the meta's sleepBlocker for such a tile ("" = it may sleep now)
   // restart when quiet
   std::vector<session::QuietView> quietViews(double at);
   bool setQuiet(bool on, const std::string& why);
@@ -591,11 +802,20 @@ struct Deck::Impl {
   void dismissUpdate();
   json restartView(double at);
   // sessions elsewhere / past, adopt, moves
+  // Gemini's and Codex's (agentlists.hpp): where each account's sessions are, the accounts a rule hides `feature` for left out;
+  // none while the program is not installed or switched off
+  std::vector<agentlists::Source> agentSources(const char* feature) const;
+  std::set<uint32_t> ownPidsNow() const { std::set<uint32_t> o; for (double p : ownPids) o.insert((uint32_t)p); return o; }
+  // a row of Past or Elsewhere (kind "agy" / "codex"): the session it names goes into the spawn; throws when a tile has it
+  void takeAgentSession(const json& row, SpawnSpec& sp) const;
   json externalSessions();
   json pastSessions(size_t limit = 80);
   // the same two, answered later: their file side runs on the shell's Worker when there is one (with none: at once)
   void externalSessionsLater(std::function<void(const json&)> done);
   void pastSessionsLater(std::function<void(const json&)> done);
+  // the phone's text view of a transcript (the `transcript` call): the file found, read whole and parsed into one page, on
+  // the shell's Worker; the page (or the error) answered through the pump. One job per call: each page is its own read.
+  void transcriptLater(const std::string& configDir, const std::string& sessionId, const json& opts, std::function<void(const json&)> done, std::function<void(const std::string&)> fail);
   json externalFinish(std::vector<json> rows);          // + the cloud sessions no tile holds, newest first (this thread's part)
   std::set<std::string> hostedSessionIds() const;
   // one listing out at a time: whoever asks while it is out is answered by it
@@ -619,10 +839,10 @@ struct Deck::Impl {
   std::string pauseFileOf(const std::string& sid) const { return joinPath(joinPath(stateDir, "pause"), sid + ".md"); }
   // a running Claude session, or a running Gemini (agy) tile (2026-12-08: Pause covers Gemini tiles), or a
   // running Codex tile (2026-12-16, the Codex tile's next level: as a Gemini tile's, with Codex's own texts)
-  bool pausable(const Tile& t) const { return t.pty && !t.s.asleep && !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || t.s.kind == "agy" || t.s.kind == "codex"); }
+  bool pausable(const Tile& t) const { return t.pty && !t.s.asleep && !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || t.s.kind == "agy" || t.s.kind == "codex" || t.s.kind == "grok"); }
   // what a pause is kept under: the session id; a Gemini tile's conversation ("" until it has one), its file named for
   // the conversation, else for the tile; a Codex tile's session ("" until its first prompt made one), likewise
-  std::string pauseSidOf(const Tile& t) const { return t.s.kind == "agy" ? t.agyConversation : t.s.kind == "codex" ? t.codexSession : (t.s.sessionId ? *t.s.sessionId : std::string()); }
+  std::string pauseSidOf(const Tile& t) const { return t.s.kind == "agy" ? t.agyConversation : t.s.kind == "codex" ? t.codexSession : t.s.kind == "grok" ? t.grokSession : (t.s.sessionId ? *t.s.sessionId : std::string()); }
   // A Gemini tile's pause file is NOT inside the deck's own folder (2026-12-09; main.js agyPauseDir): a Gemini setup that
   // denies agy every write under the deck's state (permissions.deny, which --add-dir does not lift) could never write
   // it. Beside the deck's folder instead: <the folder that holds the deck's>/flight-deck-pause/<the deck's folder name>/
@@ -633,16 +853,19 @@ struct Deck::Impl {
     // its Codex session, else for the tile. Here it is only NAMED: the folder is made when the PAUSE goes in
     // (codexPauseFolder), never by a Resume.
     if (t.s.kind == "codex") return joinPath(codex::pauseFolder(sm.env->resolvePath(t.s.cwd)), (t.codexSession.empty() ? "codex-" + t.s.id : pauseSidOf(t)) + ".md");
+    // a Grok tile's likewise (grok.hpp pauseFolder): in its own start folder, named for its session
+    if (t.s.kind == "grok") return joinPath(grok::pauseFolder(sm.env->resolvePath(t.s.cwd)), (t.grokSession.empty() ? "grok-" + t.s.id : pauseSidOf(t)) + ".md");
     return pauseFileOf(pauseSidOf(t));
   }
   std::string pauseDir() const { return joinPath(stateDir, "pause"); }
   void typePrompt(const std::string& id, const std::string& text, bool esc);
   // kind: why ("deck" | "pc" | "account" | "wifi", pause.hpp pauseKinds); resumeTile: "" = the pause's own; resumeAll
   // all: every running Claude session, paused or not (2026-12-01; main.js resumeAll opts.all)
-  bool resumable(const Tile& t) const { return !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || ((t.s.kind == "agy" || t.s.kind == "codex") && t.pty)); }
-  // a tile that runs an agent which is not Claude Code: a Gemini (agy) tile or a Codex tile. Its status is "shell"
-  // while it runs, it never sleeps, it ends on a gentle Ctrl+C, and it takes special prompts.
-  static bool agentKind(const std::string& k) { return k == "agy" || k == "codex"; }
+  bool resumable(const Tile& t) const { return !t.s.exited && ((t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty()) || ((t.s.kind == "agy" || t.s.kind == "codex" || t.s.kind == "grok") && t.pty)); }
+  // a tile that runs an agent which is not Claude Code: a Gemini (agy) tile, a Codex tile or a Grok tile. Its status is
+  // "shell" while it runs, it never sleeps, it ends on a gentle Ctrl+C (a Grok tile: never, killPty), and it takes
+  // special prompts.
+  static bool agentKind(const std::string& k) { return k == "agy" || k == "codex" || k == "grok"; }
   bool pauseTile(const std::string& id, bool untilRestart, std::string& why, const std::string& kind = "deck");
   bool resumeTile(const std::string& id, std::string& why, const std::string& kind = std::string());
   int pauseAll(bool untilRestart, const std::string& kind = "deck");
@@ -675,6 +898,16 @@ struct Deck::Impl {
   std::unique_ptr<TileModelInbox> tileModelInbox; int tileModelTimer = 0;
   // connected sessions (links.hpp; 2026-12-03): two Claude tiles told about each other, deck-link's requests
   Links links; std::unique_ptr<LinksInbox> linksInbox;
+  // ...and a Codex or Grok tile's own links folder (<start folder>/.flight-deck/links: the one place its sandbox lets it
+  // write; release 41), each an inbox of its own, looked at beside the main thread with the deck's own
+  std::map<std::string, std::unique_ptr<LinksInbox>> agentLinkInboxes;
+  std::string agentLinksDir(const Tile& t) const;
+  void agentLinksFolder(const Tile& t);      // made, with a .gitignore of `*` beside it, when a link with the tile opens
+  std::string deckLinkCommand() const;       // `node "<home>/.local/bin/deck-link"`: how a session without a skill runs it
+  // a Codex or Grok start's environment for bin/deck-link: its own key (CLAUDE_DECK_TILE_KEY, and CLAUDE_DECK_TILE_PROOF,
+  // which their commands keep: links.hpp) and its links folder (CLAUDE_DECK_LINKS)
+  void agentLinkEnv(Tile& t, EnvList& env);
+  void agentAddDirs(Tile& t, std::vector<std::string>& args);   // a Codex or Grok auditor's inbox as --add-dir (deck.cpp; row 3.6)
   void loadLinks(const std::set<std::string>& back);   // links.json; a link whose tile did not come back ends
   void startLinksInbox();
   void saveLinks();

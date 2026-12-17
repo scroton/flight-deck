@@ -9,8 +9,8 @@
 namespace deck { namespace core { namespace skills {
 
 namespace {
-const std::vector<std::string>& kindIds() { static const std::vector<std::string> k = { "claude", "gemini", "codex", "command" }; return k; }
-std::string wordOf(const std::string& kind) { return kind == "claude" ? "Claude" : kind == "gemini" ? "Gemini" : kind == "codex" ? "Codex" : "~/.local/bin"; }
+const std::vector<std::string>& kindIds() { static const std::vector<std::string> k = { "claude", "gemini", "codex", "grok", "command" }; return k; }
+std::string wordOf(const std::string& kind) { return kind == "claude" ? "Claude" : kind == "gemini" ? "Gemini" : kind == "codex" ? "Codex" : kind == "grok" ? "Grok" : "~/.local/bin"; }
 const char* const kCommands[] = { "deck-link", "deck-tile-model" };
 
 // a '/' path under a folder, in the platform's own separators
@@ -220,7 +220,7 @@ Shipped shipped(const std::string& root, Files& files) {
   { std::string text; json j;
     if (files.read(joinPath(joinPath(root, "skills"), "shipped.json"), text)) j = json::parse(text, nullptr, false);
     if (j.is_object() && j.contains("version") && j["version"].is_number_integer()) s.version = j["version"].get<int>(); }
-  for (const std::string kind : { "claude", "gemini", "codex" }) {
+  for (const std::string kind : { "claude", "gemini", "codex", "grok" }) {   // (skills-grok: row 3.3, 2026-12-17)
     const std::string dir = joinPath(root, kind == "claude" ? std::string("skills") : "skills-" + kind);
     for (const std::string& n : files.list(dir)) {
       if (!ships(n, false) || !files.isFile(joinPath(joinPath(dir, n), "SKILL.md"))) continue;

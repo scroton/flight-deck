@@ -3,28 +3,34 @@
 // everything here is the texts, the order and one `conn.call` per prompt. Send to several (SendMany.swift) queues through
 // the same functions, as the Windows shell's panel goes through prepCompactQueue / endSessionQueue.
 // UNBUILT, UNTESTED on a Mac (written on Windows; the CI's `swift build` compiles it).
-// 2026-12-16, prompts from the user's files (`promptText`, `geminiOwn`, the `meta` argument of prepSpecs / endSpecs, the per-row
+// 2026-12-16, prompts from the user's files (`promptText`, the `meta` argument of prepSpecs / endSpecs, the per-row
 // tests in `register`): UNBUILT, UNTESTED (written on Windows; no Swift toolchain); no CI run has compiled or driven it yet.
+// 2026-12-17 (release 41, "any AI"): every provider's built-in texts come from the core through the bridge
+// (`db_prompt_builtin`, core/deck/prompts.hpp builtin) - Gemini's, Codex's and Grok's; the Mac keeps no copy of them. A Codex
+// or Grok tile gets the rows and the CHECKPOINT gate (`checkpoint` ask / need) the Windows shell gives it. UNBUILT on a Mac.
 // JS mirrored: renderer/js/35-groups.js prepCompactTexts / prepCompactSpecs / prepCompactBusyText / endSessionSpecs /
 // endSessionQueue / geminiPrepCompactSpecs / geminiEndSessionSpecs (the prepCompactItems rows of openTileMenu).
-// Windows counterpart: windows/src/app.cpp prepCompactTexts (4609) .. endSessionQueue (4674), the rows in openTileMenu (4687).
+// Windows counterpart: windows/src/app.cpp promptText / hasPrepCompact / hasEndSession / hasPausePrompt / prepCompactSpecs /
+// endSessionSpecs (4688-4790), the rows in openTileMenu.
 import AppKit
+import DeckCoreBridge
 
 enum Compaction {
-  /// one held prompt: its kind (`next` = at the next idle turn, `typed` = entered at once) and its text
-  struct Spec { let kind, text: String }
+  /// one held prompt: its kind (`next` = at the next idle turn, `typed` = entered at once) and its text; `checkpoint` (a Codex or
+  /// Grok tile's Prepare for compaction, app.cpp prepCompactSpecs): "ask" on the first, "need" on the ones behind it - the deck sends
+  /// those only after an answer that ends with CHECKPOINT READY (core/deck/held.hpp); "" = none
+  struct Spec { let kind, text: String; var checkpoint = "" }
   /// the four variants (label, the argument of /prep-compact)
   static let variants: [(label: String, value: String)] = [("Continue", "continue"), ("Park", "park"), ("Desk", "desk"), ("Quick", "quick")]
 
-  // ---------------------------------------------------------------------------------------------- Gemini's own words
-  /// A Gemini tile gets plain prompts of its own (core/deck/gemini_prompts.hpp, 2026-12-09), which the Windows shell
-  /// reads straight from the header. The Mac bridge has no call for them yet, so this is the ONE place to wire one:
-  /// set `Compaction.gemini` to a closure answering `what` = "prep" (with the variant) or "end" (variant "") with the text,
-  /// "" for none (the public edition ships the header empty). Nothing is copied into Swift.
-  /// VERIFY / MISSING: a bridge function, e.g. `const char* db_gemini_prompt(const char* what, const char* variant)`.
-  static var gemini: ((_ what: String, _ variant: String) -> String)?
-  /// Gemini's own compiled text for `what`: "" in the public edition, and while the bridge gives none
-  static func geminiOwn(_ what: String, _ variant: String) -> String { Edition.isPublic ? "" : (gemini?(what, variant) ?? "") }
+  // ---------------------------------------------------------------------------------------------- the providers' own words
+  /// a tile's kind -> the provider its prompt ids name (core/deck/prompts.hpp providerOf, through the bridge): claude (a cloud
+  /// tile too), gemini (agy), codex, grok; "" = none (a shell)
+  static func provider(_ kind: String) -> String { String(cString: db_prompt_provider(kind)) }
+  /// the deck's own text of an id (core/deck/prompts.hpp builtin, through the bridge `db_prompt_builtin`), its lists filled in:
+  /// what the Windows shell reads from the header. "" = that provider has no such prompt (the public edition's Gemini has
+  /// fewer). The Mac keeps no copy of Gemini's, Codex's or Grok's texts.
+  static func builtin(_ id: String) -> String { String(cString: db_prompt_builtin(id)) }
 
   // ---------------------------------------------------------------------------------------------- the user's own texts
   /// Prompts from the user's files (2026-12-16; core/PROTOCOL.md meta `prompts`): the deck's meta carries
@@ -34,6 +40,23 @@ enum Compaction {
   static func promptText(_ id: String, _ own: String, _ meta: DeckMeta) -> String {
     let s = meta.dict("prompts").str(id)
     return s.isEmpty ? own : s
+  }
+  /// app.cpp promptText for every provider but Claude (whose texts this file holds): the user's file, else the core's built-in. A
+  /// deck of an earlier build sends no `prompts` at all: then a Codex or Grok id has NO text (that deck had no such rows: it
+  /// refuses their Pause and has no CHECKPOINT gate before /compact), as on Windows.
+  static func text(_ id: String, _ meta: DeckMeta) -> String {
+    let own = meta.dict("prompts").str(id)
+    if !own.isEmpty { return own }
+    if !(meta.raw["prompts"] is JSONObject) && (id.hasPrefix("codex.") || id.hasPrefix("grok.")) { return "" }
+    return builtin(id)
+  }
+  /// app.cpp hasPausePrompt: does a tile of this kind have the PAUSE (`name` "pause") or RESUME ("resume") text for this reason
+  /// ("" = any of the four)? Claude and Gemini always have theirs (the deck types them); Codex and Grok by their texts.
+  static func hasPause(_ kind: String, _ name: String, _ why: String = "", meta: DeckMeta) -> Bool {
+    let p = provider(kind)
+    if p.isEmpty { return false }
+    if p == "claude" || p == "gemini" { return true }
+    return Pause.kinds.contains { (why.isEmpty || why == $0.kind) && !text("\(p).\(name).\($0.kind)", meta).isEmpty }
   }
 
   // ---------------------------------------------------------------------------------------------- the texts
@@ -53,32 +76,47 @@ enum Compaction {
   static let endBusyText = "Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn."
 
   /// prepCompactSpecs / geminiPrepCompactSpecs: a session BUSY at the click (meta status) gets its first prompt as `typed` and as
-  /// plain words; the rest stay `next`. A Gemini tile's first is Gemini's own text, held for its next turn busy or not (it has
-  /// no busy words of its own; a user's file `gemini.prep-busy.<variant>.txt` gives it some). Its /compact line and carry-on
-  /// are Claude's. Every text goes through `promptText` (the user's file first). [] = this provider has no such prompt: no row,
-  /// nothing sent; a blank /compact line or carry-on is left out (an empty prompt is never sent).
+  /// plain words; the rest stay `next`. A Gemini, Codex or Grok tile's texts are the core's (`text`: the user's file, else the
+  /// built-in), held for its next turn busy or not (none of them has busy words of its own; a user's file `<p>.prep-busy.<variant>.txt`
+  /// gives it some). A Codex or Grok tile's series waits for its checkpoint (`checkpoint`: "ask", then "need"). [] = this provider
+  /// has no such prompt: no row, nothing sent; a blank /compact line or carry-on is left out (an empty prompt is never sent).
   static func prepSpecs(_ t: Tile, _ variant: String, _ meta: DeckMeta) -> [Spec] {
-    let all = texts(variant), gem = t.kind == "agy", p = gem ? "gemini" : "claude"
-    let first = promptText("\(p).prep.\(variant)", gem ? geminiOwn("prep", variant) : all[0], meta)
+    let p = provider(t.kind)
+    if p.isEmpty { return [] }
+    if p != "claude" {
+      let first = text("\(p).prep.\(variant)", meta)
+      guard !first.isEmpty else { return [] }
+      let typed = t.status == "busy" ? text("\(p).prep-busy.\(variant)", meta) : ""
+      var o = [typed.isEmpty ? Spec(kind: "next", text: first) : Spec(kind: "typed", text: typed)]
+      let line = text("\(p).compact", meta)
+      if !line.isEmpty { o.append(Spec(kind: "next", text: line)) }
+      if variant != "park" { let c = text("\(p).carry-on", meta); if !c.isEmpty { o.append(Spec(kind: "next", text: c)) } }
+      if p == "codex" || p == "grok" { for i in o.indices { o[i].checkpoint = i == 0 ? "ask" : "need" } }
+      return o
+    }
+    let all = texts(variant)
+    let first = promptText("claude.prep.\(variant)", all[0], meta)
     guard !first.isEmpty else { return [] }
-    let typed = t.status == "busy" ? promptText("\(p).prep-busy.\(variant)", gem ? "" : busyText(variant), meta) : ""
+    let typed = t.status == "busy" ? promptText("claude.prep-busy.\(variant)", busyText(variant), meta) : ""
     var o = [typed.isEmpty ? Spec(kind: "next", text: first) : Spec(kind: "typed", text: typed)]
-    let rest = [promptText("\(p).compact", all[1], meta)] + (all.count > 2 ? [promptText("\(p).carry-on", all[2], meta)] : [])
+    let rest = [promptText("claude.compact", all[1], meta)] + (all.count > 2 ? [promptText("claude.carry-on", all[2], meta)] : [])
     for s in rest where !s.isEmpty { o.append(Spec(kind: "next", text: s)) }
     return o
   }
   /// endSessionSpecs / geminiEndSessionSpecs (2026-12-08): ONE prompt, nothing follows it. [] = no such prompt.
   static func endSpecs(_ t: Tile, _ meta: DeckMeta) -> [Spec] {
-    let gem = t.kind == "agy", p = gem ? "gemini" : "claude"
-    let idle = promptText("\(p).end", gem ? geminiOwn("end", "") : "/end-session", meta)
+    let p = provider(t.kind)
+    if p.isEmpty { return [] }
+    let idle = p == "claude" ? promptText("claude.end", "/end-session", meta) : text("\(p).end", meta)
     guard !idle.isEmpty else { return [] }
-    let typed = t.status == "busy" ? promptText("\(p).end-busy", gem ? "" : endBusyText, meta) : ""
+    let typed = t.status == "busy" ? (p == "claude" ? promptText("claude.end-busy", endBusyText, meta) : text("\(p).end-busy", meta)) : ""
     return [typed.isEmpty ? Spec(kind: "next", text: idle) : Spec(kind: "typed", text: typed)]
   }
-  /// "does this provider have this prompt", per row (it replaces app.cpp geminiHasPrompts' all-or-nothing test): the resolved
-  /// text is not empty. Send to several asks it for a Gemini tile: `a` = "compact" (any of the four variants) or "end".
-  static func has(_ t: Tile, _ a: String, _ meta: DeckMeta) -> Bool {
-    a == "end" ? !endSpecs(t, meta).isEmpty : variants.contains { !prepSpecs(t, $0.value, meta).isEmpty }
+  /// "does this provider have this prompt", per row (app.cpp hasPrepCompact / hasEndSession): the resolved text is not empty.
+  /// Send to several asks it: `a` = "compact" with `variant` (the chosen one; "" = any of the four) or "end".
+  static func has(_ t: Tile, _ a: String, _ meta: DeckMeta, variant: String = "") -> Bool {
+    if a == "end" { return !endSpecs(t, meta).isEmpty }
+    return variants.contains { (variant.isEmpty || variant == $0.value) && !prepSpecs(t, $0.value, meta).isEmpty }
   }
 
   // ---------------------------------------------------------------------------------------------- the queue
@@ -91,7 +129,9 @@ enum Compaction {
   }
   private static func next(_ conn: DeckConnection, _ id: String, _ specs: [Spec], _ i: Int, _ keepGoing: Bool, _ failure: DeckError?, _ done: @escaping (Result<Any?, DeckError>) -> Void) {
     guard i < specs.count else { if let f = failure { done(.failure(f)) } else { done(.success(nil)) }; return }
-    conn.call("holdAdd", [id, ["kind": specs[i].kind, "text": specs[i].text] as [String: Any]]) { r in
+    var spec: [String: Any] = ["kind": specs[i].kind, "text": specs[i].text]
+    if !specs[i].checkpoint.isEmpty { spec["checkpoint"] = specs[i].checkpoint }
+    conn.call("holdAdd", [id, spec]) { r in
       if case .failure(let e) = r {
         if !keepGoing { done(r); return }
         next(conn, id, specs, i + 1, keepGoing, failure ?? e, done); return
@@ -114,12 +154,12 @@ enum Compaction {
   }
 
   // ---------------------------------------------------------------------------------------------- the tile menu
-  /// openTileMenu (app.cpp 4687): a Claude or Gemini tile that has not exited. Prepare for compaction is a submenu of the
-  /// variants; End session sits beside it. Each row is there only when its prompt has a text (`prepSpecs` / `endSpecs` not
-  /// empty): a Claude tile always has all of them, a Gemini tile the ones the core or the user's files give.
+  /// openTileMenu (app.cpp 4687): a Claude, Gemini, Codex or Grok tile that has not exited. Prepare for compaction is a submenu
+  /// of the variants; End session sits beside it. Each row is there only when its prompt has a text (`prepSpecs` / `endSpecs` not
+  /// empty): a Claude tile always has all of them, the others the ones the core or the user's files give.
   static func register() {
     TileMenu.register("compaction", in: .compaction) { t, meta, c in
-      guard !t.exited, t.kind == "claude" || t.kind == "agy" else { return [] }
+      guard !t.exited, ["claude", "agy", "codex", "grok"].contains(t.kind) else { return [] }
       let id = t.id
       let subs = variants.filter { !prepSpecs(t, $0.value, meta).isEmpty }.map { v in
         TileMenuRow(v.label, tip: "/prep-compact \(v.value), then /compact") { [weak c] in

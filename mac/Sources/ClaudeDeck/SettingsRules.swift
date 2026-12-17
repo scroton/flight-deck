@@ -22,10 +22,13 @@ final class SettingsLabelRow {
   let field: NSTextField
   let why: NSStackView
   var whyBtn: NSButton?
+  var name = ""                                    // what the row is called ("Codex cx"; the m09 dump says it)
   init(key: String, field: NSTextField, why: NSStackView) { self.key = key; self.field = field; self.why = why }
 }
 
 enum SettingsRules {
+  /// a provider's name as the rows say it (ui.hpp providerName): Codex's and Grok's accounts are theirs, not "Claude" (release 41)
+  static func providerWord(_ p: String) -> String { p == "gemini" ? "Gemini" : p == "codex" ? "Codex" : p == "grok" ? "Grok" : "Claude" }
   /// the deck's accountWhy entry { hidden: [{ kind, name, rule, words, note, matches? }], shared } -> (text, dim) (settings.hpp whyLines)
   static func whyLines(_ w: JSONObject, own: [String]) -> [(String, Bool)] {
     var out: [(String, Bool)] = []
@@ -72,7 +75,7 @@ extension SettingsExtras {
       let l = (labels[key] as? [Any] ?? []).compactMap { $0 as? String }.joined(separator: ", ")
       let own = (labels[key] as? String) ?? l
       let lab = (r.label?.stringValue ?? "").isEmpty ? r.id : (r.label?.stringValue ?? "")
-      let nm = NSTextField(labelWithString: (r.provider == "gemini" ? "Gemini " : "Claude ") + lab); nm.font = NSFont.systemFont(ofSize: 11); nm.textColor = Theme.fgDim
+      let nm = NSTextField(labelWithString: SettingsRules.providerWord(r.provider) + " " + lab); nm.font = NSFont.systemFont(ofSize: 11); nm.textColor = Theme.fgDim
       nm.widthAnchor.constraint(equalToConstant: min(max(60, width * 0.3), width * 0.4)).isActive = true
       nm.lineBreakMode = .byTruncatingTail
       let f = edit(nil, own, placeholder: "labels: company, test"); f.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -83,7 +86,7 @@ extension SettingsExtras {
         if lr.why.isHidden { self.paintWhy(lr) }
         lr.why.isHidden.toggle()
       }
-      lr.whyBtn = btn; labelRows.append(lr)
+      lr.whyBtn = btn; lr.name = nm.stringValue; labelRows.append(lr)
       let row = hrow([nm, f, btn]); row.distribution = .fill
       out.append(row); out.append(why)
     }
@@ -183,7 +186,7 @@ extension SettingsExtras {
     for (i, r) in ruleRows.enumerated() {
       out.append("m09 rule \(i) kind=\(r.kind) way=\(r.way) name='\(r.kind == "feature" ? r.feature : r.name.stringValue)' who='\(r.who.stringValue)' note='\(r.note.stringValue)'")
     }
-    for l in labelRows { out.append("m09 labels \(l.key)='\(l.field.stringValue)'") }
+    for l in labelRows { out.append("m09 labels \(l.key)='\(l.field.stringValue)' name='\(l.name)'") }
     return out
   }
 }

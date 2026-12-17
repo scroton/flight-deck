@@ -38,15 +38,22 @@ final class SidebarView: NSView {
   private var asksHeight: NSLayoutConstraint?
   private let tools = NSStackView()
   private let accounts = NSStackView()
+  /// the quiet line of what was found (Providers.foundLine, release 41), over the squares; a click opens Settings
+  private let found = NSTextField(labelWithString: "")
+  private var foundHeight: NSLayoutConstraint?
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true; layer?.backgroundColor = Theme.sidebar.cgColor
     scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.documentView = list
-    for v in [asksTile, scroll, accounts, tools] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+    for v in [asksTile, scroll, found, accounts, tools] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     asksTile.onClick = { [weak self] row in self?.delegate?.sidebarAsks(row: row) }
     asksTile.onHover = { [weak self] in self?.delegate?.sidebarAsksHover() }
     let ah = asksTile.heightAnchor.constraint(equalToConstant: 0); asksHeight = ah
+    let fh = found.heightAnchor.constraint(equalToConstant: 0); foundHeight = fh
+    found.font = NSFont.systemFont(ofSize: 10.5); found.textColor = Theme.fgFaint; found.lineBreakMode = .byTruncatingTail
+    found.isHidden = true
+    found.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(foundClick)))
     accounts.orientation = .horizontal; accounts.spacing = 4; accounts.alignment = .centerY
     tools.orientation = .horizontal; tools.spacing = 3; tools.alignment = .centerY        // 3: thirteen compact tools and the clock fit the default 340 points
     for t in SidebarTools.all {                                // Registries.swift: today's five, then what a package appended
@@ -60,7 +67,9 @@ final class SidebarView: NSView {
       asksTile.topAnchor.constraint(equalTo: topAnchor, constant: 8), asksTile.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.tilePadX),
       asksTile.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.tilePadX), ah,
       scroll.topAnchor.constraint(equalTo: asksTile.bottomAnchor, constant: 4), scroll.leadingAnchor.constraint(equalTo: leadingAnchor), scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-      scroll.bottomAnchor.constraint(equalTo: accounts.topAnchor, constant: -4),
+      scroll.bottomAnchor.constraint(equalTo: found.topAnchor, constant: -4),
+      found.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), found.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      found.bottomAnchor.constraint(equalTo: accounts.topAnchor, constant: -2), fh,
       accounts.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), accounts.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -4),
       tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), tools.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
     ])
@@ -123,6 +132,7 @@ final class SidebarView: NSView {
   @objc private func tool(_ sender: NSButton) {
     SidebarTools.tool(sender.identifier?.rawValue ?? "")?.action(delegate, sender)
   }
+  @objc private func foundClick() { delegate?.sidebarTool("settings", from: found) }
   @objc private func account(_ sender: NSButton) { delegate?.sidebarNewSession(account: sender.identifier?.rawValue ?? "") }
 
   /// A meta arrived (or the selection / layout changed): the tiles and the account buttons as they are now.
@@ -130,6 +140,11 @@ final class SidebarView: NSView {
     list.delegate = delegate
     list.set(meta: meta, selected: selected, placed: placed, windowIndex: windowIndex)
     RestartStrip.sync(self, meta)                              // M14: the restart strip, the restart / driver buttons, the clock
+    let line = Providers.foundLine(meta)                       // release 41: "Found: ... Not found: ..." (sidebar.cpp foundLine)
+    if found.stringValue != line || found.isHidden != line.isEmpty {
+      found.stringValue = line; found.toolTip = line.isEmpty ? nil : line + Providers.foundTip
+      found.isHidden = line.isEmpty; foundHeight?.constant = line.isEmpty ? 0 : 14
+    }
     if Providers.fillRow(accounts, meta: meta, claudeAllowed: claudeAllowed, delegate: delegate) { return }   // M08: one square per account of every provider (Providers.swift)
     let want = meta.accounts.map { $0.id }
     if accounts.arrangedSubviews.compactMap({ $0.identifier?.rawValue }) != want {
@@ -233,6 +248,8 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   func tip(at p: CGPoint) -> String {
     if let s = TileStrip.tip(at: p, in: self) { return s }                      // M05: a strip button's / the pin's
     guard let hit = rects.first(where: { $0.rect.contains(p) }), let t = meta.tile(hit.id) else { return "" }
+    if let s = Diverged.tip(t, hit.rect, at: p, in: self) { return s }          // release 41: a refused move's buttons
+    if let s = CodexAsk.tip(codexAskGeom(t, hit.rect), at: p) { return s }      // release 41: "Answer: <option>"
     for g in heldLayout(t, hit.rect) where g.rect.contains(p) {
       for (b, r) in g.buttons where r.contains(p) { return Self.buttonTip(b) }
       if g.when.contains(p) { return g.row.whenTip }
@@ -283,7 +300,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   func stateHeight(_ a: NSAttributedString, _ width: CGFloat) -> CGFloat {            // two lines at most
     min(ceil(a.boundingRect(with: CGSize(width: width, height: 400), options: [.usesLineFragmentOrigin]).height), ceil(Theme.subFont.pointSize * 1.3) * 2)
   }
-  func abbr(_ t: Tile) -> String { t.isShell ? "" : t.kind == "agy" ? GeminiTile.label(t, meta) : (meta.account(t.account)?.abbr ?? "") }   // M08: a Gemini tile wears its account's label (`gm`)
+  func abbr(_ t: Tile) -> String { AgentTiles.abbr(t, meta) }   // M08: a Gemini tile wears its account's label (`gm`); a Codex / Grok tile its own (`cx` / `gk`)
   func ageText(_ t: Tile) -> String { Format.age(ms: nowMs - (t.lastAt ?? meta.now)) }       // M06: ticks without a meta
   func titleWidth(_ t: Tile, _ width: CGFloat) -> CGFloat {
     let a = abbr(t)
@@ -303,7 +320,9 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
       let m = messageAttr(t).boundingRect(with: CGSize(width: width - 2 * Theme.tilePadX - 2, height: 400), options: [.usesLineFragmentOrigin]).height
       h += 1 + min(ceil(m), ceil(Theme.subFont.pointSize * 1.3) * 3)
     }
+    h += CodexAsk.height(t, width: width)                                            // release 41: a question Codex asked, its options as buttons
     h += heldHeight(t)                                                               // .t-held: one row per held prompt / auditor file
+    h += Diverged.height(t, width: width)                                            // release 41: a move refused as DIVERGED (Diverged.swift)
     h += TileStrip.blockHeight(t, self, width: width)                                // M05: the selected tile's action strip (and its question)
     if confirming == t.id { h += 26 }
     return h
@@ -322,6 +341,8 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
       let geo = heldLayout(t, r)
       _ = addToolTip(CGRect(x: r.minX, y: r.minY, width: r.width, height: (geo.first.map { $0.rect.minY } ?? r.maxY) - r.minY), owner: tipOwner, userData: nil)   // M06: every tile (its parts' tips, else the pause words)
       for rc in TileStrip.tipRects(t, r, in: self) { _ = addToolTip(rc, owner: tipOwner, userData: nil) }   // M05
+      for (_, rc) in Diverged.geom(t, self, r)?.buttons ?? [] { _ = addToolTip(rc, owner: tipOwner, userData: nil) }   // release 41
+      for b in codexAskGeom(t, r)?.buttons ?? [] { _ = addToolTip(b.rect, owner: tipOwner, userData: nil) }               // release 41
       for g in geo {
         for part in [g.when, g.text, g.state] + g.buttons.map({ $0.1 }) where part.width > 0 { _ = addToolTip(part, owner: tipOwner, userData: nil) }
       }
@@ -346,7 +367,7 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   private static let heldFont = NSFont.systemFont(ofSize: 10), heldXFont = NSFont.systemFont(ofSize: 12)
   private static let heldBlue = Theme.rgb(0x9ecbff), heldText = Theme.rgb(0xc9c9c9)
   private struct HeldGeom { let row: Held.Row; let rect, when, text, state: CGRect; let buttons: [(Held.Button, CGRect)] }
-  private func heldHeight(_ t: Tile) -> CGFloat { let n = t.held.count + t.auditorMail.count; return n == 0 ? 0 : 1 + CGFloat(n) * 13 + CGFloat(n - 1) }
+  func heldHeight(_ t: Tile) -> CGFloat { let n = t.held.count + t.auditorMail.count; return n == 0 ? 0 : 1 + CGFloat(n) * 13 + CGFloat(n - 1) }
   private static func buttonWord(_ b: Held.Button) -> String { if case .send = b { return "Send" }; return "\u{00D7}" }
   private static func buttonFont(_ b: Held.Button) -> NSFont { if case .send = b { return heldFont }; return heldXFont }
   private static func buttonTip(_ b: Held.Button) -> String {
@@ -360,7 +381,8 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     let rows = Held.rows(t)
     guard !rows.isEmpty else { return [] }
     let inner = r.insetBy(dx: Theme.tilePadX + 1, dy: Theme.tilePadY + 1)
-    let bottom = inner.maxY - (confirming == t.id ? 26 : 0) - (selected == t.id ? 2 + TileStrip.plan(t, self, width: r.width).height : 0)   // M05: above the strip
+    let refused = Diverged.height(t, width: r.width)                             // release 41: above a refused move's strip too
+    let bottom = inner.maxY - (confirming == t.id ? 26 : 0) - (selected == t.id ? 2 + TileStrip.plan(t, self, width: r.width).height : 0) - refused   // M05: above the strip
     var y = bottom - (CGFloat(rows.count) * 13 + CGFloat(rows.count - 1))
     func width(_ s: String, _ f: NSFont) -> CGFloat { ceil(NSAttributedString(string: s, attributes: [.font: f]).size().width) }
     var out: [HeldGeom] = []
@@ -440,7 +462,9 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
   override func mouseDown(with event: NSEvent) {
     let p = convert(event.locationInWindow, from: nil)
     guard let hit = tile(at: p) else { return }
+    if let t = meta.tile(hit.id), CodexAsk.press(t, codexAskGeom(t, hit.rect), at: p, delegate as? DeckWindowController) { return }   // release 41: codexAnswer
     if let t = meta.tile(hit.id), pressHeld(t, hit.rect, at: p) { return }
+    if let t = meta.tile(hit.id), Diverged.press(t, hit.rect, at: p, in: self) { return }      // release 41: Move anyway / Use / Stay
     if let t = meta.tile(hit.id), TileStrip.press(t, hit.rect, at: p, in: self) { return }     // M05: the pin, a strip button, the question's two
     if confirming == hit.id {
       let row = confirmRects(hit.rect)
@@ -558,10 +582,15 @@ final class AsksTileView: NSView {
   static let topH: CGFloat = 19, rowH: CGFloat = 17, pad: CGFloat = 5, maxRows = 7
   override var isFlipped: Bool { true }
 
+  /// the tile's tooltip (sidebar.cpp:1664): every kind of session can ask now, so "Questions from sessions" (audit B12)
+  static func tip(guest: Bool) -> String {
+    guest ? "Another deck is serving the ask pages: they show here read-only. Answer on that deck, or in the session's terminal."
+      : "Questions from sessions on ask pages. Click to answer them (a row: that session first); \(AskModel.zoomKey) or \(AskModel.asksKey) closes. \(AskModel.asksKey) on a session shows just its own."
+  }
   func set(_ m: AskModel, paneAll: Bool) {
     model = m; self.paneAll = paneAll
-    isHidden = !m.showTile
-    toolTip = m.guest ? "Another deck is serving the ask pages: they show here read-only. Answer on that deck, or in the session's terminal." : "Questions from Claude sessions on ask pages. Click to answer them (a row: that session first); \(AskModel.zoomKey) or \(AskModel.asksKey) closes. \(AskModel.asksKey) on a session shows just its own."
+    isHidden = !m.showTile || m.asksUnused   // (no kind here can ask, nothing listed: release 41)
+    toolTip = AsksTileView.tip(guest: m.guest)
     needsDisplay = true
   }
   private var rowCount: Int { min(model.asks.count, AsksTileView.maxRows) + (model.askLog.isEmpty ? 0 : 1) }
@@ -680,13 +709,17 @@ extension SidebarView: TestZoneProviding {
     out += TileHits.zones(list, visible: visible)                                   // M06: tile-tip
     out += list.subviews.compactMap { $0 as? GroupBarView }.flatMap { $0.testZones() }   // M10: group / divider
     if !asksTile.isHidden { out.append(TestZone("asks", "", frame: asksTile.testFrame(asksTile.bounds))) }
+    if !found.isHidden { out.append(TestZone("programs", "line", label: found.stringValue, frame: found.testFrame(found.bounds), activate: { [weak self] in self?.foundClick() })) }   // release 41: the found line
     func button(_ b: NSView, _ kind: String, _ id: String, _ label: String) {
       guard let b = b as? NSButton, !b.isHidden else { return }
       out.append(TestZone(kind, id, label: label, frame: b.testFrame(b.bounds), activate: { b.performClick(nil) }))    // an NSButton tracks the mouse in a loop: a synthetic mouse-down would never return
     }
     for b in accounts.arrangedSubviews { button(b, "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "") }
+    out += accounts.arrangedSubviews.compactMap { $0 as? ProviderSquare }.flatMap { Array($0.testZones().dropFirst()) }   // release 41: square-menu <zone>
     out += TileStrip.newWindowZones(accounts.arrangedSubviews.compactMap { $0 as? NSButton })     // M05
     out += TileStrip.zones(list, visible: visible)                                                 // M05: tile-action / tile-close / confirm-* / tile-pin
+    out += list.codexAskZones(visible: visible)                                                    // release 41: cx-ask / cx-answer <tile> <index>
+    out += Diverged.zones(list, visible: visible)                                                  // release 41: diverged <tile> <force|target|stay>
     out += RestartStrip.zones(self)                                                // M14: restart-strip / restart <act>
     out += SearchPane.zones(self)                                                  // M16: tool search-input / search-clear
     for b in tools.arrangedSubviews {

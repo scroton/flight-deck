@@ -88,6 +88,7 @@ class TermView {
   Selection sel;
   unsigned long long copiedAt = 0;   // GetTickCount64 of this pane's last copy (20-terminals.js copiedAt: the Ctrl+C guard), 0 = used up
   bool everAttached = false, attached = false;
+  unsigned osc52 = 0;           // OSC 52 sequences the program has written (a copy of its own: app.cpp ProgramDrag)
   // when a real key or click here last told the deck (deck.userInput), GetTickCount64. Every 5 s, not once: the sleep
   // rules read it, and a one-shot let a session with a half-typed prompt look idle and be slept, text and all.
   ULONGLONG inputNotedAt = 0;

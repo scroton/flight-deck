@@ -25,6 +25,10 @@ json D::ruleAccounts() const {
   json out = json::array();
   for (const Account& a : accounts) out.push_back({ { "provider", "claude" }, { "id", a.id } });
   for (const json& g : agy::accountsView(js::get(settings, "agy"))) out.push_back({ { "provider", "gemini" }, { "id", g["id"] } });
+  // Codex and Grok accounts (2026-12-17): `provider:codex`, `account:codex:<id>` reach them like any other
+  // (where the program is found here, as their rows in Settings > Accounts)
+  if (!codexExePath.empty()) for (const json& a : agentAccounts("codex")) out.push_back({ { "provider", "codex" }, { "id", a["id"] } });
+  if (!grokExePath.empty()) for (const json& a : agentAccounts("grok")) out.push_back({ { "provider", "grok" }, { "id", a["id"] } });
   return out;
 }
 // the environment a session of that account starts with: `env` less the variables a rule hides from it
@@ -42,13 +46,14 @@ bool D::ruleFolderHidden(const std::string& provider, const std::string& id, con
 // a tile's account as the rules see it (a Claude tile under any keyword of its account: the account's id)
 static void tileAccount(const D& d, const Tile& t, std::string& provider, std::string& id) {
   if (t.s.kind == "agy") { provider = "gemini"; id = t.agyAccount; return; }
+  if (t.s.kind == "codex" || t.s.kind == "grok") { provider = t.s.kind; id = t.agentAccount; return; }   // (2026-12-17)
   provider = "claude";
   const Account* a = d.acctById(t.s.account);
   id = a ? a->id : (t.s.account ? *t.s.account : std::string());
 }
 // is this feature hidden from the tile's account?  -> the rule's place in the table, or -1 (a terminal has no account)
 int D::featureRuleOf(const Tile& t, const char* feature) const {
-  if (t.s.kind != "claude" && t.s.kind != "cloud" && t.s.kind != "agy") return -1;
+  if (t.s.kind != "claude" && t.s.kind != "cloud" && t.s.kind != "agy" && t.s.kind != "codex" && t.s.kind != "grok") return -1;
   std::string provider, id; tileAccount(*this, t, provider, id);
   return R::featureRule(accountRules(), ruleAcct(provider, id), feature);
 }

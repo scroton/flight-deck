@@ -6,7 +6,8 @@
 // one `holdAdd` for a prompt of your own), each tile with its own call.
 // UNBUILT, UNTESTED on a Mac (written on Windows; the CI's `swift build` compiles it).
 // JS mirrored: renderer/js/61-sendmany.js. Windows counterpart: windows/src/app.cpp smSubs .. smYes (3039-3200), overlays.hpp
-// drawSendMany, ui.hpp SendMany. Test driver: steps `m11select` `m11text` `m11pausebl`, dump `m11`, zones sm-quick / sm-pick /
+// drawSendMany, ui.hpp SendMany. 2026-12-17 (release 41): Codex and Grok tiles join the list ("c:codex" / "x:grok" quick picks), each
+// action dimmed where that tile has no text for it, as app.cpp smWhy (UNBUILT on a Mac). Test driver: steps `m11select` `m11text` `m11pausebl`, dump `m11`, zones sm-quick / sm-pick /
 // sm-select / edit sm-text / sm-typed / sm-send / sm-yes / sm-no (the Windows kinds), tool `sendmany-btn`.
 import AppKit
 
@@ -29,19 +30,46 @@ enum SendMany {
   static func asClaude(_ t: Tile) -> Tile { var c = t; if c.kind == "agy" { c.kind = "claude" }; return c }
 
   /// smWhy: can this tile take the chosen action? The SAME conditions as its right-click menu; "" = yes, else the reason.
-  /// `meta`: a Gemini tile takes a compaction or an End session where that prompt has a text (Compaction.has, 2026-12-16).
-  static func why(_ t: Tile, action a: String, meta: DeckMeta) -> String {
-    if a == "prompt" { return t.kind != "claude" && t.kind != "agy" ? "not a Claude or Gemini session" : (t.exited ? "the session has exited" : "") }
+  /// `meta`: a Gemini, Codex or Grok tile takes a compaction or an End session where that prompt has a text for the chosen variant
+  /// (Compaction.has), a Codex or Grok tile a Pause / Resume where it has the text for the chosen reason (Compaction.hasPause).
+  static func why(_ t: Tile, action a: String, meta: DeckMeta, sub: String = "") -> String {
+    let agent = t.kind == "codex" || t.kind == "grok"
+    if a == "prompt" { return !["claude", "agy", "codex", "grok"].contains(t.kind) ? "not a Claude, Gemini, Codex or Grok session" : (t.exited ? "the session has exited" : "") }
     let pauseAct = a == "pause" || a == "pauseRestart" || a == "resume"
-    let gemAct = pauseAct || ((a == "compact" || a == "end") && t.kind == "agy" && Compaction.has(t, a, meta))
-    if t.kind != "claude" && !(gemAct && t.kind == "agy") { return gemAct ? "not a Claude or Gemini session" : "not a Claude session" }
+    let lifeAct = a == "compact" || a == "end"
+    let variant = a == "compact" ? sub : ""
+    let gemAct = pauseAct || (lifeAct && Compaction.has(Tile(["kind": "agy"]), a, meta, variant: variant))
+    let agentAct = agent && (pauseAct ? Compaction.hasPause(t.kind, a == "resume" ? "resume" : "pause", sub, meta: meta) : lifeAct && Compaction.has(t, a, meta, variant: variant))
+    if t.kind != "claude" && !(gemAct && t.kind == "agy") && !agentAct { return gemAct ? "not a Claude or Gemini session" : "not a Claude session" }
     if t.exited { return "the session has exited" }
-    if a == "compact" || a == "end" { return "" }
+    if lifeAct { return Compaction.has(t, a, meta, variant: variant) ? "" : "no such prompt for this session" }   // (a Claude tile always has its own)
     let label = a == "resume" ? "Resume" : a == "pause" ? "Pause" : "Pause until restart"
-    if Pause.items(asClaude(t)).contains(where: { $0.label == label }) { return "" }
+    if pauseItems(t, meta).contains(where: { $0.label == label }) { return "" }
     if a == "resume" { return "already resuming" }
     return t.status == "asleep" || t.status == "off" ? "asleep or off" : "already paused"
   }
+  /// the tile menu's Pause / Resume rows of this tile, whatever its kind (a Codex or Grok tile's only where it has the texts)
+  static func pauseItems(_ t: Tile, _ meta: DeckMeta) -> [Pause.Item] {
+    t.kind == "codex" || t.kind == "grok" ? Pause.agentItems(t, meta) : Pause.items(asClaude(t))
+  }
+  /// smAcct: a quick pick's id - a Claude account's id, "g:<id>" a Gemini account's, "c:codex" the Codex tiles, "x:grok" the Grok
+  /// tiles (Codex and Grok have one sign-in each, their own)
+  static func acct(_ t: Tile) -> String {
+    switch t.kind {
+    case "agy": return "g:" + t.str("agyAccount")
+    case "codex": return "c:" + (t.str("codexAccount").isEmpty ? "codex" : t.str("codexAccount"))   // one per account (app.cpp smAcct, release 41)
+    case "grok": return "x:" + (t.str("grokAccount").isEmpty ? "grok" : t.str("grokAccount"))
+    default: return t.account
+    }
+  }
+  static func acctLabel(_ t: Tile, _ meta: DeckMeta) -> String {
+    switch t.kind {
+    case "agy": return TileStrip.agyAccountLabel(t.str("agyAccount"), meta)
+    case "codex", "grok": return AgentAccounts.label(meta, t.kind, t.str(t.kind + "Account"))   // its account's label (app.cpp smAcctLabel)
+    default: return TileStrip.acctLabel(t.account, meta)
+    }
+  }
+  static func listed(_ t: Tile) -> Bool { ["claude", "agy", "codex", "grok"].contains(t.kind) && !hidden(t) }
 
   /// what keeps each session active (2026-12-08): the restart strip's own rows, meta.restart.blockers, sent armed or not
   static func busyReasons(_ meta: DeckMeta) -> [String: [String]] {
@@ -57,25 +85,25 @@ enum SendMany {
   static func hidden(_ t: Tile) -> Bool { t.list("hiddenFeatures").contains { ($0 as? String) == "send" }   }   // an account rule hides "Send to several" from its account
 
   /// smRebuild: the list, the quick pick per account (Claude: its id; Gemini: "g:<id>"), whether any session is paused
-  static func build(_ meta: DeckMeta, action: String, want: Set<String>) -> (rows: [Row], accts: [(id: String, label: String)], anyPaused: Bool) {
+  static func build(_ meta: DeckMeta, action: String, want: Set<String>, sub: String = "") -> (rows: [Row], accts: [(id: String, label: String)], anyPaused: Bool) {
     var rows: [Row] = [], accts: [(id: String, label: String)] = [], any = false
     let busyOf = busyReasons(meta)
-    for t in meta.tiles where (t.kind == "claude" || t.kind == "agy") && !hidden(t) {
-      let acct = t.kind == "agy" ? TileStrip.agyAccountLabel(t.str("agyAccount"), meta) : TileStrip.acctLabel(t.account, meta)
-      let why = SendMany.why(t, action: action, meta: meta)
+    for t in meta.tiles where listed(t) {
+      let acct = acctLabel(t, meta)
+      let why = SendMany.why(t, action: action, meta: meta, sub: sub)
       var busy = ""
       if let b = busyOf[t.id], let first = b.first { busy = first + (b.count > 1 ? "  +\(b.count - 1) more" : "") }
       rows.append(Row(id: t.id, name: acct + "  " + (t.title.isEmpty ? "New session" : t.title), why: why, busy: busy, on: why.isEmpty && want.contains(t.id)))
-      let a = t.kind == "claude" ? t.account : "g:" + t.str("agyAccount")
+      let a = SendMany.acct(t)
       if !accts.contains(where: { $0.id == a }) { accts.append((a, acct)) }
       if isPaused(t) { any = true }
     }
     return (rows, accts, any)
   }
 
-  /// openSendMany: every running Claude session and Gemini tile ticked (one the action cannot reach is dimmed)
+  /// openSendMany: every running Claude session, Gemini, Codex and Grok tile ticked (one the action cannot reach is dimmed)
   static func openWant(_ meta: DeckMeta) -> Set<String> {
-    Set(meta.tiles.filter { ($0.kind == "claude" || $0.kind == "agy") && !hidden($0) && !$0.exited }.map { $0.id })
+    Set(meta.tiles.filter { listed($0) && !$0.exited }.map { $0.id })
   }
 
   /// pauseBlockers (the restart strip's "Pause these…", 2026-12-08; M14 calls this): the panel opens on Pause until restart
@@ -279,7 +307,7 @@ final class SendManyPanel: NSObject, DeckPanel {
   private func subLabel() -> String { SendMany.subs(action).first { $0.value == subValue() }?.label ?? "" }
   private func ticked() -> [String] { rebuild(); return rows.filter { $0.on }.map { $0.id } }
   private func rebuild() {
-    let b = SendMany.build(meta, action: action, want: want)
+    let b = SendMany.build(meta, action: action, want: want, sub: subValue())
     rows = b.rows; accts = b.accts; anyPaused = b.anyPaused
   }
   private var tickedCount: Int { rows.filter { $0.on }.count }
@@ -358,8 +386,7 @@ final class SendManyPanel: NSObject, DeckPanel {
       if id.hasPrefix("acct:") {
         let a = String(id.dropFirst(5))
         guard let t = t else { continue }
-        let mine = a.hasPrefix("g:") ? (t.kind == "agy" && t.str("agyAccount") == String(a.dropFirst(2))) : (t.kind == "claude" && t.account == a)
-        if !mine { continue }
+        if SendMany.acct(t) != a || !SendMany.listed(t) { continue }
       }
       want.insert(r.id)
     }
@@ -426,10 +453,10 @@ final class SendManyPanel: NSObject, DeckPanel {
       conn.call("holdAdd", [id, ["kind": typed ? "typed" : "next", "text": body] as [String: Any]], done: done)
     default:
       let label = action == "resume" ? "Resume" : action == "pause" ? "Pause" : "Pause until restart"
-      for p in Pause.items(SendMany.asClaude(t)) where p.label == label {
+      for p in SendMany.pauseItems(t, meta) where p.label == label {
         for s in p.sub where ((s.args.count > 1 ? s.args[1] as? [String: Any] : nil)?["kind"] as? String) == sub { conn.call(s.fn, s.args, done: done); return }
       }
-      let w = SendMany.why(t, action: action, meta: meta)
+      let w = SendMany.why(t, action: action, meta: meta, sub: sub)
       fin(false, w.isEmpty ? "not available now" : w)
     }
   }

@@ -6,6 +6,7 @@
 //
 // WHAT IS SHIPPED, beside the deck (the package's folder; a source checkout's root has the same):
 //   skills/<name>/          Claude's      skills-gemini/<name>/   Gemini's      skills-codex/<name>/   Codex's
+//   skills-grok/<name>/     Grok's (into <GROK_HOME or ~/.grok>/skills, only where Grok is found; row 3.3)
 //   bin/deck-link, bin/deck-tile-model    the two commands some of them run
 //   skills/shipped.json     { "version": n }: goes up with every change of any of them (tools/gen-skills-version.js)
 // A skill is a folder with a SKILL.md, found by LISTING: one more folder needs no change here. Its tests, a __pycache__,
@@ -41,7 +42,7 @@ struct File { std::string bytes, hash; };                              // hash: 
 struct Skill { std::string name; std::map<std::string, File> files; };  // by its path in the skill, '/' between folders
 struct Shipped {
   int version = 0;                                                     // skills/shipped.json; 0 = it has none
-  std::map<std::string, std::vector<Skill>> kinds;                     // claude | gemini | codex, and command (one file each)
+  std::map<std::string, std::vector<Skill>> kinds;                     // claude | gemini | codex | grok, and command (one file each)
   bool any() const;                                                    // at least one skill
 };
 // what stands beside the deck, read whole; nothing there = an empty one

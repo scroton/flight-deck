@@ -92,6 +92,9 @@ struct View {
   // (nor is any other prompt of the deck's own: Prepare for compaction, the carry-on, End session). `answeredAt` = the
   // person's newest prompt. The deck saves the open question with the tile: a long file's beginning is not read again.
   bool asked = false; double askedAt = 0; std::string question; double answeredAt = 0;
+  // ...and its options (2026-12-17: the tile shows them as buttons): the first question's, each one line, when its call
+  // asks ONE question - several questions in one call have no one-line answer, so none (the question then says how many)
+  std::vector<std::string> options;
   // what its commands left running: the number Codex gave each -> when it was first said to run on. A command's
   // `session_id` (its output has no exit code), closed by its CommandExecution record, which comes after the turn too;
   // or "cell N", a script still running, closed by the `wait` that does not say it runs on.
@@ -117,6 +120,8 @@ bool checkpointReadyLine(const std::string& text);    // its last line that is n
 // not in the file yet. NotReady: `why` is the words for the tile.
 enum class Checkpoint { Waiting, Ready, NotReady };
 Checkpoint checkpointOf(const View* view, double askedAt, std::string& why);
+// the same rule over the five facts it reads, for another kind's own view (a Grok tile's: grok.hpp)
+Checkpoint checkpointFrom(bool hasPrompt, double promptAt, bool busy, double doneAt, const std::string& lastText, double textAt, double askedAt, std::string& why);
 // { session: { used, resetsAt }, week: { used, resetsAt }, plan, at } - the shape a Gemini tile's bars take - or null
 json usageOf(const json& rateLimits, double at);
 // The conversation's context, in percent USED of the window the session reports (as a Claude tile's bar; Codex's own
@@ -124,6 +129,8 @@ json usageOf(const json& rateLimits, double at);
 // provisional): "yellow" from min(400k tokens, 70 %) on = prepare for compaction, "red" above min(500k, 85 %) = compact
 // at the next safe moment, else "green". ~/.codex's status line program on the owner's PC has the same rule.
 json contextOf(const View* view);
+// that rule itself, for any kind that reports its tokens and its window (a Grok tile's: grok.hpp contextOf); null when the window is not known
+json contextFor(double tokens, double window);
 // the session's own name: the last line of session_index.jsonl for this id ("" = none)
 std::string threadName(const std::string& indexText, const std::string& id);
 

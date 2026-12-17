@@ -13,9 +13,11 @@ if (-not $gpp) { $gpp = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packa
 if (-not $gpp) { throw 'no g++ found. Install one:  winget install BrechtSanders.WinLibs.POSIX.UCRT' }
 $obj = Join-Path $env:TEMP 'deck-mac-bridge-obj'; New-Item -ItemType Directory -Force $obj | Out-Null
 $out = Join-Path $env:TEMP 'deck-mac-bridge-test.exe'
-$inc = @('-I', $root, '-I', (Join-Path $root 'mac\Sources\DeckCoreBridge\include'), '-I', (Join-Path $root 'mac\Sources\DeckMacSeams'))
+# the repo root for the quoted "core/..." includes only (-iquote): as a -I it made <version> (libstdc++'s own header) find the
+# repo's VERSION file on a case-blind disk (release 41 added it)
+$inc = @('-iquote', $root, '-I', (Join-Path $root 'mac\Sources\DeckCoreBridge\include'), '-I', (Join-Path $root 'mac\Sources\DeckMacSeams'))
 $flags = @('-std=c++17', '-O1', '-Wall')
-$own = @('mac/Sources/DeckCoreBridge/DeckBridge.cpp', 'mac/Tests/bridge_test.cpp')
+$own = @('mac/Sources/DeckCoreBridge/DeckBridge.cpp', 'mac/Sources/DeckMacSeams/MacWorker.cpp', 'mac/Tests/bridge_test.cpp')
 $sources = (Get-ChildItem (Join-Path $root 'core\deck') -Filter *.cpp | ForEach-Object { 'core/deck/' + $_.Name }) +
   (Get-ChildItem (Join-Path $root 'core\session') -Filter *.cpp | ForEach-Object { 'core/session/' + $_.Name }) +
   (Get-ChildItem (Join-Path $root 'core\vt') -Filter *.cpp | ForEach-Object { 'core/vt/' + $_.Name }) +

@@ -61,13 +61,17 @@ class Inbox {
 //   required  clock, files, ptys, procs, random, env
 //   optional  listener + net (both, or there is no phone / desk server), http + credentials (both, or no polling),
 //             log (<state dir>/deck.log), runner (one hidden process: Gemini's `agy usage --json` quota poll; none = the bars
-//             come from agy's status file only)
+//             come from agy's status file only), worker (jobs and looks beside the deck's thread: a long transcript, the
+//             sessions' status files, every tile's files, the inboxes - core/deck/seams.hpp Worker; none = all in place, as
+//             before 2026-12-17. Its `done` must reach the deck through the inbox; quiesce() destroys it AFTER the deck's
+//             shutdown: mac/Sources/DeckMacSeams/MacWorker.hpp)
 struct DBHost {
   deck::core::Clock* clock = nullptr; deck::core::Files* files = nullptr; deck::core::PtyHost* ptys = nullptr;
   deck::core::ProcessList* procs = nullptr; deck::core::Random* random = nullptr; deck::core::Env* env = nullptr;
   deck::core::Listener* listener = nullptr; deck::core::Net* net = nullptr;
   deck::core::Http* http = nullptr; deck::core::Credentials* credentials = nullptr;
   deck::core::Log* log = nullptr; deck::core::Runner* runner = nullptr;
+  deck::core::Worker* worker = nullptr;
   std::shared_ptr<db::Inbox> inbox = std::make_shared<db::Inbox>();
   virtual ~DBHost() {}
   // db_deck_shutdown: stop whatever threads still push (the listener is stopped by the bridge before this)

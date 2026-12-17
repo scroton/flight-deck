@@ -4,8 +4,11 @@
 // core/test/deck/providers_test.cpp over core/test/fixtures/deck/providers.json (gen-providers.js).
 //
 // An entry (registry()[i]): id, name, program, kind (the tile kind it makes), settingsKey, colour { fill, border, text,
-// hover }, account { tells: "env" | "home", env, command: "keywords" | "exe", commandHint, folderHint }, stripEnv [].
-// Storage does not move: Claude accounts are the alias file + settings.aliases, Gemini accounts settings.agy.accounts.
+// hover }, account { tells: "env" | "home", env, command: "keywords" | "exe" | "none", commandHint, folderHint, blank:
+// "unset" | "keep" (a row with no folder: the variable removed, or the environment left as the deck has it), stored (the
+// settings key of its account list, "" = elsewhere), label (the first row's label when none is named) }, stripEnv [].
+// Storage does not move: Claude accounts are the alias file + settings.aliases, Gemini accounts settings.agy.accounts;
+// Codex and Grok accounts (2026-12-17) settings.codexAccounts / settings.grokAccounts, [{ id, label, home }].
 // Every account of every provider is a row; no provider has a built-in one (2026-12-08). This gives ONE view over
 // them, in the user's order (settings.accountOrder): allAccounts() for the squares, accountRows() for Settings >
 // Accounts, splitRows() for the table's way back.
@@ -31,13 +34,21 @@ json ordered(const json& rows, const json& order);
 // what the table sent back ([{ provider, key }]: a Claude row's keyword, a Gemini row's id) -> the keys to keep.
 // claudeIdOf: the account's id for a keyword ("" = no such account)
 json orderFrom(const json& list, const std::function<std::string(const std::string&)>& claudeIdOf);
-// every account of every offered provider, in the user's order: [{ provider, id, label, title }]
-json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts, const json& order = json());
+// a Codex or Grok account list, cleaned: [{ id, label, home }], one row per id and per folder (home "" = the environment
+// as the deck has it: the program's own default)
+json cleanAccounts(const json& list);
+// a Codex or Grok provider's accounts: settings[account.stored] cleaned; before a deck with them first starts (no list),
+// the one account every earlier deck had: { id: <provider id>, label: settings[settingsKey].label, home: "" }
+json agentAccounts(const json& settings, const std::string& id);
+// every account of every offered provider, in the user's order: [{ provider, id, label, title }]. agents: { codex:
+// { offered, accounts }, grok: { offered, accounts } }
+json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts, const json& order = json(), const json& agents = json());
 // Settings > Accounts: [{ provider, id, command, dir, label, who, fixed }] (fixed: false for every row). gemini: { found,
-// accounts } or null
-json accountRows(const json& claudeRows, const json& aliases, const json& gemini, const json& order = json());
-// the table back: { claude: [{ keywords, dir, label, id }], gemini: { accounts, listed: true } | null, order: [{ provider,
-// key }] }. hasGemini: the deck has agy, so no Gemini row means every one was removed (else gemini is null: left alone)
-json splitRows(const json& rows, bool hasGemini = false);
+// accounts } or null; agents: { codex: { found, accounts }, grok: { found, accounts } }
+json accountRows(const json& claudeRows, const json& aliases, const json& gemini, const json& order = json(), const json& agents = json());
+// the table back: { claude: [{ keywords, dir, label, id }], gemini: { accounts, listed: true } | null, codex: [{ id, label,
+// home }] | null, grok: the same, order: [{ provider, key }] }. hasGemini: the deck has agy, so no Gemini row means every
+// one was removed (else gemini is null: left alone); hasCodex, hasGrok the same
+json splitRows(const json& rows, bool hasGemini = false, bool hasCodex = false, bool hasGrok = false);
 
 }}}  // namespace deck::core::providers

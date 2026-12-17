@@ -11,8 +11,8 @@
 // reinstalled, and a cold start with the PC unreachable asked for /app.js?v=142 against a shell that
 // only held ?v=141. Cached by path, matched with ignoreSearch, the version in the query is now
 // invisible to this file and cannot go out of step with anything.
-const CACHE = 'deck-shell-v3';
-const SHELL = ['/', '/style.css', '/app.js', '/geminiprompts.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/vendor/xterm.js', '/vendor/xterm.css', '/vendor/addon-fit.js'];
+const CACHE = 'deck-shell-v5';   // (v5, 2026-12-17: the Unicode 11 addon joined the shell)
+const SHELL = ['/', '/style.css', '/app.js', '/geminiprompts.js', '/codexprompts.js', '/grokprompts.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/vendor/xterm.js', '/vendor/xterm.css', '/vendor/addon-fit.js', '/vendor/addon-unicode11.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()).catch(() => self.skipWaiting()));

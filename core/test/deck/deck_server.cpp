@@ -187,8 +187,7 @@ void testRoutes(const std::string& fx, const std::string& repo) {
       check(name + ": the public build's own file", r.body.size() > 200 && r.body.find("PUBLIC EDITION") != std::string::npos, r.body.substr(0, 120));
       continue;
     }
-    const auto eb = editionBody(w);
-    check(name + ": the body, byte for byte", r.body.size() == eb.first && hexOf(sha256(r.body)) == eb.second, std::to_string(r.body.size()) + " bytes: " + r.body.substr(0, 120));
+    check(name + ": the body, byte for byte (line ends as this checkout has them)", sameBody(r.body, w), std::to_string(r.body.size()) + " bytes: " + r.body.substr(0, 120));
   }
   { const Res r = n.http("POST", "/upload", { { "cookie", "deck_phone=" + str(f["token"]) }, { "x-file-name", "my%20notes%20(1).txt" } }, "hello upload");
     const json j = json::parse(r.body, nullptr, false);

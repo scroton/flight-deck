@@ -2,6 +2,7 @@
 #include "rules.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
+#include "grok.hpp"
 #include "providers.hpp"
 #include "viewer.hpp"
 #include "../session/jsutil.hpp"
@@ -82,6 +83,14 @@ std::string normalizePath(const std::string& p, bool win) { return win ? normali
 
 // path.normalize(path.join(HOME, '.claude'))
 std::string standardDirOf(const std::string& home, bool win) { return normalizePath(home + (win ? "\\" : "/") + ".claude", win); }
+std::vector<std::string> accountStateFiles(const Account& a, const std::string& home, bool win) {
+  const std::string sep = win ? "\\" : "/";
+  const std::string own = normalizePath(a.dir + sep + ".claude.json", win), homeFile = normalizePath(home + sep + ".claude.json", win);
+  if (a.standard) return { homeFile, own };
+  auto lower = [](std::string x) { for (char& c : x) if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a'); return x; };
+  if (win && lower(a.dir) == lower(standardDirOf(home, true))) return { own, homeFile };
+  return { own };
+}
 std::string aliasHeader(const std::string& product) {
   return "# Claude Code account aliases. Read by userswitch (session moves) and " + product + " (the sidebar).\n"
     "# Edited by " + product + " > Settings > Accounts; hand edits are fine too. One line per keyword:\n"
@@ -191,7 +200,7 @@ TileSpec newTileSpec(const json& spec) {
   static const json empty = json::object();
   const json& s = truthy(spec) ? spec : empty;
   if (get(s, "kind") == "cloud") throw std::runtime_error("not in the native local deck yet: cloud sessions");
-  // an unknown kind is refused, never started as a Claude session (kinds 'agy' and 'codex' are the deck's, before this: deck.cpp newTile)
+  // an unknown kind is refused, never started as a Claude session (kinds 'agy', 'codex' and 'grok' are the deck's, before this: deck.cpp newTile)
   const json& k = get(s, "kind");
   if (!k.is_null() && k != "claude" && k != "shell") throw std::runtime_error("unknown tile kind: " + (k.is_string() ? k.get<std::string>() : k.is_number() ? toString(k) : k.is_boolean() ? std::string(k.get<bool>() ? "true" : "false") : std::string("[object Object]")));
   TileSpec t;
@@ -217,6 +226,10 @@ ClaudeLaunch claudeLaunch(const ClaudeLaunchInput& in) {
   if (in.browser) out.args.push_back(*in.browser ? "--chrome" : "--no-chrome");
   if (!in.model.empty()) { out.args.push_back("--model"); out.args.push_back(in.model); }
   if (!in.effort.empty()) { out.args.push_back("--effort"); out.args.push_back(in.effort); }
+  // remote control (code.claude.com/docs/en/remote-control: `--remote-control`; settings: `--settings` "applies above your
+  // user, project, and local files ... for one session only", and a `false` from a higher source turns
+  // remoteControlAtStartup off): never a file of the account's written
+  if (in.remote) { if (*in.remote) out.args.push_back("--remote-control"); else { out.args.push_back("--settings"); out.args.push_back("{\"remoteControlAtStartup\":false}"); } }
   if (!in.prompt.empty()) out.args.push_back(in.prompt);
   out.env = envFor(in.parentEnv, in.account);
   if (in.stripEnv.is_array() && !in.stripEnv.empty()) out.env = agy::stripEnv(out.env, in.stripEnv, in.isWin);   // main.js envFor: the provider's strip list, right after the account's environment
@@ -285,6 +298,12 @@ json defaultSettings(const std::string& home, const std::string& cwdOverride) {
     // Codex tiles (codex.hpp): on/off, the button's label, the start folder ('' = ~/codex, else home), the profile
     // Codex starts with ('' = none), and the environment variables it never gets. Shown only when codex is installed.
     { "codex", codex::defaults() },
+    // Grok tiles (grok.hpp): on/off, the button's label, the start folder ('' = ~/grok, never home), the model ('' =
+    // its own), and the environment variables it never gets. Shown only when grok is installed.
+    { "grok", grok::defaults() },
+    // the path a person typed in Settings > Providers for each program ('' = the deck's own search: its install place,
+    // then the PATH; platform.hpp findProgram). Looked at first; a path that is not a program is said, never started.
+    { "programs", { { "claude", "" }, { "agy", "" }, { "codex", "" }, { "grok", "" } } },
   };
 }
 
@@ -384,6 +403,64 @@ static bool isHex(const json& v) {
 }
 static double clampRound(double v, double lo, double hi) { return std::max(lo, std::min(hi, deck::session::js::round(v))); }
 
+// ---- the effort level's look (rules.hpp)
+const char* const kEffortLevels[6] = { "low", "medium", "high", "xhigh", "max", "ultracode" };
+static std::string lowerHex(const std::string& s) { std::string o = s; for (char& c : o) if (c >= 'A' && c <= 'F') c = (char)(c - 'A' + 'a'); return o; }
+json cleanEffortLook(const json& v) {
+  json out = json::object();
+  if (!v.is_object()) return out;
+  for (const char* lv : kEffortLevels) {
+    const json& e = get(v, lv);
+    if (!e.is_object()) continue;
+    json c = json::object();
+    if (oneOf(get(e, "show"), { "tag", "color", "both", "none" })) c["show"] = get(e, "show");
+    if (isHex(get(e, "color"))) c["color"] = lowerHex(str(get(e, "color")));
+    if (get(e, "motion") == json(false)) c["motion"] = false;
+    if (!c.empty()) out[lv] = c;
+  }
+  return out;
+}
+EffortLook effortLookFor(const json& settings, const std::string& levelIn, bool ultracode) {
+  EffortLook l;
+  std::string level; for (char ch : levelIn) level += (char)std::tolower((unsigned char)ch);
+  const json& style = get(settings, "effortStyle");
+  std::string show = oneOf(style, { "tag", "color", "none" }) ? str(style) : std::string("tag");
+  if (ultracode) l.key = "ultracode";
+  else if (!level.empty()) { l.key = "high"; for (const char* lv : kEffortLevels) if (level == lv && level != "ultracode") l.key = level; }
+  if (!l.key.empty()) {
+    const json& e = get(get(settings, "effortLook"), l.key.c_str());
+    if (oneOf(get(e, "show"), { "tag", "color", "both", "none" })) show = str(get(e, "show"));
+    if (isHex(get(e, "color"))) l.colour = lowerHex(str(get(e, "color")));
+    if (get(e, "motion") == json(false)) l.motion = false;
+  }
+  l.tag = show == "tag" || show == "both"; l.color = show == "color" || show == "both";
+  return l;
+}
+
+// ---- the new-line keys (rules.hpp)
+json cleanNewlineKeys(const json& v, const json& current) {
+  json out = json::object();
+  for (const char* k : { "claude", "agy", "codex", "grok" }) {
+    const json& e = get(v, k);
+    const json& keep = get(current, k);
+    if (!v.is_object() || !v.contains(k)) { if (keep.is_object() && !keep.empty()) out[k] = keep; continue; }
+    if (!e.is_object()) continue;
+    json c = json::object();
+    if (get(e, "shiftEnter") == json(false)) c["shiftEnter"] = false;
+    if (get(e, "backslashEnter") == json(false) && input::backslashBoxShown(k)) c["backslashEnter"] = false;
+    if (!c.empty()) out[k] = c;
+  }
+  return out;
+}
+input::NewlineKeys newlineKeysFor(const json& settings, const std::string& kind) {
+  input::NewlineKeys k;
+  if (!input::newlineKind(kind)) return k;
+  const json& e = get(get(settings, "newlineKeys"), kind.c_str());
+  k.shiftEnter = get(e, "shiftEnter") != json(false);
+  k.backslashEnter = get(e, "backslashEnter") != json(false) || !input::backslashBoxShown(kind);
+  return k;
+}
+
 json applySettings(const json& D, const json& settings, const json& s, const std::string& newPhoneToken) {
   json next = settings;
   if (!truthy(s)) return next;
@@ -400,6 +477,10 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   if (get(s, "autoTrust").is_boolean()) next["autoTrust"] = get(s, "autoTrust");
   if (get(s, "fontFamily").is_string()) next["fontFamily"] = sliceUnits(trim(str(get(s, "fontFamily"))), 80);
   if (oneOf(get(s, "effortStyle"), { "tag", "color", "none" })) next["effortStyle"] = get(s, "effortStyle");
+  // each level's own look (rules.hpp effortLook): what came is the whole of it, cleaned; {} = every level as effortStyle says
+  if (get(s, "effortLook").is_object()) next["effortLook"] = cleanEffortLook(get(s, "effortLook"));
+  // each kind of AI's new-line keys (rules.hpp): the kinds that came replace theirs, the others are kept
+  if (get(s, "newlineKeys").is_object()) next["newlineKeys"] = cleanNewlineKeys(get(s, "newlineKeys"), get(settings, "newlineKeys"));
   if (oneOf(get(s, "sidebarSide"), { "left", "right" })) next["sidebarSide"] = get(s, "sidebarSide");
   if (oneOf(get(s, "pinSide"), { "edge", "centre" })) next["pinSide"] = get(s, "pinSide");
   if (oneOf(get(s, "driver"), { "auto", "phone", "desk" })) next["driver"] = get(s, "driver");
@@ -477,6 +558,46 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   if (get(s, "agy").is_object()) next["agy"] = agy::mergeSaved(get(settings, "agy"), s["agy"]);
   // Codex tiles: what is kept with what the view sent over it, every field cleaned (codex.hpp settingsOf)
   if (get(s, "codex").is_object()) { json c = codex::settingsOf(get(settings, "codex")); for (auto it = s["codex"].begin(); it != s["codex"].end(); ++it) c[it.key()] = it.value(); next["codex"] = codex::settingsOf(c); }
+  // Grok tiles: the same (grok.hpp settingsOf)
+  if (get(s, "grok").is_object()) { json c = grok::settingsOf(get(settings, "grok")); for (auto it = s["grok"].begin(); it != s["grok"].end(); ++it) c[it.key()] = it.value(); next["grok"] = grok::settingsOf(c); }
+  // Remote control per account (2026-12-17): { "<provider>:<id>": "on" | "off" }; anything else (and none) = as the program
+  // decides. Grok has no start option to switch it on (only GROK_REMOTE_CONTROL=0, 2.0 and later), Codex none at all (its
+  // remote control is a service for the whole computer): what they cannot do is dropped.
+  if (get(s, "accountRemote").is_object()) {
+    json out = json::object();
+    for (auto it = s["accountRemote"].begin(); it != s["accountRemote"].end(); ++it) {
+      const std::string k = it.key(), v = it.value().is_string() ? it.value().get<std::string>() : std::string();
+      const size_t c = k.find(':');
+      if (c == std::string::npos || c == 0 || c + 1 >= k.size() || k.size() > 100 || (v != "on" && v != "off")) continue;
+      const std::string p = k.substr(0, c);
+      if (p == "codex" || (p == "grok" && v == "on") || (p != "claude" && p != "gemini" && p != "grok")) continue;
+      out[k] = v;
+    }
+    next["accountRemote"] = out;
+  }
+  // Codex and Grok accounts (2026-12-17; providers.hpp agentAccounts): the rows the table sent, cleaned. The row in the
+  // program's default folder lends its label to settings.codex.label / grok.label, the square a deck of an earlier build draws.
+  for (const char* p : { "codex", "grok" }) {
+    const std::string key = std::string(p) + "Accounts";
+    if (!get(s, key.c_str()).is_array()) continue;
+    next[key] = providers::cleanAccounts(s[key]);
+    for (const json& a : next[key]) if (str(a["home"]).empty()) {
+      json c = std::string(p) == "codex" ? codex::settingsOf(get(next, p)) : grok::settingsOf(get(next, p));
+      c["label"] = a["label"];
+      next[p] = std::string(p) == "codex" ? codex::settingsOf(c) : grok::settingsOf(c);
+      break;
+    }
+  }
+  // Settings > Providers: a program's path, per kind (a string, trimmed, at most 1000 characters; any other key dropped)
+  const json& pr = get(s, "programs");
+  if (pr.is_object()) {
+    json p = json::object();
+    for (const char* k : { "claude", "agy", "codex", "grok" }) {
+      const json& v = get(pr, k), &was = get(get(settings, "programs"), k);
+      p[k] = v.is_string() ? json(sliceUnits(trim(str(v)), 1000)) : was.is_string() ? was : json("");
+    }
+    next["programs"] = p;
+  }
   // Settings > Providers: the variables kept out of Claude sessions (providers.hpp; none by default). main.js:
   // `if (s.claude && typeof s.claude === 'object' && s.claude.stripEnv !== undefined) next.claude = { stripEnv: cleanStrip(...) }`
   if (get(s, "claude").is_object() && s["claude"].contains("stripEnv")) next["claude"] = { { "stripEnv", providers::cleanStrip(s["claude"]["stripEnv"], json::array()) } };

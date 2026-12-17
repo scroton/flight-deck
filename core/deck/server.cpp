@@ -95,13 +95,17 @@ std::string deskPage(const std::string& indexHtml) {
     }
   }
   const size_t t = html.find("</title>");
-  if (t != std::string::npos) html.insert(t + 8, "\n  <base href=\"/desk/renderer/\">\n  <script src=\"/desk/renderer/desk/bridge.js\"></script>");
+  if (t != std::string::npos) {                                // (with the page's own line end: never two kinds in one page)
+    const std::string nl = html.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    html.insert(t + 8, nl + "  <base href=\"/desk/renderer/\">" + nl + "  <script src=\"/desk/renderer/desk/bridge.js\"></script>");
+  }
   return html;
 }
 static bool wordish(char c, const char* extra) { if (js::isWordChar((unsigned char)c)) return true; for (; *extra; extra++) if (c == *extra) return true; return false; }
 bool deskFileAllowed(const std::string& rel) {
   if (rel == "renderer/style.css" || rel == "renderer/desk/bridge.js" || rel == "lib/layout.js" || rel == "lib/trustprompt.js") return true;
-  if (rel == "node_modules/@xterm/xterm/lib/xterm.js" || rel == "node_modules/@xterm/xterm/css/xterm.css" || rel == "node_modules/@xterm/addon-fit/lib/addon-fit.js") return true;
+  if (rel == "lib/codexprompts.js" || rel == "lib/grokprompts.js") return true;   // a Codex and a Grok tile's prompts (renderer/index.html, 2026-12-17)
+  if (rel == "node_modules/@xterm/xterm/lib/xterm.js" || rel == "node_modules/@xterm/xterm/css/xterm.css" || rel == "node_modules/@xterm/addon-fit/lib/addon-fit.js" || rel == "node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js") return true;
   // ^renderer\/js\/[\w.-]+\.js$
   if (rel.compare(0, 12, "renderer/js/") == 0 && rel.size() > 15 && rel.compare(rel.size() - 3, 3, ".js") == 0) {
     bool ok = true;
@@ -371,8 +375,14 @@ void Server::onRequest(Conn& c, const HttpRequest& req) {
   if (pathname == "/vendor/xterm.js") { serveFile(c, req, join({ "node_modules", "@xterm", "xterm", "lib", "xterm.js" }), headers, "max-age=300"); return; }
   if (pathname == "/vendor/xterm.css") { serveFile(c, req, join({ "node_modules", "@xterm", "xterm", "css", "xterm.css" }), headers, "max-age=300"); return; }
   if (pathname == "/vendor/addon-fit.js") { serveFile(c, req, join({ "node_modules", "@xterm", "addon-fit", "lib", "addon-fit.js" }), headers, "max-age=300"); return; }
+  // wide characters in two cells (the pages load it: renderer/phone/index.html, renderer/index.html; lib/phone.js the twin)
+  if (pathname == "/vendor/addon-unicode11.js") { serveFile(c, req, join({ "node_modules", "@xterm", "addon-unicode11", "lib", "addon-unicode11.js" }), headers, "max-age=300"); return; }
   // the texts a Gemini tile gets, for the phone page's own Prepare for compaction / End session (lib/phone.js vendor)
   if (pathname == "/geminiprompts.js") { serveFile(c, req, join({ "renderer", "js", "34-geminiprompts.js" }), headers, "max-age=300"); return; }
+  // ...and a Codex and a Grok tile's (2026-12-17, release 41): the deck's own files, the ones prompts.cpp's tables are
+  // generated from (tools/gen-codex-prompts.js, gen-grok-prompts.js), the same texts in both editions
+  if (pathname == "/codexprompts.js") { serveFile(c, req, join({ "lib", "codexprompts.js" }), headers, "max-age=300"); return; }
+  if (pathname == "/grokprompts.js") { serveFile(c, req, join({ "lib", "grokprompts.js" }), headers, "max-age=300"); return; }
   // never serve outside the page's folder
   std::vector<std::string> parts;
   if (!safeRelative(pathname, parts)) { respond(c, req, 403, headers, ""); return; }

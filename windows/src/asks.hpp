@@ -584,7 +584,10 @@ class AskPane {
   // Gemini tile's agy conversation id, which its ask.py gives the page as its session id. "" = none. Lower case: ids
   // are compared that way (a page's is as typed).
   static std::string lc(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-  static std::string askIdOf(const json& t) { const std::string k = str(t, "kind"); return k == "claude" ? lc(str(t, "sessionId")) : k == "agy" ? lc(str(t, "conversationId")) : std::string(); }
+  // (a Codex or Grok tile: its session, under which the deck files the pages its skill writes into the tile's own
+  // folder: core/deck/deck_agentasks.cpp, row 3.3)
+  static std::string askIdOf(const json& t) { const std::string k = str(t, "kind"); return k == "claude" ? lc(str(t, "sessionId")) : k == "agy" ? lc(str(t, "conversationId"))
+    : k == "codex" ? lc(str(t, "codexSession")) : k == "grok" ? lc(str(t, "grokSession")) : std::string(); }
   // the id as the PAGE spells it (what the pane is opened with), for a tile's ask id; the id given when it has no page
   std::string pageSid(const std::string& sid) const { const json* s = sid.empty() ? nullptr : askSession(sid); return s ? str(*s, "sessionId") : sid; }
   std::string sessionName(const std::string& sessionId) const { const json* s = askSession(sessionId); return s ? askName(*s) : std::string(); }
@@ -927,7 +930,7 @@ class AskPane {
   const json* askLastLog(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& e : askLog_) if (lc(str(e, "sessionId")) == w) return &e; return nullptr; }
   static std::string tileTitle(const json& t) {   // 30-tiles.js tileTitle (a claude tile)
     const std::string ti = str(t, "title"); if (!ti.empty()) return ti;
-    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : k == "agy" ? "Gemini" : k == "codex" ? "Codex" : "New session";
+    const std::string k = str(t, "kind"); return k == "cloud" ? "New cloud session" : k == "shell" ? "Shell" : k == "agy" ? "Gemini" : k == "codex" ? "Codex" : k == "grok" ? "Grok" : "New session";
   }
   std::string askName(const json& s) const { const json* t = askTileOf(str(s, "sessionId")); if (t) return tileTitle(*t); const std::string ti = str(s, "title"); return ti.empty() ? str(s, "name") : ti; }
   std::string abbrOfTile(const json* t) const {
@@ -938,6 +941,8 @@ class AskPane {
       if (!id.empty() && id != "default") return id;
       return agyLabel_.empty() ? std::string("gm") : agyLabel_;
     }
+    if (str(*t, "kind") == "codex") return "cx";          // a Codex or Grok tile: its square's word (row 3.3)
+    if (str(*t, "kind") == "grok") return "gk";
     const std::string a = str(*t, "account");
     for (auto& ac : accounts_) if (str(ac, "id") == a) return str(ac, "abbr");
     return "";
@@ -1510,8 +1515,8 @@ class AskPane {
         const bool tileId = truthy(obj(res, "tileId"));
         std::string msg;
         // every Done saves the answers file next to the page; a session in this deck (res.tileId) also gets ONE line naming it
-        // (a Gemini tile's turn is agyState, a Codex tile's codexState: their status is "shell" while they run)
-        const std::string turnKey = !t ? std::string() : str(*t, "kind") == "agy" ? std::string("agyState") : str(*t, "kind") == "codex" ? std::string("codexState") : std::string();
+        // (a Gemini tile's turn is agyState, a Codex tile's codexState, a Grok tile's grokState: their status is "shell" while they run)
+        const std::string turnKey = !t ? std::string() : str(*t, "kind") == "agy" ? std::string("agyState") : str(*t, "kind") == "codex" ? std::string("codexState") : str(*t, "kind") == "grok" ? std::string("grokState") : std::string();
         const std::string status = !t ? std::string() : (!turnKey.empty() && !str(*t, turnKey.c_str()).empty() && str(*t, turnKey.c_str()) != "idle") ? str(*t, turnKey.c_str()) : str(*t, "status");
         if (!tileId && s && truthy(obj(*s, "ended"))) msg = "Saved the answers file for " + str(*s, "name") + ". Its session has ended, so it is read when the session is resumed.";
         else if (!tileId) msg = "Saved the answers file for " + (s ? str(*s, "name") : std::string("it")) + " (it runs outside the deck); it picks it up if it is watching.";

@@ -35,16 +35,32 @@ $sources = @('windows/src/app.cpp', 'windows/src/sidebar.cpp') +
 $headers = Get-ChildItem (Join-Path $root 'windows\src'), (Join-Path $root 'windows\web'), (Join-Path $root 'windows\third_party\webview2'), (Join-Path $root 'windows\host'), (Join-Path $root 'core\vt'), (Join-Path $root 'core\model'), (Join-Path $root 'core\session'), (Join-Path $root 'core\deck'), (Join-Path $root 'core\proto'), (Join-Path $root 'core\input') -Include *.hpp, *.h -Recurse
 $newestHeader = ($headers | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 
+# THE NUMBER PEOPLE SEE is the repo's VERSION file (0.9.0 = release 41); core/deck/version.hpp says it for the compiler and
+# the version resource. A build where the two differ is refused (windows/test/version.ps1 checks every other place).
+$verFile = if (Test-Path (Join-Path $root 'VERSION')) { ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim() } else { '' }
+$verHpp = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'core\deck\version.hpp')), '(?m)^#define CLAUDE_DECK_NATIVE_VERSION "([^"]+)"').Groups[1].Value
+if ($verFile -and $verFile -ne $verHpp) { throw "VERSION says $verFile but core/deck/version.hpp says ${verHpp}: make them the same" }
+# THE BUILD, shown beside the number in Settings: the commit's date and short hash, the two parts of the release tag
+# (native-<date>-<commit>). Written to deck-build-id.h in the object folder for app.cpp only (version.hpp DECK_BUILD_ID); a
+# tree that is not a git checkout has none. A changed build recompiles app.cpp alone.
+$buildId = ''
+try { $d = (& git -C $root log -1 --format=%cd --date=format:%Y%m%d 2>$null); $c = (& git -C $root rev-parse --short=7 HEAD 2>$null); if ($d -and $c) { $buildId = ("$d-$c").Trim() } } catch { }
+$bidFile = Join-Path $obj 'deck-build-id.h'; $bidText = "#define DECK_BUILD_ID `"$buildId`"`n"
+$bidChanged = -not (Test-Path $bidFile) -or ([IO.File]::ReadAllText($bidFile) -ne $bidText)
+if ($bidChanged) { [IO.File]::WriteAllText($bidFile, $bidText) }
+
 $objects = @()
 foreach ($s in $sources) {
   $src = Join-Path $root $s
   $o = Join-Path $obj (($s -replace '[\\/]', '_') -replace '\.cpp$', '.o')
   $objects += $o
+  $shell = $s -eq 'windows/src/app.cpp'
   $stale = -not (Test-Path $o)
-  if (-not $stale) { $t = (Get-Item $o).LastWriteTimeUtc; $stale = ((Get-Item $src).LastWriteTimeUtc -gt $t) -or ($newestHeader -gt $t) }
+  if (-not $stale) { $t = (Get-Item $o).LastWriteTimeUtc; $stale = ((Get-Item $src).LastWriteTimeUtc -gt $t) -or ($newestHeader -gt $t) -or ($shell -and $bidChanged) }
   if ($stale) {
     Write-Host "compile $s"
-    & $gpp @flags -c $src -o $o
+    $more = @(); if ($shell) { $more = @('-DDECK_HAS_BUILD_ID', ('-I' + $obj)) }
+    & $gpp @flags @more -c $src -o $o
     if ($LASTEXITCODE -ne 0) { throw "compile failed: $s" }
   }
 }

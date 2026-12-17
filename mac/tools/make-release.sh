@@ -13,7 +13,8 @@ MAC="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$MAC/.." && pwd)"
 OUT="${1:-$MAC/out}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 edname() { sed -n "s/^#define DECK_EDITION_$1 \"\(.*\)\"/\1/p" "$REPO/core/deck/edition.hpp" | head -1; }
 NAME="$(edname PROGRAMS_DIR)"; APPNAME="$(edname MAC_APP)"
-VERSION="$(sed -n 's/^#define CLAUDE_DECK_NATIVE_VERSION "\(.*\)"/\1/p' "$REPO/core/deck/version.hpp" | head -1)"
+VERSION="$(head -n 1 "$REPO/VERSION" 2>/dev/null | tr -d ' \r\n' || true)"     # (release 41: the VERSION file first, as make-app.sh)
+[ -n "$VERSION" ] || VERSION="$(sed -n 's/^#define CLAUDE_DECK_NATIVE_VERSION "\(.*\)"/\1/p' "$REPO/core/deck/version.hpp" | head -1)"
 [ -n "$NAME" ] && [ -n "$APPNAME" ] && [ -n "$VERSION" ] || { echo "make-release: no name or version in core/deck" >&2; exit 1; }
 cd "$MAC"
 for a in arm64 x86_64; do

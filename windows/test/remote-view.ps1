@@ -122,6 +122,8 @@ if (Want 'paste') {
   [IO.File]::WriteAllBytes($png, [byte[]](@(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + @(0x70) * 2992))
   [IO.File]::WriteAllBytes($jpg, [byte[]](@(0xFF, 0xD8, 0xFF, 0xE0) + @(0x6A) * 1196))
   [IO.File]::WriteAllBytes($bmp, [byte[]](@(0x42, 0x4D) + @(0x62) * 498))
+  $full = Join-Path $dir 'full.png'   # 4242 bytes: the fake deck refuses a picture of that size ("the disk is full")
+  [IO.File]::WriteAllBytes($full, [byte[]](@(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + @(0x66) * 4234))
   $p = { param($f) if ($f -match '\\[rn]') { $f -replace '\\', '/' } else { $f } }
   $none = (& $p (Join-Path $dir 'gone.png'))
   $steps = @(
@@ -133,10 +135,11 @@ if (Want 'paste') {
     "clip $(& $p $bmp); tap ctrl+V; wait 300;",
     "clip see $(& $p $png) please; tap ctrl+V; wait 300;",
     "clipfile $png; tap ctrl+V; wait 1500;",
-    "clipfile $jpg; rclick 700 400; wait 1500;",
+    "clipfile $jpg; rclick 700 400; wait 1500; dump state;",
     "clipfile $bmp; tap ctrl+V; wait 300;",
     "clipfile $png|$jpg; tap ctrl+V; wait 300;",
-    "clipimg 0; tap ctrl+V; wait 300")
+    "clipimg 0; tap ctrl+V; wait 300;",
+    "clip $(& $p $full); tap ctrl+V; wait 1500; dump state")
   $script = Join-Path $PSScriptRoot 'out\paste-path.txt'
   [IO.File]::WriteAllText($script, ($steps -join "`r`n") + "`r`n")
   $r = Run-Script 'rv-paste' 'out\paste-path.txt'
@@ -158,7 +161,13 @@ if (Want 'paste') {
   Check (@($inputs | Where-Object { $_ -match 'gone\.png' }).Count -eq 1) 'a path to no file stays text'
   Check (@($inputs | Where-Object { $_ -match 'old\.bmp' }).Count -eq 1) 'a type the deck does not take (bmp) stays text'
   Check (@($inputs | Where-Object { $_ -match 'see .*shot\.png please' }).Count -eq 1) 'a sentence with a path in it stays text'
-  Check ((Lines $r '^call pasteImage ').Count -eq 5) 'five pictures asked of the deck, no more'
+  Check ((Lines $r '^call pasteImage ').Count -eq 6) 'six pictures asked of the deck, no more (the last one the deck refuses)'
+  # A7 (the browser desk's notes, 20-terminals.js deskPastePicture): "Picture pasted" once the path went in; "The picture was not taken: <why>"
+  Check ((Lines $r "^paste: the deck saved it as .*; that path pasted \(note 'Picture pasted'\)").Count -eq 5) 'each picture the deck took says "Picture pasted"'
+  Check ((Lines $r "renaming .*note 'Picture pasted'").Count -ge 1) 'the note is on the pane after a picture went'
+  Check ((Lines $r "^paste: the picture was refused: the disk is full .*\(note 'The picture was not taken: the disk is full").Count -eq 1) 'a picture the deck refuses: "The picture was not taken: <why>"'
+  Check ((Lines $r "note 'The picture was not taken: the disk is full").Count -ge 2) 'that note is on the pane'
+  Check (@($inputs | Where-Object { $_ -match 'full\.png|pasted-4242' }).Count -eq 0) 'nothing is typed for the refused picture'
   Check $r.clean 'nothing left behind'
 }
 

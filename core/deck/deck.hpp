@@ -42,6 +42,9 @@ struct DeckOptions {
   // main.js never writes a shell tile to tiles.json. On: shell tiles are saved and come back as fresh shells
   // (NOT parity; HOST-NOTES difference 1).
   bool persistShells = false;
+  // Claude Code's folder-trust prompt is read off the tile's SCREEN, which the core keeps while the watch runs
+  // (trustscreen.hpp; 2026-12-17). Off: off the output stream only, as before (the cycle the screen falls back to).
+  bool trustScreen = true;
   // Settings -> Accounts writes the alias file (main.js writeAliasFile). Off: saveAccounts is refused. The
   // alias file is the owner's own (userswitch reads it too), so a shell turns this on only on their word.
   bool allowAccountEdit = false;
@@ -55,9 +58,21 @@ struct DeckOptions {
   std::vector<std::string> shellArgs = { "-NoLogo" };
   std::string shellName = "PowerShell";
   std::string claudeExe = "claude.exe";                 // platform.claudeExe(), resolved by the shell (core/deck/platform.hpp)
+  // "Any AI" (2026-12-17): the deck looks for Claude Code itself (platform::findClaude: CLAUDE_DECK_CLAUDE, the path in
+  // Settings > Providers, ~/.local/bin, the PATH) at its start, when Settings opens and every minute while it is
+  // missing, and offers Claude only where it is found (meta claudeFound): no square, palette row or "move every
+  // session", and nothing of Claude's written (the keyword file, ~/.claude) until it is there or an account is added.
+  // Off (a test's deck, a shell of an earlier build): Claude counts as found and opt.claudeExe is started, as before.
+  bool claudeLookup = false;
+  std::string claudeOverride;                           // the shell's own path for Claude (before CLAUDE_DECK_CLAUDE): taken as it is
+  // The Gemini status bridge (2026-12-17): the command agy runs as its statusLine for a deck tile, this deck's own
+  // program in its status mode (Windows: "<FlightDeck.exe, no blanks> --agy-status"). "" = none: a Gemini tile has a
+  // status only where the person's own bridge writes one (as before).
+  std::string agyStatusCommand;
   std::string bash = "bash.exe", userswitch;            // platform.bashPath() / userswitchPath()
   std::string cwdOverride;                              // CLAUDE_DECK_CWD
   std::string version;                                  // app.getVersion(), for deck-state.json ("" = null)
+  std::string build;                                    // the shell's build (options.hpp HostOptions::build): getSettings deckBuild
   // labels to show when this deck's own settings have none for an account: { login e-mail: short label }, e.g. the
   // Electron deck's settings.json `aliases` (office check 2026-11-20: a first local run showed the e-mails)
   nlohmann::json labelFallback = nlohmann::json::object();

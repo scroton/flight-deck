@@ -3,7 +3,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File core/test/input/build.ps1 [-Only keys|mouse] [-Regen]
 # -Regen first rewrites mouse-vectors.json from @xterm/headless (core/test/vt/oracle/node_modules).
 # Console exes run inside this PowerShell's own (hidden) console: nothing appears on screen.
-param([string]$Only = '', [switch]$Regen)   # -Only keys|mouse|shifttap
+param([string]$Only = '', [switch]$Regen)   # -Only keys|mouse|shifttap|newline
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 if ($Regen) { & node (Join-Path $PSScriptRoot 'gen-vectors.js'); if ($LASTEXITCODE -ne 0) { throw 'gen-vectors failed' } }
@@ -33,5 +33,12 @@ if (-not $Only -or $Only -eq 'shifttap') {
   & $gpp -std=c++17 -O1 -Wall -Wextra -static (Join-Path $PSScriptRoot 'shifttap_test.cpp') -o $out
   if ($LASTEXITCODE -ne 0) { throw 'compile failed: shifttap_test.cpp' }
   & $out (Join-Path $PSScriptRoot 'shifttap-vectors.json'); if ($LASTEXITCODE -ne 0) { $bad = 1 }
+}
+# each kind of AI's new-line keys and the composer guess (core/input/newline.hpp, core/input/composer.hpp; 2026-12-17)
+if (-not $Only -or $Only -eq 'newline') {
+  $out = Join-Path $env:TEMP 'deck-newline-test.exe'
+  & $gpp -std=c++17 -O1 -Wall -Wextra -static (Join-Path $PSScriptRoot 'newline_test.cpp') -o $out
+  if ($LASTEXITCODE -ne 0) { throw 'compile failed: newline_test.cpp' }
+  & $out; if ($LASTEXITCODE -ne 0) { $bad = 1 }
 }
 exit $bad

@@ -11,7 +11,7 @@ const root = path.join(__dirname, '..', '..', '..');
 const R = require(path.join(root, 'lib', 'accountrules.js'));
 const J = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
-const accounts = [{ provider: 'claude', id: 'claudev' }, { provider: 'claude', id: 'claudeTS' }, { provider: 'gemini', id: 'gm' }, { provider: 'gemini', id: 'same' }, { provider: 'claude', id: 'same' }];
+const accounts = [{ provider: 'claude', id: 'claudev' }, { provider: 'claude', id: 'claudeTS' }, { provider: 'gemini', id: 'gm' }, { provider: 'gemini', id: 'same' }, { provider: 'claude', id: 'same' }, { provider: 'codex', id: 'codex' }, { provider: 'grok', id: 'lab' }];
 const out = { features: R.FEATURES, kinds: R.KINDS, accounts };
 
 out.cleanWord = ['company', ' My Label! ', 'TEST', '', '---', 'é🙂', 'x'.repeat(30), 'a'.repeat(23) + '!b', 7, null, true, 'a  b__c'].map(v => ({ in: J(v), out: R.cleanWord(v) }));
@@ -34,6 +34,8 @@ const rulesIn = [
   // patterns that would take a launch fact (the account's folder, the home, what the deck sets): they take the rest only
   { kind: 'variable', name: 'CLAUDE_*', way: 'hide', who: 'all' }, { kind: 'variable', name: 'HOME*', way: 'hide', who: 'provider gemini' }, { kind: 'variable', name: '*PROFILE', way: 'keep', who: 'label company' },
   { kind: 'variable', name: 'TERM_PROGRAM', way: 'hide', who: 'all' },
+  // Codex and Grok accounts (2026-12-17): a pattern that would take CODEX_HOME / GROK_HOME takes the rest only; a feature per account
+  { kind: 'variable', name: '*_HOME*', way: 'hide', who: 'provider codex' }, { kind: 'feature', name: 'past', way: 'hide', who: 'account lab' }, { kind: 'variable', name: 'SSOT_DB_URL', way: 'hide', who: 'account grok:lab' },
 ];
 out.cleanRule = rulesIn.map(r => ({ in: J(r), out: J(R.cleanRule(r, accounts)) }));
 const rules = R.cleanRules([...R.fromLists({ gemini: ['SLACK_MCP_TOKEN', 'FLOOR_DB_URL'], claude: ['ONLY_GEMINI_KEY'] }), ...rulesIn], accounts);
@@ -42,12 +44,13 @@ out.cleanRules = [undefined, 'x', [], rulesIn].map(v => ({ in: J(v), out: R.clea
 out.ruleWords = rules.map(r => R.ruleWords(r));
 out.whoWords = [[], ['all'], ['provider:gemini', 'label:test', 'account:claude:claudev', 'account:gemini:gm'], ['odd']].map(w => ({ who: w, out: R.whoWords(w) }));
 
-const labelMap = R.cleanLabelMap({ 'claude:claudev': ['company'], 'claude:claudeTS': 'test personal', 'gemini:gm': 'test' });
+const labelMap = R.cleanLabelMap({ 'claude:claudev': ['company'], 'claude:claudeTS': 'test personal', 'gemini:gm': 'test', 'grok:lab': 'test' });
 out.labelMap = labelMap;
-const accts = [['claude', 'claudev'], ['claude', 'claudeTS'], ['gemini', 'gm'], ['gemini', 'other'], ['claude', 'main'], ['openai', 'x']].map(([p, id]) => R.accountOf(p, id, labelMap));
+// (Codex and Grok accounts, 2026-12-17: the same rules reach them)
+const accts = [['claude', 'claudev'], ['claude', 'claudeTS'], ['gemini', 'gm'], ['gemini', 'other'], ['claude', 'main'], ['openai', 'x'], ['codex', 'codex'], ['grok', 'lab']].map(([p, id]) => R.accountOf(p, id, labelMap));
 out.accountOf = accts.map(a => ({ provider: a.provider, id: a.id, labels: a.labels, key: R.accountKey(a) }));
 out.matches = [];
-for (const sel of ['all', 'provider:claude', 'provider:gemini', 'label:test', 'label:company', 'label:gemini', 'account:claude:claudev', 'account:gemini:gm', 'account:claude:gm', 'odd', '']) for (const a of accts) out.matches.push({ sel, acct: R.accountKey(a), out: R.matches(sel, a) });
+for (const sel of ['all', 'provider:claude', 'provider:gemini', 'label:test', 'label:company', 'label:gemini', 'account:claude:claudev', 'account:gemini:gm', 'account:claude:gm', 'odd', '', 'provider:codex', 'account:grok:lab', 'label:grok']) for (const a of accts) out.matches.push({ sel, acct: R.accountKey(a), out: R.matches(sel, a) });
 out.hides = [];
 rules.forEach((r, i) => accts.forEach(a => out.hides.push({ rule: i, acct: R.accountKey(a), out: R.hides(r, a) })));
 
@@ -56,7 +59,7 @@ for (const [p, n] of [['A', 'A'], ['A', 'a'], ['*', ''], ['*', 'x'], ['A*', 'A']
   ['SECRET_*_KEY', 'SECRET_KEY'], ['SECRET_*_KEY', 'SECRET_X_KEY'], ['Ä*', 'ä1'], ['A*', 'É']]) for (const ci of [true, false]) out.nameMatches.push({ p, n, ci, out: R.nameMatches(p, n, ci) });
 
 const names = ['PATH', 'SLACK_MCP_TOKEN', 'Floor_Db_Url', 'SSOT_DB_URL', 'ONLY_GEMINI_KEY', 'SECRET_A_KEY', 'secret_b_key', 'HOME', 'CLAUDE_CONFIG_DIR', 'Claude_Config_Dir', 'CLAUDE_OTHER', 'UserProfile', 'USERPROFILE', 'MYPROFILE',
-  'HOMEDRIVE', 'HOMEPATH', 'HOMEPAGE', 'TERM_PROGRAM', 'COLORTERM', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'];
+  'HOMEDRIVE', 'HOMEPATH', 'HOMEPAGE', 'TERM_PROGRAM', 'COLORTERM', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG', 'CODEX_HOME', 'codex_home', 'GROK_HOME', 'CODEX_HOMES'];
 out.launchFacts = names.concat(['home', 'x']).flatMap(n => [true, false].map(isWin => ({ n, isWin, out: R.isLaunchFact(n, isWin) })));
 out.names = names;
 out.hiddenVariables = [];

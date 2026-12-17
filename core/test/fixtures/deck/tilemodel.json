@@ -1168,6 +1168,101 @@
      "c"
     ]
    }
+  },
+  {
+   "pending": [
+    "x",
+    "k"
+   ],
+   "views": [
+    {
+     "id": "x",
+     "kind": "codex",
+     "asleep": false,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    },
+    {
+     "id": "k",
+     "kind": "grok",
+     "asleep": false,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [
+     "x",
+     "k"
+    ],
+    "drop": []
+   }
+  },
+  {
+   "pending": [
+    "x",
+    "k"
+   ],
+   "views": [
+    {
+     "id": "x",
+     "kind": "codex",
+     "asleep": false,
+     "running": true,
+     "ready": false,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    },
+    {
+     "id": "k",
+     "kind": "grok",
+     "asleep": false,
+     "running": false,
+     "ready": false,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [
+     "k"
+    ],
+    "drop": []
+   }
+  },
+  {
+   "pending": [
+    "k"
+   ],
+   "views": [
+    {
+     "id": "k",
+     "kind": "grok",
+     "asleep": true,
+     "running": true,
+     "ready": true,
+     "background": 0,
+     "talking": false,
+     "lastKeyAt": 0
+    }
+   ],
+   "now": 1795539600000,
+   "out": {
+    "refresh": [],
+    "drop": [
+     "k"
+    ]
+   }
   }
  ],
  "requests": [

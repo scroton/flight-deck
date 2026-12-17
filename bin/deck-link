@@ -14,7 +14,9 @@
 //
 // The deck gives every Claude and Gemini tile's process (a Gemini tile since 2026-12-08) CLAUDE_DECK_TILE, CLAUDE_DECK_STATE (the deck's state file; this writes
 // beside it, in links/) and CLAUDE_DECK_TILE_KEY (this start's own key: the deck believes a request only with it, so no
-// session can send in another's name). Everything the deck carries starts with the link's tag, ⟦⇄ <id>⟧, and the
+// session can send in another's name). A Codex or Grok tile's (2026-12-17) has the key under a second name too,
+// CLAUDE_DECK_TILE_PROOF (those programs keep every *KEY* / *SECRET* / *TOKEN* variable out of the commands they run), and
+// CLAUDE_DECK_LINKS: the folder to write in, <its start folder>/.flight-deck/links, the one place its sandbox lets it write. Everything the deck carries starts with the link's tag, ⟦⇄ <id>⟧, and the
 // session that sent it. Exit: 0 done / 2 usage / 3 not in a deck tile / 4 the deck refused / 5 the deck did not answer.
 // The deck's half: lib/links.js (the checks, the texts, the inbox). No console window: no child is started.
 const fs = require('fs');
@@ -52,16 +54,22 @@ function main(argv, env) {
     if (!req.to.trim()) return fail(2, USAGE);
   } else return fail(2, USAGE);
 
-  const tile = env.CLAUDE_DECK_TILE, state = env.CLAUDE_DECK_STATE, key = env.CLAUDE_DECK_TILE_KEY;
-  if (!tile || !state) return fail(3, 'this session is not running in a Flight Deck tile (CLAUDE_DECK_TILE / CLAUDE_DECK_STATE are not set). Nothing was sent.');
-  if (!key) return fail(3, 'this tile has no CLAUDE_DECK_TILE_KEY: the deck started it before it had connections (a refresh of the tile after an Update gives it one). Nothing was sent.');
+  const tile = env.CLAUDE_DECK_TILE, state = env.CLAUDE_DECK_STATE, key = env.CLAUDE_DECK_TILE_KEY || env.CLAUDE_DECK_TILE_PROOF;
+  const own = env.CLAUDE_DECK_LINKS;
+  if (!tile || (!state && !own)) return fail(3, 'this session is not running in a Flight Deck tile (CLAUDE_DECK_TILE / CLAUDE_DECK_STATE are not set: the deck did not start it, or its program keeps the deck\'s CLAUDE_DECK_* variables out of its commands). Nothing was sent.');
+  if (!key) return fail(3, 'this tile has no CLAUDE_DECK_TILE_KEY (nor CLAUDE_DECK_TILE_PROOF): the deck started it before it had connections (a refresh of the tile after an Update gives it one), or its program keeps those variables out of its commands. Nothing was sent.');
   if (!/^[0-9a-f-]{8,64}$/i.test(tile)) return fail(3, 'CLAUDE_DECK_TILE is not a tile id. Nothing was sent.');
   Object.assign(req, { tile, key, at: Date.now() });
 
-  const dir = path.join(path.dirname(state), 'links');
+  const dir = own || path.join(path.dirname(state), 'links');
   const base = `${tile}.${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const file = path.join(dir, `${base}.request.json`), tmp = `${file}.tmp`, answer = path.join(dir, `${base}.result.json`);
-  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(tmp, JSON.stringify(req)); fs.renameSync(tmp, file); }
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    // its own folder in a project: kept out of the repository, as the deck keeps it (a .gitignore of `*` beside it)
+    if (own) try { fs.writeFileSync(path.join(path.dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }); } catch { /* there already */ }
+    fs.writeFileSync(tmp, JSON.stringify(req)); fs.renameSync(tmp, file);
+  }
   catch (e) { return fail(4, `could not write the request: ${e.message}`); }
   const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   const until = Date.now() + WAIT_MS;

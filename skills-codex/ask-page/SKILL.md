@@ -26,6 +26,16 @@ Follow the host's supplied asks policy, session binding and approved page builde
 - Expect Done to save the version 2 answers beside the page as `<id>.answers.json`. Use the authorized return message or reader for this round. An embedded page exchanges ready, height, change and answers with its host, which supplies load, get, clear and lock. An HTML file alone does not register a tile or provide a watcher.
 - If no compatible host interface is available, say so. Preserve the JSON in an approved location for handoff if appropriate. Offer the local HTML route when permitted. Never write to unapproved host state or claim a local page was published.
 
+### In a Flight Deck tile
+
+When the environment has both `CLAUDE_DECK_ASKS` and `CLAUDE_DECK_TILE`, the deck reads the tile's own ask folder (inside your start folder, so no approval is needed). Run the bundled builder without an output directory:
+
+```text
+python "<skill directory>/scripts/render_page.py" "<spec.json>" --session-name <short-label>
+```
+
+It writes the page and its state into `CLAUDE_DECK_ASKS` and prints the page, its ID, the session ID and the round. The deck then lists the page in its asks tile and marks your tile, so you may say the deck has it; give the question count and do not paste a link the user must open. For a later round pass the same `--session-id` and the next `--round`. When the user presses Done, the deck saves the answers beside the page as `<id>.answers.json` and types one line naming that file: read it then, as in "Read the result". If the builder reports an error, fall back to the route below.
+
 ### Outside a tile
 
 For an ask page use a self-contained HTML file. Default to a page for more than three questions. Also prefer a page for long conversations, detailed replies, consequential decisions or difficult scrolling, even for one item. Use plain inline text for a simple clarification. Reserve an available picker for short low-risk choices when the user prefers it. A request for a page always takes priority over a picker.
@@ -35,7 +45,7 @@ For an ask page use a self-contained HTML file. Default to a page for more than 
    python "<skill directory>/scripts/render_page.py" "<spec.json>" "<output directory>"
    ```
 2. Each invocation creates a new page. Save the returned path, ID, local session ID, round and hash with the current task. For a later round use the same local `--session-id` and increment `--round`. The optional `--session-name` is a short filesystem-safe label. These local identifiers never establish a host connection. Preserve the previous page and any unsent edits. Never build a replacement just because no answer arrived.
-3. Verify the file contains the expected cards and embedded askdata. Give one visible, clickable HTML link and the question count. Explain briefly that **Copy all answers** copies text for the user to paste into chat and **Done** downloads a JSON file to share. For long multiline answers prefer the file. The page also offers individual Copy, text download, theme controls and local draft saving when available. Never claim automatic pickup. Never search Downloads. Accept an attached file or an explicitly supplied, authorized path.
+3. Verify the file contains the expected cards and embedded askdata. Give one visible, clickable HTML link and the question count. Explain briefly that **Copy all answers** copies text for the user to paste into chat and **Done** downloads a JSON file to share. For long multiline answers prefer the file. The page also offers individual Copy, text download, theme controls and local draft saving when available. Outside a deck tile never claim automatic pickup. Never search Downloads. Accept an attached file or an explicitly supplied, authorized path.
 4. When local file creation or the runtime is unavailable, report the specific limitation. Use self-contained inline cards only when allowed. Do not install anything, invent a page link or launch a browser on the user's behalf.
 
 ## Common specification

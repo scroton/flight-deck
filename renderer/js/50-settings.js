@@ -7,9 +7,16 @@
 //   command: a Claude account's keyword(s); a Gemini account's own agy (blank = the one the deck found)
 //   folder:  a Claude account's config folder; a Gemini account's home folder (blank = yours)
 // r = { provider, id, command, dir, label, who, fixed }; providers = the registry as the deck sent it (settings:get).
+// what the deck sent with Settings (2026-12-17): whether it keeps Codex's and Grok's accounts as rows, and each account's
+// remote control (settings.accountRemote) - a deck of an earlier build sends neither, and is sent neither back
+let acctSent = { codexRows: false, grokRows: false, remote: null };
+// a row's remote-control choices: Claude and Gemini all three, Grok "off" only (no start option switches it on), Codex none
+// (its remote control is a service for the whole computer: codex remote-control start)
+const REMOTE_CHOICES = { claude: ['', 'on', 'off'], gemini: ['', 'on', 'off'], grok: ['', 'off'], codex: [] };
 function acctRow(r, providers) {
   const row = document.createElement('div'); row.className = 'acct-row';
-  const known = (providers || []).filter(p => p.id === 'claude' || p.id === r.provider || (p.id === 'gemini' && providers.agyFound));
+  const known = (providers || []).filter(p => p.id === 'claude' || p.id === r.provider || (p.id === 'gemini' && providers.agyFound)
+    || (p.id === 'codex' && providers.codexRows && p.offered !== false) || (p.id === 'grok' && providers.grokRows && p.offered !== false));
   const pv = id => (providers || []).find(p => p.id === id) || { id, name: id === 'gemini' ? 'Gemini' : 'Claude', commandHint: id === 'gemini' ? 'its agy (blank = the one found)' : 'keyword(s)', folderHint: id === 'gemini' ? 'its home folder (blank = yours)' : '~/.claude-name' };
   // a saved row keeps its provider; a new row picks one (only when the deck has more than one to offer)
   let prov;
@@ -22,18 +29,33 @@ function acctRow(r, providers) {
   label.value = r.label || '';
   label.dataset.key = r.who || r.id || '';
   const who = document.createElement('div'); who.className = 'a-who';
+  // remote control at every start of this account (settings.accountRemote; 2026-12-17)
+  const rc = document.createElement('select'); rc.className = 'a-rc';
+  const paintRc = () => {
+    const was = rc.value || (acctSent.remote && r.id ? acctSent.remote[`${row.dataset.provider}:${r.id}`] || '' : '');
+    rc.innerHTML = '';
+    const choices = REMOTE_CHOICES[row.dataset.provider] || [];
+    for (const v of choices) { const o = document.createElement('option'); o.value = v; o.textContent = v === 'on' ? 'rc on' : v === 'off' ? 'rc off' : 'rc auto'; rc.appendChild(o); }
+    if (!choices.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'rc: computer'; rc.appendChild(o); }
+    rc.disabled = !choices.length || !r.id; rc.value = choices.includes(was) ? was : '';
+    rc.title = !choices.length ? 'Codex\'s remote control is a service for the whole computer (codex remote-control start), not a choice per session'
+      : 'Remote control at every start of this account: auto = as the program decides; a tile\'s own choice (its refresh menu) goes over it';
+  };
+  rc.hidden = !acctSent.remote;
   const hints = () => {
-    const p = pv(row.dataset.provider), claude = row.dataset.provider === 'claude';
-    kw.placeholder = p.commandHint || ''; kw.title = claude ? 'The word(s) you type in a terminal to run this account' : 'This account\'s own copy of the program; blank = the one the deck found';
+    const p = pv(row.dataset.provider), claude = row.dataset.provider === 'claude', agent = row.dataset.provider === 'codex' || row.dataset.provider === 'grok';
+    kw.disabled = agent; if (agent) kw.value = '';   // (one program for every Codex or Grok account: no command)
+    paintRc();
+    kw.placeholder = agent ? 'the one found' : p.commandHint || ''; kw.title = claude ? 'The word(s) you type in a terminal to run this account' : agent ? 'One program for every account' : 'This account\'s own copy of the program; blank = the one the deck found';
     dir.placeholder = claude ? (state.platform.isMac ? '~/.claude-name' : '~\\.claude-name') : (p.folderHint || '');
-    dir.title = claude ? 'This account\'s config folder' : 'The folder this account\'s program treats as your home: its sign-in and conversations stay there';
+    dir.title = claude ? 'This account\'s config folder' : agent ? `This account's own folder (${row.dataset.provider === 'codex' ? 'CODEX_HOME' : 'GROK_HOME'}): its sign-in, settings and sessions stay there; blank = the program's own` : 'The folder this account\'s program treats as your home: its sign-in and conversations stay there';
     who.textContent = '';
     if (r.who) who.textContent = r.who;
     else if (r.id) {
       // sign in: a new session on that account - the program's own sign-in runs in the tile
       const b = document.createElement('button'); b.className = 'small-btn'; b.textContent = claude ? 'log in' : 'sign in';
       b.title = claude ? 'Opens a Claude session under this account so you can sign in' : `Opens a ${p.name} session on this account: it asks you to sign in when it is not`;
-      b.addEventListener('click', async () => { closeSettings(); if (claude) { const id = await deck.newTile({ kind: 'claude', account: r.id }); createTerm(id); placeNew(id); } else newAgyTile(r.id); });
+      b.addEventListener('click', async () => { closeSettings(); if (claude) { const id = await deck.newTile({ kind: 'claude', account: r.id }); createTerm(id); placeNew(id); } else if (agent) newAgentTile(row.dataset.provider, r.id); else newAgyTile(r.id); });
       who.appendChild(b);
     } else who.textContent = claude ? 'save, then log in' : 'save, then sign in';
   };
@@ -48,7 +70,7 @@ function acctRow(r, providers) {
     b.addEventListener('click', () => { const box = row.parentNode, other = by < 0 ? row.previousElementSibling : row.nextElementSibling; if (!box || !other) return; if (by < 0) box.insertBefore(row, other); else box.insertBefore(other, row); }); return b; };
   const ops = document.createElement('span'); ops.className = 'a-ops'; ops.style.cssText = 'display:inline-flex;gap:3px;';
   ops.append(rm, move('▲', 'Move this account up: its square moves with it', -1), move('▼', 'Move this account down: its square moves with it', 1));
-  row.append(prov, kw, dir, label, who, ops);
+  row.append(prov, kw, dir, label, rc, who, ops);
   return row;
 }
 // the table's rows: what the deck sent (allAccountRows), else the Claude rows of an earlier build's deck
@@ -60,10 +82,21 @@ function accountTableRows(s) {
 // saveAccounts and settings.aliases; the Gemini rows as settings.agy's accounts, every one a row like the others
 // (`listed`: the list is whole; a new one's id is its label's letters and digits, -2 when taken). gemini null = the deck
 // has no agy. order: the rows' places, a Claude row by its first keyword (the deck keeps settings.accountOrder).
-function splitAccountRows(rows, hasGemini) {
-  const claude = [], accounts = [], order = [];
+// Codex and Grok rows (2026-12-17): codex / grok [{ id, label, home }] (null = no such row and the deck keeps no list).
+function splitAccountRows(rows, hasGemini, hasCodex, hasGrok) {
+  const claude = [], accounts = [], order = [], agents = { codex: [], grok: [] }, seenAgent = { codex: false, grok: false };
   let seen = false;
   for (const r of rows) {
+    if (r.provider === 'codex' || r.provider === 'grok') {
+      seenAgent[r.provider] = true;
+      const lab = r.label.trim(), base = String(r.id || lab).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
+      if (!base) continue;
+      const list = agents[r.provider]; let id = base;
+      for (let n = 2; list.some(a => a.id === id); n++) id = `${base.slice(0, 21)}-${n}`;
+      list.push({ id, label: lab || id.slice(0, 8), home: r.dir.trim() });
+      order.push({ provider: r.provider, key: id });
+      continue;
+    }
     if (r.provider !== 'gemini') { claude.push(r); const kw = r.keywords.split(/[\s,]+/).filter(Boolean)[0]; if (kw) order.push({ provider: 'claude', key: kw }); continue; }
     seen = true;
     const lab = r.label.trim(), base = String(r.id || lab).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
@@ -73,7 +106,7 @@ function splitAccountRows(rows, hasGemini) {
     accounts.push({ id, label: lab || id.slice(0, 8), exe: r.keywords.trim(), home: r.dir.trim() });
     order.push({ provider: 'gemini', key: id });
   }
-  return { claude, gemini: seen || hasGemini ? { accounts, listed: true } : null, order };
+  return { claude, gemini: seen || hasGemini ? { accounts, listed: true } : null, codex: seenAgent.codex || hasCodex ? agents.codex : null, grok: seenAgent.grok || hasGrok ? agents.grok : null, order };
 }
 
 // Settings > Accounts > What each account sees (lib/accountrules.js; 2026-12-08: rules, not rank). The deck sends
@@ -204,6 +237,23 @@ const TILE_BUTTONS = [
   { id: 'retry', name: 'Retry (a cloud session that did not start)', shows: 'retry' },
 ];
 const TB_OFF_BY_DEFAULT = ['sleep', 'special'];
+// Settings -> Tiles -> the order the narrow sidebar's icons leave in (settings.toolHideOrder; 81-toolfold.js, native ui.hpp
+// toolHideNames): one row per icon, up / down; saved as the list of words
+function paintToolHide(order) {
+  const box = document.getElementById('toolhide-rows'); if (!box) return;
+  box.textContent = '';
+  const words = typeof toolHideOrder === 'function' ? toolHideOrder(order) : [];
+  words.forEach((w, i) => {
+    const row = document.createElement('div'); row.className = 'tb-row'; row.dataset.word = w;
+    const name = document.createElement('span'); name.textContent = `${i + 1}. ${(TOOL_HIDE.find(x => x[1] === w) || [0, w, w])[2]}`;
+    const up = document.createElement('button'); up.textContent = '\u2191'; up.title = 'Leaves earlier'; up.disabled = i === 0;
+    const dn = document.createElement('button'); dn.textContent = '\u2193'; dn.title = 'Leaves later'; dn.disabled = i === words.length - 1;
+    const move = d => { const l = toolHideFromForm(); const j = i + d; [l[i], l[j]] = [l[j], l[i]]; paintToolHide(l); };
+    up.addEventListener('click', () => move(-1)); dn.addEventListener('click', () => move(1));
+    row.append(name, up, dn); box.appendChild(row);
+  });
+}
+const toolHideFromForm = () => [...document.querySelectorAll('#toolhide-rows .tb-row')].map(r => r.dataset.word);
 function paintTileButtons(tb) {
   const box = $('#tb-rows'); if (!box) return;
   box.innerHTML = '';
@@ -218,6 +268,44 @@ function paintTileButtons(tb) {
     own.value = cur.label || '';   // blank = the button's own (no placeholder: a blank box reads as blank)
     box.append(on, name, dflt, own);
   }
+}
+// Settings -> Tiles -> Each effort level (2026-12-17: "can we move more granular display of effort levels to user
+// settings?"): one row per level of settings.effortLook (30-tiles.js effortLookOf reads it): how it shows ('' = as
+// "Effort level shown as"), a colour of its own (the box ticked; unticked = the built-in), and for max and ultracode
+// whether it moves. Saved whole, every level, through the same saveSettings; an older deck that keeps no such key
+// shows the look before.
+const EFFORT_LOOK_ROWS = [['low', 'low'], ['medium', 'medium'], ['high', 'high (and any other word)'], ['xhigh', 'xhigh'], ['max', 'max'], ['ultracode', 'ultracode']];
+const EFFORT_LOOK_DEFAULT_COLOUR = { low: '#7a7a7a', medium: '#a8a8a8', high: '#d8d4cc', xhigh: '#ffffff', max: '#ff5f6d', ultracode: '#a855f7' };   // the colour box's start
+function paintEffortLook(look) {
+  const box = $('#effort-look-rows'); if (!box) return;
+  box.innerHTML = '';
+  for (const h of ['level', 'shown as', 'own colour', 'moves']) { const e = document.createElement('span'); e.className = 'el-head'; e.textContent = h; box.appendChild(e); }
+  for (const [lv, name] of EFFORT_LOOK_ROWS) {
+    const cur = (look && typeof look === 'object' && look[lv] && typeof look[lv] === 'object') ? look[lv] : {};
+    const n = document.createElement('span'); n.className = 'el-name'; n.textContent = name;
+    const show = document.createElement('select'); show.className = 'el-show'; show.dataset.level = lv;
+    for (const [v, t] of [['', 'as above'], ['tag', 'tag'], ['color', 'colour'], ['both', 'tag and colour'], ['none', 'nothing']]) { const o = document.createElement('option'); o.value = v; o.textContent = t; show.appendChild(o); }
+    show.value = ['tag', 'color', 'both', 'none'].includes(cur.show) ? cur.show : '';
+    const own = /^#[0-9a-f]{6}$/i.test(cur.color || '');
+    const wrap = document.createElement('span'); wrap.className = 'el-colour';
+    const tick = document.createElement('input'); tick.type = 'checkbox'; tick.className = 'el-own'; tick.dataset.level = lv; tick.checked = own; tick.title = 'a colour of its own (unticked: the built-in one)';
+    const col = document.createElement('input'); col.type = 'color'; col.className = 'el-color'; col.dataset.level = lv; col.value = own ? cur.color.toLowerCase() : EFFORT_LOOK_DEFAULT_COLOUR[lv];
+    col.disabled = !own; tick.addEventListener('change', () => { col.disabled = !tick.checked; });
+    wrap.append(tick, col);
+    const moves = document.createElement('span'); moves.className = 'el-moves';
+    if (lv === 'max' || lv === 'ultracode') { const m = document.createElement('input'); m.type = 'checkbox'; m.className = 'el-motion'; m.dataset.level = lv; m.checked = cur.motion !== false; m.title = lv === 'max' ? 'the rainbow drift' : 'the purple pulse'; moves.appendChild(m); }
+    box.append(n, show, wrap, moves);
+  }
+}
+function effortLookFromForm() {
+  const out = {};
+  for (const [lv] of EFFORT_LOOK_ROWS) {
+    const q = cls => document.querySelector(`#effort-look-rows .${cls}[data-level="${lv}"]`);
+    const show = q('el-show'), tick = q('el-own'), col = q('el-color'), m = q('el-motion');
+    if (!show) continue;
+    out[lv] = { show: show.value, color: tick && tick.checked && col ? col.value.toLowerCase() : '', motion: m ? m.checked : true };
+  }
+  return out;
 }
 function tileButtonsFromForm() {
   const out = {};
@@ -245,9 +333,11 @@ async function openSettings() {
   widenForSettings();
   const s = await deck.getSettings();
   const rows = $('#alias-rows'); rows.innerHTML = '';
-  rows.style.gridTemplateColumns = '62px minmax(80px, 1.1fr) minmax(110px, 1.5fr) 44px minmax(60px, auto) auto';   // (the last cell holds remove, up, down)
+  acctSent = { codexRows: Array.isArray(s.codexAccounts) && !!s.codexFound, grokRows: Array.isArray(s.grokAccounts) && !!s.grokFound, remote: s.accountRemote && typeof s.accountRemote === 'object' ? s.accountRemote : null };
+  rows.style.gridTemplateColumns = `62px minmax(80px, 1.1fr) minmax(110px, 1.5fr) 44px${acctSent.remote ? ' auto' : ''} minmax(60px, auto) auto`;   // (rc: remote control; the last cell holds remove, up, down)
   const provs = Array.isArray(s.providers) ? s.providers.slice() : [];
   provs.agyFound = !!s.agyFound;     // a deck without agy offers no Gemini row
+  provs.codexRows = acctSent.codexRows; provs.grokRows = acctSent.grokRows;   // (Codex and Grok rows: only to a deck that keeps them)
   for (const r of accountTableRows(s)) rows.appendChild(acctRow(r, provs));
   $('#acct-add').onclick = () => rows.appendChild(acctRow({ provider: 'claude', id: null, command: '', dir: '', label: '', who: null, fixed: false }, provs));
   paintRules(s);   // what each account sees: the labels, the "why" views, the rules table
@@ -256,6 +346,8 @@ async function openSettings() {
   setupFontControls(s.fontFamily);
   // tiles + graphs
   $('#set-effort').value = s.effortStyle || 'tag';
+  paintEffortLook(s.effortLook);   // each level's own look (settings.effortLook)
+  paintToolHide(s.toolHideOrder);  // the order the bottom row's icons leave in (81-toolfold.js)
   $('#set-side').value = s.sidebarSide || 'left';
   $('#set-pinside').value = s.pinSide || 'edge';
   $('#set-driver').value = driverMode(s.driver);   // 80-sidebar.js: 'desk' from an older main reads as 'office'
@@ -319,6 +411,8 @@ async function openSettings() {
   $('#set-phone-bind').value = ph.bind || 'tailscale';
   $('#set-phone-pages').value = (s.pages || []).map(p => `${p.label} = ${p.file}`).join('\n');
   paintPhone(ph);
+  // the last line: the deck's number and build ("Flight Deck 0.9.0, build 20261217-abcdef0"; the repo's VERSION, release 41)
+  if ($('#set-about')) $('#set-about').textContent = s.deckVersion ? `${(state.edition && state.edition.name) || 'Flight Deck'} ${s.deckVersion}${s.deckBuild ? `, build ${s.deckBuild}` : ''}` : '';
   $('#settings-status').textContent = '';
   settingsPanel.hidden = false;
   requestAnimationFrame(sizePhoneUrl);   // the link box measures itself only once it is visible
@@ -329,9 +423,30 @@ async function openSettings() {
 // out of its sessions. Gemini (agy; main.js, lib/agy.js): the same, and whether it is offered, its remote control, its
 // session folder - only while the main process found agy, so a deck without agy has no trace of it. Saved as
 // settings.claude and settings.agy.
+// The new-line keys of one kind of AI (2026-12-17; core/input/newline.hpp; settings.newlineKeys, a missing key = on),
+// under its heading: Shift+Enter, and "\ then Enter" where the deck makes it (Codex) or can stop it (Grok); where it can
+// do neither (Claude Code, agy), one sentence instead of the box.
+const NEWLINE_BS = { codex: 'Codex does not do this itself: the deck takes the \\ away and makes the new line', grok: "Grok's own; off: the deck puts a blank between them, so Enter sends the prompt" };
+function newlineRows(kind, name) {
+  return `<label class="field check"><span>Shift+Enter makes a new line (off: Shift+Enter sends the prompt, as Enter does)</span><input class="nl-shift" data-kind="${kind}" type="checkbox"></label>`
+    + (NEWLINE_BS[kind] ? `<label class="field check"><span>\\ then Enter makes a new line (${NEWLINE_BS[kind]})</span><input class="nl-bs" data-kind="${kind}" type="checkbox"></label>`
+      : `<p class="hint">\\ then Enter makes a new line in ${name} itself; the deck cannot turn that off.</p>`);
+}
+function fillNewlineRows(nk) {
+  for (const b of document.querySelectorAll('#provider-settings .nl-shift, #provider-settings .nl-bs')) {
+    const e = nk && nk[b.dataset.kind];
+    b.checked = !(e && e[b.classList.contains('nl-shift') ? 'shiftEnter' : 'backslashEnter'] === false);
+  }
+}
+// settings.newlineKeys as saved: each kind whose rows are shown, whole (the deck keeps another kind's as it was)
+function newlineKeysToSave() {
+  const out = {};
+  for (const b of document.querySelectorAll('#provider-settings .nl-shift, #provider-settings .nl-bs')) (out[b.dataset.kind] = out[b.dataset.kind] || {})[b.classList.contains('nl-shift') ? 'shiftEnter' : 'backslashEnter'] = b.checked;
+  return Object.keys(out).length ? { newlineKeys: out } : {};
+}
 function paintAgySettings(s) {
   let sec = document.getElementById('provider-settings');
-  if (!Array.isArray(s.providers) && !s.agyFound) { if (sec) sec.remove(); return; }   // a deck of an earlier build without agy: nothing to show
+  if (!Array.isArray(s.providers) && !s.agyFound && !s.codexFound && !s.grokFound && !s.programs) { if (sec) sec.remove(); return; }   // a deck of an earlier build without agy: nothing to show
   if (!sec) {
     sec = document.createElement('div'); sec.id = 'provider-settings';
     const at = $('#settings .panel-body');
@@ -347,6 +462,7 @@ function paintAgySettings(s) {
       <p class="hint">Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.</p>` : '';
   const gemini = s.agyFound ? `<div id="agy-settings"><h4>Gemini (agy)</h4>
       <label class="field check"><span>Offer Gemini sessions (their squares beside the accounts, and the palette)</span><input id="set-agy-on" type="checkbox"></label>
+      ${newlineRows('agy', 'agy')}
       <label class="field check"><span>Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; off unless ticked: Google allows about ten such links on an account)</span><input id="set-agy-rc" type="checkbox"></label>
       <label class="field check"><span>Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)</span><input id="set-agy-full" type="checkbox"></label>
       <label class="field"><span>Gemini session folder</span><input id="set-agy-cwd" type="text" spellcheck="false" placeholder="blank = ~/gemini if it exists, else your home folder"></label>
@@ -354,8 +470,49 @@ function paintAgySettings(s) {
       <p class="hint">Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.</p>`}
       <p class="hint">Gemini accounts are rows of the Accounts table, one per Google account's own agy install (its home folder, and its own agy if it has one; both blank = the agy the deck found, in your own home). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet run against a second install.</p>
       <p class="hint">A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps and takes no Claude account moves.</p></div>` : '';
-  const html = `<h3>Providers</h3>${claude}${gemini}`;
+  // release 41, "any AI": each of the four programs - where the deck found it, or where it looked - and a path of your
+  // own (getSettings `programs`; a deck of an earlier build sends none: no such lines). The words are the native deck's
+  // (windows/src/settings.hpp program()).
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const program = (kind, name) => {
+    if (!s.programs || !s.programs[kind]) return '';
+    const pr = s.programs[kind];
+    const where = (pr.looked || []).filter(l => typeof l === 'string').join('; ');
+    return (pr.found ? `<p class="hint">${esc(name)} found: ${esc(pr.path)}</p>` : `<p class="hint dim">${esc(name)} not found on this computer. Looked in: ${esc(where || 'nowhere')}.</p>`)
+      + (pr.typedMissing ? '<p class="hint warn">The path below is not a program: the deck looked in its usual places instead.</p>' : '')
+      + `<label class="field"><span>Program</span><input id="set-prog-${kind}" type="text" spellcheck="false" placeholder="blank = found by the deck (its install place, then the PATH)"></label>`;
+  };
+  const claudeBase = s.programs ? (claude || '<h4>Claude</h4>') + program('claude', 'Claude Code') : claude;
+  // ...and each kind's new-line keys inside its own block, where its program is found (a deck that says nothing of Claude: found)
+  const claudeAll = s.claudeFound === false ? claudeBase : (claudeBase || '<h4>Claude</h4>') + newlineRows('claude', 'Claude Code');
+  const geminiAll = s.agyFound ? gemini.replace('<h4>Gemini (agy)</h4>', `<h4>Gemini (agy)</h4>${program('agy', 'Gemini (agy)')}`) : s.programs ? `<h4>Gemini (agy)</h4>${program('agy', 'Gemini (agy)')}` : '';
+  // Codex (OpenAI's Codex CLI) and Grok (xAI's Grok Build CLI): only while the deck found them; one install, no accounts table
+  const codex = s.codexFound ? `<div id="codex-settings"><h4>Codex</h4>${program('codex', 'Codex')}
+      <label class="field check"><span>Offer Codex sessions (its square beside the accounts, and the palette)</span><input id="set-codex-on" type="checkbox"></label>
+      ${newlineRows('codex', 'Codex')}
+      <label class="field"><span>Codex session folder</span><input id="set-codex-cwd" type="text" spellcheck="false" placeholder="blank = ~/codex if it exists, else your home folder"></label>
+      <label class="field"><span>Codex profile</span><input id="set-codex-profile" type="text" spellcheck="false" placeholder="blank = none; a name starts Codex with ~/.codex/<name>.config.toml (codex -p <name>)"></label>
+      <label class="field"><span>Kept out of Codex sessions (removed from their environment)</span><input id="set-codex-strip" type="text" spellcheck="false"></label>
+      <p class="hint">Variable names, separated by blanks or commas. The deck starts Codex without them, so a Codex session never sees those values.</p>
+      <p class="hint dim">Remote control of its own (OpenAI's app or website steering Codex sessions on this computer; the deck does not need it): run codex remote-control start, then codex remote-control pair for the pairing code (marked experimental by Codex). The deck never turns it on.</p>
+      <p class="hint">A Codex tile runs OpenAI's Codex CLI in its session folder, with the profile named here: the profile's file says what Codex may write and whether its commands reach the network. The deck keeps its session once Codex has made it: a refresh or a deck restart resumes it (codex resume). It never sleeps. Its bars show Codex's own limits (5 hours and the week), as its session file last said them.</p></div>`
+    : s.programs ? `<h4>Codex</h4>${program('codex', 'Codex')}` : '';
+  const grok = s.grokFound ? `<div id="grok-settings"><h4>Grok</h4>${program('grok', 'Grok')}
+      <label class="field check"><span>Offer Grok sessions (its square beside the accounts, and the palette)</span><input id="set-grok-on" type="checkbox"></label>
+      ${newlineRows('grok', 'Grok')}
+      <label class="field"><span>Grok session folder</span><input id="set-grok-cwd" type="text" spellcheck="false" placeholder="blank = ~/grok (made when missing); never your home folder"></label>
+      <label class="field"><span>Grok model</span><input id="set-grok-model" type="text" spellcheck="false" placeholder="blank = Grok's own; else the name it takes with -m"></label>
+      <label class="field"><span>Kept out of Grok sessions (removed from their environment)</span><input id="set-grok-strip" type="text" spellcheck="false"></label>
+      <p class="hint">Variable names, separated by blanks or commas. The deck starts Grok without them, so a Grok session never sees those values.</p>
+      <p class="hint dim">Remote control of its own (xAI's app or website steering a Grok session on this computer; the deck does not need it): type /remote in a session. The deck never turns it on.</p>
+      <p class="hint">A Grok tile runs xAI's Grok Build CLI in its session folder in ask mode (it asks before each command or edit; the deck types nothing while it asks). On Windows Grok's sandbox does nothing: ask mode and the folder are the only fence. While ~/.claude/settings.json exists, the deck starts no Grok tile until ~/.grok/config.toml says imported = true under [claude_compat] (Grok would otherwise apply Claude's permission rules and environment); the deck never writes Grok's configuration.</p></div>`
+    : s.programs ? `<h4>Grok</h4>${program('grok', 'Grok')}` : '';
+  const html = `<h3>Providers</h3>${claudeAll}${geminiAll}${codex}${grok}`;
   if (sec.dataset.html !== html) { sec.innerHTML = html; sec.dataset.html = html; }
+  fillNewlineRows(s.newlineKeys);
+  if (s.programs) for (const k of ['claude', 'agy', 'codex', 'grok']) { const el = document.getElementById(`set-prog-${k}`); if (el) el.value = (s.programs[k] && s.programs[k].typed) || ''; }
+  if (s.codexFound) { const c = s.codex || {}; $('#set-codex-on').checked = c.enabled !== false; $('#set-codex-cwd').value = c.cwd || ''; $('#set-codex-profile').value = c.profile || ''; $('#set-codex-strip').value = (Array.isArray(c.stripEnv) ? c.stripEnv : []).join(' '); }
+  if (s.grokFound) { const g = s.grok || {}; $('#set-grok-on').checked = g.enabled !== false; $('#set-grok-cwd').value = g.cwd || ''; $('#set-grok-model').value = g.model || ''; $('#set-grok-strip').value = (Array.isArray(g.stripEnv) ? g.stripEnv : []).join(' '); }
   if ($('#set-claude-strip')) $('#set-claude-strip').value = ((s.claude && Array.isArray(s.claude.stripEnv)) ? s.claude.stripEnv : []).join(' ');
   if (!s.agyFound) return;
   const a = s.agy || {};
@@ -370,6 +527,12 @@ function paintAgySettings(s) {
 const agySettingsToSave = gem => document.getElementById('agy-settings')
   ? { agy: { enabled: $('#set-agy-on').checked, remoteControl: $('#set-agy-rc').checked, fullScreen: $('#set-agy-full').checked, cwd: $('#set-agy-cwd').value, ...($('#set-agy-strip') ? { stripEnv: $('#set-agy-strip').value } : {}), ...(gem ? { accounts: gem.accounts, listed: true } : {}) } } : {};
 const claudeSettingsToSave = () => $('#set-claude-strip') ? { claude: { stripEnv: $('#set-claude-strip').value } } : {};
+// release 41: the program paths typed in Settings > Providers, and Codex's and Grok's own blocks (only what is shown is saved)
+const agentSettingsToSave = () => ({
+  ...(document.getElementById('set-prog-claude') ? { programs: Object.fromEntries(['claude', 'agy', 'codex', 'grok'].map(k => [k, (document.getElementById(`set-prog-${k}`) || {}).value || ''])) } : {}),
+  ...(document.getElementById('codex-settings') ? { codex: { enabled: $('#set-codex-on').checked, cwd: $('#set-codex-cwd').value, profile: $('#set-codex-profile').value, stripEnv: $('#set-codex-strip').value } } : {}),
+  ...(document.getElementById('grok-settings') ? { grok: { enabled: $('#set-grok-on').checked, cwd: $('#set-grok-cwd').value, model: $('#set-grok-model').value, stripEnv: $('#set-grok-strip').value } } : {}),
+});
 
 // Settings > Providers > "Deck skills" (2026-12-16): the skills the deck's menus and prompts use (prep-compact,
 // end-session, ask-page ...), shipped with it for each kind of session; main says how many are installed (lib/skills.js
@@ -477,10 +640,15 @@ $('#settings-save').addEventListener('click', async () => {
   const tableRows = [...document.querySelectorAll('#alias-rows .acct-row')].map(row => ({
     provider: row.dataset.provider || 'claude', id: row.dataset.id || null,
     keywords: row.querySelector('.a-kw').value, dir: row.querySelector('.a-dir').value, label: row.querySelector('.a-label').value,
-    key: row.querySelector('.a-label').dataset.key,
+    key: row.querySelector('.a-label').dataset.key, remote: row.querySelector('.a-rc') ? row.querySelector('.a-rc').value : '',
   }));
   // every provider's rows are in the one table; each goes back where its provider keeps it (splitAccountRows)
-  const split = splitAccountRows(tableRows, !!document.getElementById('agy-settings')), rowsIn = split.claude;
+  const split = splitAccountRows(tableRows, !!document.getElementById('agy-settings'), acctSent.codexRows, acctSent.grokRows), rowsIn = split.claude;
+  // Codex's and Grok's rows, and each saved account's remote control (2026-12-17), to a deck that sent them
+  const agentsOut = {};
+  if (acctSent.codexRows && split.codex) agentsOut.codexAccounts = split.codex;
+  if (acctSent.grokRows && split.grok) agentsOut.grokAccounts = split.grok;
+  if (acctSent.remote) { const rc = {}; for (const r of tableRows) if (r.id && (r.remote === 'on' || r.remote === 'off')) rc[`${r.provider}:${r.id}`] = r.remote; agentsOut.accountRemote = rc; }
   let saved;
   try {
     const resolved = await deck.saveAccounts(rowsIn.map(r => ({ keywords: r.keywords, dir: r.dir })));
@@ -500,9 +668,9 @@ $('#settings-save').addEventListener('click', async () => {
       bars[k] = { show: q('b-show').checked, name: q('b-name').value, from: q('b-from').value, to: q('b-to').value };
     }
     saved = await deck.saveSettings({
-      ...rulesToSave(),
+      ...rulesToSave(), ...agentsOut,
       aliases, aliasesExplicit: true, accountOrder: split.order, fontSize: $('#set-font').value, zoomFontSize: $('#set-zoomfont').value, fontFamily: effectiveFont(), cwd: $('#set-cwd').value, autoTrust: $('#set-autotrust').checked, resumeChoice: $('#set-resume').value, animations: $('#set-anim').checked, stateLine: $('#set-state-line').checked, auditorAutoSend: $('#set-auditor-autosend').checked, resumeAfterRestart: $('#set-resume-after-restart').checked, sessionsMayConnect: $('#set-sessions-connect').checked,
-      effortStyle: $('#set-effort').value, sidebarSide: $('#set-side').value, pinSide: $('#set-pinside').value, driver: $('#set-driver').value, bars,
+      effortStyle: $('#set-effort').value, ...($('#effort-look-rows') && $('#effort-look-rows').children.length ? { effortLook: effortLookFromForm() } : {}), sidebarSide: $('#set-side').value, pinSide: $('#set-pinside').value, driver: $('#set-driver').value, bars,
       barLabels: { time: $('#set-lbl-time').checked, day: $('#set-lbl-day').checked },
       barLabelMode: $('#set-lbl-mode').value,
       grid: { rows: $('#set-grid-rows').value, cols: $('#set-grid-cols').value },
@@ -515,10 +683,12 @@ $('#settings-save').addEventListener('click', async () => {
       notify: { waiting: $('#set-notify-waiting').checked, done: $('#set-notify-done').checked, asks: $('#set-notify-asks').checked, minTurnSec: $('#set-notify-min').value, sound: $('#set-notify-sound').checked },
       msgLines: { normal: $('#set-msg-normal').value, wide: $('#set-msg-wide').value },
       ...($('#tb-rows') && $('#tb-rows').children.length ? { tileButtons: tileButtonsFromForm() } : {}),
+      ...($('#toolhide-rows') && $('#toolhide-rows').children.length ? { toolHideOrder: toolHideFromForm() } : {}),
       phone: { enabled: $('#set-phone-on').checked, port: $('#set-phone-port').value, bind: $('#set-phone-bind').value },
       pages: pagesFromText($('#set-phone-pages').value),
       ...agySettingsToSave(split.gemini),
-      ...claudeSettingsToSave(),
+      ...claudeSettingsToSave(), ...agentSettingsToSave(),
+      ...newlineKeysToSave(),
     });
     applyUiSettings(saved);
     if (saved.phoneStatus) paintPhone(saved.phoneStatus);

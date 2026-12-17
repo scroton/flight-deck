@@ -10,20 +10,25 @@
 #      fake other deck's settings, stand-in claude / winget files that are never run): the accounts it writes, the
 #      prompt it fills in (each ask mode), the command line for each choice - run once with a stand-in `claude`
 #      function to prove the quoting - the one elevated step planned and not run; install.ps1 -Setup
+#      (each of the four agents alone, Grok's config and the rest: windows/test/setup-any-ai.ps1, which needs no exe)
+#   2d. the one command (install.ps1 at the repo root) on THIS zip and its SHA256SUMS: unattended, every folder in TEMP
 #   3. the INSTALLED exe, headless (`--shot`, no window), `--local --serve <port>` with a temp --state-dir and a temp
 #      --home, with NO --assets and NO --fonts-dir: the pages, the desk, the vendor files, a font, the manifest -
 #      with the token, and without it (401); its log must say it loaded the fonts from beside itself. Should the exe
 #      not find them beside itself, the same again WITH the two switches, and the first run stays a FAIL (that is
 #      the request to the exe's owners)
 #   4. import-from-electron.ps1 on synthetic files in temp folders (never a real state folder)
-#   5. uninstall.ps1: the temp destinations are empty, a file it did not install stays, the state folder stays
+#   5. uninstall.ps1 through the Apps & features entry's own command (wscript uninstall.vbs: no console; the message it
+#      would show written to a temp file): the temp destinations are empty, a file it did not install stays, the state
+#      folder stays, the entry is gone. Every Apps entry of this test is under a SCRATCH key (HKCU:\Software\FlightDeckTest-<id>),
+#      removed at the end: never the real Uninstall list
 #   6. the REAL Start menu, Startup folder, %LOCALAPPDATA%\Programs, HKCU Run key and %APPDATA%\claude-deck-native
 #      are listed before and after: unchanged
 # Rules it keeps: loopback only, port 8811-8819; the token is read from the temp settings.json and never printed;
 # nothing appears on screen; Claude is never started (--no-claude, a temp home); nothing of the live deck is read.
 param([string]$Exe = '', [string]$Work = '', [int]$Port = 8813, [switch]$Keep)
 $ErrorActionPreference = 'Stop'
-if ($Port -lt 8811 -or $Port -gt 8819) { throw 'tests use ports 8811-8819 only' }
+if ($Port -ne 9777 -and ($Port -lt 8811 -or $Port -gt 8819)) { throw 'tests use ports 8811-8819 or 9777 only' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $root 'windows\edition.ps1')   # the edition's names: the exe, the folders, the shortcut
 $script:fail = 0
@@ -54,6 +59,8 @@ function Real-State {
   if (Test-Path -LiteralPath $lp) { foreach ($e in [IO.Directory]::GetFileSystemEntries($lp)) { $o += "programs|$e" } }
   $o += "$($DeckEdition.ProgramsDir) in Programs|$(Test-Path -LiteralPath (Join-Path $lp $DeckEdition.ProgramsDir))"
   if ($DeckEdition.LegacyProgramsDir) { $o += "$($DeckEdition.LegacyProgramsDir) in Programs|$(Test-Path -LiteralPath (Join-Path $lp $DeckEdition.LegacyProgramsDir))" }   # (the owner's own install: only looked at)
+  $un = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+  foreach ($k in @(Get-ChildItem -LiteralPath $un -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like ($DeckEdition.ProgramsDir + '*') })) { $o += "apps entry|$($k.PSChildName)|$((Get-ItemProperty -LiteralPath $k.PSPath).InstallLocation)|$((Get-ItemProperty -LiteralPath $k.PSPath).DisplayVersion)" }
   $run = Get-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
   if ($run) { foreach ($n in $run.GetValueNames()) { $o += "run|$n|$($run.GetValue($n))".GetHashCode() } }
   $native = Join-Path $env:APPDATA $DeckEdition.StateDir
@@ -62,6 +69,9 @@ function Real-State {
   return ($o | Sort-Object) -join "`n"
 }
 $before = Real-State
+# the Apps & features entries this test makes: a scratch key of its own, never the real Uninstall list (removed at the end)
+$appsTestKey = 'HKCU:\Software\FlightDeckTest-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+$appsRoot = "$appsTestKey\Uninstall"
 
 # ---- 1. the package
 Write-Host '--- 1. make-package.ps1'
@@ -77,16 +87,21 @@ if (-not $stage -or -not $zip -or -not (Test-Path -LiteralPath $zip)) { Write-Ho
 Check ([bool]($made | Where-Object { $_ -match 'sha256 [0-9a-f]{64}$' })) 'it printed the zip''s sha256'
 $rel = @([IO.Directory]::GetFiles($stage, '*', 'AllDirectories') | ForEach-Object { $_.Substring($stage.Length + 1) })
 $top = @($rel | ForEach-Object { ($_ -split '\\')[0] } | Sort-Object -Unique)
-$allowedTop = $DeckEdition.Exe, [string]$DeckEdition.LegacyExe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'skills-gemini', 'skills-codex', 'bin'
+$allowedTop = $DeckEdition.Exe, [string]$DeckEdition.LegacyExe, 'edition.ps1', 'edition.json', 'assets', 'renderer', 'lib', 'node_modules', 'LICENSES', 'README.txt', 'install.ps1', 'uninstall.ps1', 'uninstall.vbs', 'import-from-electron.ps1', 'ShortcutTools.ps1', 'setup.ps1', 'setup', 'skills', 'skills-gemini', 'skills-codex', 'skills-grok', 'bin', 'docs', 'VERSION'
 Check (-not @($top | Where-Object { $allowedTop -notcontains $_ }).Count) 'the top level holds only what PACKAGING.md lists' (($top | Where-Object { $allowedTop -notcontains $_ }) -join ', ')
-Check ((@($rel | Where-Object { $_ -like 'lib\*' } | Sort-Object) -join ',') -eq 'lib\layout.js,lib\trustprompt.js') 'lib\ is layout.js and trustprompt.js and nothing else'
+Check ((@($rel | Where-Object { $_ -like 'lib\*' } | Sort-Object) -join ',') -eq 'lib\codexprompts.js,lib\grokprompts.js,lib\layout.js,lib\trustprompt.js') 'lib\ is codexprompts.js, grokprompts.js, layout.js and trustprompt.js and nothing else'
 $nm = @($rel | Where-Object { $_ -like 'node_modules\*' } | Sort-Object)
-Check (($nm -join ',') -eq 'node_modules\@xterm\addon-fit\lib\addon-fit.js,node_modules\@xterm\addon-fit\LICENSE,node_modules\@xterm\xterm\css\xterm.css,node_modules\@xterm\xterm\lib\xterm.js,node_modules\@xterm\xterm\LICENSE' -or $nm.Count -eq 5) 'node_modules\ is the three xterm files and their two licences' ($nm -join ', ')
-Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests)\\|^(?!skills).*(^|\\)docs\\' }).Count) 'no main.js, preload.js, package.json, source map, test or doc'
+Check (($nm -join ',') -eq 'node_modules\@xterm\addon-fit\lib\addon-fit.js,node_modules\@xterm\addon-fit\LICENSE,node_modules\@xterm\addon-unicode11\lib\addon-unicode11.js,node_modules\@xterm\addon-unicode11\LICENSE,node_modules\@xterm\xterm\css\xterm.css,node_modules\@xterm\xterm\lib\xterm.js,node_modules\@xterm\xterm\LICENSE' -or $nm.Count -eq 7) 'node_modules\ is the four xterm files and their three licences' ($nm -join ', ')
+Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests)\\|^(?!skills)(?!docs\\(USER-GUIDE\.md|setup-guide\.html)$).*(^|\\)docs\\' }).Count) 'no main.js, preload.js, package.json, source map, test or doc (but the two guides)'
+# the package's extras (parity rows A12 - A14): the guides, to read later; the account-move script; the Apps entry's uninstaller
+$extras = @(@('docs\USER-GUIDE.md', 'docs\USER-GUIDE.md'), @('docs\setup-guide.html', 'build\guide\setup-guide.html'), @('bin\userswitch', 'bin\userswitch'), @('uninstall.vbs', 'windows\package\uninstall.vbs'))
+$extrasBad = @($extras | Where-Object { $rel -notcontains $_[0] -or (Sha256Of (Join-Path $stage $_[0])) -ne (Sha256Of (Join-Path $root $_[1])) } | ForEach-Object { $_[0] })
+Check (-not $extrasBad.Count) 'the user guide, the setup guide, bin\userswitch and uninstall.vbs are in it, as in the repo' ($extrasBad -join ', ')
+Check (($rel -contains 'VERSION') -and ([IO.File]::ReadAllText((Join-Path $stage 'VERSION'))).Trim() -eq ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim() -and ('' + (Get-Item -LiteralPath (Join-Path $stage $DeckEdition.Exe)).VersionInfo.FileVersion).Trim() -eq ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim()) 'VERSION is in it and says what the repo''s says, and so does the exe''s own version'
 $rendererExtra = @($rel | Where-Object { $_ -like 'renderer\*' -and $_ -notmatch '^renderer\\(index\.html|style\.css|desk\\bridge\.js|js\\[\w.-]+\.js|phone\\[^\\]+)$' })
 Check (-not $rendererExtra.Count) 'renderer\ is the desk page''s files and the phone page''s folder' ($rendererExtra -join ', ')
 $lacks = @()
-foreach ($need in 'LICENSES\THIRD-PARTY.txt', 'LICENSES\xterm.js-LICENSE.txt', 'LICENSES\xterm-addon-fit-LICENSE.txt', 'LICENSES\nlohmann-json-LICENSE.MIT.txt', 'LICENSES\WebView2-SDK-LICENSE.txt', 'LICENSES\WebView2-SDK-NOTICE.txt', 'LICENSES\webview-loader-LICENSE.txt', 'LICENSES\fonts\LICENSES.md', 'LICENSES\fonts\ubuntumono-UFL.txt', 'LICENSES\fonts\jetbrainsmono-OFL.txt', 'README.txt') {
+foreach ($need in 'LICENSES\THIRD-PARTY.txt', 'LICENSES\xterm.js-LICENSE.txt', 'LICENSES\xterm-addon-fit-LICENSE.txt', 'LICENSES\xterm-addon-unicode11-LICENSE.txt', 'LICENSES\nlohmann-json-LICENSE.MIT.txt', 'LICENSES\WebView2-SDK-LICENSE.txt', 'LICENSES\WebView2-SDK-NOTICE.txt', 'LICENSES\webview-loader-LICENSE.txt', 'LICENSES\fonts\LICENSES.md', 'LICENSES\fonts\ubuntumono-UFL.txt', 'LICENSES\fonts\jetbrainsmono-OFL.txt', 'README.txt') {
   if ($rel -notcontains $need) { $lacks += $need }
 }
 Check (-not $lacks.Count) 'the licences (xterm, the fonts, nlohmann/json, WebView2, the webview loader) and the README are in it' ($lacks -join ', ')
@@ -103,9 +118,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pkg = @([IO.Directory]::GetDirectories($unz))[0]
 $unzRel = @([IO.Directory]::GetFiles($pkg, '*', 'AllDirectories'))
 Check ($unzRel.Count -eq $rel.Count) "the zip unpacks to the same $($rel.Count) files (the fonts with [ ] in their names too)" "$($unzRel.Count) files"
-$dest = Join-Path $Work ('Programs\' + $DeckEdition.ProgramsDir); $fakeStart = Join-Path $Work 'StartMenu'; $fakeStartup = Join-Path $Work 'Startup'
-New-Item -ItemType Directory -Force -Path $fakeStart, $fakeStartup | Out-Null
-$inst = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-AutoStart')
+$dest = Join-Path $Work ('Programs\' + $DeckEdition.ProgramsDir); $fakeStart = Join-Path $Work 'StartMenu'; $fakeStartup = Join-Path $Work 'Startup'; $fakeDesk = Join-Path $Work 'Desktop'
+New-Item -ItemType Directory -Force -Path $fakeStart, $fakeStartup, $fakeDesk | Out-Null
+$inst = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-AutoStart', '-DesktopShortcut', '-DesktopDir', $fakeDesk, '-AppsEntryRoot', $appsRoot)
 $inst | ForEach-Object { Write-Host "  $_" }
 Check ($script:code -eq 0) 'install.ps1 ran'
 $destExe = Join-Path $dest $DeckEdition.Exe
@@ -119,7 +134,7 @@ $notify = Get-Content -LiteralPath (Join-Path $root 'windows\src\notify.hpp') -R
 $srcId = if ($notify -match 'kAppId\s*=\s*L""\s*DECK_EDITION_APP_ID\s*;') { $DeckEdition.AppId } else { [regex]::Match($notify, 'kAppId\s*=\s*L"([^"]+)"').Groups[1].Value }
 $srcName = if ($notify -match 'kShortcutName\s*=\s*L""\s*DECK_EDITION_SHORTCUT\s*L"\.lnk"\s*;') { $DeckEdition.Shortcut + '.lnk' } else { [regex]::Match($notify, 'kShortcutName\s*=\s*L"([^"]+)"').Groups[1].Value }
 Check ($srcId -and $srcId -eq $DeckAppId -and $srcName -eq $DeckShortcutName) "the installer's AppUserModelID and shortcut name are notify.hpp's ($srcId, $srcName)"
-foreach ($pair in @(@('Start-menu', $fakeStart), @('auto-start', $fakeStartup))) {
+foreach ($pair in @(@('Start-menu', $fakeStart), @('auto-start', $fakeStartup), @('Desktop', $fakeDesk))) {
   $lnk = Join-Path $pair[1] $srcName
   if (-not (Test-Path -LiteralPath $lnk)) { Check $false "the $($pair[0]) shortcut exists"; continue }
   $s = Read-DeckShortcut $lnk
@@ -127,21 +142,38 @@ foreach ($pair in @(@('Start-menu', $fakeStart), @('auto-start', $fakeStartup)))
   Check ($s.Arguments -eq '--local') "the $($pair[0]) shortcut passes --local" $s.Arguments
   Check ($s.AppId -eq $srcId) "the $($pair[0]) shortcut carries the AppUserModelID" $s.AppId
 }
-Check (@([IO.Directory]::GetFiles($fakeStart)).Count -eq 1 -and @([IO.Directory]::GetFiles($fakeStartup)).Count -eq 1) 'one file in the fake Start menu, one in the fake Startup folder'
-# a second install over it (an update) must work and keep one manifest
-$inst2 = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup)
-Check ($script:code -eq 0 -and @((Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json).shortcuts).Count -eq 2) 'installing again over it (an update) works and still knows both shortcuts' ($inst2 -join ' / ')
+Check (@([IO.Directory]::GetFiles($fakeStart)).Count -eq 1 -and @([IO.Directory]::GetFiles($fakeStartup)).Count -eq 1 -and @([IO.Directory]::GetFiles($fakeDesk)).Count -eq 1) 'one file in the fake Start menu, one in the fake Startup folder, one on the fake Desktop (-DesktopShortcut)'
+# the Apps & features entry (install.ps1 4b), under the scratch key
+$mi = Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json
+$entry = "$appsRoot\$($DeckEdition.ProgramsDir)-"
+$ev = $null; if ($mi.appsEntry) { $ev = Get-ItemProperty -LiteralPath $mi.appsEntry -ErrorAction SilentlyContinue }
+$exeVer = ('' + (Get-Item -LiteralPath $destExe).VersionInfo.FileVersion).Trim()
+$wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+Check ($mi.appsEntry -and $mi.appsEntry.StartsWith($entry, [StringComparison]::OrdinalIgnoreCase) -and $ev) 'Apps entry: made under the scratch key, named for the folder (not the usual place: the edition''s name and a hash of the path), the manifest names it' $mi.appsEntry
+Check ($ev -and $ev.DisplayName -eq $DeckEdition.Shortcut -and $ev.DisplayVersion -eq $exeVer -and (Test-SamePath $ev.InstallLocation $dest) -and $ev.DisplayIcon -eq "$destExe,0" -and $ev.NoModify -eq 1 -and $ev.NoRepair -eq 1 -and $ev.EstimatedSize -gt 1000) "Apps entry: the name, the exe's version ($exeVer), the folder, the icon, no Modify / Repair, its size"
+Check ($ev -and $ev.UninstallString -eq "`"$wscript`" //Nologo `"$(Join-Path $dest 'uninstall.vbs')`"" -and $ev.QuietUninstallString -eq "`"$wscript`" //Nologo `"$(Join-Path $dest 'uninstall.vbs')`" /quiet") 'Apps entry: Uninstall runs uninstall.vbs with wscript (no console); the quiet one with /quiet' $ev.UninstallString
+Check ([bool]($inst | Where-Object { $_ -match '^\s+Apps\s+' }) -and [bool]($inst | Where-Object { $_ -match '^\s+guides\s+.*USER-GUIDE\.md' })) 'install.ps1 says where the entry and the guides are'
+# a second install over it (an update) must work and keep one manifest, and put the entry's version right
+if ($ev) { Set-ItemProperty -LiteralPath $mi.appsEntry -Name DisplayVersion -Value '0.0.0-stale' }
+$inst2 = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-DesktopDir', $fakeDesk, '-AppsEntryRoot', $appsRoot, '-ReleaseTag', 'native-test-tag')
+$mi2 = Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json
+Check ($script:code -eq 0 -and @($mi2.shortcuts).Count -eq 3 -and $mi2.desktopShortcut -eq $true) 'installing again over it (an update) works and still knows its three shortcuts (the Desktop one too)' ($inst2 -join ' / ')
+$ev2 = $null; if ($mi2.appsEntry) { $ev2 = Get-ItemProperty -LiteralPath $mi2.appsEntry -ErrorAction SilentlyContinue }
+Check ($mi2.appsEntry -eq $mi.appsEntry -and $ev2 -and $ev2.DisplayVersion -eq "$exeVer (native-test-tag)") 'the update put the entry''s version right (the release''s tag beside it), the same key' ("$($ev2.DisplayVersion)")
+$noEntry = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', (Join-Path $Work 'Programs-noentry'), '-NoShortcut')
+Check ($script:code -eq 0 -and -not (Get-Content -LiteralPath (Join-Path $Work 'Programs-noentry\install-manifest.json') -Raw | ConvertFrom-Json).appsEntry -and ($noEntry -join ' ') -match 'a test''s: no entry') 'a folder under TEMP with no -AppsEntryRoot (every other suite''s install): no entry in the real Apps list' ($noEntry -join ' / ')
+$null = Invoke-Child @((Join-Path $Work 'Programs-noentry\uninstall.ps1'))
 
 # ---- 2b. setup.ps1: the first run (accounts first, then the Claude Code session) - TEMP folders only, -NoStart:
 # nothing is started, opened or elevated; never a real ~\.claude* folder or deck state folder
 Write-Host '--- 2b. setup.ps1 with -NoStart against temp folders'
 $u8 = New-Object Text.UTF8Encoding $false
-Check (($rel -contains 'setup\claude-setup-prompt.md') -and (Get-FileHash -LiteralPath (Join-Path $stage 'setup\claude-setup-prompt.md')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'setup\claude-setup-prompt.md')).Hash) 'the setup prompt is in the package, as in the repo'
+Check (($rel -contains 'setup\setup-prompt.md') -and (Get-FileHash -LiteralPath (Join-Path $stage 'setup\setup-prompt.md')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'setup\setup-prompt.md')).Hash) 'the setup prompt is in the package, as in the repo'
 Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
 # the deck's skills (2026-12-16): every skill folder of the repo, for each kind of session, whole - and nothing that is not
 # part of a skill. By listing, as make-package.ps1 does it: a skill added later needs no change here
 $skillsMissing = @(); $skillsSeen = @{}
-foreach ($set in 'skills', 'skills-gemini', 'skills-codex') {
+foreach ($set in 'skills', 'skills-gemini', 'skills-codex', 'skills-grok') {
   $setDir = Join-Path $root $set
   if (-not (Test-Path -LiteralPath $setDir -PathType Container)) { continue }
   foreach ($d in [IO.Directory]::GetDirectories($setDir)) {
@@ -161,7 +193,7 @@ Check (-not $skillsExtra.Count) 'no test, cache or settings file of a skill is i
 Check (-not @([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'setup.ps1')) | Where-Object { $_ -gt 127 }).Count) 'setup.ps1 is plain ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)'
 $su = Join-Path $dest 'setup.ps1'
 $sw = Join-Path $Work 'setup'
-$sHome = Join-Path $sw 'home'; $sEl = Join-Path $sw 'electron'; $sBin = Join-Path $sw 'bin'
+$sHome = Join-Path $sw 'home'; $sEl = Join-Path $sw 'electron'; $sBin = Join-Path $sw 'bin'; $sDesk = Join-Path $sw 'Desktop'   # (never the real Desktop)
 New-Item -ItemType Directory -Force -Path (Join-Path $sHome '.claude-vv'), (Join-Path $sHome '.claude-ms'), $sEl, $sBin | Out-Null
 [IO.File]::WriteAllText((Join-Path $sHome '.claude-code-account-aliases'), ("alias claudevv='CLAUDE_CONFIG_DIR=""`$HOME/.claude-vv"" claude'`nalias claudems='CLAUDE_CONFIG_DIR=""`$HOME/.claude-ms"" claude'`n"), $u8)
 [IO.File]::WriteAllText((Join-Path $sHome '.claude-vv\.claude.json'), '{"oauthAccount":{"emailAddress":"work@example.com"}}', $u8)
@@ -169,10 +201,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $sHome '.claude-vv'), (Join
 foreach ($n in 'claude.exe', 'winget.exe') { [IO.File]::WriteAllText((Join-Path $sBin $n), '', $u8) }   # stand-ins: never run (-NoStart)
 $fakeClaude = Join-Path $sBin 'claude.exe'; $fakeWinget = Join-Path $sBin 'winget.exe'; $noFile = Join-Path $sBin 'not-here.exe'
 function Run-Setup([string]$state, [string[]]$more, [string]$claudeExe = $fakeClaude, [string]$scriptPath = $su) {
-  $o = Invoke-Child (@($scriptPath, '-StateDir', $state, '-HomeDir', $sHome, '-OtherStateDirs', $sEl, '-ClaudeExe', $claudeExe, '-TailscaleExe', $noFile, '-WingetExe', $fakeWinget, '-NoStart', '-Defaults') + $more)
+  $o = Invoke-Child (@($scriptPath, '-StateDir', $state, '-HomeDir', $sHome, '-OtherStateDirs', $sEl, '-ClaudeExe', $claudeExe, '-TailscaleExe', $noFile, '-WingetExe', $fakeWinget, '-NoStart', '-Defaults', '-DesktopDir', $sDesk) + $more)
   $r = $null; $rf = Join-Path $state 'setup\setup-installer.json'
   if (Test-Path -LiteralPath $rf) { $r = Get-Content -LiteralPath $rf -Raw | ConvertFrom-Json }
-  $p = ''; $pf = Join-Path $state 'setup\claude-setup-prompt.md'
+  $p = ''; $pf = Join-Path $state 'setup\setup-prompt.md'
   if (Test-Path -LiteralPath $pf) { $p = [IO.File]::ReadAllText($pf) }
   return [pscustomobject]@{ Code = $script:code; Out = ($o -join "`n"); R = $r; P = $p; State = $state; PromptFile = $pf }
 }
@@ -188,7 +220,7 @@ Check ($sa.P -and $sa.P -notmatch '\{\{[A-Z_]+\}\}') 'A: the prompt is written t
 Check ($sa.P.StartsWith('ASK MODE: only when necessary') -and $sa.P.Contains('<!-- BEGIN PERMISSION BLOCK -->') -and $sa.P.Contains('You MUST ask me first before')) 'A: "only when necessary": the switch line, and the permission block kept'
 Check ($sa.P.Contains("| vv | claudevv | $(Join-Path $sHome '.claude-vv') | work@example.com |") -and $sa.P.Contains("| ms | claudems | $(Join-Path $sHome '.claude-ms') | (ask me) |")) 'A: the prompt lists both accounts (label, keyword, folder, e-mail)'
 Check ($sa.P.Contains((Join-Path $sa.State 'setup\setup-report.md')) -and $sa.P.Contains('wrote the account labels')) 'A: the prompt names the report file and says the labels were written'
-$ptrA = "Read the file '$($sa.PromptFile)' and do what it says. It is the Claude Deck setup prompt."
+$ptrA = "Read the file '$($sa.PromptFile)' and do what it says. It is the $($DeckEdition.Shortcut) setup prompt."
 Check ($sa.R.command -eq "claude --chrome `"$ptrA`"") 'A: the command line is claude --chrome and a pointer to the filled-in prompt' $sa.R.command
 Check ($sa.R.started -eq $false -and $sa.Out -match 'would start, in a NEW NORMAL window') 'A: nothing was started (-NoStart)'
 Check ($sa.R.terminal.file -eq 'powershell.exe' -and $sa.R.terminal.args -match '^-NoExit -NoLogo -EncodedCommand [A-Za-z0-9+/=]+$') 'A: the session window is a plain PowerShell window: not hidden, not elevated' $sa.R.terminal.args
@@ -212,6 +244,16 @@ Check ($sb.P.Contains("| ts | claudets | $(Join-Path $sHome '.claude-ts') | me@e
 Check ($sb.R.session -eq 'paste' -and $null -eq $sb.R.command -and $null -eq $sb.R.terminal -and $sb.R.commandSuggested -notmatch '--chrome' -and $sb.Out.Contains("Read the file '$($sb.PromptFile)'")) 'B: paste: no window, the line to paste and the file are shown, no --chrome'
 Check (-not @($sb.R.tailscale.elevated).Count -and $sb.P.Contains('chose not to install it')) 'B: Tailscale declined: nothing elevated, and the prompt says so'
 
+# B2: the Desktop question (5b; parity row A12): asked where the exe is, default no; a yes makes the Start-menu entry's twin,
+# listed in the manifest (part 5 checks that uninstall removes it)
+Check ($sb.R.desktopShortcut.asked -eq $true -and $sb.R.desktopShortcut.wanted -eq $false -and -not (Test-Path -LiteralPath (Join-Path $sDesk $srcName)) -and $sb.Out -match 'on your Desktop\? \[y/N\] -> no \(default\)') 'B2: setup asks about a Desktop shortcut; its default (unattended too) is no, and nothing is made'
+$sDk = Run-Setup (Join-Path $sw 'state-desk') @('-Session', 'later', '-DesktopShortcut', 'yes')
+$dl = Join-Path $sDesk $srcName; $dlOk = Test-Path -LiteralPath $dl
+if ($dlOk) { $dls = Read-DeckShortcut $dl; $dlOk = (Test-SamePath $dls.Target $destExe) -and $dls.Arguments -eq '--local' -and $dls.AppId -eq $srcId }
+Check ($sDk.Code -eq 0 -and $dlOk -and $sDk.R.desktopShortcut.listed -eq $true -and @((Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json).shortcuts) -contains $dl) 'B2: -DesktopShortcut yes: the installed exe with --local and the AppUserModelID, on the (temp) Desktop, listed in the manifest' $sDk.Out
+$sDk2 = Run-Setup (Join-Path $sw 'state-desk2') @('-Session', 'later')
+Check ($sDk2.R.desktopShortcut.asked -eq $false -and $sDk2.Out -match 'a shortcut is there already') 'B2: a shortcut there already: not asked again'
+
 # C: a deck with settings of its own is left alone; an earlier report is read back
 $sc = Join-Path $sw 'state-c'; New-Item -ItemType Directory -Force -Path (Join-Path $sc 'setup') | Out-Null
 [IO.File]::WriteAllText((Join-Path $sc 'settings.json'), '{"aliases":{"x@example.com":"xx"},"fontSize":15}', $u8)
@@ -233,13 +275,15 @@ Check ($rd.Code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $sd 'settings
 $se = Run-Setup (Join-Path $sw 'state-e') @('-UseFound', 'no', '-Accounts', 'a@example.com|waytoolonglabel')
 Check ($se.Code -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $se.State 'settings.json'))) 'E: a label that is not 1-8 letters or digits is refused, nothing written' $se.Out
 $se2 = Run-Setup (Join-Path $sw 'state-e2') @('-UseFound', 'no', '-Accounts', 'a@example.com|vv|~\.claude')
-Check ($se2.Code -eq 2 -and $se2.Out -match 'its own folder') 'E: ~\.claude itself as an account''s folder is refused' $se2.Out
+Check ($se2.Code -eq 0 -and (Aliases-Of $se2.State).aliases.claude -eq 'vv') 'E: ~\.claude, the standard folder, is an account like any other: its keyword is claude (docs/PROVIDERS.md)' $se2.Out
+$se3 = Run-Setup (Join-Path $sw 'state-e3') @('-UseFound', 'no', '-Accounts', 'a@example.com|vv|~\.claude-vv|claude')
+Check ($se3.Code -eq 2 -and $se3.Out -match 'only for the standard folder') 'E: plain claude as the keyword of another folder is refused' $se3.Out
 $sf = Run-Setup (Join-Path $sw 'state-f') @('-UseFound', 'import')
 Check ($sf.Code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $sf.State 'settings.json')) -and $sf.Out -match 'import-from-electron\.ps1' -and -not $sf.P) 'F: "import first": nothing written, the import command shown, stops there'
 
 # G: Claude Code missing: Anthropic's per-user installer is offered, in this window, and (here) not run
 $sg = Run-Setup (Join-Path $sw 'state-g') @('-InstallClaude', 'yes', '-Session', 'later') $noFile
-Check ($sg.Code -eq 0 -and $sg.R.claude.wouldInstall -eq $true -and $sg.Out -match 'would run, in this window: .*https://claude\.ai/install\.ps1') 'G: Claude Code missing: its per-user installer is offered (and not run)' $sg.Out
+Check ($sg.Code -eq 0 -and $sg.R.agentState.claude.wouldInstall -eq $true -and $sg.Out -match 'would run, in this window: .*https://claude\.ai/install\.ps1') 'G: Claude Code missing: its per-user installer is offered (and not run)' $sg.Out
 
 # H: install.ps1 -Setup runs it from the destination, handing on the arguments it does not know
 $dest2 = Join-Path $Work ('Programs2\' + $DeckEdition.ProgramsDir); $sh = Join-Path $sw 'state-h'
@@ -262,26 +306,43 @@ else {
   $macSh = (Join-Path $root 'mac\tools\open-setup-session.sh').Replace('\', '/')
   function Run-Mac([string]$state, [string]$envs) {
     $st = $state.Replace('\', '/')
-    $line = "HOME='$($sHome.Replace('\', '/'))' STATE_DIR='$st' PROGRAM_DIR='$($dest.Replace('\', '/'))' $envs bash '$macSh' --dry-run"
+    $line = "HOME='$($sHome.Replace('\', '/'))' STATE_DIR='$st' PROGRAM_DIR='$($dest.Replace('\', '/'))' SETUP_AGY=none SETUP_CODEX=none SETUP_GROK=none $envs bash '$macSh' --dry-run"
     $ErrorActionPreference = 'Continue'
     $o = & $gitBash -c $line 2>&1 | ForEach-Object { "$_" }
     $c = $LASTEXITCODE
-    $p = ''; $pf = Join-Path $state 'setup\claude-setup-prompt.md'; if (Test-Path -LiteralPath $pf) { $p = [IO.File]::ReadAllText($pf) }
-    return [pscustomobject]@{ Code = $c; Out = ($o -join "`n"); P = $p; State = $state; PromptFile = $st + '/setup/claude-setup-prompt.md' }
+    $p = ''; $pf = Join-Path $state 'setup\setup-prompt.md'; if (Test-Path -LiteralPath $pf) { $p = [IO.File]::ReadAllText($pf) }
+    return [pscustomobject]@{ Code = $c; Out = ($o -join "`n"); P = $p; State = $state; PromptFile = $st + '/setup/setup-prompt.md' }
   }
   $ma = Run-Mac (Join-Path $sw 'mac-a') "SETUP_CHROME=yes SETUP_ACCOUNTS='New@Example.com|ts' SETUP_CLAUDE=/bin/true"
   Check ($ma.Code -eq 0) 'mac A: it ran (found + typed accounts, Chrome, only when necessary, Terminal)' $ma.Out
   $mj = $null; try { $mj = Get-Content -LiteralPath (Join-Path $ma.State 'settings.json') -Raw | ConvertFrom-Json } catch { }
   Check ($mj -and (Keys-Of $mj.aliases) -eq 'claudems=ms,claudets=ts,claudevv=vv,new@example.com=ts,work@example.com=vv') 'mac A: settings.json { aliases } as on Windows (labels guessed from the folders, e-mail from .claude.json)' $(if ($mj) { Keys-Of $mj.aliases })
   Check ($ma.P.StartsWith('ASK MODE: only when necessary') -and $ma.P.Contains('<!-- BEGIN PERMISSION BLOCK -->') -and $ma.P -notmatch '\{\{[A-Z_]+\}\}' -and $ma.P.Contains('| ts | claudets |')) 'mac A: the prompt filled in, the permission block kept, the accounts listed'
-  Check ($ma.Out.Contains("would open Terminal and run: cd ~ && claude --chrome `"Read the file '$($ma.PromptFile)' and do what it says. It is the Claude Deck setup prompt.`"")) 'mac A: the Terminal command: claude --chrome and the pointer (not run)'
+  Check ($ma.Out.Contains("would open Terminal and run: cd ~ && claude --chrome `"Read the file '$($ma.PromptFile)' and do what it says. It is the Flight Deck setup prompt.`"")) 'mac A: the Terminal command: claude --chrome and the pointer (not run)'
   $mb = Run-Mac (Join-Path $sw 'mac-b') "SETUP_USE_FOUND=no SETUP_ASK_MODE=as-you-go SETUP_SESSION=paste SETUP_ACCOUNTS='a@example.com|zz' SETUP_CLAUDE=none"
   Check ($mb.Code -eq 0 -and $mb.P.StartsWith('ASK MODE: as you go') -and -not $mb.P.Contains('PERMISSION BLOCK -->') -and $mb.Out -match 'paste this line') 'mac B: as you go (no permission block), paste it yourself' $mb.Out
   $mc = Run-Mac (Join-Path $sw 'mac-c') "SETUP_USE_FOUND=no SETUP_ACCOUNTS='a@example.com|waytoolonglabel'"
   Check ($mc.Code -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $mc.State 'settings.json'))) 'mac C: a bad label is refused, nothing written'
   $md = Run-Mac (Join-Path $sw 'mac-d') "SETUP_SESSION=terminal SETUP_CLAUDE=none"
-  Check ($md.Out -match 'would open Terminal and run: curl -fsSL https://claude\.ai/install\.sh \| bash && ') 'mac D: Claude Code missing: Anthropic''s installer goes in front of the command, shown'
+  Check ($md.Out -match 'would run: curl -fsSL https://claude\.ai/install\.sh \| bash' -and $md.Out -match 'would open Terminal and run: cd ~ && claude ') 'mac D: Claude Code missing: Anthropic''s installer is shown (and not run), then the session'
 }
+
+# ---- 2d. the one command (install.ps1 at the repo root) on the zip of step 1, with its SHA256SUMS: every folder in TEMP
+Write-Host '--- 2d. install.ps1 (the one command) on this zip'
+$relDir = Join-Path $Work 'release'; New-Item -ItemType Directory -Force -Path $relDir | Out-Null
+Copy-Item -LiteralPath $zip -Destination $relDir
+[IO.File]::WriteAllText((Join-Path $relDir 'SHA256SUMS'), ((Sha256Of $zip).ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($zip) + "`n"), $u8)
+$d4 = Join-Path $Work 'oneline'; $h4 = Join-Path $d4 'home'; New-Item -ItemType Directory -Force -Path $h4 | Out-Null
+$fakeCodex = Join-Path $sBin 'codex.exe'; [IO.File]::WriteAllText($fakeCodex, '', $u8)
+$dest4 = Join-Path $d4 ('Programs' + $DeckEdition.ProgramsDir)
+$o4 = Invoke-Child @((Join-Path $root 'install.ps1'), '-From', $relDir, '-Unattended', '-Agents', 'codex', '-Destination', $dest4, '-StartMenuDir', (Join-Path $d4 'StartMenu'), '-StartupDir', (Join-Path $d4 'Startup'),
+  '-StateDir', (Join-Path $d4 'state'), '-HomeDir', $h4, '-OtherStateDirs', 'none', '-ClaudeExe', 'none', '-AgyExe', 'none', '-CodexExe', $fakeCodex, '-GrokExe', 'none', '-NpmExe', 'none', '-TailscaleExe', $noFile, '-WingetExe', $fakeWinget, '-NoStart')
+$r4 = $null; $rf4 = Join-Path $d4 'state\setup\setup-installer.json'; if (Test-Path -LiteralPath $rf4) { $r4 = Get-Content -LiteralPath $rf4 -Raw | ConvertFrom-Json }
+$m4 = $null; if (Test-Path -LiteralPath (Join-Path $dest4 'install-manifest.json')) { $m4 = Get-Content -LiteralPath (Join-Path $dest4 'install-manifest.json') -Raw | ConvertFrom-Json }
+Check ($script:code -eq 0 -and $m4 -and @($m4.files).Count -eq @($unzRel | Where-Object { [IO.Path]::GetFileName($_) -ne $DeckEdition.LegacyExe -or -not $DeckEdition.LegacyExe }).Count -and ($o4 -join "`n") -match 'sha256 as SHA256SUMS lists it') '2d: the one command checks this zip''s sha256 and installs every file of the package (temp folders)' ($o4 -join ' / ')
+Check ($r4 -and $r4.unattended -eq $true -and (@($r4.agents) -join ',') -eq 'codex' -and $r4.session -eq 'paste' -and -not @(Get-ChildItem -LiteralPath $h4 -Force | Where-Object { $_.Name -like '.claude*' }).Count) '2d: then its setup, unattended, for Codex alone: no window, nothing of Claude''s'
+$null = Invoke-Child @((Join-Path $dest4 'uninstall.ps1'))
+Check ($script:code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $dest4 $DeckEdition.Exe))) '2d: and uninstall.ps1 removes it again'
 
 # ---- 3. the installed exe serves from beside itself
 function Listening([int]$p) { return @(Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue).Count -gt 0 }
@@ -341,9 +402,12 @@ function Run-Served([string]$tag, [bool]$explicit) {
       @("/app.js$t", 'renderer\phone\app.js', 'text/javascript*'), @("/style.css$t", 'renderer\phone\style.css', 'text/css*'), @("/sw.js$t", 'renderer\phone\sw.js', 'text/javascript*'),
       @("/vendor/xterm.js$t", 'node_modules\@xterm\xterm\lib\xterm.js', 'text/javascript*'), @("/vendor/xterm.css$t", 'node_modules\@xterm\xterm\css\xterm.css', 'text/css*'),
       @("/vendor/addon-fit.js$t", 'node_modules\@xterm\addon-fit\lib\addon-fit.js', 'text/javascript*'),
+      @("/vendor/addon-unicode11.js$t", 'node_modules\@xterm\addon-unicode11\lib\addon-unicode11.js', 'text/javascript*'),
       @("/desk/renderer/style.css$t", 'renderer\style.css', 'text/css*'), @("/desk/renderer/js/90-boot.js$t", 'renderer\js\90-boot.js', 'text/javascript*'),
       @("/desk/renderer/desk/bridge.js$t", 'renderer\desk\bridge.js', 'text/javascript*'), @("/desk/lib/layout.js$t", 'lib\layout.js', 'text/javascript*'),
       @("/desk/lib/trustprompt.js$t", 'lib\trustprompt.js', 'text/javascript*'),
+      @("/codexprompts.js$t", 'lib\codexprompts.js', 'text/javascript*'), @("/grokprompts.js$t", 'lib\grokprompts.js', 'text/javascript*'),
+      @("/desk/lib/codexprompts.js$t", 'lib\codexprompts.js', 'text/javascript*'), @("/desk/lib/grokprompts.js$t", 'lib\grokprompts.js', 'text/javascript*'),
       @("/desk/node_modules/@xterm/xterm/lib/xterm.js$t", 'node_modules\@xterm\xterm\lib\xterm.js', 'text/javascript*'),
       @("/desk/assets/fonts/fonts.css$t", 'assets\fonts\fonts.css', 'text/css*'),
       @("/desk/assets/fonts/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf$t", 'assets\fonts\jetbrainsmono\JetBrainsMono[wght].ttf', 'font/ttf'),
@@ -385,7 +449,12 @@ function Run-Served([string]$tag, [bool]$explicit) {
   return $res
 }
 Write-Host '--- 3. the installed exe, headless, with NO --assets and NO --fonts-dir (it must find both beside itself)'
+# (and its Apps & features entry: the exe puts its version there at a start - a self-update runs no installer; installed.hpp)
+$mi3 = Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json
+if ($mi3.appsEntry) { Set-ItemProperty -LiteralPath $mi3.appsEntry -Name DisplayVersion -Value '0.0.0-stale' }
 $a = Run-Served 'beside' $false
+$ev3 = $null; if ($mi3.appsEntry) { $ev3 = Get-ItemProperty -LiteralPath $mi3.appsEntry -ErrorAction SilentlyContinue }
+Check ($ev3 -and $ev3.DisplayVersion -eq "$exeVer (native-test-tag)") 'a start of the installed exe put a stale Apps entry''s version right (its own version, the release''s tag from the manifest)' ("$($ev3.DisplayVersion)")
 Check $a.Assets 'RELOCATABLE: the served pages are found beside the exe without --assets'
 Check $a.Fonts 'RELOCATABLE: the fonts are found beside the exe without --fonts-dir'
 if (-not ($a.Assets -and $a.Fonts)) {
@@ -408,7 +477,7 @@ $null = $pU.Handle
 try {
   Start-Sleep -Milliseconds 1500
   Check (Test-FileLocked $destExe) 'the installed exe is running (its file is locked)'
-  $instU = Invoke-Child @((Join-Path $upd 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup)
+  $instU = Invoke-Child @((Join-Path $upd 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-DesktopDir', $fakeDesk, '-AppsEntryRoot', $appsRoot)
   Check ($script:code -eq 0) 'install.ps1 updates over the RUNNING deck (exit 0)' ($instU -join ' / ')
   Check (($instU -join ' ') -match 'the deck is running: it will offer the restart') 'it says the running deck will offer the restart'
   Check (Test-Path -LiteralPath "$destExe.old") 'the running exe was moved aside (ClaudeDeckNative.exe.old)'
@@ -468,6 +537,37 @@ else {
   $ul2 = Invoke-Child @((Join-Path $ldest2 'uninstall.ps1'))
   Check ($script:code -eq 0 -and -not (Test-Path -LiteralPath $ldest2) -and -not (Test-Path -LiteralPath (Join-Path $l2Start $legacyLnk)) -and -not (Test-Path -LiteralPath (Join-Path $l2Startup $legacyLnk))) "3d: uninstall.ps1 of a not-yet-renamed install ($legacy, `"$($DeckEdition.LegacyShortcut)`" shortcuts) removes it all, .old included" ($ul2 -join ' / ')
 }
+
+# ---- 3e. the Apps & features entry's name already taken (review of 66765b9): both usual folders share the edition's name, so an
+# entry can outlive its folder (deleted by hand). In a scratch LOCALAPPDATA (the usual folder there) and under the scratch key
+Write-Host '--- 3e. install.ps1 when the entry''s name is taken: by a folder with no deck (taken over), by a live install (the hashed name)'
+$lad2 = Join-Path $Work 'localappdata-entry'; $usualDest = Join-Path $lad2 ('Programs\' + $DeckEdition.ProgramsDir)
+$eStart = Join-Path $Work 'StartMenuE'; New-Item -ItemType Directory -Force -Path $eStart | Out-Null
+$usualKey = "$appsRoot\$($DeckEdition.ProgramsDir)"
+function Set-ScratchEntry([string]$path, [string]$loc) { New-Item -Path $path -Force | Out-Null; New-ItemProperty -LiteralPath $path -Name InstallLocation -Value $loc -PropertyType String -Force | Out-Null; New-ItemProperty -LiteralPath $path -Name DisplayVersion -Value '0.0.1-other' -PropertyType String -Force | Out-Null }
+function Install-Usual([string[]]$more = @()) { $realLad = $env:LOCALAPPDATA; try { $env:LOCALAPPDATA = $lad2; return (Invoke-Child (@((Join-Path $pkg 'install.ps1'), '-StartMenuDir', $eStart, '-AppsEntryRoot', $appsRoot) + $more)) } finally { $env:LOCALAPPDATA = $realLad } }
+# (1) the entry names a folder that holds no deck any more: this install takes it over
+Set-ScratchEntry $usualKey (Join-Path $Work 'deleted-by-hand\FlightDeckOld')
+$o1 = Install-Usual
+$m1 = $null; if (Test-Path -LiteralPath (Join-Path $usualDest 'install-manifest.json')) { $m1 = Get-Content -LiteralPath (Join-Path $usualDest 'install-manifest.json') -Raw | ConvertFrom-Json }
+$e1 = Get-ItemProperty -LiteralPath $usualKey -ErrorAction SilentlyContinue
+Check ($script:code -eq 0 -and $m1 -and $m1.appsEntry -eq $usualKey -and $e1 -and (Test-SamePath $e1.InstallLocation $usualDest) -and $e1.DisplayVersion -ne '0.0.1-other' -and ($o1 -join ' ') -match 'no deck in it any more: this install takes it over') '3e (1): an entry of the usual name whose folder holds no deck is taken over (its old values gone), and it is said' ($o1 -join ' / ')
+$null = Invoke-Child @((Join-Path $usualDest 'uninstall.ps1'))
+# (2) the entry belongs to another LIVE install: this one gets the hashed name, says so, and leaves that entry alone
+$live = Join-Path $Work 'another-live-install'; New-Item -ItemType Directory -Force -Path $live | Out-Null
+[IO.File]::WriteAllText((Join-Path $live 'install-manifest.json'), '{"files":[]}'); [IO.File]::WriteAllText((Join-Path $live $DeckEdition.Exe), 'MZ')
+Set-ScratchEntry $usualKey $live
+$o2 = Install-Usual
+$m2 = $null; if (Test-Path -LiteralPath (Join-Path $usualDest 'install-manifest.json')) { $m2 = Get-Content -LiteralPath (Join-Path $usualDest 'install-manifest.json') -Raw | ConvertFrom-Json }
+$e2 = Get-ItemProperty -LiteralPath $usualKey -ErrorAction SilentlyContinue
+Check ($script:code -eq 0 -and $m2 -and $m2.appsEntry -like "$usualKey-*" -and (Test-Path -LiteralPath $m2.appsEntry) -and $e2 -and (Test-SamePath $e2.InstallLocation $live) -and $e2.DisplayVersion -eq '0.0.1-other' -and ($o2 -join ' ') -match 'belongs to the install in .*: this one is ') '3e (2): an entry another live install holds: this one takes the hashed name and says so; that entry is untouched' ($o2 -join ' / ')
+$null = Invoke-Child @((Join-Path $usualDest 'uninstall.ps1'))
+Check (-not ($m2 -and (Test-Path -LiteralPath $m2.appsEntry)) -and (Test-Path -LiteralPath $usualKey)) '3e (2): its uninstall removes its own entry, not the other install''s'
+# (3) a -AppsEntryKey named by hand that a live install holds: refused BEFORE anything is copied
+$d3 = Join-Path $Work 'Programs-explicit'
+$o3 = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $d3, '-NoShortcut', '-AppsEntryRoot', $appsRoot, '-AppsEntryKey', $DeckEdition.ProgramsDir)
+Check ($script:code -ne 0 -and -not (Test-Path -LiteralPath $d3) -and ($o3 -join ' ') -match 'nothing was installed') '3e (3): a key named by hand that a live install holds is refused, and nothing was copied' ($o3 -join ' / ')
+Remove-Item -LiteralPath $usualKey -Recurse -Force -ErrorAction SilentlyContinue
 
 # ---- 4. the import, on synthetic files only
 Write-Host '--- 4. import-from-electron.ps1 on synthetic state'
@@ -529,30 +629,49 @@ Check ($script:code -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $src 'inn
 Write-Host '--- 5. uninstall.ps1'
 $stateKept = Join-Path $Work 'state-beside\local\settings.json'
 [IO.File]::WriteAllText((Join-Path $dest 'my-notes.txt'), 'not the installer''s', $utf8)
-$un = Invoke-Child @((Join-Path $dest 'uninstall.ps1'))
-$un | ForEach-Object { Write-Host "  $_" }
-Check ($script:code -eq 0) 'uninstall.ps1 ran (from the installed folder, finding its own manifest)'
-Check (-not @([IO.Directory]::GetFiles($fakeStart)).Count -and -not @([IO.Directory]::GetFiles($fakeStartup)).Count) 'the fake Start menu and the fake Startup folder are empty'
+# through the Apps & features entry, as Settings > Apps runs it: its UninstallString (wscript uninstall.vbs), no console; the
+# message box it would show is written to a file instead (CLAUDE_DECK_UNINSTALL_MESSAGE_FILE)
+$m5 = Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json
+$cmd5 = ''; if ($m5.appsEntry) { $cmd5 = (Get-ItemProperty -LiteralPath $m5.appsEntry -ErrorAction SilentlyContinue).UninstallString }
+$msg5 = Join-Path $Work 'uninstall-message.txt'
+$un = ''; $code5 = -1
+if ($cmd5 -match '^"([^"]+)" (.*)$') {
+  $env:CLAUDE_DECK_UNINSTALL_MESSAGE_FILE = $msg5
+  try { $p5 = Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -PassThru -Wait; $code5 = $p5.ExitCode } finally { $env:CLAUDE_DECK_UNINSTALL_MESSAGE_FILE = $null }
+  if (Test-Path -LiteralPath $msg5) { $un = [IO.File]::ReadAllText($msg5) }
+}
+Write-Host "  $($un -replace "`n", ' / ')"
+Check ($code5 -eq 0 -and $un.StartsWith('OK')) 'the Apps & features entry''s own Uninstall command ran (wscript uninstall.vbs -> uninstall.ps1 -Gui, no console window)' "exit $code5"
+Check (-not @([IO.Directory]::GetFiles($fakeStart)).Count -and -not @([IO.Directory]::GetFiles($fakeStartup)).Count -and -not @([IO.Directory]::GetFiles($fakeDesk)).Count -and -not (Test-Path -LiteralPath (Join-Path $sDesk $srcName))) 'the fake Start menu, Startup folder and both Desktops are empty (the setup''s Desktop shortcut too)'
 $leftFiles = @(); if (Test-Path -LiteralPath $dest) { $leftFiles = @([IO.Directory]::GetFileSystemEntries($dest) | ForEach-Object { Split-Path -Leaf $_ }) }
-Check (($leftFiles -join ',') -eq 'my-notes.txt') 'the program folder holds only the file the installer did not put there' ($leftFiles -join ', ')
-Check ([bool]($un | Where-Object { $_ -match 'kept\s+your state' })) 'it says the state folder is kept'
+Check (($leftFiles -join ',') -eq 'my-notes.txt') 'the program folder holds only the file the installer did not put there (uninstall.vbs went too)' ($leftFiles -join ', ')
+Check ($m5.appsEntry -and -not (Test-Path -LiteralPath $m5.appsEntry)) 'the Apps & features entry is gone'
+Check ($un -match [regex]::Escape((Join-Path $env:APPDATA $DeckEdition.StateDir)) -and $un -match 'Kept, as they were' -and $un -match '\.claude') 'its message says where the settings and the sessions stay'
 Check (Test-Path -LiteralPath $stateKept) 'the (temp) state folder of the runs is untouched'
 # once more, clean: install without auto-start, uninstall with -Destination, nothing at all stays
 Remove-Item -LiteralPath $dest -Recurse -Force
-$null = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-Mode', 'ask')
+$null = Invoke-Child @((Join-Path $pkg 'install.ps1'), '-Destination', $dest, '-StartMenuDir', $fakeStart, '-StartupDir', $fakeStartup, '-Mode', 'ask', '-AppsEntryRoot', $appsRoot)
 $askLnk = Join-Path $fakeStart $srcName
 $askOk = (Test-Path -LiteralPath $askLnk) -and ((Read-DeckShortcut $askLnk).Arguments -eq '') -and -not @([IO.Directory]::GetFiles($fakeStartup)).Count
 Check $askOk 'install -Mode ask without -AutoStart: a shortcut with no argument, nothing in the Startup folder'
-$null = Invoke-Child @((Join-Path $pkg 'uninstall.ps1'), '-Destination', $dest)
-Check ($script:code -eq 0 -and -not (Test-Path -LiteralPath $dest) -and -not @([IO.Directory]::GetFiles($fakeStart)).Count) 'uninstall -Destination: the program folder and the shortcut are gone'
+$mq = Get-Content -LiteralPath (Join-Path $dest 'install-manifest.json') -Raw | ConvertFrom-Json
+$q = ''; if ($mq.appsEntry) { $q = (Get-ItemProperty -LiteralPath $mq.appsEntry -ErrorAction SilentlyContinue).QuietUninstallString }
+Remove-Item -LiteralPath $msg5 -Force -ErrorAction SilentlyContinue
+$codeQ = -1
+if ($q -match '^"([^"]+)" (.*)$') { $env:CLAUDE_DECK_UNINSTALL_MESSAGE_FILE = $msg5; try { $codeQ = (Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -PassThru -Wait).ExitCode } finally { $env:CLAUDE_DECK_UNINSTALL_MESSAGE_FILE = $null } }
+Check ($codeQ -eq 0 -and -not (Test-Path -LiteralPath $dest) -and -not @([IO.Directory]::GetFiles($fakeStart)).Count -and -not (Test-Path -LiteralPath $mq.appsEntry) -and -not (Test-Path -LiteralPath $msg5)) 'the entry''s QUIET uninstall (/quiet): the program folder, the shortcut and the entry are gone, and no message' "exit $codeQ"
 $null = Invoke-Child @((Join-Path $pkg 'uninstall.ps1'), '-Destination', $dest)
 Check ($script:code -ne 0) 'uninstalling what is not installed fails and removes nothing'
 
 # ---- 6. the real locations, after
 Write-Host '--- 6. the real locations'
+$leftKeys = @(); if (Test-Path -LiteralPath $appsRoot) { $leftKeys = @(Get-ChildItem -LiteralPath $appsRoot | ForEach-Object { $_.PSChildName }) }
+Check (-not $leftKeys.Count) 'every Apps entry this test made was removed by an uninstall' ($leftKeys -join ', ')
+Remove-Item -LiteralPath $appsTestKey -Recurse -Force -ErrorAction SilentlyContinue
+Check (-not (Test-Path -LiteralPath $appsTestKey)) 'the scratch registry key is gone'
 $after = Real-State
 $changed = @(Compare-Object ($before -split "`n") ($after -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
-Check (-not $changed.Count) 'the real Start menu, Startup folder, %LOCALAPPDATA%\Programs, HKCU Run and %APPDATA%\claude-deck-native are as they were' ($changed -join '; ')
+Check (-not $changed.Count) 'the real Start menu, Startup folder, %LOCALAPPDATA%\Programs, HKCU Run, the real Apps & features entries and %APPDATA%\claude-deck-native are as they were' ($changed -join '; ')
 Check (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA ('Programs\' + $DeckEdition.ProgramsDir)))) 'nothing is installed under %LOCALAPPDATA%\Programs'
 Check (-not @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Work, [StringComparison]::OrdinalIgnoreCase) }).Count) 'no exe of this test is still running'
 

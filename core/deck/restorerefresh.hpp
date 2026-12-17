@@ -24,7 +24,7 @@ struct RestoreRefresh {
   // a redraw replaces no process: nothing waits on it (Pause until restart's Resume, the auditors' deliveries)
   bool settled(const std::string&) const { return true; }
   int redrawn() const { int n = 0; for (const auto& kv : result) if (kv.second == "redrawn") n++; return n; }
-  static bool nothingToRedraw(const View* v) { return !v || (v->kind != "claude" && v->kind != "agy" && v->kind != "codex") || v->asleep || v->exited || !v->running; }   // agy: a Gemini tile
+  static bool nothingToRedraw(const View* v) { return !v || (v->kind != "claude" && v->kind != "agy" && v->kind != "codex" && v->kind != "grok") || v->asleep || v->exited || !v->running; }   // agy: a Gemini tile
   // false while the restore is still going on (restoring: the deck's restore guard holds); true once it is over, with
   // `out` the ids to redraw (possibly none), and the phase 'done'
   bool step(const std::vector<View>& views, double now, bool restoring, std::vector<std::string>& out) {
