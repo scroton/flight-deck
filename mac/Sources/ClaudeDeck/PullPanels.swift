@@ -56,7 +56,8 @@ enum PullPanels {
     let words = filter.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
     var out: [Int] = []
     for (i, s) in list.enumerated() where out.count < maxPast {
-      let hay = "\(s.str("label")) \(s.str("title")) \(s.str("account"))".lowercased()
+      let kind = s.str("kind") == "agy" ? "gemini" : s.str("kind") == "codex" ? "codex" : "claude"
+      let hay = "\(s.str("label")) \(s.str("title")) \(s.str("account")) \(kind)".lowercased()
       if words.allSatisfy({ hay.contains($0) }) { out.append(i) }
     }
     return out
@@ -321,7 +322,7 @@ final class PullPanel: NSObject, DeckPanel, NSTextFieldDelegate {
     confirm = -1
     if isPast { shown = PullPanels.pastShown(list, filter: field.stringValue); items = shown.map { PullPanels.pastItem(list[$0], now: now) } }
     else { shown = Array(list.indices); items = list.map { PullPanels.elsewhereItem($0, now: now) } }
-    empty = !items.isEmpty ? "" : isPast ? (list.isEmpty ? "No past sessions found." : "No match.") : "No Claude sessions running outside this window."
+    empty = !items.isEmpty ? "" : isPast ? (list.isEmpty ? "No past sessions found." : "No match.") : "No sessions running outside this window."
     rebuild()
   }
 
@@ -419,7 +420,7 @@ final class PullPanel: NSObject, DeckPanel, NSTextFieldDelegate {
       if case .success(let v) = r, let id = v as? String { PullPanel.adopt(id, in: c) }
     }
     if isPast {
-      var spec: JSONObject = ["kind": "claude", "account": s.str("account"), "sessionId": s.str("sessionId")]
+      var spec: JSONObject = ["kind": s.str("kind").isEmpty ? "claude" : s.str("kind"), "account": s.str("account"), "sessionId": s.str("sessionId")]
       if !s.str("cwd").isEmpty { spec["cwd"] = s.str("cwd") }
       ctx.conn.call("newTile", [spec], done: done)
     } else {

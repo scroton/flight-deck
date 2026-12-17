@@ -48,7 +48,7 @@ m12_has m12-elsewhere-list "cloud" "the cloud session carries its mark"
 m12_has m12-elsewhere-list "zone pull-row 0" "each row is a pull-row zone"
 
 # nothing out there: the panel says so
-run m12-elsewhere-empty "log:empty=No Claude sessions running outside this window." \
+run m12-elsewhere-empty "log:empty=No sessions running outside this window." \
   --after 1200 \
   --do "m12fake externalSessions []; wait 300; zone elsewhere; wait 500; dump m12"
 

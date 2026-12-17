@@ -1799,7 +1799,7 @@ struct SidebarPainter {
     const std::wstring ew = st.elsewhereCount > 0 ? fmt(L"Elsewhere [%d]", st.elsewhereCount) : std::wstring(L"Elsewhere");
     const std::wstring pw = st.pastCount > 0 ? fmt(L"Past [%d]", st.pastCount) : std::wstring(L"Past");
     const struct { const wchar_t* label; const char* kind; const wchar_t* tip; int count; } links[2] = {
-      { ew.c_str(), "elsewhere", L"Claude sessions running in other windows: bring one in here", st.elsewhereCount },
+      { ew.c_str(), "elsewhere", L"Sessions running in other windows: bring one in here", st.elsewhereCount },
       { pw.c_str(), "past", L"Sessions on disk that are not open: reopen one", st.pastCount } };
     for (int i = 0; i < 2; i++) {
       const RectF r(cx + i * (half + 4), linksY, half, 16); const bool lh = st.hoverPart == links[i].kind;

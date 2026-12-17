@@ -247,7 +247,7 @@ the browser's own, no wire.
 | `resize(id, cols, rows)` | message `resize` | |
 | `nudge(id, cols, rows)` | fire `nudge` | a redraw's resize-and-back; honours the driver (with the claim: dropped unless this kind of client drives the tile) |
 | `screenProbeReply(r)` | fire `screenProbeReply` | |
-| `externalSessions()` `pastSessions()` `adoptSession(s)` `moveAll(from, to, continueIfUsage, onlyIds)` | call | sessions |
+| `externalSessions()` `pastSessions()` `adoptSession(s)` `moveAll(from, to, continueIfUsage, onlyIds)` | call | sessions; a row with `kind` "agy" / "codex" is a Gemini / Codex session: opened with `newTile({ kind, account, sessionId, cwd })` |
 | `holdAdd(id, item)` `holdRemove(qid)` `triggersList()` `triggerDeclare(name)` `triggerSet(name, value)` `triggerRemove(name)` | call | special prompts / triggers |
 | `getSettings()` `saveSettings(s)` `setDriver(mode)` `saveAccounts(rows)` `refreshUsage()` | call | a desk's `getSettings` answers the desktop shape (alias file, phone status and link); `saveSettings` from any remote never changes the phone block |
 | `deckSkills()` `installDeckSkills()` | call | Settings > Providers > "Deck skills" (2026-12-16, below); a window's and a remote desk's, refused for a phone |

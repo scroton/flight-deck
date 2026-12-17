@@ -411,6 +411,11 @@ if (Want 'codex') {
       "faketile codexQuestion 'Which scope?'; wait 150; shot shell-codex-asked; faketile codexState 'waiting'; wait 150; shot shell-codex-waiting; faketile codexQuestion null; faketile codexTasks ['18562']; faketile codexState 'idle'; faketile codexUsage {'session':{'used':50,'resetsAt':null},'week':{'used':12,'resetsAt':null}}; faketile context 74; faketile codexContext {'used':74,'tokens':191000,'window':258400,'level':'yellow'}; wait 600; shot shell-codex-job; dump zones; faketile codexTasks []; faketile codexState 'busy'; wait 100; " +
       "feed $cxFill; wait 300; dbl 700 200; wait 200; dump selection; shot shell-codex-copysel; rzone tile sel; wait 150; dump ozones; shot shell-codex-menu; menu Prompts; wait 150; dump ozones") (New-Temp 'st') $hm '--allow-claude'
     $logN = Run 'codex-noclaude' "click 60 800; wait 1200; move 700 450; dump zones; zone new-codex codex; wait 300" (New-Temp 'st') $hm '--no-claude'
+    # Past has a Codex session of the (fake) disk: filtered to Codex's, picked, it asks for a tile that resumes it
+    $hmP = New-Temp 'home'; $cxS = '01a28089-0000-7000-8000-00000000000a'; $day = Join-Path $hmP '.codex\sessions\2026\12\16'; New-Item -ItemType Directory -Force $day | Out-Null
+    [IO.File]::WriteAllText((Join-Path $day "rollout-2026-12-16T16-02-56-$cxS.jsonl"), '{"timestamp":"2026-12-16T21:02:56Z","type":"session_meta","payload":{"id":"' + $cxS + '","cwd":"C:\\x","source":"cli"}}' + "`n")
+    [IO.File]::WriteAllText((Join-Path $hmP '.codex\session_index.jsonl'), '{"id":"' + $cxS + '","thread_name":"a past Codex session"}' + "`n")
+    $logP = Run 'codex-past' "click 60 800; wait 1200; zone past; wait 700; text codex; wait 200; shot shell-codex-past-list; dump ozones; ozone pull-row 0; wait 200; shot shell-codex-past-ask; ozone pull-yes 0; wait 300" (New-Temp 'st') $hmP '--allow-claude'
     $env:CLAUDE_DECK_CODEX = Join-Path $cxDir 'missing.exe'
     $log0 = Run 'codex-off' "click 60 800; wait 1200; move 700 450; dump zones; zone new-codex codex; wait 300; $settingsTop; dump ozones; hozone set-check set-codex-on; hozone edit set:set-codex-profile; dump settings" (New-Temp 'st') $hm '--allow-claude'
   } finally { $env:CLAUDE_DECK_CODEX = $savedCx }
@@ -427,6 +432,7 @@ if (Want 'codex') {
   $cxRows = @('Prepare for compaction \(sub\)', 'End session', 'Prompts \(sub\)', 'Pause \(sub\)', 'Pause until restart \(sub\)', 'Resume \(sub\)' | Where-Object { $menu -match "(?m)^  $_ " })
   Check 'a Codex tile''s menu has Special prompt, Prepare for compaction, End session and (under Prompts) Pause / Pause until restart / Resume - and not what is not built for it (Connect, Model)' (
     $menu -match '(?m)^ctx ' -and $menu -match 'Special prompt' -and $cxRows.Count -eq 6 -and $menu -notmatch 'Connect with' -and $menu -notmatch '(?m)^  Model')
+  Check 'Past lists a Codex session, "codex" typed in its box finds it, and Open here asks for a tile that resumes it' ($logP -match ('BLOCKED newTile \[\{"account":"codex","cwd":"C:\\\\x","kind":"codex","sessionId":"' + $cxS + '"\}\]'))
   Check 'found, Claude off (--no-claude): no cx square (codexOption needs a deck that may start sessions)' ($logN -match 'NO ZONE: zone new-codex codex' -and $logN -notmatch '(?m)^zone new-codex')
   Check 'absent: no cx square, no Codex block in Settings, and Save would send no codex' ($log0 -match 'NO ZONE: zone new-codex codex' -and $log0 -notmatch '(?m)^zone new-codex' -and $log0 -match 'NO ZONE: hozone set-check set-codex-on' -and
     $log0 -match 'NO ZONE: hozone edit set:set-codex-profile' -and $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"codex":')

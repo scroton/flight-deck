@@ -29,7 +29,7 @@ async function openPullMenu() {
   sizePullMenu();
   const list = await deck.externalSessions();
   pullMenu.innerHTML = '';
-  if (!list.length) { const d = document.createElement('div'); d.className = 'pull-empty'; d.textContent = 'No Claude sessions running outside this window.'; pullMenu.appendChild(d); }
+  if (!list.length) { const d = document.createElement('div'); d.className = 'pull-empty'; d.textContent = 'No sessions running outside this window.'; pullMenu.appendChild(d); }
   for (const s of list) {
     const row = document.createElement('div'); row.className = 'pull-row';
     const abbr = document.createElement('span'); abbr.className = 'pr-abbr' + (s.status === 'busy' ? ' busy' : ''); abbr.textContent = s.label;

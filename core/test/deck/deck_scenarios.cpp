@@ -3380,6 +3380,86 @@ static void testCodexPresent() {
   r.deck->shutdown();
 }
 
+// ---- Past and Elsewhere for Gemini and Codex (core/deck/agentlists.hpp; 2026-12-16 / 17): the ids, titles and folders
+// from the two programs' own files, what is left out, who holds a session open, opening and taking one over
+static void testAgentLists() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r); cxInstall(r);
+  const std::string C1 = "c1111111-0000-4000-8000-000000000001", C2 = "c2222222-0000-4000-8000-000000000002", C3 = "c3333333-0000-4000-8000-000000000003", C4 = "c4444444-0000-4000-8000-000000000004", C5 = "c5555555-0000-4000-8000-000000000005";
+  const std::string X1 = "01a28089-0000-7000-8000-000000000001", X2 = "01a28089-0000-7000-8000-000000000002", X3 = "01a28089-0000-7000-8000-000000000003";
+  const std::string WORK = P("C:\\my work"), uri = r.env.os() == "win32" ? "file:///C:/my%20work" : "file://" + P("C:\\my work");
+  r.files.dirs.insert(fake::norm(WORK));
+  const double t0 = r.clock.t;
+  int n = 0; for (const std::string& c : { C1, C2, C3, C4, C5 }) agyBorn(r, c, t0 - 100000 * ++n);
+  auto row = [&](const json& summary, bool internal) { json o = { { "is_internal", internal }, { "last_modified_time", "x" } }; if (!summary.is_null()) o["summary"] = summary; return o; };
+  r.files.put(P("C:\\agy\\cache\\conversation_metadata.json"), json{ { "conversations", {
+    { C1, row({ { "Title", "" }, { "Preview", "Audit the  pull requests\nand more" }, { "WorkspaceURIs", json::array({ "file:///C:/x/flight-deck-pause/state", uri }) } }, false) },
+    { C2, row(json(), true) },                                                                                  // a subagent's
+    { C3, row({ { "Title", "Put away" }, { "Archived", true } }, false) },
+    { C4, row({ { "Title", "A named one" }, { "Preview", "x" }, { "WorkspaceURIs", json::array() } }, false) },
+    { C5, row({ { "Title", "Runs in a terminal" }, { "WorkspaceURIs", json::array({ uri }) } }, false) } } } }.dump());
+  r.files.put(P("C:\\agy\\brain\\") + C4 + P("\\scratch\\tile-title.txt"), "Its own name\n");
+  cxBorn(r, X1, WORK, t0 - 50000); cxBorn(r, X3, WORK, t0 - 60000);
+  r.files.put(cxFile(X2), "{\"type\":\"session_meta\",\"payload\":{\"id\":\"" + X2 + "\",\"cwd\":\"/x\",\"source\":{\"subagent\":\"review\"}}}\n", t0 - 55000);
+  r.files.put(P("C:\\cx\\session_index.jsonl"), "{\"id\":\"" + X1 + "\",\"thread_name\":\"Check the workspace\"}\n{\"id\":\"" + X3 + "\",\"thread_name\":\"Compose a level\"}\n");
+  for (const std::string& c : { C1, C4, C5 }) r.files.put(P("C:\\agy\\presence\\") + c + ".lock", "", t0 - 1000);
+  for (const std::string& x : { X1, X3 }) r.files.put(P("C:\\cx\\thread-writer-locks\\") + x + ".lock", "", t0 - 1000);
+  r.files.put(P("C:\\cx\\thread-writer-locks\\.coordination.lock"), "", t0);
+  r.transcript(T_DIR, "s-claude", "A Claude one", "x", 3000);
+  const ClientId w = r.boot();
+  auto find = [](const json& rows, const std::string& id) { for (const json& x : rows) if (x["sessionId"] == id) return x; return json(); };
+
+  // nothing of theirs runs: every lock file is a leftover, and nobody is asked about one
+  json past = r.res(w, "pastSessions");
+  check("agent lists: no agy or codex outside the deck: not one lock file is asked about, Elsewhere is empty", r.procs.asked == 0 && r.res(w, "externalSessions") == json::array() && r.procs.asked == 0, std::to_string(r.procs.asked));
+  check("agent lists: Past has Claude's, Gemini's and Codex's; a subagent's and an archived one are left out", past.size() == 6 && find(past, "s-claude")["account"] == "claudet" && find(past, C2).is_null() && find(past, C3).is_null() && find(past, X2).is_null(), past.dump().substr(0, 600));
+  { const json a = find(past, C1), b = find(past, C4), c = find(past, X1);
+    check("agent lists: a Gemini row - its account, the first prompt's first line for want of a title, its folder", a["kind"] == "agy" && a["account"] == "gm" && a["label"] == "gm" && a["title"] == "Audit the  pull requests" && a["cwd"] == WORK, a.dump());
+    check("agent lists: the name a Gemini session gave its tile comes before agy's own title; no folder said = null", b["title"] == "Its own name" && b["cwd"].is_null(), b.dump());
+    check("agent lists: a Codex row - Settings' label, the thread's name, its folder", c["kind"] == "codex" && c["label"] == "cx" && c["title"] == "Check the workspace" && c["cwd"] == WORK, c.dump());
+    check("agent lists: newest first, all of them together", past[0]["mtime"].get<double>() >= past[1]["mtime"].get<double>() && past[4]["mtime"].get<double>() >= past[5]["mtime"].get<double>()); }
+
+  // one of each runs in a terminal
+  r.procs.snap = { { 900, 1, "agy.exe", "" }, { 901, 1, "codex", "" }, { 902, 1, "agy.exe", "" } };     // (902: agy's background server, it holds nothing)
+  r.procs.alivePids.insert(900); r.procs.alivePids.insert(901); r.procs.alivePids.insert(902);
+  r.procs.heldBy[P("C:\\agy\\presence\\") + C5 + ".lock"] = 900; r.procs.heldBy[P("C:\\cx\\thread-writer-locks\\") + X3 + ".lock"] = 901;
+  r.files.put(agyStatusDir() + P("\\") + C5 + ".json", json{ { "v", 1 }, { "conversationId", C5 }, { "state", "busy" }, { "agentState", "working" }, { "at", r.clock.t } }.dump(), r.clock.t);
+  json out = r.res(w, "externalSessions");
+  check("agent lists: Elsewhere finds both by who holds their lock file, with the process", out.size() == 2 && find(out, C5)["pid"] == 900 && find(out, X3)["pid"] == 901, out.dump().substr(0, 600));
+  check("agent lists: ...a Gemini one says busy when its status line does, a Codex one its name", find(out, C5)["status"] == "busy" && find(out, C5)["title"] == "Runs in a terminal" && find(out, X3)["status"] == "idle" && find(out, X3)["title"] == "Compose a level", out.dump().substr(0, 600));
+  past = r.res(w, "pastSessions");
+  check("agent lists: what runs elsewhere is not past", find(past, C5).is_null() && find(past, X3).is_null() && !find(past, C1).is_null() && !find(past, X1).is_null());
+
+  // a past one opens as a tile that resumes it; then it is not past any more, and not opened twice
+  const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" }, { "account", "gm" }, { "sessionId", C1 }, { "cwd", WORK } } })));
+  { const PtySpawn sp = r.ptys.spawned.back();
+    check("agent lists: a past Gemini session opens with `--conversation <id>` in its folder", sp.file == agyExePath() && sp.args.size() > 1 && sp.args[0] == "--conversation" && sp.args[1] == C1 && sp.cwd == WORK && r.tile(id)["conversationId"] == C1, js::toString(json(sp.args))); }
+  const std::string ix = str(r.res(w, "newTile", json::array({ { { "kind", "codex" }, { "account", "codex" }, { "sessionId", X1 }, { "cwd", P("C:\\gone") } } })));
+  { const PtySpawn sp = r.ptys.spawned.back();
+    check("agent lists: a past Codex session opens with `resume <id>`; its folder is gone, so in the deck's own", sp.file == cxExe() && sp.args.size() > 1 && sp.args[0] == "resume" && sp.args[1] == X1 && sp.cwd != P("C:\\gone") && r.tile(ix)["codexSession"] == X1, js::toString(json(sp.args))); }
+  past = r.res(w, "pastSessions");
+  check("agent lists: an open one is not listed as past, and is not opened twice", find(past, C1).is_null() && find(past, X1).is_null() && r.call(w, "newTile", json::array({ { { "kind", "agy" }, { "sessionId", C1 } } }))["error"] == "already open here"
+    && str(r.call(w, "newTile", json::array({ { { "kind", "codex" }, { "sessionId", "../x" } } }))["error"]).find("not a Codex session's id") == 0);
+
+  // taking one over: the process that holds THAT session now is ended, then it resumes here
+  { json stale = find(out, C5); stale["pid"] = 4711; r.procs.alivePids.insert(4711);     // a row whose number is somebody else's by now
+    const size_t spawned = r.ptys.spawned.size();
+    const json got = r.call(w, "adoptSession", { stale }, 8000);
+    check("agent lists: Bring it here ends the process that holds the session, never the number in the row", r.procs.killedTrees == std::vector<uint32_t>{ 900 } && r.procs.alivePids.count(4711) == 1, json(r.procs.killedTrees).dump());
+    check("agent lists: ...and the session resumes in a tile here", got["t"] == "ok" && r.ptys.spawned.size() == spawned + 1 && r.ptys.spawned.back().args.size() > 1 && r.ptys.spawned.back().args[1] == C5, got.dump()); }
+  // a tile's own agy (and a child of it) is never "elsewhere"
+  { fake::Pty* p = r.ptys.last();
+    r.procs.snap = { { (uint32_t)p->pid(), 1, "cmd.exe", "" }, { 950, (uint32_t)p->pid(), "agy.exe", "" } }; r.procs.alivePids.insert(950);
+    r.procs.heldBy[P("C:\\agy\\presence\\") + C4 + ".lock"] = 950;
+    check("agent lists: what a tile of this deck started is not elsewhere", find(r.res(w, "externalSessions"), C4).is_null()); }
+  // a rule, and the switch
+  { json st = r.res(w, "getSettings"); json rules = st["accountRules"];
+    rules.push_back({ { "kind", "feature" }, { "name", "past" }, { "way", "hide" }, { "who", "provider gemini" }, { "note", "" } });
+    r.call(w, "saveSettings", { { { "accountRules", rules } } });
+    past = r.res(w, "pastSessions");
+    check("agent lists: an account rule that hides past sessions hides a Gemini account's; the others' stay", find(past, C4).is_null() && !find(past, "s-claude").is_null(), past.dump().substr(0, 300)); }
+  r.deck->shutdown();
+}
+
 static void testCodexRestore() {
   Rig r; r.opt.allowClaude = true; cxInstall(r);
   const std::string CWD = P("C:\\home\\codex");
@@ -4317,6 +4397,6 @@ void testScenarios(const std::string& fx, const std::string&) {
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
-  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

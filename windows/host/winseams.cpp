@@ -11,6 +11,7 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <restartmanager.h>   // the types only; rstrtmgr.dll is loaded when first asked (holders)
 
 #include <random>
 
@@ -98,6 +99,36 @@ bool WinProcessList::snapshot(std::vector<core::ProcInfo>& out) {
   } while (Process32NextW(snap, &pe));
   CloseHandle(snap);
   return !out.empty();
+}
+// Who has one of these files open: the Restart Manager's own question, asked and nothing else done (no restart, no
+// shutdown: the session is ended at once). rstrtmgr.dll is loaded on first use. 25 to 100 ms a call: the Worker's.
+bool WinProcessList::holders(const std::vector<std::string>& files, std::vector<uint32_t>& pids) {
+  if (files.empty()) return true;
+  static const HMODULE dll = LoadLibraryExW(L"rstrtmgr.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!dll) return false;
+  typedef DWORD(WINAPI* Start)(DWORD*, DWORD, WCHAR*);
+  typedef DWORD(WINAPI* Register)(DWORD, UINT, LPCWSTR*, UINT, RM_UNIQUE_PROCESS*, UINT, LPCWSTR*);
+  typedef DWORD(WINAPI* List)(DWORD, UINT*, UINT*, RM_PROCESS_INFO*, DWORD*);
+  typedef DWORD(WINAPI* End)(DWORD);
+  static const Start start = (Start)(void*)GetProcAddress(dll, "RmStartSession");
+  static const Register reg = (Register)(void*)GetProcAddress(dll, "RmRegisterResources");
+  static const List list = (List)(void*)GetProcAddress(dll, "RmGetList");
+  static const End end = (End)(void*)GetProcAddress(dll, "RmEndSession");
+  if (!start || !reg || !list || !end) return false;
+  DWORD h = 0; WCHAR key[CCH_RM_SESSION_KEY + 1] = {};
+  if (start(&h, 0, key) != ERROR_SUCCESS) return false;
+  std::vector<std::wstring> wide; wide.reserve(files.size());
+  for (const std::string& f : files) wide.push_back(widen(f));
+  std::vector<LPCWSTR> names; for (const std::wstring& w : wide) names.push_back(w.c_str());
+  bool ok = false;
+  if (reg(h, (UINT)names.size(), names.data(), 0, nullptr, 0, nullptr) == ERROR_SUCCESS) {
+    UINT need = 0, n = 16; DWORD why = 0; std::vector<RM_PROCESS_INFO> info(n);
+    DWORD r = list(h, &need, &n, info.data(), &why);
+    for (int again = 0; r == ERROR_MORE_DATA && again < 3; again++) { n = need + 8; info.assign(n, RM_PROCESS_INFO()); r = list(h, &need, &n, info.data(), &why); }
+    if (r == ERROR_SUCCESS) { ok = true; for (UINT i = 0; i < n; i++) pids.push_back(info[i].Process.dwProcessId); }
+  }
+  end(h);
+  return ok;
 }
 // Every process on one pseudoconsole reports the same console host pid (NtQueryInformationProcess class 49 =
 // ProcessConsoleHostProcess; the low two bits are flags). lib/platform.js asks a hidden PowerShell; here it is

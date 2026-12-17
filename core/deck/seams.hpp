@@ -145,6 +145,12 @@ class ProcessList {
   // every process with its parent, name and file (one deck at a time: the other deck's main process, the marker's pid
   // checked against its exe); false when the snapshot failed
   virtual bool snapshot(std::vector<ProcInfo>& /*out*/) { return false; }
+  // the same list for agentlists.hpp (names and parents are enough). Its own call, so that a shell whose one-deck guard goes
+  // without a snapshot (the Mac's) can answer this one
+  virtual bool programs(std::vector<ProcInfo>& out) { return snapshot(out); }
+  // the processes that have ANY of these files open, without opening one of them (agentlists.hpp: a session's lock file);
+  // false when the system cannot say. Called on the Worker, as alive() and snapshot() may be
+  virtual bool holders(const std::vector<std::string>& /*files*/, std::vector<uint32_t>& /*pids*/) { return false; }
 };
 
 class Random {

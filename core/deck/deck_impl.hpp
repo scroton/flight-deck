@@ -4,6 +4,7 @@
 #include "onedeck.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
+#include "agentlists.hpp"
 #include "providers.hpp"
 #include "accountrules.hpp"
 #include "deck.hpp"
@@ -591,6 +592,12 @@ struct Deck::Impl {
   void dismissUpdate();
   json restartView(double at);
   // sessions elsewhere / past, adopt, moves
+  // Gemini's and Codex's (agentlists.hpp): where each account's sessions are, the accounts a rule hides `feature` for left out;
+  // none while the program is not installed or switched off
+  std::vector<agentlists::Source> agentSources(const char* feature) const;
+  std::set<uint32_t> ownPidsNow() const { std::set<uint32_t> o; for (double p : ownPids) o.insert((uint32_t)p); return o; }
+  // a row of Past or Elsewhere (kind "agy" / "codex"): the session it names goes into the spawn; throws when a tile has it
+  void takeAgentSession(const json& row, SpawnSpec& sp) const;
   json externalSessions();
   json pastSessions(size_t limit = 80);
   // the same two, answered later: their file side runs on the shell's Worker when there is one (with none: at once)

@@ -485,10 +485,52 @@ static std::vector<json> externalRows(Files& files, ProcessList& procs, const st
 }
 std::set<std::string> D::hostedSessionIds() const {
   std::set<std::string> hosted;
-  for (const auto& t : tiles) if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+  for (const auto& t : tiles) {
+    if (t->s.sessionId && !t->s.sessionId->empty()) hosted.insert(*t->s.sessionId);
+    if (!t->agyConversation.empty()) hosted.insert(t->agyConversation);
+    if (!t->codexSession.empty()) hosted.insert(t->codexSession);
+  }
   return hosted;
 }
-json D::externalSessions() { return externalFinish(externalRows(*sm.files, *sm.procs, accountsFor("elsewhere"), hostedSessionIds())); }   // (not an account a rule hides them for)
+std::vector<agentlists::Source> D::agentSources(const char* feature) const {
+  std::vector<agentlists::Source> out;
+  const json rules = accountRules();
+  if (agyOn()) for (const json& a : agy::accountsOf(js::get(js::get(settings, "agy"), "accounts"))) {
+    const std::string id = js::str(js::get(a, "id"));
+    if (accountrules::featureRule(rules, ruleAcct("gemini", id), feature) >= 0) continue;
+    const agy::Dirs dirs = agy::accountDirs(a, *sm.env, home);
+    std::string label = js::str(js::get(a, "label")); if (label.empty()) label = id;
+    agentlists::Source s; s.kind = "agy"; s.account = id; s.label = label; s.dir = dirs.conversations; s.statusDir = dirs.status;
+    out.push_back(s);
+  }
+  if (codexOn()) {
+    agentlists::Source s; s.kind = "codex"; s.account = "codex"; s.label = js::str(js::get(codex::settingsOf(js::get(settings, "codex")), "label"));
+    s.dir = codex::sessionsDir(*sm.env, home); s.index = codex::indexFile(*sm.env, home);
+    out.push_back(s);
+  }
+  return out;
+}
+void D::takeAgentSession(const json& row, SpawnSpec& sp) const {
+  const json& sid = js::get(row, "sessionId");
+  if (!sid.is_string() || sid.get<std::string>().empty()) return;
+  const std::string id = sid.get<std::string>();
+  for (const auto& t : tiles) if ((sp.kind == "agy" ? t->agyConversation : t->codexSession) == id) throw std::runtime_error("already open here");
+  if (sp.kind == "agy") {
+    if (!agy::isConversationId(id)) throw std::runtime_error("not a Gemini conversation's id: " + id);
+    sp.conversationId = id;
+    if (!sp.agyAccount && js::get(row, "account").is_string()) sp.agyAccount = js::get(row, "account").get<std::string>();   // the account it is kept under
+  } else {
+    if (!codex::isSessionId(id)) throw std::runtime_error("not a Codex session's id: " + id);
+    sp.codexSession = id;
+  }
+  // a folder that is gone would stop it from starting: the provider's own folder then, the session is the same
+  if (sp.cwd && !sm.files->isDir(*sp.cwd)) sp.cwd.reset();
+}
+json D::externalSessions() {
+  std::vector<json> rows = externalRows(*sm.files, *sm.procs, accountsFor("elsewhere"), hostedSessionIds());
+  for (json& r : agentlists::elsewhere(*sm.files, *sm.procs, agentSources("elsewhere"), ownPidsNow(), hostedSessionIds(), now())) rows.push_back(std::move(r));
+  return externalFinish(std::move(rows));
+}   // (not an account a rule hides them for)
 json D::externalFinish(std::vector<json> out) {
   // Cloud sessions of every account that no tile holds (lib/cloud.js lists them once a minute). Opening one here
   // touches nothing: it keeps running in the cloud, and the tile is its page.
@@ -535,7 +577,16 @@ static json pastRows(Files& files, ProcessList& procs, const std::vector<Account
   }
   return top;
 }
-json D::pastSessions(size_t limit) { return pastRows(*sm.files, *sm.procs, accountsFor("past"), hostedSessionIds(), limit); }
+// the providers' rows among Claude's, newest first; `limit` is each one's own, so a busy Claude week hides no Gemini session
+static json pastWith(json claude, std::vector<json> agents) {
+  if (agents.empty()) return claude;
+  for (json& r : agents) claude.push_back(std::move(r));
+  std::stable_sort(claude.begin(), claude.end(), [](const json& x, const json& y) { return js::toNumber(js::get(y, "mtime")) < js::toNumber(js::get(x, "mtime")); });
+  return claude;
+}
+json D::pastSessions(size_t limit) {
+  return pastWith(pastRows(*sm.files, *sm.procs, accountsFor("past"), hostedSessionIds(), limit), agentlists::past(*sm.files, *sm.procs, agentSources("past"), ownPidsNow(), hostedSessionIds(), limit));
+}
 
 // The same two for a caller that can wait (every `call`): the file side on the shell's Worker, the answer through the
 // pump. One of each is out at a time; a second asker while it is out gets the same answer (the list is seconds old at
@@ -549,7 +600,11 @@ void D::pastSessionsLater(std::function<void(const json&)> done) {
   Files* files = sm.files; ProcessList* procs = sm.procs;
   const std::vector<Account> accts = accountsFor("past"); const std::set<std::string> hosted = hostedSessionIds();
   const std::shared_ptr<bool> alive = tailAlive;
-  sm.worker->run([res, files, procs, accts, hosted](const std::atomic<bool>&) { *res = pastRows(*files, *procs, accts, hosted, 80); },
+  const std::vector<agentlists::Source> agents = agentSources("past"); const std::set<uint32_t> ours = ownPidsNow();
+  sm.worker->run([res, files, procs, accts, hosted, agents, ours](const std::atomic<bool>& stop) {
+      *res = pastRows(*files, *procs, accts, hosted, 80);
+      if (!stop) *res = pastWith(std::move(*res), agentlists::past(*files, *procs, agents, ours, hosted, 80));
+    },
     [this, alive, res] {
       if (!*alive || down) return;
       pastListing.out = false;
@@ -566,7 +621,11 @@ void D::externalSessionsLater(std::function<void(const json&)> done) {
   Files* files = sm.files; ProcessList* procs = sm.procs;
   const std::vector<Account> accts = accountsFor("elsewhere"); const std::set<std::string> hosted = hostedSessionIds();
   const std::shared_ptr<bool> alive = tailAlive;
-  sm.worker->run([rows, files, procs, accts, hosted](const std::atomic<bool>&) { *rows = externalRows(*files, *procs, accts, hosted); },
+  const std::vector<agentlists::Source> agents = agentSources("elsewhere"); const std::set<uint32_t> ours = ownPidsNow(); const double at = now();
+  sm.worker->run([rows, files, procs, accts, hosted, agents, ours, at](const std::atomic<bool>& stop) {
+      *rows = externalRows(*files, *procs, accts, hosted);
+      if (!stop) for (json& r : agentlists::elsewhere(*files, *procs, agents, ours, hosted, at)) rows->push_back(std::move(r));
+    },
     [this, alive, rows] {
       if (!*alive || down) return;
       externalListing.out = false;
@@ -579,18 +638,37 @@ void D::externalSessionsLater(std::function<void(const json&)> done) {
 // main.js adoptSession: a Claude session running elsewhere is ended there and resumed in a tile here.
 void D::adoptSession(const json& s, std::function<void(const json&)> ok, std::function<void(const std::string&)> err) {
   if (js::truthy(js::get(s, "cloudId"))) { ok(openCloud(s)); return; }   // a cloud session from Elsewhere: nothing is killed or moved
-  const std::string account = js::truthy(js::get(s, "account")) ? js::toString(js::get(s, "account")) : std::string("undefined");
-  const Account* acct = accountById(accounts, account);
-  if (!acct) throw std::runtime_error("unknown account: " + account);
-  const std::string sessionId = js::truthy(js::get(s, "sessionId")) ? js::toString(js::get(s, "sessionId")) : std::string();
-  for (const auto& t : tiles) if (t->s.sessionId && *t->s.sessionId == sessionId) throw std::runtime_error("already open here");
+  SpawnSpec sp;
+  const std::string kind = js::str(js::get(s, "kind"));
+  const bool agent = kind == "agy" || kind == "codex";          // Gemini's or Codex's: the same, with its own way to resume
+  if (agent) {
+    if (kind == "agy" ? !agyOn() : !codexOn()) throw std::runtime_error(kind == "agy" ? "Gemini (agy) tiles are off here" : "Codex tiles are off here");
+    sp.kind = kind;
+    if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+    takeAgentSession(s, sp);
+    if (!sp.conversationId && !sp.codexSession) throw std::runtime_error("no session named");
+  } else {
+    const std::string account = js::truthy(js::get(s, "account")) ? js::toString(js::get(s, "account")) : std::string("undefined");
+    const Account* acct = accountById(accounts, account);
+    if (!acct) throw std::runtime_error("unknown account: " + account);
+    const std::string sessionId = js::truthy(js::get(s, "sessionId")) ? js::toString(js::get(s, "sessionId")) : std::string();
+    for (const auto& t : tiles) if (t->s.sessionId && *t->s.sessionId == sessionId) throw std::runtime_error("already open here");
+    sp.kind = "claude"; sp.account = acct->id; sp.sessionId = sessionId;
+    if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
+  }
   // NOT in main.js: adopting ENDS the session's process where it runs. A deck that may not start Claude would
   // end it and then fail to bring it back, so it refuses before touching anything.
   if (!opt.allowClaude) throw std::runtime_error("starting Claude sessions is switched off in the native local deck (allowClaude)");
-  const double pid = js::get(s, "pid").is_number() ? js::get(s, "pid").get<double>() : 0;
+  double pid = js::get(s, "pid").is_number() ? js::get(s, "pid").get<double>() : 0;
+  if (agent) {
+    // the row is seconds old and names a process by number: ended only if that process still holds THIS session now
+    const std::vector<agentlists::Source> sources = agentSources("elsewhere");
+    double held = 0;
+    for (const agentlists::Live& l : agentlists::live(*sm.files, *sm.procs, sources, ownPidsNow()))
+      if (l.source->kind == kind && l.id == (kind == "agy" ? *sp.conversationId : *sp.codexSession)) held = (double)l.pid;
+    pid = held;
+  }
   if (pid > 0) sm.procs->killTree((uint32_t)pid);
-  SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id; sp.sessionId = sessionId;
-  if (js::truthy(js::get(s, "cwd"))) sp.cwd = js::toString(js::get(s, "cwd"));
   // wait for the process to be gone so the resume does not race the dying copy (25 looks, 200 ms apart)
   std::shared_ptr<std::function<void(int)>> step = std::make_shared<std::function<void(int)>>();
   std::weak_ptr<std::function<void(int)>> weak = step;

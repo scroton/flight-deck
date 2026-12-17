@@ -2897,7 +2897,7 @@ class App {
         r.status = status == "busy" ? L"busy" : status == "waiting" ? L"waiting" : ui::fmtAgeMs((double)(now - at));
         pull.rows.push_back(r); pullShown.push_back((int)i);
       }
-      pull.empty = pull.rows.empty() ? L"No Claude sessions running outside this window." : L"";
+      pull.empty = pull.rows.empty() ? L"No sessions running outside this window." : L"";
       st.elsewhereCount = (int)pullList.size();
       pull.open = true; invalidate();
     });
@@ -2908,7 +2908,7 @@ class App {
     const long long now = nowMs();
     for (size_t i = 0; i < pullList.size() && pull.rows.size() < 60; i++) {
       const json& s = pullList[i];
-      const std::string hay = lowerA(str(s, "label") + " " + str(s, "title") + " " + str(s, "account"));
+      const std::string hay = lowerA(str(s, "label") + " " + str(s, "title") + " " + str(s, "account") + (str(s, "kind") == "agy" ? " gemini" : str(s, "kind") == "codex" ? " codex" : " claude"));
       bool ok = true; for (const auto& w : words) if (hay.find(w) == std::string::npos) { ok = false; break; }
       if (!ok) continue;
       ui::PullRow r; r.label = widen(str(s, "label"));
@@ -2951,7 +2951,7 @@ class App {
     closePull();
     auto done = [this](bool ok, const json& r) { if (!ok) { refused("", r); return; } if (r.is_string()) { pendingNew = r.get<std::string>(); adoptPendingNew(); } };
     if (past) {
-      json spec = { { "kind", "claude" }, { "account", str(s, "account") }, { "sessionId", str(s, "sessionId") } };
+      json spec = { { "kind", str(s, "kind").empty() ? "claude" : str(s, "kind") }, { "account", str(s, "account") }, { "sessionId", str(s, "sessionId") } };   // (kind: a Gemini or Codex row says which)
       if (!str(s, "cwd").empty()) spec["cwd"] = str(s, "cwd");
       call("newTile", json::array({ spec }), done);
     } else call("adoptSession", json::array({ s }), done);

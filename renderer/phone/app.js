@@ -4219,7 +4219,7 @@ $('#move-go').addEventListener('click', () => {
 function renderElsewhere() {
   const box = $('#elsewhere-body');
   box.textContent = '';
-  box.appendChild(el('div', 'hint', 'Claude sessions running in other windows on the PC. Bringing one in kills that process and resumes the same session here.'));
+  box.appendChild(el('div', 'hint', 'Sessions running in other windows on the PC. Bringing one in kills that process and resumes the same session here.'));
   call('externalSessions').then(list => {
     box.querySelectorAll('.rows').forEach(n => n.remove());
     const rows = el('div', 'rows');
@@ -4252,7 +4252,7 @@ function renderPast() {
       label.appendChild(document.createTextNode(s.title || s.sessionId.slice(0, 8)));
       label.appendChild(el('span', 'sub', `${s.label} · ${fmtAge(Date.now() - s.mtime)} ago`));
       r.appendChild(label); r.appendChild(el('span', 'chev', '›'));
-      r.addEventListener('click', () => newTileOnce(r, { kind: 'claude', account: s.account, sessionId: s.sessionId, cwd: s.cwd }));
+      r.addEventListener('click', () => newTileOnce(r, { kind: s.kind || 'claude', account: s.account, sessionId: s.sessionId, cwd: s.cwd }));
       rows.appendChild(r);
     }
     box.appendChild(rows);

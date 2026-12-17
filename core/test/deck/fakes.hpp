@@ -211,6 +211,8 @@ struct Procs : ProcessList {
   bool commit(double& u, double& l) override { if (!(limit > 0)) return false; u = used; l = limit; return true; }
   std::vector<ProcInfo> snap; bool snapOk = true;                // the one-deck guard's snapshot (onedeck.hpp)
   bool snapshot(std::vector<ProcInfo>& out) override { if (!snapOk) return false; out = snap; return true; }
+  std::map<std::string, uint32_t> heldBy; int asked = 0;         // a file somebody has open (agentlists.hpp)
+  bool holders(const std::vector<std::string>& files, std::vector<uint32_t>& pids) override { asked++; for (const std::string& f : files) { const auto at = heldBy.find(f); if (at != heldBy.end() && alivePids.count(at->second)) pids.push_back(at->second); } return true; }
 };
 
 struct Random : deck::core::Random {

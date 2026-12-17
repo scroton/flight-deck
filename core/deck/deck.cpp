@@ -2132,6 +2132,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
       SpawnSpec sp; sp.kind = "agy";
       if (js::truthy(js::get(arg(0), "cwd"))) sp.cwd = js::toString(js::get(arg(0), "cwd"));
       if (js::get(arg(0), "agyAccount").is_string()) sp.agyAccount = js::get(arg(0), "agyAccount").get<std::string>();   // another Gemini account's install
+      takeAgentSession(arg(0), sp);
       reply(c, rid, spawnTile(sp, nullptr));
       return;
     }
@@ -2141,6 +2142,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
         : !opt.allowClaude ? "starting sessions is switched off in the native local deck (allowClaude)" : "Codex tiles are switched off in Settings");
       SpawnSpec sp; sp.kind = "codex";
       if (js::truthy(js::get(arg(0), "cwd"))) sp.cwd = js::toString(js::get(arg(0), "cwd"));
+      takeAgentSession(arg(0), sp);
       reply(c, rid, spawnTile(sp, nullptr));
       return;
     }
