@@ -37,7 +37,10 @@
 namespace deck { namespace mac {
 
 namespace {
-std::mutex gLiveM; std::set<int> gLive;                 // children not yet reaped (the exit watchdog's list)
+// children not yet reaped (the exit watchdog's list). Never destroyed, on purpose: a reader thread can still be reaping its
+// child while exit() runs the globals' destructors, and it then freed a node of a set that was gone ("quit unexpectedly" at
+// a quit, seen on a runner 2026-12-17)
+std::mutex& gLiveM = *new std::mutex; std::set<int>& gLive = *new std::set<int>;
 
 struct State {                                          // shared by the Pty (deck thread) and its reader thread
   std::shared_ptr<db::Inbox> inbox;

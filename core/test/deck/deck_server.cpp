@@ -183,7 +183,7 @@ void testRoutes(const std::string& fx, const std::string& repo) {
     check(name + ": content-type, cache-control, the cookie, the policy", h("content-type") == w["type"] && h("cache-control") == w["cache"] && h("set-cookie") == w["cookie"] && h("content-security-policy") == w["csp"],
       h("content-type").dump() + " " + h("cache-control").dump() + " " + h("set-cookie").dump());
     if (upload) continue;
-    if (deck::edition::kPublic && target.find("geminiprompts.js") != std::string::npos) {      // this edition has prompts of its own there (the recording has the maintainer's)
+    if (deck::edition::kPublic && method == "GET" && w["status"] == 200 && target.find("geminiprompts.js") != std::string::npos) {      // this edition has prompts of its own there (the recording has the maintainer's)
       check(name + ": the public build's own file", r.body.size() > 200 && r.body.find("PUBLIC EDITION") != std::string::npos, r.body.substr(0, 120));
       continue;
     }
