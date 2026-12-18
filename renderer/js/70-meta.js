@@ -51,7 +51,7 @@ deck.onScreenProbe(({ id, req }) => {
     const t = r.term, b = t.buffer.active, lines = [];
     for (let i = b.baseY; i < b.baseY + t.rows; i++) { const l = b.getLine(i); lines.push(l ? l.translateToString(true) : ''); }
     const s = TrustPrompt.screenTrust(lines);
-    deck.screenProbeReply({ req, id, prompt: s.prompt, onYes: s.onYes, onNo: s.onNo, standing: s.standing, composer: s.composer });
+    deck.screenProbeReply({ req, id, prompt: s.prompt, onYes: s.onYes, onNo: s.onNo, standing: s.standing, composer: s.composer, odd: s.odd, sig: s.sig });
   });
 });
 

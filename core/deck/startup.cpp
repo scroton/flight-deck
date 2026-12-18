@@ -308,7 +308,20 @@ static bool isOption(const std::string& body) {
   size_t i = 0; while (i < a.size() && isDigit(a[i])) i++;
   return i > 0 && i < a.size() && a[i] == '.';
 }
-static bool isFooter(const std::string& body) { return body.find("Enter to confirm") != std::string::npos || body.compare(0, 6, "Esc to") == 0; }
+// the dialog's footer, in either case: "Enter to confirm · Esc to cancel" (2.1.334), "enter to confirm · esc to cancel"
+// (2.1.352)
+static bool isFooter(const std::string& body) {
+  std::string b = body; for (char& c : b) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+  return b.find("enter to confirm") != std::string::npos || b.compare(0, 6, "esc to") == 0;
+}
+// a row of the dialog that names something: a short label (a capital, then letters and blanks, 24 characters at most) and
+// a colon - "Folder: C:\Users\me", the last row of 2.1.352's dialog. A long value wraps: at most 3 more rows after it.
+static bool isLabelRow(const std::string& body) {
+  if (body.empty() || body[0] < 'A' || body[0] > 'Z') return false;
+  size_t i = 1;
+  while (i < body.size() && i <= 24 && ((body[i] >= 'a' && body[i] <= 'z') || (body[i] >= 'A' && body[i] <= 'Z') || body[i] == ' ')) i++;
+  return i < body.size() && i <= 24 && body[i] == ':' && (i + 1 == body.size() || body[i + 1] == ' ');
+}
 bool composerSeen(const std::vector<std::string>& lines) {
   for (size_t i = 0; i < lines.size(); i++) {
     const std::string b = rowBody(lines[i]);
@@ -336,24 +349,34 @@ ScreenTrust screenTrust(const std::vector<std::string>& lines) {
     if (yes || no) at = k;
   }
   if (!r.marker.empty()) {
-    // below the marked option: only the dialog's own rows (its other options, its footer), at most 4, and a box's bottom
-    // edge only as the last thing on the screen
+    // below the marked option: only the dialog's own rows (its other options, its footer), at most 4, a box's bottom
+    // edge only as the last thing on the screen, and its label rows ("Folder: ...", 2.1.352; at most 3, each with at
+    // most 3 rows of a wrapped value). The first row that is none of these: `odd` (said in the log when the deck gives up)
     size_t last = lines.size(); while (last > at + 1 && rowBody(lines[last - 1]).empty()) last--;
-    int rows = 0; bool ok = true;
+    int rows = 0, labels = 0, wrapped = 0; bool ok = true, afterLabel = false;
     for (size_t k = at + 1; k < last && ok; k++) {
       const std::string b = rowBody(lines[k]);
-      if (b.empty()) continue;
-      if (isOption(b) || isFooter(b) || (k + 1 == last && isRule(lines[k]))) rows++; else ok = false;
+      if (b.empty()) { afterLabel = false; continue; }
+      if (isOption(b) || isFooter(b) || (k + 1 == last && isRule(lines[k]))) { rows++; afterLabel = false; }
+      else if (isLabelRow(b)) { labels++; afterLabel = true; wrapped = 0; }
+      else if (afterLabel && ++wrapped <= 3) { }
+      else { ok = false; r.odd = b; }
     }
-    r.standing = ok && rows <= 4;
+    r.standing = ok && rows <= 4 && labels <= 3;
   }
   r.composer = composerSeen(lines);
   return r;
 }
-std::string trustScreenStep(const ScreenTrust& sc, bool entered) {
+bool trustOddLook(OddLooks& o, const ScreenTrust& sc, const std::vector<std::string>& lines) {
+  if (!sc.prompt || sc.marker.empty() || sc.standing || sc.composer) { o.sig.clear(); o.n = 0; return false; }
+  std::string sig; for (const std::string& l : lines) { sig += l; sig += '\n'; }
+  if (sig == o.sig) o.n++; else { o.sig = sig; o.n = 1; }
+  return o.n >= TRUST_ODD_LOOKS;
+}
+std::string trustScreenStep(const ScreenTrust& sc, bool entered, bool tolerant) {
   if (sc.composer) return "opened";
   if (!sc.prompt) return entered ? "answered" : "wait";
-  if (!sc.standing) return "wait";
+  if (!sc.standing && !tolerant) return "wait";
   if (sc.marker == "yes") return "enter";
   if (sc.marker == "no") return "down";
   return "wait";

@@ -17,6 +17,7 @@
    "marker": "no",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "down",
    "entered": "down"
   },
@@ -37,6 +38,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -57,6 +59,7 @@
    "marker": "no",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "down",
    "entered": "down"
   },
@@ -77,6 +80,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -97,6 +101,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -117,6 +122,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -137,6 +143,7 @@
    "marker": "no",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "down",
    "entered": "down"
   },
@@ -153,6 +160,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "wait"
   },
@@ -163,6 +171,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -177,6 +186,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -192,6 +202,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -213,6 +224,7 @@
    "marker": "no",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "down",
    "entered": "down"
   },
@@ -230,6 +242,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -243,6 +256,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -263,6 +277,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "wait"
   },
@@ -276,6 +291,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -299,6 +315,7 @@
    "marker": "yes",
    "standing": false,
    "composer": true,
+   "odd": "The deck answers it for you, once, at the start.",
    "fresh": "opened",
    "entered": "opened"
   },
@@ -317,6 +334,7 @@
    "marker": "yes",
    "standing": false,
    "composer": false,
+   "odd": "The deck answers it for you, once, at the start.",
    "fresh": "wait",
    "entered": "wait"
   },
@@ -333,6 +351,7 @@
    "marker": "yes",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "enter",
    "entered": "enter"
   },
@@ -348,6 +367,7 @@
    "marker": "",
    "standing": false,
    "composer": true,
+   "odd": "",
    "fresh": "opened",
    "entered": "opened"
   },
@@ -363,6 +383,7 @@
    "marker": "",
    "standing": false,
    "composer": true,
+   "odd": "",
    "fresh": "opened",
    "entered": "opened"
   },
@@ -378,6 +399,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -392,6 +414,7 @@
    "marker": "",
    "standing": false,
    "composer": false,
+   "odd": "",
    "fresh": "wait",
    "entered": "answered"
   },
@@ -408,6 +431,7 @@
    "marker": "no",
    "standing": true,
    "composer": false,
+   "odd": "",
    "fresh": "down",
    "entered": "down"
   },
@@ -425,8 +449,206 @@
    "marker": "no",
    "standing": false,
    "composer": false,
+   "odd": "╰────────────────────────────────────────╯",
    "fresh": "wait",
    "entered": "wait"
+  },
+  {
+   "name": "2.1.352: the footer in lower case, a Folder row under it: No first with the focus",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    " Folder: C:\\Users\\demo"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "odd": "",
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "2.1.352: after Down, the marker on Yes",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    "   No, exit",
+    " ❯ Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    " Folder: C:\\Users\\demo"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "odd": "",
+   "fresh": "enter",
+   "entered": "enter"
+  },
+  {
+   "name": "2.1.352 in a narrow pane: the folder's path wrapped over three more rows",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    " Folder: C:\\Users\\demo\\Documents\\GitHub\\",
+    " a-long-folder-name-that-does-not-fit\\and",
+    " -another\\one",
+    " more"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": true,
+   "composer": false,
+   "odd": "",
+   "fresh": "down",
+   "entered": "down"
+  },
+  {
+   "name": "...a fourth row after the label is not a wrapped value: not standing",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    " Folder: C:\\Users\\demo",
+    " a",
+    " b",
+    " c",
+    " d"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": false,
+   "composer": false,
+   "odd": "d",
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "a label row needs its colon and a short label: a sentence is none",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm",
+    " The deck answers it for you: once, at the start, for the home folder."
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": false,
+   "composer": false,
+   "odd": "The deck answers it for you: once, at the start, for the home folder.",
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "a row no build has drawn yet under the options: not standing on one look (oddLook decides)",
+   "lines": [
+    " mcp__slack__slack_create_conversation, and 152 more",
+    " ⚠This folder adds 1 directory to the workspace in",
+    " .claude/settings.json:",
+    "   D:/scratchdir",
+    " These will apply without asking. Only proceed if you trust this",
+    " configuration.",
+    " ⚠This folder configures hooks that can run commands without asking,",
+    " declared in .claude/settings.json",
+    " ⚠This folder configures plugins",
+    " Trusting this folder loads .claude/settings.json (runs commands and",
+    " sets environment variables) and .mcp.json here or above (MCP servers).",
+    " Files here can run code and change settings without asking.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " enter to confirm · esc to cancel",
+    " Trust lasts for this run and is not saved"
+   ],
+   "prompt": true,
+   "marker": "no",
+   "standing": false,
+   "composer": false,
+   "odd": "Trust lasts for this run and is not saved",
+   "fresh": "wait",
+   "entered": "wait"
+  },
+  {
+   "name": "the footer alone in upper case",
+   "lines": [
+    " Quick safety check",
+    " ❯ Yes, I trust this folder",
+    "   No, exit",
+    " ENTER TO CONFIRM · ESC TO CANCEL"
+   ],
+   "prompt": true,
+   "marker": "yes",
+   "standing": true,
+   "composer": false,
+   "odd": "",
+   "fresh": "enter",
+   "entered": "enter"
   }
  ],
  "streams": {
@@ -437,6 +659,10 @@
   "hooksYes": "\u001b[?2026h\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[25;2HAccessing\u001b[1Cworkspace:\u001b[27;2HC:\\Users\\demo\\Documents\\GitHub\\claude-deck\u001b[29;2HQuick\u001b[1Csafety\u001b[1Ccheck:\u001b[1CIs\u001b[1Cthis\u001b[1Ca\u001b[1Cproject\u001b[1Cyou\u001b[1Ccreated\u001b[1Cor\u001b[1Cone\u001b[1Cyou\u001b[1Ctrust?\u001b[1C(Like\u001b[1Cyour\u001b[1Cown\u001b[1Ccode,\u001b[1Ca\u001b[1Cwell-known\u001b[1Copen\u001b[1Csource\u001b[30;2Hproject,\u001b[1Cor\u001b[1Cwork\u001b[1Cfrom\u001b[1Cyour\u001b[1Cteam).\u001b[1CIf\u001b[1Cnot,\u001b[1Ctake\u001b[1Ca\u001b[1Cmoment\u001b[1Cto\u001b[1Creview\u001b[1Cwhat's\u001b[1Cin\u001b[1Cthis\u001b[1Cfolder\u001b[1Cfirst.\r\n\u001b[120C\r\n Claude Code'll be able to read, edit, and execute files here.\u001b[58C\r\n\u001b[120C\r\n \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\Security guide\u001b]8;;\u001b\\\u001b[K\u001b[105C\r\n\u001b[120C\r\n   No, continue without these permissions\u001b[81C\r\n ❯ Yes, I trust this folder\u001b[91C\r\n\u001b[120C\r\n Enter to confirm · Esc to cancel\u001b[87C\u001b[?2026l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\r\n\u001b[120C",
   "cursorDrawn": "\u001b[2J\u001b[H Quick safety check: Is this a project you created or one you trust?\r\n\u001b[5;4HNo, exit\u001b[6;4HYes, I trust this folder\u001b[6;2H❯\u001b[8;2HEnter to confirm · Esc to cancel",
   "cursorMisread": "\u001b[2J\u001b[H Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ \u001b[4;4HNo, exit\u001b[3;4HYes, I trust this folder\u001b[6;2HEnter to confirm · Esc to cancel",
+  "dialog352": "\u001b[2J\u001b[H mcp__slack__slack_create_conversation, and 152 more\r\n ⚠This folder adds 1 directory to the workspace in\r\n .claude/settings.json:\r\n   D:/scratchdir\r\n These will apply without asking. Only proceed if you trust this\r\n configuration.\r\n ⚠This folder configures hooks that can run commands without asking,\r\n declared in .claude/settings.json\r\n ⚠This folder configures plugins\r\n Trusting this folder loads .claude/settings.json (runs commands and\r\n sets environment variables) and .mcp.json here or above (MCP servers).\r\n Files here can run code and change settings without asking.\r\n Security guide\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n enter to confirm · esc to cancel\r\n Folder: C:\\Users\\demo",
+  "dialog352Yes": "\u001b[2J\u001b[H mcp__slack__slack_create_conversation, and 152 more\r\n ⚠This folder adds 1 directory to the workspace in\r\n .claude/settings.json:\r\n   D:/scratchdir\r\n These will apply without asking. Only proceed if you trust this\r\n configuration.\r\n ⚠This folder configures hooks that can run commands without asking,\r\n declared in .claude/settings.json\r\n ⚠This folder configures plugins\r\n Trusting this folder loads .claude/settings.json (runs commands and\r\n sets environment variables) and .mcp.json here or above (MCP servers).\r\n Files here can run code and change settings without asking.\r\n Security guide\r\n   No, exit\r\n ❯ Yes, I trust this folder\r\n enter to confirm · esc to cancel\r\n Folder: C:\\Users\\demo",
+  "laterRow": "\u001b[2J\u001b[H mcp__slack__slack_create_conversation, and 152 more\r\n ⚠This folder adds 1 directory to the workspace in\r\n .claude/settings.json:\r\n   D:/scratchdir\r\n These will apply without asking. Only proceed if you trust this\r\n configuration.\r\n ⚠This folder configures hooks that can run commands without asking,\r\n declared in .claude/settings.json\r\n ⚠This folder configures plugins\r\n Trusting this folder loads .claude/settings.json (runs commands and\r\n sets environment variables) and .mcp.json here or above (MCP servers).\r\n Files here can run code and change settings without asking.\r\n Security guide\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n enter to confirm · esc to cancel\r\n Trust lasts for this run and is not saved",
+  "laterRowYes": "\u001b[2J\u001b[H mcp__slack__slack_create_conversation, and 152 more\r\n ⚠This folder adds 1 directory to the workspace in\r\n .claude/settings.json:\r\n   D:/scratchdir\r\n These will apply without asking. Only proceed if you trust this\r\n configuration.\r\n ⚠This folder configures hooks that can run commands without asking,\r\n declared in .claude/settings.json\r\n ⚠This folder configures plugins\r\n Trusting this folder loads .claude/settings.json (runs commands and\r\n sets environment variables) and .mcp.json here or above (MCP servers).\r\n Files here can run code and change settings without asking.\r\n Security guide\r\n   No, exit\r\n ❯ Yes, I trust this folder\r\n enter to confirm · esc to cancel\r\n Trust lasts for this run and is not saved",
   "other": "\u001b[2J\u001b[H Claude Code v2.1.334\r\n\r\n > \u001b[K"
  },
  "streamReading": {
@@ -447,6 +673,10 @@
   "hooksYes": "enter",
   "cursorDrawn": "wait",
   "cursorMisread": "down",
+  "dialog352": "down",
+  "dialog352Yes": "enter",
+  "laterRow": "down",
+  "laterRowYes": "enter",
   "other": "wait"
  }
 }

@@ -181,7 +181,7 @@ static void testStartup(const std::string& fx) {
     const ScreenTrust sc = screenTrust(lines);
     const std::string name = "trust screen: " + str(c["name"]);
     check(name + " (the reading)", sc.prompt == c["prompt"].get<bool>() && sc.marker == str(c["marker"]), std::to_string(sc.prompt) + " " + sc.marker);
-    check(name + " (where it stands, the input box: as lib/trustprompt.js reads them)", sc.standing == c["standing"].get<bool>() && sc.composer == c["composer"].get<bool>(), std::to_string(sc.standing) + " " + std::to_string(sc.composer));
+    check(name + " (where it stands, the odd row, the input box: as lib/trustprompt.js reads them)", sc.standing == c["standing"].get<bool>() && sc.composer == c["composer"].get<bool>() && sc.odd == str(c["odd"]), std::to_string(sc.standing) + " " + std::to_string(sc.composer) + " " + sc.odd);
     check(name + " (the step, before and after the deck's Enter)", trustScreenStep(sc, false) == str(c["fresh"]) && trustScreenStep(sc, true) == str(c["entered"]), trustScreenStep(sc, false) + " " + trustScreenStep(sc, true));
   }
   const json& st = ts["streams"];
@@ -227,6 +227,29 @@ static void testStartup(const std::string& fx) {
     check("trust screen: a box's bottom edge as the last row is the dialog's own", screenTrust(d).standing);
     d.push_back("more");
     check("trust screen: ...a row after it that is not the dialog's: not standing", !screenTrust(d).standing); }
+  // Claude Code 2.1.352 (2026-12-18): the footer in lower case, a "Folder:" row under it - on the core's own screen
+  sc = shown({ "dialog352" });
+  check("trust screen: the 2.1.352 dialog (lower-case footer, the Folder row): stands, the marker on No: Down", sc.prompt && sc.marker == "no" && sc.standing && sc.odd.empty() && trustScreenStep(sc, false) == "down", sc.marker + " " + sc.odd);
+  sc = shown({ "dialog352", "dialog352Yes" });
+  check("trust screen: ...its repaint after Down: Enter", sc.marker == "yes" && sc.standing && trustScreenStep(sc, false) == "enter", sc.marker);
+  sc = shown({ "dialog352" }, 44, 24);
+  check("trust screen: ...in a pane 44 columns wide (its rows wrapped): the marker is read and it stands", sc.prompt && sc.marker == "no" && sc.standing, sc.marker + " " + sc.odd);
+  // a dialog with a row the deck does not know: one look waits; the same screen for TRUST_ODD_LOOKS looks is the dialog
+  { TrustScreen scr(120, 30); scr.feed(str(st["laterRow"]), 120, 30);
+    const std::vector<std::string> lines = scr.lines();
+    sc = screenTrust(lines);
+    check("trust screen: a row no build has drawn yet under the options: not standing, the row named, one look waits", sc.prompt && sc.marker == "no" && !sc.standing && sc.odd.compare(0, 11, "Trust lasts") == 0 && trustScreenStep(sc, false) == "wait", sc.odd);
+    OddLooks o; std::string seen;
+    for (int k = 0; k < TRUST_ODD_LOOKS; k++) seen += trustOddLook(o, sc, lines) ? "1" : "0";
+    check("trust screen: ...the same screen for 5 looks: the dialog (yes at the fifth, not before)", seen == "00001", seen);
+    check("trust screen: ...and tolerant, the marker decides: Down on No", trustScreenStep(sc, false, true) == "down");
+    OddLooks o2; bool any = false;
+    for (int k = 0; k < 40; k++) { std::vector<std::string> l = lines; l[0] = "tick " + std::to_string(k % 3); any = trustOddLook(o2, sc, l) || any; }
+    check("trust screen: a screen that keeps changing never counts as the dialog", !any && o2.n == 1);
+    OddLooks o3; for (int k = 0; k < TRUST_ODD_LOOKS - 1; k++) trustOddLook(o3, sc, lines);
+    ScreenTrust box = sc; box.composer = true;
+    const bool no = !trustOddLook(o3, box, lines);
+    check("trust screen: the input box on the screen starts the count over, and tolerant never beats it", no && o3.n == 0 && trustScreenStep(box, false, true) == "opened"); }
   { TrustScreen scr(120, 30);
     scr.feed(str(st["recorded"]), 80, 24);
     check("trust screen: the screen follows the pty's size", scr.cols() == 80 && scr.rows() == 24 && scr.lines().size() == 24); }

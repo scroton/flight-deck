@@ -97,6 +97,8 @@ std::string cleanTriggerName(const std::string& name);   // lib/triggers.js clea
 // pane has said none yet).
 struct TrustWatch { std::string text; bool done = false; double since = 0; bool answering = false; int tries = 0; bool entered = false; int quiet = 0; double answerSince = 0;
   std::unique_ptr<TrustScreen> screen; bool byStream = false; double lastOutputAt = 0, keyAt = 0; int misses = 0;
+  std::string odd;   // the last look: the prompt and its marker on screen, a row under the marked option not the dialog's (said when it gives up)
+  OddLooks oddLooks; bool tolerant = false;   // the same such screen for TRUST_ODD_LOOKS looks: the dialog, with a row the deck does not know (startup.hpp)
   bool nudged = false; int baseCols = 0, baseRows = 0;
   // until the session OPENS (2026-12-17, the user: a large session moved to another account sat on the prompt, unanswered:
   // the move and the load took minutes, and the watch ended two minutes after the tile's start). There is no clock on the

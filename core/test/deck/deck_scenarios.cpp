@@ -1292,6 +1292,47 @@ void testTrustScreen(const std::string& fx) {
     check("trust screen: a folder with hooks (\"No, continue without these permissions\" is No): Down, then Enter on Yes", down && h->writes == DOWN_ENTER, h->typed());
     close(id); }
 
+  // Claude Code 2.1.352 (2026-12-18, the user's office deck on release 41: nine tiles left on the prompt, "gave up after 40
+  // looks"): the footer in lower case and a "Folder: <path>" row under it
+  { auto [id, h] = start();
+    r.feed(h, str(st["dialog352"])); r.advance(300);
+    const bool down = h->writes == DOWN;
+    r.feed(h, str(st["dialog352Yes"])); r.advance(600);
+    check("trust screen: the 2.1.352 dialog (lower-case footer, a Folder row under it): Down at the first look, then Enter on Yes", down && h->writes == DOWN_ENTER && h->resizes.empty(), h->typed());
+    r.feed(h, str(st["other"])); r.advance(6000);
+    check("trust screen: ...and the watch ends, nothing said about an unknown row", h->writes == DOWN_ENTER && r.log.count("does not know") == 0 && r.log.count("gave up") == 0, h->typed());
+    close(id); }
+  // a dialog with a row the deck does not know (a later Claude Code's): the same screen for 5 looks (300 ms, then every
+  // 600), no input box: the dialog all the same - Down, then Enter on its repaint - and the log names the row
+  { auto [id, h] = start();
+    r.feed(h, str(st["laterRow"])); r.advance(300);
+    const bool none1 = h->writes.empty();
+    r.advance(2399);
+    const bool none4 = h->writes.empty();
+    r.advance(1);
+    check("trust screen: a dialog with a row the deck does not know: no key for four looks, Down at the fifth (2.7 s)", none1 && none4 && h->writes == DOWN, h->typed());
+    r.feed(h, str(st["laterRowYes"])); r.advance(600);
+    check("trust screen: ...its repaint, the marker on Yes: Enter at the next look (it stays taken as the dialog)", h->writes == DOWN_ENTER, h->typed());
+    check("trust screen: ...said once in the log, with the row", r.log.count("with a row under the marked option the deck does not know (\"Trust lasts for this run and is not saved\"); the screen has not changed for 5 looks and no input box is up: taken as the dialog") == 1, r.log.all().substr(0, 600));
+    r.feed(h, str(st["other"])); r.advance(6000);
+    check("trust screen: ...and the watch ends", h->writes == DOWN_ENTER && h->resizes.empty(), h->typed());
+    close(id); }
+  // ...but a screen that keeps changing under such a row is never taken as the dialog: no key, and the give-up says why
+  { Rig q; q.opt.allowClaude = true;
+    const ClientId qw = q.boot();
+    const std::string id = q.claude(qw, "claudet", P("C:\\later")); fake::Pty* h = q.ptys.last();
+    q.feed(h, str(st["laterRow"]));
+    for (int k = 0; k < 60 && q.log.count("gave up after") == 0; k++) { q.advance(600); q.feed(h, "\x1b[1;1Htick " + std::to_string(k) + " "); }
+    check("trust screen: the same row on a screen that keeps changing: never a key; it gives up and the log names the row", h->writes.empty() && q.log.count("gave up after 40 looks") == 1
+      && q.log.count("is not one of the dialog's the deck knows: \"Trust lasts for this run and is not saved\" - and the screen kept changing: no key was sent") == 1 && q.log.count("taken as the dialog") == 0, h->typed() + " " + q.log.all().substr(0, 600)); }
+  // the dialog's words with such a row in a CONVERSATION (its input box below): opened, never a key, however long it stands
+  { auto [id, h] = start();
+    std::string RULE; for (int k = 0; k < 60; k++) RULE += "\xE2\x94\x80";
+    r.feed(h, "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\r\n \xE2\x9D\xAF No, exit\r\n   Yes, I trust this folder\r\n enter to confirm\r\n Trust lasts for this run and is not saved\r\n\r\n" + RULE + "\r\n> \r\n" + RULE + "\r\n  ? for shortcuts");
+    r.advance(10000);
+    check("trust screen: the dialog's words and an unknown row in a conversation, the input box below: no key in 10 s", h->writes.empty() && r.log.count("taken as the dialog") == 1, h->typed());
+    close(id); }
+
   // drawn with cursor moves: the stream reader cannot read one and misreads the other; the screen reads both
   { auto [id, h] = start();
     r.feed(h, str(st["cursorDrawn"])); r.advance(300);
@@ -1420,12 +1461,16 @@ static void testTrustOpen(const std::string& fx) {
     r.advance(300); r.advance(10000);
     check("trust open: ...its input box with box edges (no footer): the same", h->writes.empty() && r.log.count("its session has opened (its input box is on the screen)") == 2, h->typed());
     close(id); }
-  // ...the words with the conversation below them and no input box yet: the dialog does not STAND there, no key; the
-  // answering gives up after 40 looks, says so once, and the tile is shown waiting; its record alive: opened, not waiting
+  // ...the words with the conversation below them and no input box yet, the screen still being painted (a counter under
+  // them: never the same screen at two looks): the dialog does not STAND there, no key; the answering gives up after 40
+  // looks, says so once, and the tile is shown waiting; its record alive: opened, not waiting
+  // (2026-12-18: the same rows on a screen that does NOT change for 5 looks are taken as the dialog - the scenario after
+  // this one - so that a later Claude Code's new row under the options no longer leaves every tile on the prompt)
   { auto [id, h] = start();
     r.advance(1000);
     r.feed(h, WORDS + REPLY);
-    r.advance(300); r.advance(30000);
+    r.advance(300);
+    for (int k = 0; k < 60; k++) { r.advance(500); r.feed(h, "\x1b[9;1H working " + std::to_string(k) + "\x1b[K"); }
     json t = r.tile(id);
     { const json m = r.fresh(); bool said = false; for (const json& b : m["restart"]["blockers"]) if (b["id"] == id && b["reason"] == "waiting for you (startup: trust prompt)") said = true;
       check("trust open: the dialog's words with other rows below them: never a key; 40 looks, one line, the tile shown waiting for its person (on the trust prompt)",
@@ -1435,6 +1480,18 @@ static void testTrustOpen(const std::string& fx) {
     r.feed(h, str(st["olderBuild"])); r.advance(300); r.advance(5000);
     check("trust open: ...its record alive for this process: opened - not waiting, and no key even for a dialog standing after it",
       h->writes.empty() && r.tile(id)["status"] == "idle", h->typed() + " " + r.tile(id)["status"].dump());
+    close(id); }
+  // ...and the same words and row on a screen that stands still, no input box, no record of the session: after 5 looks
+  // it is taken as the dialog (the marker is on Yes: Enter), said in the log with the row. What a screen cannot tell
+  // apart, the deck no longer leaves unanswered: Claude Code 2.1.352's new row left nine tiles on the prompt.
+  { auto [id, h] = start();
+    r.advance(1000);
+    r.feed(h, WORDS + REPLY);
+    r.advance(300); r.advance(2399);
+    const bool none = h->writes.empty();
+    r.advance(1);
+    check("trust open: the dialog's words, one unknown row under them, a screen that stands still and no input box: no key for four looks, Enter at the fifth - said with the row",
+      none && h->writes == ENTER && r.log.count("the deck does not know (\"The deck answers it for you, once, at the start.\"); the screen has not changed for 5 looks and no input box is up: taken as the dialog") == 1, h->typed() + " " + r.log.all().substr(0, 400));
     close(id); }
   // a give-up, then a new paint of the dialog: answered
   { auto [id, h] = start();

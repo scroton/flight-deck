@@ -1501,6 +1501,14 @@ void D::trustEnd(Tile& t) {
   TrustWatch& w = *t.trust;
   w.done = true; w.waitsForPerson = false; w.screen.reset();
 }
+// a screen row for deck.log: 80 bytes of it at most, never half a character
+static std::string trustRowForLog(const std::string& s) {
+  if (s.size() <= 80) return s;
+  std::string row = s.substr(0, 80);
+  while (!row.empty() && ((unsigned char)row.back() & 0xC0) == 0x80) row.pop_back();
+  if (!row.empty() && (unsigned char)row.back() >= 0xC0) row.pop_back();
+  return row;
+}
 // One answering's limits (main.js TRUST_MAX_LOOKS / TRUST_MAX_MS: 40 looks, two minutes since it began) are reached: the
 // prompt may still be up. One line in deck.log, and the tile is shown waiting ("startup: trust prompt", the toast of any
 // wait) so a person notices it. The watch goes on: a new paint of the prompt is answered again (at most 3 answerings).
@@ -1511,6 +1519,10 @@ void D::trustGaveUp(Tile& t) {
   w.answering = false; w.waitsForPerson = true; w.rounds++; w.text.clear(); w.entered = false; w.keyAt = 0; w.misses = 0; w.quiet = 0;
   logEvent("trust", "tile " + t.s.id + ": gave up after " + std::to_string(looks) + " looks; the folder-trust prompt may still be up: the tile is shown waiting for its person"
     + (w.rounds < 3 ? std::string(" (a new paint of the prompt is answered again)") : std::string()));
+  // why, when the screen says it (2026-12-18: Claude Code 2.1.352 added a row to the dialog; the log said only "gave up")
+  if (!w.odd.empty() && !w.tolerant)
+    logEvent("trust", "tile " + id8(t.s.id) + ": the prompt and its marker were on the screen, but a row under the marked option is not one of the dialog's the deck knows: \"" + trustRowForLog(w.odd) + "\" - and the screen kept changing: no key was sent");
+  w.odd.clear(); w.oddLooks = OddLooks(); w.tolerant = false;
   pushMeta();
 }
 // The session has OPENED: the folder-trust watch (and the startup dialogs' watch) is over for this start. A running session
@@ -1560,10 +1572,19 @@ void D::trustLook(const std::string& id, uint64_t gen) {
   if (at - w.lastOutputAt < 150) { again(151 - (at - w.lastOutputAt)); return; }               // a paint still coming in
   // main.js TRUST_MAX_LOOKS / TRUST_MAX_MS: 40 looks, two minutes since the answering began
   if (++w.tries > 40 || at - w.answerSince > 120000) { trustGaveUp(*t); return; }
-  const ScreenTrust sc = screenTrust(w.screen->lines());
+  const std::vector<std::string> lines = w.screen->lines();
+  const ScreenTrust sc = screenTrust(lines);
+  w.odd = sc.prompt && !sc.marker.empty() && !sc.standing && !sc.composer ? sc.odd : std::string();
+  // a dialog with a row the deck does not know (a later Claude Code's): the same screen for 5 looks, no input box - the
+  // dialog all the same (startup.hpp trustOddLook), said once with the row
+  if (!w.tolerant && trustOddLook(w.oddLooks, sc, lines)) {
+    w.tolerant = true;
+    logEvent("trust", "tile " + id8(id) + ": the prompt and its marker stand on the screen with a row under the marked option the deck does not know (\"" + trustRowForLog(w.odd)
+      + "\"); the screen has not changed for " + std::to_string(TRUST_ODD_LOOKS) + " looks and no input box is up: taken as the dialog");
+  }
   // (a key only for the dialog where it STANDS: its words higher up, with other rows below them, are a conversation's or
   // a file's - a resumed session's history - never the dialog; the input box: opened. lib/trustprompt.js probeStep)
-  const std::string step = trustScreenStep(sc, w.entered);
+  const std::string step = trustScreenStep(sc, w.entered, w.tolerant);
   if (step == "opened") { trustOpened(*t, "its input box is on the screen"); return; }
   if (step == "answered") { trustEnd(*t); return; }
   if (step == "enter" || step == "down") { if (t->startup) t->startup->keySent(); w.keyAt = at; w.misses = 0; }   // what follows is a new paint
@@ -1636,6 +1657,7 @@ void D::watchStartup(Tile& t, uint64_t gen, const std::string& d) {
     }
     if (!w.done && autoTrust && !w.answering && w.rounds < 3 && trustPromptSeen(w.text)) {
       w.answering = true; w.waitsForPerson = false; w.tries = 0; w.entered = false; w.quiet = 0; w.misses = 0; w.keyAt = 0; w.answerSince = at;
+      w.odd.clear(); w.oddLooks = OddLooks(); w.tolerant = false;
       // the screen: the first look 300 ms on (the paint that showed the prompt finishes; main.js probeTrust); without
       // one, the stream cycle as before (its first nudge 700 ms on)
       if (w.screen && !w.byStream) setTimer(300, [this, id, gen] { trustLook(id, gen); });

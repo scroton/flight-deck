@@ -42,6 +42,29 @@ const screens = [
   ['the option without a marker', screen('   No, exit', '   Yes, I trust this folder')],
   ['a non-breaking space inside the words', [' Quick\u00a0safety check', ` ${M}\u00a0Yes,\u00a0I trust this folder`]],
 ];
+// ---- Claude Code 2.1.352 (2026-12-18, the user's office deck: nine tiles left on the prompt by release 41): the footer in
+// lower case and a "Folder: <path>" row under it; the dialog taller than the pane, its top scrolled off. The rows as his
+// screenshot shows them (a home folder whose settings add a directory, hooks and plugins).
+const S352 = (no, yes, ...tail) => [
+  ' mcp__slack__slack_create_conversation, and 152 more',
+  ' \u26a0This folder adds 1 directory to the workspace in',
+  ' .claude/settings.json:',
+  '   D:/scratchdir',
+  ' These will apply without asking. Only proceed if you trust this',
+  ' configuration.',
+  ' \u26a0This folder configures hooks that can run commands without asking,',
+  ' declared in .claude/settings.json',
+  ' \u26a0This folder configures plugins',
+  ' Trusting this folder loads .claude/settings.json (runs commands and',
+  ' sets environment variables) and .mcp.json here or above (MCP servers).',
+  ' Files here can run code and change settings without asking.',
+  ' Security guide',
+  no, yes,
+  ...(tail.length ? tail : [' enter to confirm \u00b7 esc to cancel', ' Folder: C:\\Users\\demo']),
+];
+const NO352 = ` ${M} No, exit`, YES352 = '   Yes, I trust this folder', NO352B = '   No, exit', YES352B = ` ${M} Yes, I trust this folder`;
+// a row no build has drawn yet: what a later Claude Code may add under the options
+const LATER = ' Trust lasts for this run and is not saved';
 // ---- where the dialog stands, and the input box (each with what it must give: [standing, composer])
 const RULE = '\u2500'.repeat(60), TOP = '\u256d' + '\u2500'.repeat(40) + '\u256e', BOT = '\u2570' + '\u2500'.repeat(40) + '\u256f';
 const WORDS = ['> what does the deck do with the trust prompt?', ' Quick safety check: Is this a project you created or one you trust?',
@@ -56,6 +79,13 @@ const placed = [
   ['">>" between rules is not the input box', [RULE, '>> quoted', RULE], false, false],
   ['a box\'s bottom edge as the last row is the dialog\'s own', [' Quick safety check', ` ${M} No, exit`, '   Yes, I trust this folder', ' Enter to confirm', BOT], true, false],
   ['...a row after it that is not the dialog\'s: not standing', [' Quick safety check', ` ${M} No, exit`, '   Yes, I trust this folder', ' Enter to confirm', BOT, 'more'], false, false],
+  ['2.1.352: the footer in lower case, a Folder row under it: No first with the focus', S352(NO352, YES352), true, false],
+  ['2.1.352: after Down, the marker on Yes', S352(NO352B, YES352B), true, false],
+  ['2.1.352 in a narrow pane: the folder\'s path wrapped over three more rows', S352(NO352, YES352, ' enter to confirm \u00b7 esc to cancel', ' Folder: C:\\Users\\demo\\Documents\\GitHub\\', ' a-long-folder-name-that-does-not-fit\\and', ' -another\\one', ' more'), true, false],
+  ['...a fourth row after the label is not a wrapped value: not standing', S352(NO352, YES352, ' enter to confirm \u00b7 esc to cancel', ' Folder: C:\\Users\\demo', ' a', ' b', ' c', ' d'), false, false],
+  ['a label row needs its colon and a short label: a sentence is none', S352(NO352, YES352, ' enter to confirm', ' The deck answers it for you: once, at the start, for the home folder.'), false, false],
+  ['a row no build has drawn yet under the options: not standing on one look (oddLook decides)', S352(NO352, YES352, ' enter to confirm \u00b7 esc to cancel', LATER), false, false],
+  ['the footer alone in upper case', [' Quick safety check', ` ${M} Yes, I trust this folder`, '   No, exit', ' ENTER TO CONFIRM \u00b7 ESC TO CANCEL'], true, false],
 ];
 for (const [name, lines, standing, composer] of placed) {
   const s = T.screenTrust(lines);
@@ -65,7 +95,7 @@ for (const [name, lines, standing, composer] of placed) {
 const out = { screens: [], streams: {}, streamReading: {} };
 for (const [name, lines] of screens) {
   const s = T.screenTrust(lines);
-  out.screens.push({ name, lines, prompt: s.prompt, marker: s.marker || '', standing: s.standing, composer: s.composer,
+  out.screens.push({ name, lines, prompt: s.prompt, marker: s.marker || '', standing: s.standing, composer: s.composer, odd: s.odd,
     fresh: T.probeStep(s, { attached: true, entered: false }), entered: T.probeStep(s, { attached: true, entered: true }) });
 }
 
@@ -86,6 +116,13 @@ out.streams.cursorDrawn = top + '\x1b[5;4HNo, exit\x1b[6;4HYes, I trust this fol
 // ...and one it MISREADS: the marker drawn first, after a line break, the No text then drawn on the row BELOW it, the Yes
 // text in the marker's own row: the stream says "\n ❯ No, exit" (Down) while the screen shows the marker on Yes
 out.streams.cursorMisread = top + '\r\n ' + M + ' \x1b[4;4HNo, exit\x1b[3;4HYes, I trust this folder\x1b[6;2HEnter to confirm \u00b7 Esc to cancel';
+// 2.1.352's dialog (the footer in lower case, the Folder row), its repaint after Down; and one with a row the deck does
+// not know, its repaint, and the same with a row that changes (a counter) - each a full repaint
+const paint = lines => '\x1b[2J\x1b[H' + lines.join('\r\n');
+out.streams.dialog352 = paint(S352(NO352, YES352));
+out.streams.dialog352Yes = paint(S352(NO352B, YES352B));
+out.streams.laterRow = paint(S352(NO352, YES352, ' enter to confirm \u00b7 esc to cancel', LATER));
+out.streams.laterRowYes = paint(S352(NO352B, YES352B, ' enter to confirm \u00b7 esc to cancel', LATER));
 out.streams.other = '\x1b[2J\x1b[H Claude Code v2.1.334\r\n\r\n > \x1b[K';                                 // after the answer: its own screen
 const strip = s => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');                                            // main.js trustWatch.text
 for (const [k, s] of Object.entries(out.streams)) out.streamReading[k] = T.streamStep(strip(s), { entered: false });
