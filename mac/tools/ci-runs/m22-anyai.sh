@@ -486,8 +486,8 @@ m22_has m22-newline-settings '"newlineKeys":{' "Save sends newlineKeys"
 m22_has m22-newline-settings '"shiftEnter":false' "...with Codex's Shift+Enter off"
 m22_has m22-newline-settings '"backslashEnter":false' "...and Grok's \\ then Enter off"
 m22_has m22-newline-settings "m22 shiftenter codex 0d" "the deck kept it: Codex's Shift+Enter is Enter now"
-# the product's name is the edition's (the public build is named otherwise): core/deck/edition.hpp
-M22_NAME="$(sed -n 's/^#define DECK_EDITION_PRODUCT "\(.*\)"/\1/p' "$HERE/../../core/deck/edition.hpp" | head -1)"; M22_NAME="${M22_NAME:-Flight Deck}"
+# the product's name is the edition's (the public build is named otherwise): core/deck/edition.hpp; a checkout with CRLF leaves a CR behind the name
+M22_NAME="$(sed -n 's/^#define DECK_EDITION_PRODUCT "\(.*\)"/\1/p' "$HERE/../../core/deck/edition.hpp" | head -1 | tr -d '\r')"; M22_NAME="${M22_NAME:-Flight Deck}"
 # (43) the version (release 41: 0.9): "Flight Deck <version>, build <tag>" last in Settings (a bare binary: the core's version, build dev)
 m22_has m22-newline-settings "sscroll end y=" "Settings scrolled to its end (the version line) for its picture"
 m22_count m22-newline-settings "^m09 version '$M22_NAME [0-9]+\\.[0-9]+\\.[0-9]+'$" 1 "Settings says the number (no build outside a bundle; native's words)"
