@@ -475,6 +475,7 @@ void testDeckLinkOffered() {
 std::string inboxOf(const std::string& id) { return P("C:\\state\\auditors\\") + id; }
 void testAgentChildren() {
   Rig r; r.opt.allowClaude = true; cxInstall(r); gkInstall(r);
+  if (deck::edition::kPublic) r.files.put(P("C:\\state\\settings.json"), "{\"auditorAutoSend\":true}");   // written for auto send on (the public build holds each file for Send)
   const ClientId w = r.boot();
   const Cl a = claudeUp(r, w, "The auditor");
   Up u = cxUp(r, w);

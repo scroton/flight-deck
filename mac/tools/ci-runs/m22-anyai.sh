@@ -486,17 +486,19 @@ m22_has m22-newline-settings '"newlineKeys":{' "Save sends newlineKeys"
 m22_has m22-newline-settings '"shiftEnter":false' "...with Codex's Shift+Enter off"
 m22_has m22-newline-settings '"backslashEnter":false' "...and Grok's \\ then Enter off"
 m22_has m22-newline-settings "m22 shiftenter codex 0d" "the deck kept it: Codex's Shift+Enter is Enter now"
+# the product's name is the edition's (the public build is named otherwise): core/deck/edition.hpp
+M22_NAME="$(sed -n 's/^#define DECK_EDITION_PRODUCT "\(.*\)"/\1/p' "$HERE/../../core/deck/edition.hpp" | head -1)"; M22_NAME="${M22_NAME:-Flight Deck}"
 # (43) the version (release 41: 0.9): "Flight Deck <version>, build <tag>" last in Settings (a bare binary: the core's version, build dev)
 m22_has m22-newline-settings "sscroll end y=" "Settings scrolled to its end (the version line) for its picture"
-m22_count m22-newline-settings "^m09 version 'Flight Deck [0-9]+\\.[0-9]+\\.[0-9]+'$" 1 "Settings says the number (no build outside a bundle; native's words)"
+m22_count m22-newline-settings "^m09 version '$M22_NAME [0-9]+\\.[0-9]+\\.[0-9]+'$" 1 "Settings says the number (no build outside a bundle; native's words)"
 # (43b) the build goes to the deck (DBOptions.build -> HostOptions::build -> getSettings deckBuild), and Settings says it; a deck of
 #       another build (a remote) is said beside this window's (app.cpp aboutLine); "Away after" is there (parity A2)
 CLAUDE_DECK_BUILD_TAG="20261217-ci0test" run m22-version "log:m09 deckbuild " \
   --after 1200 \
   --do "zone tool settings-btn; wait 1000; dump m09; sscroll end; wait 300; shot version-line"
 m22_has m22-version "m09 deckbuild '20261217-ci0test'" "the deck was told the build (getSettings deckBuild)"
-m22_count m22-version "^m09 version 'Flight Deck [0-9]+\\.[0-9]+\\.[0-9]+, build 20261217-ci0test'$" 1 "Settings: Flight Deck <number>, build <tag>"
-m22_has m22-version "m09 version-other-deck 'Flight Deck 0.8.0, build 20261201-abc1234 (the deck) · this window: Flight Deck " "a deck of another build: both, in native's words"
+m22_count m22-version "^m09 version '$M22_NAME [0-9]+\\.[0-9]+\\.[0-9]+, build 20261217-ci0test'$" 1 "Settings: Flight Deck <number>, build <tag>"
+m22_has m22-version "m09 version-other-deck '$M22_NAME 0.8.0, build 20261201-abc1234 (the deck) · this window: $M22_NAME " "a deck of another build: both, in native's words"
 m22_has m22-version "m09 edit set-away=" "Settings has Away after (parity A2)"
 # (43c) resting on a tile's state line says it whole, with what it is (ui.hpp stateLineTip, parity A4)
 run m22-statetip "log:zones:" \
