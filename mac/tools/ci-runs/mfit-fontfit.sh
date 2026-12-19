@@ -44,9 +44,10 @@ mfit_expect mfit-on "the fitted pane is a draw call of its own (here the only pa
 # (3) on: 400 rows do not fit at the smallest font: 6 points, the grid lifted so that the bottom shows, clipped to the pane
 run mfit-tall "log:fit pane f400" \
   --after 1200 -mirrorFontFit YES \
-  --do "$MFIT_400; wait 600; sel Tall; wait 600; dump fit; shot tall"
+  --do "$MFIT_400; wait 600; sel Tall; wait 600; feed \\e[400\\s1HBOTTOM ROW; wait 200; dump fit; dump cell 399 0; shot tall"
 mfit_expect mfit-tall "the smallest font, and the rows still do not fit" "^fit pane f400 kind=rows grid=60x400 font=6\.0 own=1 .* rowsFit=false " 1
 mfit_expect mfit-tall "lifted by what is over, and clipped" "^fit pane f400 .* lift=[1-9][0-9]* clip=1 drawnAtItsCell=true" 1
+mfit_expect mfit-tall "the last row holds what was written there (the picture n-tall.png shows it at the pane's foot)" "^cell 399 0 ch=U\+0042 " 1
 
 # (4) on: 20 rows fit at the window's own font: nothing changes for that pane (no atlas of its own, no clip)
 run mfit-short "log:fit pane f20" \

@@ -272,7 +272,7 @@ Counted from the file itself on 2026-12-17 with (each table on its own):
 |---|---|---|
 | Apply a meta: tiles come and go, layout pruned, selection falls back, settings applied | **drafted** |  |
 | Sidebar width: 220 px at least, 70 % of the window at most | **drafted** | NSSplitView limits |
-| Collapse / rail, Ctrl+` / F9 | **drafted** | Cmd+B; M04: a collapsed sidebar leaves a 14 px strip that is the whole button (`RailView`, chevron, hover), the state is remembered (`sidebarOpen`), the asks do not follow it (there is no asks-tile selection here). The right-hand sidebar side is not in this shell Driven: `m04-keys.sh`. |
+| Collapse / rail, Ctrl+` / F9 | **drafted** | Cmd+B; M04: a collapsed sidebar leaves a 14 px strip that is the whole button (`RailView`, chevron, hover), the state is remembered (`sidebarOpen`), the asks do not follow it (there is no asks-tile selection here). The sidebar on the right is in this shell since M18 (`LocalExtras.sidebarSide`, Settings "Sidebar on the"; this row said otherwise until 2026-12-19), and since 0.9.2 a collapsed sidebar's rail is on that side too (it was always on the left). Driven: `m04-keys.sh`, `m18-local.sh` (6, 6b). |
 | Sidebar resize by its edge | **drafted** | NSSplitView |
 | Messages / bars toggles | **drafted** | 2026-12-10 (TileStrip.register): two buttons in the tool row (`msgs-btn`, `bars-btn`), remembered in UserDefaults `deck.hidemsgs` / `deck.hidebars`; the tiles lose the message / the bars (height and drawing). The buttons' off look is set on a click only, not at start Driven: `m05-strip.sh`. |
 | Driver button: three states, colours, tooltips, cycles auto → phone → desk | **drafted** | Driver.swift (M14): the three states, colours, tooltips, the cycle Driven: `m14-restart.sh`. |

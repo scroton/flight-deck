@@ -110,6 +110,7 @@ enum LocalExtras {
     }
     split.adjustSubviews()
     if !sidebar.isHidden { split.setPosition(want == "right" ? split.bounds.width - w - split.dividerThickness : w, ofDividerAt: 0) }
+    else { WalkAndFocus.sidebarToggled(c) }                       // collapsed: its rail goes to the new side too
     c.relayout()
     // VERIFY: removeArrangedSubview + removeFromSuperview + re-adding keeps the sidebar's own autoresizing / tracking areas, and
     // the split view re-lays out at once (adjustSubviews + setPosition); if the sidebar comes back at width 0, set its frame first.
@@ -139,6 +140,8 @@ enum LocalExtras {
     let split = w.window.contentView?.subviews.compactMap { $0 as? NSSplitView }.first
     let first = split?.arrangedSubviews.first === w.sidebar ? "sidebar" : "area"
     out.append("m18 side want=\(w.meta.setting.str("sidebarSide").isEmpty ? "left" : w.meta.setting.str("sidebarSide")) first=\(first) sidebarX=\(Int(w.sidebar.frame.minX)) areaX=\(Int(w.area.frame.minX)) sidebarW=\(Int(w.sidebar.frame.width))")
+    if let rail = w.m04.rail { out.append("m18 rail shown=1 right=\(rail.right ? 1 : 0) x=\(Int(rail.frame.minX)) splitX=\(Int(split?.frame.minX ?? -1)) windowW=\(Int(w.window.contentView?.bounds.width ?? 0))") }
+    else { out.append("m18 rail shown=0") }
     out.append("m18 window zoomed=\(w.window.isZoomed ? 1 : 0)")
     let s = StallWatch.shared
     out.append("m18 stall running=\(s.running ? 1 : 0) thresholdMs=\(s.thresholdMs) seen=\(s.seen)")

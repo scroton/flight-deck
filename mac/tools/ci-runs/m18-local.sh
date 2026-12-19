@@ -80,6 +80,15 @@ side_right="$(grep -E '^m18 side want=right' "$OUT/m18-side.png.log.txt" 2>/dev/
 sx="$(echo "$side_right" | sed -n 's/.* sidebarX=\([0-9-]*\) .*/\1/p')"; ax="$(echo "$side_right" | sed -n 's/.* areaX=\([0-9-]*\) .*/\1/p')"
 if [ -n "$sx" ] && [ -n "$ax" ] && [ "$sx" -gt "$ax" ]; then m18_report 0 "m18-side: on the right the sidebar's x ($sx) is past the area's ($ax)"; else m18_report 1 "m18-side: sidebar x '$sx' not past area x '$ax'"; fi
 
+# (6b) 0.9.2: a COLLAPSED sidebar's rail is on the sidebar's side (it was always on the left): on the right its x is the
+#      window's width less its own 14, the split starts at 0; back on the left it is at 0 and the split starts after it
+run m18-rail-side "log:m18 rail shown=1" \
+  --after 1200 \
+  --do "fakeset settings.sidebarSide 'right'; wait 700; key cmd+b; wait 400; dump m18; shot rail-right; fakeset settings.sidebarSide 'left'; wait 700; dump m18; key cmd+b; wait 400; dump m18"
+m18_expect m18-rail-side "collapsed on the right: the rail is at the right edge, the split at 0" "^m18 rail shown=1 right=1 x=1386 splitX=0 windowW=1400" 1
+m18_expect m18-rail-side "the side changed while collapsed: the rail moved to the left edge" "^m18 rail shown=1 right=0 x=0 splitX=14 " 1
+m18_expect m18-rail-side "opened again: no rail" "^m18 rail shown=0" 1
+
 # (7) the window's zoom (the maximised state; it is only remembered in a real run)
 run m18-zoom "log:m18 window zoomed=" \
   --after 1200 \
