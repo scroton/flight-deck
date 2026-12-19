@@ -161,6 +161,31 @@ if [ -f "$REPORT" ]; then
   awk '/^## For you to do/{on=1;next} /^## /{on=0} on && NF {print "    " $0}' "$REPORT"
 fi
 
+# ---- 0. an Electron deck on this Mac: its tiles and settings can come over ONCE (0.9.2; import-from-electron.sh). Asked
+#         before anything is written into this deck's folder, because the import never replaces a file that is there.
+#         Only when that deck has tiles and this one has neither tiles nor settings. SETUP_IMPORT=yes|no answers it;
+#         unattended and in a preview the answer is no. (bash 3.2: the question is a variable, no apostrophe in "$( ... )".)
+ELECTRON_STATE="${SETUP_ELECTRON_STATE:-$HOME/Library/Application Support/claude-deck}"
+IMPORT_SH="$HERE/../bin/import-from-electron.sh"
+[ -f "$IMPORT_SH" ] || IMPORT_SH="$HERE/import-from-electron.sh"          # run from a checkout (mac/tools)
+IMPORT_TO="${REAL_STATE:-$STATE}"                                          # (a dry run writes elsewhere; the command names the real folder)
+if [ -f "$ELECTRON_STATE/tiles.json" ] && [ ! -f "$IMPORT_TO/tiles.json" ] && [ ! -f "$IMPORT_TO/settings.json" ] && [ -f "$IMPORT_SH" ]; then
+  say ""; say "0. An Electron deck has tiles and settings on this Mac: $ELECTRON_STATE"
+  say "  yes = stop here and bring them over first (a copy: nothing is changed in that folder)"
+  say "  no  = start this deck fresh"
+  IMPORT_Q='An Electron deck has tiles and settings on this Mac. Bring them over to this deck first? It is a copy: the Electron deck keeps its own.'
+  IMPORT_HOW="$(answer "${SETUP_IMPORT:-}" no "$IMPORT_Q" "yes=Bring them over" "no=Start fresh")"
+  if [ "$IMPORT_HOW" = yes ]; then
+    say ""; say "import first: quit BOTH decks (wait until the Electron deck is gone from the Dock), then in Terminal:"
+    say "  \"$IMPORT_SH\" --source \"$ELECTRON_STATE\" --destination \"$IMPORT_TO\" --dry-run"
+    say "  (a preview; without --dry-run it copies. mac/INSTALL.md has the rules.) Then run this setup again:"
+    say "  \"$HERE/open-setup-session.sh\""
+    say "setup: stopped for the import (nothing was set up)"
+    exit 0
+  fi
+  say "  import -> no: this deck starts fresh"
+fi
+
 # ---- 1. which agents
 say ""; say "1. Which AI coding agents do you use? The deck runs each one in tiles of its own."
 FOUND_LIST=""; LIST_TEXT=""

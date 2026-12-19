@@ -52,7 +52,7 @@ and asks first. Claude, Gemini and Codex sessions come back when the deck opens 
 **Beside the Electron deck.** That one is also called Flight Deck on a Mac, so keep the two in different folders. They keep their
 state in different places, and a session can only be open in one of them at a time.
 
-**Bringing the Electron deck's tiles and settings over, once.** Quit both decks, then in Terminal:
+**Bringing the Electron deck's tiles and settings over, once.** The first-run setup offers it when it finds an Electron deck's tiles on this Mac and this deck has none of its own yet: answer yes and it stops there and prints the command below with your folders in it. By hand: quit both decks, then in Terminal:
 
 ```
 "/Applications/Flight Deck.app/Contents/Resources/bin/import-from-electron.sh" \
