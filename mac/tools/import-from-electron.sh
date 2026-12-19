@@ -71,7 +71,12 @@ SRC="$(cd "$SRC" && pwd -P)" || die "the source folder cannot be read"
 # the destination may not exist yet: its parent decides where it really is
 case "$DST" in /*) ;; *) DST="$(pwd -P)/$DST" ;; esac
 DST="${DST%/}"
-if [ -d "$DST" ]; then DSTREAL="$(cd "$DST" && pwd -P)"; else DSTREAL="$DST"; fi
+# (its nearest folder that is there says where it really is: a path through a link or with ".." in it is the same folder)
+rest=""; probe="$DST"
+while [ ! -d "$probe" ] && [ "$probe" != "/" ] && [ -n "$probe" ]; do rest="/$(basename "$probe")$rest"; probe="$(dirname "$probe")"; done
+base="$(cd "$probe" && pwd -P)" || die "the destination's folder cannot be read"
+[ "$base" = "/" ] && base=""
+DSTREAL="$base$rest"; DST="$DSTREAL"
 case "$DSTREAL/" in "$SRC"/*) die "source and destination must be two separate folders (neither inside the other)" ;; esac
 case "$SRC/" in "$DSTREAL"/*) die "source and destination must be two separate folders (neither inside the other)" ;; esac
 
