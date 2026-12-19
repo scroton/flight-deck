@@ -153,7 +153,7 @@ enum Driver {
   /// REMOTE only (sizedElsewhere, app.cpp:1514): the deck says ANOTHER kind of screen sizes this tile (`sizeBy` is set and not this
   /// desk's word) and gave its `ptySize` although no `mirror` came: draw at the pty's size and send none. Wired 2026-12-19 in
   /// DeckWindowController.relayout and redraw, BEHIND A SETTING of this Mac (Settings > Layout, UserDefaults
-  /// `sizeFollowsDriver`, off unless ticked: 2026-12-19, "adding juan's changes behind a setting"; it has not been seen
+  /// `sizeFollowsDriver`, off unless ticked: 2026-12-19, "adding Alex's changes behind a setting"; it has not been seen
   /// on a Mac yet). Off = as before: only a `mirror` makes a pane follow another screen's size.
   static let followKey = "sizeFollowsDriver"
   static let followText = "A remote desk: draw a session at the size of the screen that drives it"

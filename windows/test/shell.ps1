@@ -782,13 +782,16 @@ if (Want 'agentui') {
     # 3. the window's thread is held for 0.9 s right after the release, and the session prints meanwhile: still copied
     "feed $fs; wait 200; down 640 300; move 900 300; up 900 300; feed \e[2S; stall 900; wait 300; dump clipboard; " +
     # 4. held through every try: not copied, and it says so
-    "feed $fs; wait 200; clipbusy 99; down 640 230; move 900 230; up 900 230; wait 2600; dump clipboard; clipbusy 0") (New-Temp 'st') (New-Temp 'home')
+    "feed $fs; wait 200; clipbusy 99; down 640 230; move 900 230; up 900 230; wait 2600; dump clipboard; clipbusy 0; " +
+    # 5. the text is on the clipboard the moment the button is let go (a paste right then has it), not 0.4 s later
+    "feed $fs; wait 200; clipset old text; down 640 200; move 900 200; up 900 200; dump clipboard; wait 700") (New-Temp 'st') (New-Temp 'home')
   $clips = @([regex]::Matches($log, "(?ms)^clipboard '(.*?)'\r?$") | ForEach-Object { $_.Groups[1].Value })
-  Check 'busy: the run ended cleanly, four drags' ($log -match '(?m)^exit 0' -and ([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 4 -and $clips.Count -eq 4)
+  Check 'busy: the run ended cleanly, five drags' ($log -match '(?m)^exit 0' -and ([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 5 -and $clips.Count -eq 5)
   Check 'busy: the session printed right after the release: the dragged text is copied (as it stood at the release)' ($clips[0] -match '^(word)+$' -and $log -notmatch 'the screen changed under the drag')
   Check 'busy: a clipboard held by another program is tried again, and the copy lands' ($log -match 'copy: the clipboard is held by another program: trying again' -and $log -match 'copy: on the clipboard after 3 more tries' -and $clips[1] -match '^(word)+$')
   Check 'busy: a check that comes late (the window''s thread was held) still copies' ($log -match 'program drag: copied by the deck: \d+ chars \(the check came late\)' -and $clips[2] -match '^(word)+$')
   Check 'busy: held through every try: nothing copied, the clipboard keeps the last copy, the log says so' ($log -match 'copy: given up: the clipboard was held through every try' -and $clips[3] -eq $clips[2])
+  Check 'busy: the dragged text is on the clipboard at once, at the release (the user: "it says copied but the paste gives the old text")' ($clips[4] -match '^(word)+$')
 }
 
 # ---------------------------------------------------------------- 10b6. 0.9.2: a program's own copy (OSC 52) is put on the

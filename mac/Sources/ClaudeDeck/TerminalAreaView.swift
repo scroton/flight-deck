@@ -35,7 +35,8 @@ protocol TerminalAreaDelegate: AnyObject {
   func areaPasteRemote(_ id: String)
 }
 
-struct PaneFrame { let pane: TerminalPane; let frame: CGRect; let title: String; let abbr: String; let busy: Bool; let attention: Bool }
+struct PaneFrame { let pane: TerminalPane; let frame: CGRect; let title: String; let abbr: String; let busy: Bool; let attention: Bool
+  var fit = PaneFit.Kind.none }                            // another screen owns its size: which of its sides must fit this pane (PaneFit.swift)
 
 final class TerminalAreaView: NSView, NSTextInputClient {
   weak var delegate: TerminalAreaDelegate?
@@ -94,7 +95,19 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     let s = scale, selected = delegate?.areaSelected()
     for pf in f {
       let pl = placements[pf.pane.id] ?? PanePlacement(pane: pf.pane)
-      pl.gridOrigin = CGPoint(x: ((pf.frame.minX + Theme.panePadLeft) * s).rounded(), y: ((pf.frame.minY + Theme.paneNameBand) * s).rounded())
+      let top = ((pf.frame.minY + Theme.paneNameBand) * s).rounded()
+      // a pane at ANOTHER screen's size (a mirror; a remote desk's driven tile): its own font size, the largest at which
+      // that screen's rows fit this pane, and its bottom shown if even the smallest does not (PaneFit.swift; a setting)
+      pl.fitAtlas = nil; pl.lift = 0; pl.clip = nil
+      if pf.fit != .none, PaneFit.on, let r = renderer {
+        let boxW = (pf.frame.width - Theme.panePadLeft - Theme.panePadRight - Scrollbar.gutter) * s, boxH = (pf.frame.height - Theme.paneNameBand - Theme.panePadBottom) * s
+        let size = PaneFit.size(family: fontFamily, base: fontSize, scale: s, cols: pf.fit == .both ? pf.pane.cols : 0, rows: pf.pane.rows, boxW: boxW, boxH: boxH)
+        if size < fontSize { pl.fitAtlas = TerminalRenderer.atlas(family: fontFamily, size: size, scale: s) }
+        let over = CGFloat(pf.pane.rows * (pl.fitAtlas ?? r.atlas).cellH) - boxH
+        if over > 1 { pl.lift = over.rounded() }
+        if pl.fitAtlas != nil || pl.lift > 0 { pl.clip = CGRect(x: (pf.frame.minX * s).rounded(), y: top, width: (pf.frame.width * s).rounded(), height: max(0, (pf.frame.maxY * s).rounded() - top)) }
+      }
+      pl.gridOrigin = CGPoint(x: ((pf.frame.minX + Theme.panePadLeft) * s).rounded(), y: top - pl.lift)
       pl.focused = pf.pane.id == selected && window?.firstResponder === self && window?.isKeyWindow == true
       pf.pane.onHoldExpired = { [weak self] in self?.refresh() }      // M03: DEC 2026's one second is up
       keep[pf.pane.id] = pl; list.append(pl)
@@ -147,12 +160,23 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   }
 
   private func frame(at p: CGPoint) -> PaneFrame? { frames.first { $0.frame.contains(p) } }
+  // ---- a pane fitted to another screen's size (PaneFit.swift) has its own cell and may start above its text box:
+  //      whatever turns a cell into a place, or a place into a cell, asks these
+  /// a pane's cell, device pixels: its own atlas's when it is fitted, else the window's
+  func cellSize(of id: String) -> CGSize {
+    if let a = placements[id]?.fitAtlas { return CGSize(width: a.cellW, height: a.cellH) }
+    return renderer?.cellSize ?? CGSize(width: 8, height: 17)
+  }
+  /// how far above its text box a fitted pane's grid starts, points (0 for every other pane)
+  func gridLift(of id: String) -> CGFloat { (placements[id]?.lift ?? 0) / scale }
+  /// where a pane's first row starts, points, this view's coordinates
+  func gridTop(of pf: PaneFrame) -> CGFloat { pf.frame.minY + Theme.paneNameBand - gridLift(of: pf.pane.id) }
   /// The cell under a point of this view, clamped into the pane's grid; and the point inside the grid in device pixels
   func cell(_ p: CGPoint, in pf: PaneFrame) -> (col: Int, row: Int, px: CGFloat, py: CGFloat) {
-    guard let r = renderer else { return (0, 0, 0, 0) }
-    let s = scale
-    let px = (p.x - pf.frame.minX - Theme.panePadLeft) * s, py = (p.y - pf.frame.minY - Theme.paneNameBand) * s
-    let col = max(0, min(pf.pane.cols - 1, Int(px / r.cellSize.width))), row = max(0, min(pf.pane.rows - 1, Int(py / r.cellSize.height)))
+    guard renderer != nil else { return (0, 0, 0, 0) }
+    let s = scale, cs = cellSize(of: pf.pane.id)
+    let px = (p.x - pf.frame.minX - Theme.panePadLeft) * s, py = (p.y - gridTop(of: pf)) * s
+    let col = max(0, min(pf.pane.cols - 1, Int(px / cs.width))), row = max(0, min(pf.pane.rows - 1, Int(py / cs.height)))
     return (col, row, px, py)
   }
 
@@ -238,11 +262,11 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
   /// Where the candidate window goes: the cursor's cell, in screen coordinates
   func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
-    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), let r = renderer, let w = window else { return .zero }
-    let s = scale, st = pf.pane.state
-    let x = pf.frame.minX + Theme.panePadLeft + CGFloat(st.cursor_x) * r.cellSize.width / s
-    let y = pf.frame.minY + Theme.paneNameBand + CGFloat(st.cursor_y) * r.cellSize.height / s
-    let inWindow = convert(NSRect(x: x, y: y, width: r.cellSize.width / s, height: r.cellSize.height / s), to: nil)
+    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), renderer != nil, let w = window else { return .zero }
+    let s = scale, st = pf.pane.state, cs = cellSize(of: id)
+    let x = pf.frame.minX + Theme.panePadLeft + CGFloat(st.cursor_x) * cs.width / s
+    let y = gridTop(of: pf) + CGFloat(st.cursor_y) * cs.height / s
+    let inWindow = convert(NSRect(x: x, y: y, width: cs.width / s, height: cs.height / s), to: nil)
     return w.convertToScreen(inWindow)
   }
   func characterIndex(for point: NSPoint) -> Int { NSNotFound }
@@ -252,11 +276,12 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   private func setComposition(_ text: String) {
     guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), let r = renderer else { return }
     pf.pane.markedText = text
-    let s = scale, st = pf.pane.state
+    let s = scale, st = pf.pane.state, cs = cellSize(of: id)
+    let size = placements[id]?.fitAtlas?.fontSize ?? r.atlas.fontSize          // (a fitted pane composes at its own size)
     chrome.composition = text
-    chrome.compositionOrigin = CGPoint(x: pf.frame.minX + Theme.panePadLeft + CGFloat(st.cursor_x) * r.cellSize.width / s, y: pf.frame.minY + Theme.paneNameBand + CGFloat(st.cursor_y) * r.cellSize.height / s)
-    chrome.compositionFont = NSFont(name: r.atlas.fontName, size: r.atlas.fontSize) ?? NSFont.monospacedSystemFont(ofSize: r.atlas.fontSize, weight: .regular)
-    chrome.cellHeight = r.cellSize.height / s
+    chrome.compositionOrigin = CGPoint(x: pf.frame.minX + Theme.panePadLeft + CGFloat(st.cursor_x) * cs.width / s, y: gridTop(of: pf) + CGFloat(st.cursor_y) * cs.height / s)
+    chrome.compositionFont = NSFont(name: r.atlas.fontName, size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    chrome.cellHeight = cs.height / s
     chrome.needsDisplay = true
   }
 
@@ -322,8 +347,9 @@ final class TerminalAreaView: NSView, NSTextInputClient {
     selection.press(pf, count: event.clickCount, shift: event.modifierFlags.contains(.shift), cell: c)    // M03: the engine's selection
     // REMOTE: a plain left click may be the application's (sent on the release, if nothing was selected in between; windows app.cpp remoteClick)
     remoteClick = nil
-    if delegate?.areaIsLocal != true, event.clickCount == 1, !event.modifierFlags.contains(.shift), let r = renderer {
-      remoteClick = (pane.id, Double(max(0, c.px)), Double(max(0, c.py)), Double(r.cellSize.width), Double(r.cellSize.height), event.modifierFlags.contains(.control), event.modifierFlags.contains(.option))
+    if delegate?.areaIsLocal != true, event.clickCount == 1, !event.modifierFlags.contains(.shift), renderer != nil {
+      let cs = cellSize(of: pane.id)
+      remoteClick = (pane.id, Double(max(0, c.px)), Double(max(0, c.py)), Double(cs.width), Double(cs.height), event.modifierFlags.contains(.control), event.modifierFlags.contains(.option))
     }
     refresh()
   }
@@ -378,8 +404,8 @@ final class TerminalAreaView: NSView, NSTextInputClient {
 
   override func scrollWheel(with event: NSEvent) {
     let p = convert(event.locationInWindow, from: nil)
-    guard let pf = frame(at: p), let r = renderer else { return }
-    let pane = pf.pane, st = pane.state, cellH = r.cellSize.height / scale
+    guard let pf = frame(at: p), renderer != nil else { return }
+    let pane = pf.pane, st = pane.state, cellH = cellSize(of: pf.pane.id).height / scale
     // AppKit: positive deltaY = content moves down = scrolling UP. xterm's deltaY is the opposite sign, in pixels.
     let dyPx = event.hasPreciseScrollingDeltas ? -event.scrollingDeltaY : -event.scrollingDeltaY * cellH * 3     // a wheel notch: three lines
     let lines = Int(db_mouse_wheel_lines(pane.mouse, Double(dyPx), Double(cellH), event.modifierFlags.contains(.shift) ? 1 : 0))
@@ -548,11 +574,27 @@ extension TerminalAreaView: TestZoneProviding {
     out += scrollbar.zones(frames, in: self)                // M03: kind `scrollbar`, id = the tile
     return out
   }
+  /// (driver, `dump fit`) each pane on screen: whether it is fitted to another screen's size, at which font size, where
+  func testFitLines() -> [String] {
+    guard let r = renderer else { return ["fit: no renderer"] }
+    let s = scale
+    var out = ["fit on=\(PaneFit.on ? 1 : 0) base=\(fontSize) cell=\(r.atlas.cellW)x\(r.atlas.cellH) scale=\(s) drawCalls=\(r.testDrawCalls) live=\(TerminalRenderer.liveAtlases)"]
+    for pf in frames {
+      let id = pf.pane.id, pl = placements[id], cs = cellSize(of: id)
+      let boxW = (pf.frame.width - Theme.panePadLeft - Theme.panePadRight - Scrollbar.gutter) * s, boxH = (pf.frame.height - Theme.paneNameBand - Theme.panePadBottom) * s
+      let rowsFit = CGFloat(pf.pane.rows) * cs.height <= boxH, colsFit = CGFloat(pf.pane.cols) * cs.width <= boxW
+      refresh()
+      let drawn = r.testCell(paneId: id, row: 0, col: 0)
+      let drawnOk = drawn.map { Int($0.w) == Int(cs.width) && Int($0.h) == Int(cs.height) } ?? false
+      out.append("fit pane \(id) kind=\(pf.fit) grid=\(pf.pane.cols)x\(pf.pane.rows) font=\(pl?.fitAtlas?.fontSize ?? fontSize) own=\(pl?.fitAtlas != nil ? 1 : 0) cell=\(Int(cs.width))x\(Int(cs.height)) box=\(Int(boxW))x\(Int(boxH)) rowsFit=\(rowsFit) colsFit=\(colsFit) lift=\(Int(pl?.lift ?? 0)) clip=\(pl?.clip != nil ? 1 : 0) drawnAtItsCell=\(drawnOk)")
+    }
+    return out
+  }
   /// M03 (driver): the content-view point at the middle of a cell of the selected pane (rows and columns from 0), nil if it is not on screen
   func testCellPoint(row: Int, col: Int) -> CGPoint? {
-    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), let r = renderer else { return nil }
-    let s = scale
-    let p = CGPoint(x: pf.frame.minX + Theme.panePadLeft + (CGFloat(col) + 0.5) * r.cellSize.width / s, y: pf.frame.minY + Theme.paneNameBand + (CGFloat(row) + 0.5) * r.cellSize.height / s)
+    guard let id = delegate?.areaSelected(), let pf = frames.first(where: { $0.pane.id == id }), renderer != nil else { return nil }
+    let s = scale, cs = cellSize(of: id)
+    let p = CGPoint(x: pf.frame.minX + Theme.panePadLeft + (CGFloat(col) + 0.5) * cs.width / s, y: gridTop(of: pf) + (CGFloat(row) + 0.5) * cs.height / s)
     let t = testFrame(CGRect(origin: p, size: .zero))
     return t.origin
   }

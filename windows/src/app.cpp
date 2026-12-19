@@ -1758,7 +1758,7 @@ class App {
   // program held for 64 ms made every copy fail without a word. Now: the text is taken AT THE RELEASE (the rows must be
   // what they were at the press, as before), the check also runs from the output's own messages (programDragPoll), and
   // a held clipboard is tried again for a second and a half before the note says so (copyOut).)
-  struct ProgramDrag { bool on = false, down = false, changed = false; std::string pane; int c0 = 0, r0 = 0, c1 = 0, r1 = 0; unsigned long clip = 0; unsigned osc52 = 0; ULONGLONG upAt = 0; std::wstring text; std::map<int, std::u32string> rows; } pdrag;
+  struct ProgramDrag { bool on = false, down = false, changed = false, early = false; std::string pane; int c0 = 0, r0 = 0, c1 = 0, r1 = 0; unsigned long clip = 0; unsigned osc52 = 0; ULONGLONG upAt = 0; std::wstring text; std::map<int, std::u32string> rows; } pdrag;
   static std::u32string rowText(const TermView& v, int line) { return vt::copyText32At(v.term, 0, line, v.term.cols(), line, U"\n"); }
   void programDragDown(const std::string& id, TermView& v, float x, float y) {
     pdrag = ProgramDrag(); pdrag.on = pdrag.down = true; pdrag.pane = id;
@@ -1781,6 +1781,13 @@ class App {
     for (int line = y0; line <= y1 && !pdrag.changed; line++) { auto r = pdrag.rows.find(line); if (r == pdrag.rows.end() || r->second != rowText(v, line)) pdrag.changed = true; }
     if (!pdrag.changed) pdrag.text = TermView::utf16(vt::copyText32At(v.term, x0, y0, x1, y1, U"\r\n"));
     pdrag.rows.clear(); pdrag.upAt = GetTickCount64();
+    // (2026-12-19, the user, of a Claude tile on a busy PC: "it says copied but the paste gives the old text". Measured the
+    // same night: Claude Code's own copy, a PowerShell start, reached the clipboard 0.15 to 0.7 s after the release on a
+    // quiet PC.) So the text goes on the clipboard NOW, before the program has been told of the release: a paste in the
+    // next moment has it. A copy of the program's own lands on top of it later and stands. The check below then only
+    // says which of the two it was. Not when the clipboard already moved during the drag, nor after an OSC 52 copy.
+    { const json* t = tile(id); const std::string kind = t ? str(*t, "kind") : std::string();
+      if (localMode && copyAnywayOn(kind) && !pdrag.changed && !pdrag.text.empty() && clipSeq() == pdrag.clip && v.osc52 == pdrag.osc52) { pdrag.early = true; copyOut(pdrag.text, "", 0); } }
     if (hwnd) SetTimer(hwnd, TIMER_COPYCHECK, COPY_CHECK_MS, nullptr);
   }
   // The check is due and its timer has not come (WM_TIMER waits behind every other message): run it from here. Called
@@ -1795,6 +1802,15 @@ class App {
     const json* t = tile(d.pane); const std::string kind = t ? str(*t, "kind") : std::string();
     auto said = [this](const std::string& s) { if (testRun()) logLine("program drag: " + s); };
     if (!localMode || !copyAnywayOn(kind)) { said("not copied by the deck (off for this kind)"); return; }
+    if (d.early) {                                       // the text went on the clipboard at the release: whose copy stands now?
+      const std::string late = d.upAt && GetTickCount64() - d.upAt > COPY_CHECK_MS + 250 ? " (the check came late)" : "";
+      if (clipRetry.left > 0 || clipGaveUpAt >= d.upAt) { said("copied by the deck: " + std::to_string(d.text.size()) + " chars" + late); return; }   // (the clipboard is held: copyOut is still trying and says how it ends)
+      if (clipSeq() != ownClipSeq || v.osc52 != d.osc52) { said("the clipboard changed: the program copied it"); return; }
+      v.copiedAt = GetTickCount64();
+      said("copied by the deck: " + std::to_string(d.text.size()) + " chars" + late);
+      note("Copied (the program did not)", 1200);
+      return;
+    }
     if (clipSeq() != d.clip) { said("the clipboard changed: the program copied it"); return; }
     if (v.osc52 != d.osc52) { said("the program sent its copy (OSC 52): left to it"); return; }
     if (d.changed) { said("the screen changed under the drag: nothing copied"); return; }
@@ -1810,8 +1826,10 @@ class App {
   // refused copy is tried again every 60 ms for a second and a half (the newest text only: a later copy replaces a
   // waiting one), and the note tells the truth either way.
   struct ClipRetry { std::wstring text; std::string okNote; int ms = 0, left = 0; } clipRetry;
+  ULONGLONG clipGaveUpAt = 0;                           // when a copy was last given up (the clipboard held through every try)
+  unsigned long ownClipSeq = 0;                         // the clipboard's sequence right after the deck's last own copy (ProgramDrag: did a program copy on top?)
   int fakeClipBusy = 0;                                 // (tests: `clipbusy <n>` = the next n tries find the clipboard held)
-  bool setClipboardNow(const std::wstring& s) { if (testRun() && fakeClipBusy > 0) { fakeClipBusy--; return false; } return setClipboard(s); }
+  bool setClipboardNow(const std::wstring& s) { if (testRun() && fakeClipBusy > 0) { fakeClipBusy--; return false; } const bool ok = setClipboard(s); if (ok) ownClipSeq = clipSeq(); return ok; }
   void copyOut(const std::wstring& s, const std::string& okNote, int ms) {
     if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY);
     clipRetry = ClipRetry();
@@ -1828,7 +1846,7 @@ class App {
     }
     if (--clipRetry.left > 0) return;
     if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY);
-    clipRetry = ClipRetry();
+    clipRetry = ClipRetry(); clipGaveUpAt = GetTickCount64();
     note("Not copied: another program is holding the clipboard", 3000);
     if (testRun()) logLine("copy: given up: the clipboard was held through every try");
   }
