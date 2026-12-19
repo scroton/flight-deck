@@ -15,6 +15,8 @@
 
 #include "core/deck/asks.hpp"
 #include "core/deck/deck.hpp"
+#include "core/deck/edition.hpp"    // db_edition_shared_dir_name
+#include "core/deck/onedeck.hpp"    // db_onedeck_*: the guard and the shared layout at start (0.9.2)
 #include "core/deck/platform.hpp"
 #include "core/deck/prompts.hpp"   // db_prompt_builtin: the views' built-in prompt texts
 #include "core/deck/agentmodel.hpp" // db_agent_efforts_json: a Gemini, Codex or Grok tile's Effort submenu (release 41)
@@ -239,7 +241,7 @@ void DBDeck::drain() {
 }
 
 // ---------------------------------------------------------------------------------------------- misc
-int db_abi_version(void) { return 2; }
+int db_abi_version(void) { return 3; }
 const char* db_core_version(void) { return core::kNativeDeckVersion; }
 void db_host_set_wake(DBHost* host, void (*wake)(void*), void* ctx) { if (host) host->inbox->setWake(wake, ctx); }
 void db_host_destroy(DBHost* host) { delete host; }
@@ -286,6 +288,8 @@ void buildOptions(const DBOptions& in, DBHost& h, core::DeckOptions& o, core::Se
   if (in.desk_open_inbox >= 0) o.deskOpenInbox = in.desk_open_inbox != 0;
   o.cloudPolling = in.cloud_polling != 0; o.allowCloudCreate = in.allow_cloud_create != 0;
   o.usagePolling = in.usage_polling != 0;
+  // one deck at a time (0.9.2): the shell's own description of this deck and the shared folder; none = off (deck.hpp oneDeck)
+  if (!S(in.one_deck).empty()) { try { const json od = json::parse(S(in.one_deck)); if (od.is_object()) o.oneDeck = od; } catch (...) {} }
   o.keyHelp = core::platform::keyHelp(os);
   o.fontStack = core::platform::defaultFontStack(os);
   so.assetRoot = S(in.asset_root);
@@ -338,6 +342,95 @@ DBDeck* db_deck_create(const DBOptions* options, DBHost* host, const DBShellCall
   } catch (const std::exception& e) { setErr(err, err_cap, e.what()); }
   catch (...) { setErr(err, err_cap, "unknown error"); }
   return nullptr;
+}
+
+// ---------------------------------------------------------------------------------------------- one deck at a time
+// (0.9.2) What windows/host/localdeck.cpp's oneDeckGuard / oneDeckPreflight / oneDeckImport / oneDeckKeepOwn do for the
+// Windows shell, for a shell that speaks this ABI. All of it is core/deck/onedeck.hpp; here are only the seams and the JSON.
+namespace {
+std::string& odOut() { static std::string s; return s; }
+json odOf(const DBOptions* o) {
+  if (!o || S(o->one_deck).empty()) return json();
+  try { json j = json::parse(S(o->one_deck)); return j.is_object() ? j : json(); } catch (...) { return json(); }
+}
+std::string odStr(const json& od, const char* key) { return od.is_object() && od.contains(key) && od[key].is_string() ? od[key].get<std::string>() : std::string(); }
+bool odReady(const DBOptions* o, DBHost* h) { return o && h && h->files && h->procs && h->env && h->clock; }
+// The guard looks for the other deck's main process in a snapshot of every process. A Mac's process list answers
+// `programs` (libproc) and leaves `snapshot` alone, so that nothing else in the core takes it for the Windows one: here,
+// for this one look, the list of programs IS the snapshot.
+struct GuardProcs : core::ProcessList {
+  core::ProcessList& p;
+  explicit GuardProcs(core::ProcessList& x) : p(x) {}
+  bool alive(double pid) override { return p.alive(pid); }
+  bool snapshot(std::vector<core::ProcInfo>& out) override { return p.snapshot(out) || p.programs(out); }
+};
+}  // namespace
+
+const char* db_edition_shared_dir_name(void) { return deck::edition::kSharedDirName; }
+
+const char* db_onedeck_guard(const DBOptions* options, DBHost* host) {
+  json out = { { "busy", false }, { "n", 0 }, { "known", true }, { "source", "off" }, { "other", "" }, { "why", "off" }, { "text", "" } };
+  const json od = odOf(options);
+  if (od.is_object() && odReady(options, host)) {
+    try {
+      core::setPathSep(host->env->os() == "win32" ? '\\' : '/');
+      const std::string home = !S(options->home).empty() ? S(options->home) : host->env->home();
+      const std::string alias = !S(options->alias_file).empty() ? S(options->alias_file) : core::platform::aliasFiles(*host->env, *host->files).primary;
+      GuardProcs procs(*host->procs);
+      const core::onedeck::Busy b = core::onedeck::guardAtStart(*host->files, procs, *host->env, host->clock->nowMs(), od, alias, home);
+      out = { { "busy", b.busy }, { "n", b.n }, { "known", b.known }, { "source", b.source }, { "other", b.other }, { "why", b.why }, { "text", core::onedeck::blockedText(b.n) } };
+    } catch (...) {}
+  }
+  odOut() = out.dump();
+  return odOut().c_str();
+}
+
+const char* db_onedeck_preflight(const DBOptions* options, DBHost* host) {
+  json out = { { "shared", nullptr }, { "decision", { { "action", "none" }, { "why", "off" } } } };
+  const json od = odOf(options);
+  const std::string shared = odStr(od, "sharedDir"), state = options ? S(options->state_dir) : std::string();
+  if (!shared.empty() && !state.empty() && odReady(options, host)) {
+    try {
+      core::setPathSep(host->env->os() == "win32" ? '\\' : '/');
+      out = core::onedeck::preflight(*host->files, state, shared, host->clock->nowMs());
+    } catch (...) {}
+  }
+  odOut() = out.dump();
+  return odOut().c_str();
+}
+
+const char* db_onedeck_import(const DBOptions* options, DBHost* host, const char* shared_json, const char* why) {
+  std::string done;
+  const json od = odOf(options);
+  const std::string state = options ? S(options->state_dir) : std::string();
+  if (od.is_object() && !state.empty() && odReady(options, host)) {
+    try {
+      const json shared = json::parse(S(shared_json));
+      if (shared.is_object()) {
+        core::setPathSep(host->env->os() == "win32" ? '\\' : '/');
+        host->files->makeDirs(state);
+        done = core::onedeck::importShared(*host->files, state, shared, host->clock->nowMs(), S(why));
+      }
+    } catch (...) {}
+  }
+  odOut() = done;
+  return odOut().c_str();
+}
+
+const char* db_onedeck_keep_own(const DBOptions* options, DBHost* host, const char* shared_json) {
+  std::string done;
+  const json od = odOf(options);
+  const std::string sharedDir = odStr(od, "sharedDir"), state = options ? S(options->state_dir) : std::string();
+  if (!sharedDir.empty() && !state.empty() && odReady(options, host)) {
+    try {
+      json shared; try { shared = json::parse(S(shared_json)); } catch (...) { shared = json(); }
+      core::setPathSep(host->env->os() == "win32" ? '\\' : '/');
+      host->files->makeDirs(state);
+      done = core::onedeck::keepOwn(*host->files, state, sharedDir, shared, host->clock->nowMs());
+    } catch (...) {}
+  }
+  odOut() = done;
+  return odOut().c_str();
 }
 
 void db_deck_start(DBDeck* d) { if (!d || d->down) return; Enter e(d); try { d->deck->start(); } catch (...) {} }

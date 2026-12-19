@@ -118,6 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     o.allowAccountEdit = options.shippingOwnerSwitches
     o.home = options.home                                     // "" = the host's own (--home is the test driver's fake home)
     LocalExtras.configure(&o, from: options)                  // M18: persist shells, usage / cloud polling, cloud creation, driver claim
+    // 0.9.2, a setting of this Mac (off unless ticked): ONE DECK AT A TIME. The other deck running with sessions blocks
+    // this one, and a shared layout newer than this deck's is taken in or asked about, all before a deck is made
+    o.oneDeck = OneDeck.optionsJSON(options)
+    if o.oneDeck.isEmpty { startLocal(o) } else { OneDeck.atStart(o, options) { [weak self] opts in self?.startLocal(opts) } }
+  }
+  /// the local deck, its first window, the saved ones (the rest of applicationDidFinishLaunching)
+  private func startLocal(_ o: DeckHost.Options) {
     guard let host = DeckHost(options: o, shell: self) else { fail("The deck could not start (see Console for the reason)."); return }
     localHost = host
     LocalExtras.startRun(host: host, options: options)        // M18: the stall logger

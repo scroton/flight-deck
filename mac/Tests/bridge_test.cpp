@@ -297,7 +297,7 @@ struct ShellRec { std::vector<std::string> opened; std::vector<std::string> toas
 
 int main(int argc, char** argv) {
   const std::string testsDir = argc > 1 ? argv[1] : "mac/Tests";
-  check("abi version", db_abi_version() == 2);
+  check("abi version", db_abi_version() == 3);
   check("core version is the core's own", std::string(db_core_version()).find("native") != std::string::npos, db_core_version());
 
   // ============================================================== the deck on fake seams, as a Mac configures it
@@ -972,6 +972,47 @@ int main(int argc, char** argv) {
       deck::mac::macPathWithProgramFolders("/Users/t/.local/bin/:/usr/bin:/opt/homebrew/bin", "/Users/t", there) == "/Users/t/.local/bin/:/usr/bin:/opt/homebrew/bin:/Users/t/.grok/bin");
     check("mac path: no PATH at all starts from launchd's; no home: Homebrew only",
       deck::mac::macPathWithProgramFolders("", "", there) == "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" && deck::mac::macProgramFolders("").size() == 2); }
+
+  // ============================================================== one deck at a time (0.9.2): db_onedeck_* before a deck is made
+  {
+    fake::Host oh;
+    const std::string OST = "/od/native", OSH = "/od/shared";
+    DBOptions oo; db_options_init(&oo); oo.state_dir = OST.c_str(); oo.home = "/Users/t";
+    check("onedeck: off without one_deck (the guard)", std::string(db_onedeck_guard(&oo, &oh)).find("\"source\":\"off\"") != std::string::npos, db_onedeck_guard(&oo, &oh));
+    check("onedeck: off without one_deck (the shared layout)", std::string(db_onedeck_preflight(&oo, &oh)).find("\"action\":\"none\"") != std::string::npos, db_onedeck_preflight(&oo, &oh));
+    check("onedeck: off, so nothing is imported or kept", std::string(db_onedeck_import(&oo, &oh, "{}", "x")).empty() && std::string(db_onedeck_keep_own(&oo, &oh, "null")).empty());
+    const std::string od = std::string("{\"deck\":\"native\",\"sharedDir\":\"") + OSH + "\",\"exe\":\"/Applications/Flight Deck.app/Contents/MacOS/ClaudeDeck\",\"args\":[],\"defaultDeck\":false}";
+    oo.one_deck = od.c_str();
+    check("onedeck: nothing in the shared folder: not busy", std::string(db_onedeck_guard(&oo, &oh)).find("\"busy\":false") != std::string::npos, db_onedeck_guard(&oo, &oh));
+    // the Electron deck's marker: running, its pid alive, a heartbeat just now, four live sessions
+    const std::string beat = deck::core::isoTime(oh.clockS.nowMs() - 5000);
+    oh.filesS.put(OSH + "/active.json", std::string("{\"v\":1,\"deck\":\"electron\",\"running\":true,\"pid\":4242,\"exe\":\"/Applications/Claude Deck.app/Contents/MacOS/Electron\",\"args\":[],\"stateDir\":\"/od/electron\",\"startedAt\":\"") + beat + "\",\"heartbeatAt\":\"" + beat + "\",\"liveSessions\":4}");
+    check("onedeck: a marker whose process is gone: not busy", std::string(db_onedeck_guard(&oo, &oh)).find("\"busy\":false") != std::string::npos, db_onedeck_guard(&oo, &oh));
+    oh.procsS.alivePids.insert(4242);
+    const std::string busy = db_onedeck_guard(&oo, &oh);
+    check("onedeck: the other deck runs with 4 sessions: busy, from its marker", busy.find("\"busy\":true") != std::string::npos && busy.find("\"n\":4") != std::string::npos && busy.find("\"source\":\"marker\"") != std::string::npos, busy);
+    check("onedeck: the strip's words", busy.find("The other deck is running with 4 sessions - quit it first") != std::string::npos, busy);
+    check("onedeck: the guard wrote nothing", !oh.filesS.has(OST + "/onedeck.json") && !oh.filesS.has(OST + "/tiles.json"));
+    // the shared layout at start: none there, and none of this deck's own = nothing to decide, nothing to ask
+    const std::string pre = db_onedeck_preflight(&oo, &oh);
+    check("onedeck: no shared layout: the decision is not a question", pre.find("\"decision\"") != std::string::npos && pre.find("\"action\":\"ask\"") == std::string::npos && pre.find("\"action\":\"import\"") == std::string::npos, pre);
+    check("onedeck: keeping this deck's own layout with no shared file harms nothing", !oh.filesS.has(OSH + "/shared-layout.json") && (db_onedeck_keep_own(&oo, &oh, "null"), true) && !oh.filesS.has(OST + "/tiles.json"));
+    // a deck made with one_deck takes it into its options: its own marker is written at start
+    oh.filesS.put(OSH + "/active.json", "{}");
+    oh.procsS.alivePids.clear();
+    char oerr[256];
+    DBDeck* odDeck = db_deck_create(&oo, &oh, nullptr, oerr, sizeof oerr);
+    check("onedeck: a deck is made with one_deck", odDeck != nullptr, oerr);
+    if (odDeck) {
+      db_deck_start(odDeck);
+      for (int i = 0; i < 4; i++) db_deck_pump(odDeck);
+      const std::string mk = oh.filesS.get(OSH + "/active.json");
+      check("onedeck: the started deck wrote its marker in the shared folder", mk.find("\"deck\": \"native\"") != std::string::npos && mk.find("\"running\": true") != std::string::npos, mk);
+      db_deck_destroy(odDeck);
+      const std::string mk2 = oh.filesS.get(OSH + "/active.json");
+      check("onedeck: ...and says it stopped when it ends", mk2.find("\"running\": false") != std::string::npos, mk2);
+    }
+  }
 
   std::printf("%d passed, %d failed\n", passed, failed);
   return failed ? 1 : 0;

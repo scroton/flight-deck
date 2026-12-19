@@ -364,7 +364,10 @@ final class SettingsExtras: NSObject {
     // ...and a session another screen sizes: its text shrunk until that screen's rows fit the pane (PaneFit.swift), likewise
     let fontFit = checkRow(PaneFit.text, "set-mac-fontfit", PaneFit.on, tip: PaneFit.tip)
     if let b = checks["set-mac-fontfit"] { b.target = self; b.action = #selector(fontFitToggled(_:)) }
-    place([login, follow, fontFit], after: awayRow, in: st)
+    // ...and one deck at a time with the Electron deck (OneDeck.swift): from the next start
+    let oneDeck = checkRow(OneDeck.text, "set-mac-onedeck", OneDeck.on, tip: OneDeck.tip)
+    if let b = checks["set-mac-onedeck"] { b.target = self; b.action = #selector(oneDeckToggled(_:)) }
+    place([login, follow, fontFit, oneDeck], after: awayRow, in: st)
     // -- Tiles, last (before LAYOUT): "Copy a selection even when the program does not" (release 41, settings.hpp :954), this Mac's
     //    own (UserDefaults copyWhenProgramDoesNot, ProgramDrag.swift): a box per kind, kept by Save, never in the deck's payload
     if let lay = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == "LAYOUT" }), let li = st.arrangedSubviews.firstIndex(of: lay), li > 0 {
@@ -528,6 +531,10 @@ final class SettingsExtras: NSObject {
   @objc func sizeByToggled(_ b: NSButton) {
     UserDefaults.standard.set(b.state == .on, forKey: Driver.followKey)
     ctx?.controller?.relayout()
+  }
+  @objc func oneDeckToggled(_ b: NSButton) {
+    UserDefaults.standard.set(b.state == .on, forKey: OneDeck.key)
+    ctx?.controller?.note("One deck at a time: \(b.state == .on ? "on" : "off") from the next time this deck starts", seconds: 5)
   }
   @objc func fontFitToggled(_ b: NSButton) {
     UserDefaults.standard.set(b.state == .on, forKey: PaneFit.key)
