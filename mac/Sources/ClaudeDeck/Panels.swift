@@ -142,6 +142,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     let help = meta.raw.obj("platform").obj("keyHelp")       // the deck's own key names, when the meta carries them
     row("Deck", "Settings", help.str("settings").isEmpty ? "Cmd+," : help.str("settings")) { [weak c] in c?.showPanel(.settings) }
     for r in FirstRun.paletteRows(conn: conn, controller: c) { row("Deck", r.title, r.hint, r.run) }   // M21: Connect to another deck…, Use this PC, the remembered deck
+    for r in DebugPort.paletteRows(controller: c) { row("Deck", r.title, r.hint, r.run) }   // Debug port: open for this run / close (DebugPort.swift)
     row("Deck", "Elsewhere…") { [weak c] in c?.showPanel(.elsewhere) }
     row("Deck", "Past sessions…") { [weak c] in c?.showPanel(.past) }
     if !Edition.isPublic { row("Deck", "Move every session…") { [weak c] in c?.showPanel(.moveAll) } }   // the public build has no move-all

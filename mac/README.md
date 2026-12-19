@@ -351,6 +351,7 @@ sourced in name order, each calling the same `run`:
 | `m18-local.sh` | local-mode extras |
 | `m21-firstrun.sh` | first run and the remembered link |
 | `m22-anyai.sh` | release 41, any AI: Codex and Grok squares, palette rows and tiles, `claudeFound`, the one colour table, their menu rows and refusals, Send to several, Elsewhere / Past colours, Settings > Providers, the per-level effort look |
+| `mdbg-debugport.sh` | the debug port (`--debug [port]`, DebugPort.swift): what listens, /json/version, /json, /call, /do, the refusals; nothing listens without the option |
 | `mfx1-toolrow.sh` | the sidebar's tool row at narrow widths (fix-up 1) |
 
 What this proves: the code runs and its handlers do what the scripts say. What it does not: real keyboards and input

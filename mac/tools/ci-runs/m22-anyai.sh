@@ -556,6 +556,14 @@ run m22-dragcopy-theirs "log:program drag: " \
   --after 1200 \
   --do "$M22_DRAG; faketile kind 'codex'; wait 200; downcell 0 0; dragcell 0 10; upcell; m23clip; wait 800; dump clipboard; dump calls"
 m22_has m22-dragcopy-theirs "program drag: the clipboard changed: the program copied it" "never over a copy the program made"
+# (47b) 2026-12-19: the session prints right after the release (the screen is cleared within the 400 ms): what was dragged over is
+#       copied all the same (the text is the release's); printed DURING the drag: nothing copied, as before
+run m22-dragcopy-busy "log:program drag: " \
+  --after 1200 \
+  --do "$M22_DRAG; faketile kind 'codex'; wait 200; downcell 0 0; dragcell 0 10; upcell; feed \\e[2J\\e[Hother text now; wait 800; dump clipboard; downcell 0 0; dragcell 0 4; feed \\e[2J\\e[Hchanged under it; upcell; wait 800; dump clipboard; dump calls"
+m22_has m22-dragcopy-busy "program drag: copied by the deck: 11 chars" "the session printed right after the release: still copied"
+m22_count m22-dragcopy-busy "^clipboard \[hello world\]" 2 "...the text as it stood at the release, and the second drag changed nothing"
+m22_has m22-dragcopy-busy "program drag: the screen changed under the drag: nothing copied" "printed during the drag: nothing copied"
 run m22-dragcopy-claude "log:program drag: " \
   --after 1200 \
   --do "$M22_DRAG; faketile kind 'claude'; wait 200; downcell 0 0; dragcell 0 10; upcell; wait 800; dump calls"

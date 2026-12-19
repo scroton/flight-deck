@@ -51,7 +51,27 @@ cp "$BIN" "$APP/Contents/MacOS/ClaudeDeck"
 for d in renderer lib assets; do [ -d "$REPO/$d" ] && cp -R "$REPO/$d" "$APP/Contents/Resources/$d"; done
 mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"
 [ -f "$REPO/bin/userswitch" ] && cp "$REPO/bin/userswitch" "$APP/Contents/Resources/bin/userswitch"
-for c in deck-link deck-tile-model; do [ ! -f "$REPO/bin/$c" ] || { cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; chmod +x "$APP/Contents/Resources/bin/$c"; }; done   # (git on Windows keeps no x bit)
+for c in deck-link deck-tile-model deck-ctl; do [ ! -f "$REPO/bin/$c" ] || { cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; chmod +x "$APP/Contents/Resources/bin/$c"; }; done   # (git on Windows keeps no x bit)
+# the command-line launcher (Alex, 2026-12-18: the native deck had none; windows/src/app.cpp installLauncher is its twin):
+# starts THIS app with whatever follows (flightdeck --debug). It only sits in the bundle: a link to it in ~/.local/bin is
+# made from the palette ("Install the command-line launcher"), never by itself. Its name is the Windows exe's, lower case.
+LAUNCHER="$(edname EXE)"; LAUNCHER="${LAUNCHER%.exe}"; LAUNCHER="$(printf %s "$LAUNCHER" | tr A-Z a-z)"; [ -n "$LAUNCHER" ] || LAUNCHER=flightdeck
+cat > "$APP/Contents/Resources/bin/deck-launcher" <<'LAUNCH'
+#!/bin/sh
+# The deck's command-line launcher (written by make-app.sh). $0 may be a link in ~/.local/bin: followed to the bundle.
+self="$0"
+while [ -L "$self" ]; do
+  t="$(readlink "$self")"
+  case "$t" in /*) self="$t";; *) self="$(dirname "$self")/$t";; esac
+done
+app="$(cd "$(dirname "$self")/../../.." && pwd -P)"
+if [ "$#" -gt 0 ] && pgrep -f "$app/Contents/MacOS/ClaudeDeck" >/dev/null 2>&1; then
+  echo "The deck is already running: its window comes forward, and the options ($*) are not applied." >&2
+  echo "Quit it first, or for the debug port use the palette: Debug port: open for this run." >&2
+fi
+exec open "$app" --args "$@"
+LAUNCH
+chmod +x "$APP/Contents/Resources/bin/deck-launcher"
 # the guides, to read later (the Windows package carries the same two in docs\: parity row A13; the palette's "Open the
 # user guide" / "Open the setup guide" rows show only when the file is there). Alex, 2026-12-18: the 0.9.1 bundle had no docs.
 mkdir -p "$APP/Contents/Resources/docs"
@@ -106,6 +126,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${BUILD:-${VERSION:-0.1.0}}</string>
   <key>DeckCommit</key><string>${COMMIT:-}</string>
   <key>DeckBuildTag</key><string>${BUILD_TAG:-}</string>
+  <key>DeckLauncherName</key><string>$LAUNCHER</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>

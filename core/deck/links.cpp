@@ -221,6 +221,16 @@ std::string linkListText(const std::vector<json>& mine, const std::string& me, c
 }
 
 // ---------------------------------------------------------------- the request checks
+json linkRequester(const json& req, const json& tiles, double now, const char* command) {
+  const json r = req.is_object() ? req : json::object();
+  const json* me = nullptr;
+  if (tiles.is_array()) for (const json& t : tiles) if (field(t, "id") == field(r, "tile") && r.contains("tile")) { me = &t; break; }
+  if (!me || !js::truthy(field(*me, "key")) || !field(r, "key").is_string() || field(r, "key") != field(*me, "key"))
+    return refusal(std::string("the deck does not know this session as one of its tiles (run ") + command + " from inside a deck tile, started by this deck)");
+  if (field(r, "at").is_number() && std::isfinite(field(r, "at").get<double>()) && now - field(r, "at").get<double>() > kLinksExpireMs)
+    return refusal("expired: the deck saw it over 10 minutes after it was made; nothing was done");
+  return { { "ok", true }, { "from", *me } };
+}
 json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now, const std::vector<std::string>& kinds) {
   const json r = req.is_object() ? req : json::object();
   const json* me = nullptr;

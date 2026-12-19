@@ -11,7 +11,7 @@ namespace deck { namespace core { namespace skills {
 namespace {
 const std::vector<std::string>& kindIds() { static const std::vector<std::string> k = { "claude", "gemini", "codex", "grok", "command" }; return k; }
 std::string wordOf(const std::string& kind) { return kind == "claude" ? "Claude" : kind == "gemini" ? "Gemini" : kind == "codex" ? "Codex" : kind == "grok" ? "Grok" : "~/.local/bin"; }
-const char* const kCommands[] = { "deck-link", "deck-tile-model" };
+const char* const kCommands[] = { "deck-link", "deck-tile-model", "deck-ctl" };   // (deck-ctl: 0.9.2, a session managing tiles)
 
 // a '/' path under a folder, in the platform's own separators
 std::string under(const std::string& dir, const std::string& rel) {

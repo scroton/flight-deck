@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -770,6 +770,25 @@ if (Want 'agentui') {
   $stOff = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $stOff 'config.json'), '{"mode":"local","copyWhenProgramDoesNot":{"claude":false}}')
   $log = Run 'agentui-claudeoff' ("click 60 800; wait 1500; faketile kind 'claude'; wait 150; feed $fs; wait 300; $drag; key ctrl+shift+p; wait 300; dump ozones; key esc") $stOff (New-Temp 'home')
   Check 'a Claude box set to off by hand stays off: the drag is left to Claude Code, the palette offers "turn on"' ($log -match 'program drag: not copied by the deck \(off for this kind\)' -and $log -notmatch 'program drag: copied by the deck' -and $log -match 'Copy a selection even when Claude Code does not: turn on')
+
+  # 0.9.2 (2026-12-19: "there might be an issue copying on selection when there are many active sessions open in
+  # multiple windows"): a session that goes on printing keeps its copy (the text is the release's), a clipboard another
+  # program holds is tried again, a check that comes late still copies, and a copy that could not be made says so
+  $log = Run 'agentui-busy' ("click 60 800; wait 1500; faketile kind 'agy'; wait 150; feed $fs; wait 300; clipset before; " +
+    # 1. the session prints right after the release (the screen scrolls): what was dragged over is copied all the same
+    "down 640 200; move 900 200; up 900 200; feed \e[2S; wait 700; dump clipboard; " +
+    # 2. another program holds the clipboard for three tries: copied after them
+    "feed $fs; wait 200; clipbusy 3; down 640 260; move 900 260; up 900 260; wait 1000; dump clipboard; " +
+    # 3. the window's thread is held for 0.9 s right after the release, and the session prints meanwhile: still copied
+    "feed $fs; wait 200; down 640 300; move 900 300; up 900 300; feed \e[2S; stall 900; wait 300; dump clipboard; " +
+    # 4. held through every try: not copied, and it says so
+    "feed $fs; wait 200; clipbusy 99; down 640 230; move 900 230; up 900 230; wait 2600; dump clipboard; clipbusy 0") (New-Temp 'st') (New-Temp 'home')
+  $clips = @([regex]::Matches($log, "(?ms)^clipboard '(.*?)'\r?$") | ForEach-Object { $_.Groups[1].Value })
+  Check 'busy: the run ended cleanly, four drags' ($log -match '(?m)^exit 0' -and ([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 4 -and $clips.Count -eq 4)
+  Check 'busy: the session printed right after the release: the dragged text is copied (as it stood at the release)' ($clips[0] -match '^(word)+$' -and $log -notmatch 'the screen changed under the drag')
+  Check 'busy: a clipboard held by another program is tried again, and the copy lands' ($log -match 'copy: the clipboard is held by another program: trying again' -and $log -match 'copy: on the clipboard after 3 more tries' -and $clips[1] -match '^(word)+$')
+  Check 'busy: a check that comes late (the window''s thread was held) still copies' ($log -match 'program drag: copied by the deck: \d+ chars \(the check came late\)' -and $clips[2] -match '^(word)+$')
+  Check 'busy: held through every try: nothing copied, the clipboard keeps the last copy, the log says so' ($log -match 'copy: given up: the clipboard was held through every try' -and $clips[3] -eq $clips[2])
 }
 
 # ---------------------------------------------------------------- 10b6. 0.9.2: a program's own copy (OSC 52) is put on the
@@ -805,6 +824,48 @@ if (Want 'programcopy') {
   $st2 = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $st2 'config.json'), '{"mode":"local","programCopy":false}')
   $log = Run 'programcopy-off' ("click 60 800; wait 1500; clipset before; text a; wait 100; feed $(& $w $hello); wait 150; dump clipboard") $st2 (New-Temp 'home')
   Check 'config.json programCopy false: left to the program, as before' ($log -match "(?m)^clipboard 'before'" -and $log -match 'program copy: off \(config.json programCopy\): left to the program')
+}
+
+# ---------------------------------------------------------------- 10b7. 0.9.2: the debug port (windows/src/debugport.hpp; the user
+# 2026-12-19: "an easier --debug way to start the native decks that adds the debug port, it does not run this way by default
+# but it should be available"). --debug <port>: plain HTTP on 127.0.0.1, this computer only, never for a web page's request.
+if (Want 'debugport') {
+  '== debugport: --debug opens the debug port on 127.0.0.1 (what the deck is, what the window knows, a call, the driver''s steps); without it nothing listens'
+  $port = 9777; $w = 0
+  while ((Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) -and $w -lt 90) { Start-Sleep -Seconds 3; $w += 3 }
+  $base = "http://127.0.0.1:$port"
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $p = Run 'debugport' 'click 60 800; wait 1500; text echo a-tile-for-the-port; key enter; wait 14000' $st $hm "--debug $port" -NoWait
+  $ver = $null; for ($i = 0; $i -lt 40 -and -not $ver; $i++) { Start-Sleep -Milliseconds 250; try { $ver = Invoke-RestMethod -Uri "$base/json/version" -TimeoutSec 3 } catch { } }
+  Start-Sleep -Milliseconds 2500                         # (the script's own new tile is there now)
+  $all = $null; try { $all = Invoke-RestMethod -Uri "$base/json" -TimeoutSec 5 } catch { }
+  $tid = if ($all -and $all.meta.tiles) { @($all.meta.tiles)[0].id } else { '' }
+  $call = $null; try { $call = Invoke-RestMethod -Method Post -Uri "$base/call" -ContentType 'application/json' -Body (@{ fn = 'renameTile'; args = @($tid, 'renamed through the port') } | ConvertTo-Json -Compress) -TimeoutSec 10 } catch { }
+  $bad = $null; try { $bad = Invoke-RestMethod -Method Post -Uri "$base/call" -ContentType 'application/json' -Body '{"fn":"noSuchCallAtAll","args":[]}' -TimeoutSec 10 } catch { }
+  Start-Sleep -Milliseconds 600
+  $shotPath = Join-Path $st 'port-shot.png'
+  $do = ''; try { $do = (Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/do" -Body "dump tiles; wait 200`ndump windows" -TimeoutSec 20).Content } catch { }
+  $origin = 0; try { Invoke-WebRequest -UseBasicParsing -Uri "$base/json/version" -Headers @{ Origin = 'http://example.com' } -TimeoutSec 5 | Out-Null; $origin = 200 } catch { $origin = [int]$_.Exception.Response.StatusCode }
+  $nope = 0; try { Invoke-WebRequest -UseBasicParsing -Uri "$base/nothing-here" -TimeoutSec 5 | Out-Null; $nope = 200 } catch { $nope = [int]$_.Exception.Response.StatusCode }
+  $bound = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress })
+  $p.WaitForExit(40000) | Out-Null
+  $log = if (Test-Path ((Shot 'debugport') + '.log.txt')) { Get-Content ((Shot 'debugport') + '.log.txt') -Raw -Encoding UTF8 } else { '' }
+  Check '--debug 9777: the log says where it listens' ($log -match 'debug port: listening on 127\.0\.0\.1:9777')
+  Check '...on 127.0.0.1 only' ($bound.Count -ge 1 -and @($bound | Where-Object { $_ -ne '127.0.0.1' }).Count -eq 0)
+  Check 'GET /json/version: the product, its version, the edition, local, the routes' ($ver -and $ver.product -eq $DeckEdition.Product -and $ver.version -and $ver.mode -eq 'local' -and $ver.shell -eq 'windows' -and @($ver.routes).Count -eq 4 -and $ver.edition -eq $(if ($publicEdition) { 'public' } else { 'private' }))
+  Check 'GET /json: what the window knows (the tiles, the settings, its own layout)' ($all -and @($all.meta.tiles).Count -eq 1 -and $tid -and $all.window.selected -eq $tid -and $all.meta.settings)
+  Check 'POST /call: a call of the deck''s own table is made and answered' ($call -and $call.ok -eq $true)
+  Check '...and a call the deck does not have is answered as refused, with its reason' ($bad -and $bad.ok -eq $false -and $bad.error)
+  Check 'POST /do: the driver''s steps, a step a line or split by ";": what they said comes back (the renamed tile, the windows)' ($do -match 'renamed through the port' -and $do -match '(?m)^windows? ')
+  Check 'a request a web page could have made (it carries an Origin) is refused' ($origin -eq 403)
+  Check 'anything else: 404' ($nope -eq 404)
+  Check 'the run ended cleanly' ($p.HasExited -and $p.ExitCode -eq 0)
+  # without --debug nothing listens
+  $p2 = Run 'debugport-off' 'wait 3500' (New-Temp 'st') (New-Temp 'home') -NoWait
+  Start-Sleep -Milliseconds 2000
+  $none = -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) -and -not (Get-NetTCPConnection -LocalPort 9334 -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $p2.Id })
+  $p2.WaitForExit(30000) | Out-Null
+  Check 'without --debug: no debug port' $none
 }
 
 if (Want 'copyguard') {

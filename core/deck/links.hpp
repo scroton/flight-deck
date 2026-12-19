@@ -81,6 +81,10 @@ std::string linkClosedText(const json& link, const json& other, const std::strin
 std::string linkListText(const std::vector<json>& mine, const std::string& me, const std::function<json(const std::string&)>& other);
 // -> { ok: true, op, ... } | { ok: false, error }; tiles: the deck's linkable tiles as parties (with key). kinds: the tile
 // kinds a session may connect to (lib/links.js: Claude and Gemini; the native deck since release 41: Codex and Grok too)
+// WHO SENT A REQUEST: the tile whose id and key it carries (a start's own key: no session can ask in another's name),
+// not expired -> { ok: true, from: <its party> } | { ok: false, error }. linkCheckRequest's first checks, alone: the
+// tile-management requests of bin/deck-ctl (deck_more.cpp handleCtlRequest) come the same way.
+json linkRequester(const json& req, const json& tiles, double now, const char* command = "deck-link");
 json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now,
   const std::vector<std::string>& kinds = { "claude", "agy" });
 

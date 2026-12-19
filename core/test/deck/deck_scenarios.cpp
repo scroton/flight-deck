@@ -2521,6 +2521,74 @@ static void testLinks() {
   check("links: sessionsMayConnect false: a session's connect is refused", str(a.files.getJson(dir + x + ".1764795600002-a1b2c5.result.json")["error"]).find("turned off") != std::string::npos);
 }
 
+// bin/deck-ctl (0.9.2): a session in a tile manages the deck's tiles through the links request folder, with its own key,
+// only when settings.sessionsMayManage is on (2026-12-19: Alex's deck-cleaner skill must work without a debug port)
+static void testCtl() {
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w), y = a.claude(w), z = a.claude(w), sh = a.shell(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]), sz = str(a.tile(z)["sessionId"]);
+  a.transcript(T_DIR, sx, "the cleaner", "hi"); a.transcript(T_DIR, sy, "finished work", "hi"); a.transcript(T_DIR, sz, "still working", "hi");
+  a.advance(2100);
+  auto keyOf = [&](const std::string& sid) { fake::Pty* p = ptyOf(a, sid); if (p) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") return kv.second; return std::string(); };
+  const std::string kx = keyOf(sx);
+  auto status = [&](const std::string& sid, const char* st) { if (fake::Pty* p = ptyOf(a, sid)) a.record(T_DIR, p->pid(), sid, st); };
+  status(sx, "busy"); status(sy, "idle"); status(sz, "busy"); a.advance(1500);
+  const std::string dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](json req, const std::string& key) {
+    const std::string base = x + ".17647956" + std::to_string(10000 + n++) + "-c1c2c3";
+    req["tile"] = x; req["key"] = key; req["at"] = a.clock.t;
+    a.files.put(dir + base + ".request.json", req.dump());
+    a.advance(kLinksPollMs + 500);
+    return a.files.getJson(dir + base + ".result.json");
+  };
+  // off unless the setting is on
+  const json off = ask({ { "op", "ctl.tiles" } }, kx);
+  check("ctl: off by default: refused, and it says where it is turned on", off["ok"] == false && str(off["error"]).find("Settings > Tiles") != std::string::npos && str(off["error"]).find("Sessions may manage tiles") != std::string::npos, off.dump());
+  a.call(w, "saveSettings", json::array({ { { "sessionsMayManage", true } } }));
+  check("ctl: the setting is kept", a.files.getJson(P("C:\\state\\settings.json"))["sessionsMayManage"] == true);
+  // the wrong key: nobody asks in another tile's name
+  const json spoof = ask({ { "op", "ctl.tiles" } }, "wrong");
+  check("ctl: the wrong key: refused", spoof["ok"] == false && str(spoof["error"]).find("does not know this session") != std::string::npos && str(spoof["error"]).find("deck-ctl") != std::string::npos, spoof.dump());
+  // tiles
+  const json listed = ask({ { "op", "ctl.tiles" } }, kx);
+  json list = json::parse(str(listed["note"]), nullptr, false);
+  auto row = [&](const std::string& id) { if (list.is_array()) for (const json& t : list) if (t["id"] == id) return t; return json(); };
+  check("ctl tiles: every tile, as JSON, the asking one marked", listed["ok"] == true && list.is_array() && list.size() == 4 && row(x)["mine"] == true && row(y)["mine"] == false && row(sh)["kind"] == "shell", listed.dump().substr(0, 300));
+  check("ctl tiles: title, session, status of each", row(y)["title"] == "finished work" && row(y)["session"] == sy && row(y)["status"] == "idle" && row(z)["status"] == "busy" && row(y)["asleep"] == false, row(y).dump() + row(z).dump());
+  // end: the deck's own End session prompt, held as the tile menu's row holds it
+  const json ended = ask({ { "op", "ctl.end" }, { "to", "finished work" } }, kx);
+  check("ctl end: by title: the End session prompt is held for an idle tile, for its next turn", ended["ok"] == true && str(ended["note"]).find("End session is held for \"finished work\"") == 0 && a.tile(y)["held"].size() == 1 && a.tile(y)["held"][0]["kind"] == "next", ended.dump() + a.tile(y)["held"].dump());
+  // (the rig's ids all start alike, so a start of one names several tiles: refused, never a guess)
+  const json endSome = ask({ { "op", "ctl.end" }, { "to", z.substr(0, 8) } }, kx);
+  check("ctl end: a start of an id that several tiles share: refused, it says how many", endSome["ok"] == false && str(endSome["error"]).find("4 tiles answer to") == 0 && str(endSome["error"]).find("name it by its id") != std::string::npos, endSome.dump());
+  const json endBusy = ask({ { "op", "ctl.end" }, { "to", z } }, kx);
+  check("ctl end: by id: a working tile gets the busy form, typed now", endBusy["ok"] == true && str(endBusy["note"]).find("it is working") != std::string::npos, endBusy.dump());
+  const json endMine = ask({ { "op", "ctl.end" }, { "to", x } }, kx);
+  check("ctl end: never the asking session's own tile", endMine["ok"] == false && str(endMine["error"]).find("own tile") != std::string::npos, endMine.dump());
+  // rename, by session id
+  const json renamed = ask({ { "op", "ctl.rename" }, { "to", sy }, { "title", "done - safe to close" } }, kx);
+  check("ctl rename: by session id", renamed["ok"] == true && a.tile(y)["title"] == "done - safe to close", renamed.dump() + a.tile(y).dump().substr(0, 200));
+  // which tile: none, and more than one
+  check("ctl: no tile answers to it", str(ask({ { "op", "ctl.close" }, { "to", "nothing like this" } }, kx)["error"]).find("no tile answers") == 0);
+  check("ctl: no such request", str(ask({ { "op", "ctl.explode" }, { "to", y } }, kx)["error"]).find("no such request") == 0);
+  // close: never its own, a working one only with force
+  const json closeMine = ask({ { "op", "ctl.close" }, { "to", x } }, kx);
+  check("ctl close: never the asking session's own tile", closeMine["ok"] == false && str(closeMine["error"]).find("own tile") != std::string::npos && !a.tile(x).is_null(), closeMine.dump());
+  const json closeBusy = ask({ { "op", "ctl.close" }, { "to", z } }, kx);
+  check("ctl close: a working tile is refused without force", closeBusy["ok"] == false && str(closeBusy["error"]).find("--force") != std::string::npos && !a.tile(z).is_null(), closeBusy.dump());
+  const json closed = ask({ { "op", "ctl.close" }, { "to", y } }, kx);
+  a.advance(3000);
+  check("ctl close: an idle tile is closed", closed["ok"] == true && a.tile(y).is_null(), closed.dump());
+  const json forced = ask({ { "op", "ctl.close" }, { "to", z }, { "force", true } }, kx);
+  a.advance(3000);
+  check("ctl close: a working tile with force", forced["ok"] == true && a.tile(z).is_null(), forced.dump());
+  // turned off again
+  a.call(w, "saveSettings", json::array({ { { "sessionsMayManage", false } } }));
+  check("ctl: turned off again: refused", ask({ { "op", "ctl.tiles" } }, kx)["ok"] == false);
+}
+
 // ---------------------------------------------------------------- a tile's own model and effort (tilemodel.hpp; 2026-11-24)
 static void testTileModel() {
   Rig a; a.opt.allowClaude = true;
@@ -5221,7 +5289,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("ctl", testCtl); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testAgentLinksScenarios();   // release 41: Gemini, Codex and Grok tiles asleep, connected, queued into, audited (agentlinks_scenarios.cpp)
   testAgentAccountScenarios();

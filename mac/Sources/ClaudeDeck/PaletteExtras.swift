@@ -89,6 +89,32 @@ enum PaletteExtras {
       }
     }
 
+    // ---- deck: the command-line launcher (windows/src/app.cpp installLauncher; Alex 2026-12-18: the native deck had none).
+    // make-app.sh puts the script in Resources/bin and its name in the Info.plist (DeckLauncherName): a row only in the app
+    // itself. The click links it into ~/.local/bin, where the deck's other commands live; a file of that name that is not a
+    // link to this app's script is left alone, and the note says so. Never made by itself.
+    if let res = Bundle.main.resourceURL, let name = Bundle.main.object(forInfoDictionaryKey: "DeckLauncherName") as? String, !name.isEmpty {
+      let script = res.appendingPathComponent("bin").appendingPathComponent("deck-launcher").path
+      if FileManager.default.fileExists(atPath: script) {
+        row("Deck", "Install the command-line launcher (\(name))", "links \(name) into ~/.local/bin: \(name) --debug starts this deck with its debug port") { [weak c] in
+          let fm = FileManager.default
+          let dir = (NSHomeDirectory() as NSString).appendingPathComponent(".local/bin"), link = (dir as NSString).appendingPathComponent(name)
+          let was = try? fm.destinationOfSymbolicLink(atPath: link)
+          if was == nil && fm.fileExists(atPath: link) || (was != nil && was != script && !(was ?? "").hasSuffix("/Contents/Resources/bin/deck-launcher")) {
+            if TestHooks.active { TestHooks.note("launcher: left alone (not the deck's): " + link) }
+            c?.note("Not installed: \(link) is there already and is not the deck's", seconds: 6); return
+          }
+          do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if was != nil { try fm.removeItem(atPath: link) }
+            try fm.createSymbolicLink(atPath: link, withDestinationPath: script)
+          } catch { c?.note("Not installed: \(error.localizedDescription)", seconds: 6); return }
+          if TestHooks.active { TestHooks.note("launcher: linked " + link) }
+          c?.note("Installed: \(name) (\(link))", seconds: 5)
+        }
+      }
+    }
+
     // ---- deck: Send to several sessions… (61-sendmany.js)
     row("Deck", "Send to several sessions\u{2026}", "compact, pause, resume or a prompt, to the ones you tick") { [weak c] in c?.showPanel(.sendMany) }
 

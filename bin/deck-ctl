@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+'use strict';
+// deck-ctl - a session in a Flight Deck tile manages the deck's tiles (0.9.2). For a script or a skill that tidies up
+// a deck (list the tiles, end the finished sessions, close them): no debug port, no browser, nothing listening.
+//
+//   deck-ctl tiles                          every tile as JSON: id, kind, title, account, folder, session, status,
+//                                           asleep, pinned, group, mine (true = the tile this session runs in)
+//   deck-ctl end <tile>                     the deck's own End session prompt, held for that tile as its menu row does
+//   deck-ctl sleep <tile> | wake <tile>     as the tile's buttons
+//   deck-ctl rename <tile> "new title"
+//   deck-ctl close <tile> [--force]         closes the tile; never your own; a tile that is working only with --force
+//   deck-ctl --help
+//
+// <tile>: a tile id (8 characters of it are enough), a session id, or the tile's title (any case).
+//
+// OFF until the person at the deck turns it on: Settings > Tiles > "Sessions may manage tiles". The deck believes a
+// request only with this tile's own key (CLAUDE_DECK_TILE_KEY, or CLAUDE_DECK_TILE_PROOF in a Codex or Grok tile), which it
+// gave this session's process when it started it: the same proof, the same request folder and the same answers as
+// deck-link. Exit: 0 done / 2 usage / 3 not in a deck tile / 4 the deck refused / 5 the deck did not answer.
+// The deck's half: core/deck/deck_more.cpp handleCtlRequest. No console window: no child is started.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force]';
+const WAIT_MS = 15000;
+
+function main(argv, env) {
+  const fail = (code, msg) => { console.error(`deck-ctl: ${msg}`); return code; };
+  if (!argv.length || argv[0] === '--help' || argv[0] === '-h') { console.log(USAGE); return argv.length ? 0 : 2; }
+  const op = argv[0];
+  const req = { op: `ctl.${op}` };
+  if (op === 'tiles') { if (argv.length > 1) return fail(2, USAGE); }
+  else if (op === 'end' || op === 'sleep' || op === 'wake') {
+    if (!argv[1]) return fail(2, USAGE);
+    req.to = argv.slice(1).join(' ');
+  } else if (op === 'close') {
+    const rest = argv.slice(1).filter(a => a !== '--force');
+    if (!rest.length) return fail(2, USAGE);
+    req.to = rest.join(' ');
+    if (argv.includes('--force')) req.force = true;
+  } else if (op === 'rename') {
+    if (argv.length < 3 || !String(argv[argv.length - 1]).trim()) return fail(2, 'deck-ctl rename <tile> "new title"');
+    req.to = argv.slice(1, -1).join(' ');
+    req.title = argv[argv.length - 1];
+  } else return fail(2, USAGE);
+
+  const tile = env.CLAUDE_DECK_TILE, state = env.CLAUDE_DECK_STATE, key = env.CLAUDE_DECK_TILE_KEY || env.CLAUDE_DECK_TILE_PROOF;
+  const own = env.CLAUDE_DECK_LINKS;
+  if (!tile || (!state && !own)) return fail(3, 'this session is not running in a Flight Deck tile (CLAUDE_DECK_TILE / CLAUDE_DECK_STATE are not set: the deck did not start it, or its program keeps the deck\'s CLAUDE_DECK_* variables out of its commands). Nothing was done.');
+  if (!key) return fail(3, 'this tile has no CLAUDE_DECK_TILE_KEY (nor CLAUDE_DECK_TILE_PROOF): a refresh of the tile gives it one. Nothing was done.');
+  if (!/^[0-9a-f-]{8,64}$/i.test(tile)) return fail(3, 'CLAUDE_DECK_TILE is not a tile id. Nothing was done.');
+  Object.assign(req, { tile, key, at: Date.now() });
+
+  // the deck's own request folder: the one deck-link writes in
+  const dir = own || path.join(path.dirname(state), 'links');
+  const base = `${tile}.${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const file = path.join(dir, `${base}.request.json`), tmp = `${file}.tmp`, answer = path.join(dir, `${base}.result.json`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (own) try { fs.writeFileSync(path.join(path.dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }); } catch { /* there already */ }
+    fs.writeFileSync(tmp, JSON.stringify(req)); fs.renameSync(tmp, file);
+  } catch (e) { return fail(4, `could not write the request: ${e.message}`); }
+  const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const until = Date.now() + WAIT_MS;
+  while (Date.now() < until) {
+    let res = null;
+    try { res = JSON.parse(fs.readFileSync(answer, 'utf8')); } catch { /* not yet, or half written */ }
+    if (res) {
+      try { fs.unlinkSync(answer); } catch { /* the deck prunes it */ }
+      if (!res.ok) return fail(4, `the deck refused: ${res.error || 'no reason given'}`);
+      console.log(res.note || 'done');
+      return 0;
+    }
+    nap(150);
+  }
+  return fail(5, 'the deck did not answer in 15 s (is it running?). A deck that looks within 10 minutes still handles the request; after that it refuses it as expired.');
+}
+
+if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
+module.exports = { main, USAGE };

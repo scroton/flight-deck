@@ -508,6 +508,12 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   added to one, such as `ask-page`'s `settings.json`, stays. It knows them by a small `.flight-deck.json` in
   each: delete that file and the skill is yours, and the deck leaves it alone. A running session may need a restart
   to see a new skill. Not on the phone.
+- **Sessions may manage tiles** (Tiles; off by default): lets a session run `deck-ctl` in its own tile to list the
+  tiles and end, sleep, wake, rename or close another one (never its own; a working tile is closed only with
+  `--force`). It is how a clean-up script works on a native deck, with no port open: the request goes through a folder
+  the deck watches, signed with the tile's own key, and every request is written to `deck.log`. The command comes
+  with the deck skills (Install the missing ones). Details, and the debug port (`--debug`, for looking at a running
+  deck from outside; off unless the deck is started with it): `docs/DEBUG-PORT.md`.
 - **Answer the home-folder trust prompt automatically** (Providers → Claude; on by default). Claude Code asks "do you
   trust this folder" on every launch from your home directory, and never remembers the answer
   there. The deck answers yes during startup so eighteen sessions do not all wait on you.

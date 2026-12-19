@@ -63,6 +63,8 @@ void Deck::Impl::skillsNext() {
   std::set<std::string> commands;
   if (claudeFound() || !agyExePath.empty() || !codexExePath.empty() || !grokExePath.empty()) commands.insert("deck-link");   // Codex and Grok tiles connect too (row 3.5)
   if (claudeFound()) commands.insert("deck-tile-model");
+  // deck-ctl (0.9.2: a session managing the deck's tiles, deck_more.cpp handleCtlRequest): wherever deck-link is
+  if (commands.count("deck-link")) commands.insert("deck-ctl");
   const bool claude = claudeFound();
   const auto work = [res, files, root, what, targets, commands, claude] {
     skills::Shipped s = skills::shipped(root, *files);

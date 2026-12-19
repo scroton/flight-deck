@@ -1899,6 +1899,7 @@ json D::handleLinkRequest(const json& raw) {
   const session::LiveMap live = readLive();
   json parties = json::array();
   for (const auto& t : tiles) if (t->s.kind == "claude" || agentKind(t->s.kind)) parties.push_back(linkParty(*t, live));
+  if (js::get(raw, "op").is_string() && js::str(js::get(raw, "op")).rfind("ctl.", 0) == 0) return handleCtlRequest(raw, parties);   // bin/deck-ctl
   const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now(), kLinkKinds);
   if (!js::truthy(js::get(c, "ok"))) return c;
   const std::string op = js::str(c["op"]), fromId = js::str(c["from"]["id"]);
@@ -1917,6 +1918,91 @@ json D::handleLinkRequest(const json& raw) {
   if (!why.empty()) return { { "ok", false }, { "error", why } };
   if (!r["fresh"].get<bool>()) return { { "ok", true }, { "note", "already connected: link " + js::str(r["link"]["id"]) + " (deck-link list)" } };
   return { { "ok", true }, { "note", "connected: link " + js::str(r["link"]["id"]) + ". Each of you gets the CONNECTED message (who, how, the rules) at its next turn; yours comes when this turn ends." } };
+}
+// ---- A SESSION MANAGING THE DECK'S TILES (bin/deck-ctl, 0.9.2). 2026-12-19, of Alex's deck-cleaner skill, which
+// reviews the open tiles, ends the finished sessions and closes them, and reached the Electron deck through Chrome's
+// debug port: "should be implemented in a way that doesn't need the debug". A native deck has no such port. This is
+// the way in: the same request folder and the same per-start key as deck-link (no port, no token, nothing listening),
+// so only a session the deck itself started in one of its tiles can ask, and never in another tile's name.
+// OFF unless settings.sessionsMayManage is true (Settings > Tiles). Every request that changes something is logged.
+//   ctl.tiles                 every tile, as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group
+//   ctl.end <tile>            the deck's own End session prompt, held for that tile exactly as its menu row holds it
+//   ctl.sleep / ctl.wake      as the tile's buttons
+//   ctl.rename <tile> <title>
+//   ctl.close <tile>          never the asking session's own tile; a tile that is working only with force
+// <tile>: a tile id (8 characters of it are enough), a session id, or a tile's title (any case), when one tile answers to it.
+json D::handleCtlRequest(const json& raw, const json& parties) {
+  const json who = linkRequester(raw, parties, now(), "deck-ctl");
+  if (!js::truthy(js::get(who, "ok"))) return who;
+  auto no = [](const std::string& e) { return json{ { "ok", false }, { "error", e } }; };
+  if (js::get(settings, "sessionsMayManage") != json(true))
+    return no("managing tiles from a session is off: the person at the deck turns it on in Settings > Tiles (\"Sessions may manage tiles\")");
+  const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);
+  auto statusOf = [](const Tile& t) { return t.s.asleep ? std::string("asleep") : js::str(js::get(t.meta, "status")); };
+  auto titleOf = [](const Tile& t) { std::string s = t.s.userTitle ? *t.s.userTitle : js::str(js::get(t.meta, "title")); if (s.empty() && t.s.knownTitle) s = *t.s.knownTitle; return s; };
+  if (op == "tiles") {
+    json list = json::array();
+    for (const auto& tp : tiles) { const Tile& t = *tp;
+      list.push_back({ { "id", t.s.id }, { "kind", t.s.kind }, { "title", titleOf(t) }, { "account", t.s.account ? json(*t.s.account) : json() }, { "folder", t.s.cwd },
+        { "session", t.s.sessionId ? json(*t.s.sessionId) : json() }, { "status", statusOf(t) }, { "asleep", t.s.asleep }, { "pinned", t.s.pinned },
+        { "group", t.s.group ? json(*t.s.group) : json() }, { "mine", t.s.id == meId } }); }
+    return { { "ok", true }, { "note", list.dump(2) } };
+  }
+  if (op != "end" && op != "sleep" && op != "wake" && op != "rename" && op != "close") return no("no such request: " + op + " (deck-ctl --help)");
+  // which tile
+  const std::string want = js::trim(js::truthy(js::get(raw, "to")) ? js::toString(js::get(raw, "to")) : std::string());
+  if (want.empty()) return no("which tile? its id (8 characters are enough), its session id or its title");
+  const std::string lw = lowerAscii(want);
+  std::vector<Tile*> hits;
+  for (auto& tp : tiles) { Tile& t = *tp;
+    const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
+    if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
+    if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(titleOf(t)) == lw) hits.push_back(&t); }
+  if (hits.empty()) return no("no tile answers to \"" + want + "\" (deck-ctl tiles lists them)");
+  if (hits.size() > 1) return no(std::to_string(hits.size()) + " tiles answer to \"" + want + "\": name it by its id");
+  Tile& t = *hits[0];
+  const std::string id = t.s.id, name = "\"" + (titleOf(t).empty() ? id8(id) : titleOf(t)) + "\"";
+  const bool mine = id == meId;
+  if (op == "end") {
+    if (mine) return no("that is this session's own tile: end your own session yourself");
+    if (t.s.asleep) return no(name + " is asleep: wake it first (deck-ctl wake), or leave it");
+    const std::string p = prompts::providerOf(t.s.kind), idle = p.empty() ? std::string() : promptText(p + ".end");
+    if (idle.empty()) return no("the deck has no End session prompt for a " + t.s.kind + " tile");
+    const std::string typed = statusOf(t) == "busy" ? promptText(p + ".end-busy") : std::string();
+    json added;
+    try { added = held->add(id, typed.empty() ? json{ { "kind", "next" }, { "text", idle } } : json{ { "kind", "typed" }, { "text", typed } }); }
+    catch (const std::exception& e) { return no(std::string("the deck did not hold it: ") + e.what()); }
+    logEvent("ctl", id8(meId) + ": End session held for " + id8(id));
+    pushMeta();
+    return { { "ok", true }, { "note", "End session is held for " + name + (typed.empty() ? ": the deck sends it at its next turn" : ": it is working, so the deck types the busy form now") }, { "held", added } };
+  }
+  if (op == "sleep") {
+    if (mine) return no("that is this session's own tile");
+    // (the answer may come after this returns: nothing of this frame is captured)
+    auto said = std::make_shared<int>(0);                  // 0 = not answered yet, 1 = asleep, 2 = refused
+    sleepTile(id, "asked by the session in " + id8(meId), [said](bool r) { *said = r ? 1 : 2; });
+    logEvent("ctl", id8(meId) + ": sleep " + id8(id) + (*said == 2 ? " (refused)" : ""));
+    if (*said == 2) return no(name + " cannot be put to sleep now (it is asleep already, has no process, or the deck's own sleep rules refuse it)");
+    return { { "ok", true }, { "note", name + (*said == 1 ? " is put to sleep" : " is being put to sleep") } };
+  }
+  if (op == "wake") {
+    const bool ok = wakeTile(id, "asked by the session in " + id8(meId));
+    logEvent("ctl", id8(meId) + ": wake " + id8(id) + (ok ? "" : " (refused)"));
+    return ok ? json{ { "ok", true }, { "note", name + " is waking" } } : no(name + " is not asleep");
+  }
+  if (op == "rename") {
+    const std::string title = js::trim(js::get(raw, "title").is_string() ? js::str(js::get(raw, "title")) : std::string());
+    if (title.empty() || title.size() > 200) return no("a title of 1 to 200 characters");
+    renameTile(id, json(title));
+    logEvent("ctl", id8(meId) + ": renamed " + id8(id));
+    return { { "ok", true }, { "note", name + " is now \"" + title + "\"" } };
+  }
+  // close
+  if (mine) return no("that is this session's own tile: a session does not close the tile it runs in");
+  if (statusOf(t) == "busy" && js::get(raw, "force") != json(true)) return no(name + " is working (busy): end it first (deck-ctl end), or close it anyway with --force");
+  logEvent("ctl", id8(meId) + ": closed " + id8(id) + " (" + name + ")");
+  closeTile(id, [] {});
+  return { { "ok", true }, { "note", name + " is closed" } };
 }
 json D::linksView(const std::string& id) {
   json out = json::array();
