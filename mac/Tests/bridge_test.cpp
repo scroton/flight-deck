@@ -11,6 +11,7 @@
 #include "MacMemory.hpp"          // mac/Sources/DeckMacSeams: the pure half of the memory guard's reading
 #include "MacPath.hpp"            // mac/Sources/DeckMacSeams: the Mac's program folders on the deck's PATH (release 41)
 #include "MacWorker.hpp"          // mac/Sources/DeckMacSeams: the deck's Worker (pure C++17: built and driven here)
+#include "core/deck/util.hpp"     // isoTime: the one-deck marker's heartbeat
 #include "core/deck/ws.hpp"
 #include "core/deck/edition.hpp"
 #include "core/deck/prompts.hpp"     // the prompts' table: db_prompt_builtin must answer what it answers
@@ -1006,10 +1007,10 @@ int main(int argc, char** argv) {
     if (odDeck) {
       db_deck_start(odDeck);
       for (int i = 0; i < 4; i++) db_deck_pump(odDeck);
-      const std::string mk = oh.filesS.get(OSH + "/active.json");
+      std::string mk; oh.filesS.read(OSH + "/active.json", mk);
       check("onedeck: the started deck wrote its marker in the shared folder", mk.find("\"deck\": \"native\"") != std::string::npos && mk.find("\"running\": true") != std::string::npos, mk);
       db_deck_destroy(odDeck);
-      const std::string mk2 = oh.filesS.get(OSH + "/active.json");
+      std::string mk2; oh.filesS.read(OSH + "/active.json", mk2);
       check("onedeck: ...and says it stopped when it ends", mk2.find("\"running\": false") != std::string::npos, mk2);
     }
   }
