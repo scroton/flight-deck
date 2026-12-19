@@ -2983,6 +2983,18 @@ class App {
       items.push_back(pi("deck", L"Connect to another deck\x2026", L"paste its link", [this] { askDeckLink(); }));
       items.push_back(pi("deck", L"Use this PC (local preview)", L"terminal tiles only; leaves this deck", [this] { switchDeck(true, nullptr); }));
     }
+    // the debug port (debugport.hpp), opened and closed here without a restart: for this run only (a deck started
+    // with --debug has it from the start). Never open by default; config.json `debugPort` = the port this row opens.
+    if (primary && opt.bench.empty() && !probing()) {
+      if (debugPort.running()) items.push_back(pi("deck", L"Debug port: close", widen("open on 127.0.0.1:" + std::to_string(debugPort.port) + ": a tool on this computer can look at this deck and drive it"), [this] { stopDebugPort(); opt.debugPort = 0; appLog("debug port: closed from the palette", "debug"); if (testRun()) logLine("debug port: closed from the palette"); note("The debug port is closed", 2500); }));
+      else items.push_back(pi("deck", L"Debug port: open for this run", L"off: lets a tool on this computer look at this deck and drive it, until the deck is closed (the same as starting it with --debug)", [this] {
+        const int p = cfg.j.contains("debugPort") && cfg.j["debugPort"].is_number_integer() ? cfg.j["debugPort"].get<int>() : deck::kDebugPortDefault;
+        opt.debugPort = p > 0 && p < 65536 ? p : deck::kDebugPortDefault; startDebugPort();
+        if (debugPort.running()) note("The debug port is open on 127.0.0.1:" + std::to_string(debugPort.port) + ", this computer only", 5000); else opt.debugPort = 0;
+      }));
+    }
+    // a command-line launcher (Alex, 2026-12-18: the native deck had none): written on this click, never by itself
+    if (primary && opt.bench.empty() && !probing()) items.push_back(pi("deck", widen("Install the command-line launcher (" + launcherName() + ")"), widen("writes " + launcherName() + ".cmd into .local\\bin of your home folder: " + launcherName() + " --debug starts this deck with its debug port"), [this] { installLauncher(); }));
     // copy on select: this PC's own choice (config.json), not the deck's settings. A remote: every pane. The local
     // deck: the tiles that are not Claude sessions (88-palette.js says the same of the desktop app).
     { const wchar_t* where = localMode ? L"terminal, Gemini, Codex and Grok tiles" : L"this PC";
@@ -6848,6 +6860,28 @@ class App {
     renderHidden();
     SetTimer(hwnd, TIMER_SCRIPT, delay, nullptr);
   }
+  // ------------------------------------------------------------ the command-line launcher (the palette's row)
+  // <home>\.local\bin\<exe's name, lower case>.cmd: starts THIS exe with whatever follows (flightdeck --debug). The
+  // folder is where the deck's other commands live (deck-link, deck-ctl). A file of that name that is not this
+  // launcher (no marker line) is left alone, and the note says so.
+  static std::string launcherName() { std::string n = DECK_EDITION_EXE; const size_t dot = n.rfind('.'); if (dot != std::string::npos) n.erase(dot); for (char& ch : n) ch = (char)tolower((unsigned char)ch); return n; }
+  void installLauncher() {
+    static const char* kMark = "rem the deck's command-line launcher (written by the deck; delete it freely)";
+    wchar_t me[MAX_PATH * 2] = {}; if (!GetModuleFileNameW(nullptr, me, MAX_PATH * 2)) { note("Not installed: this program's own path is not known", 4000); return; }
+    std::wstring base = widen(home);
+    if (base.empty()) base = envW(L"USERPROFILE");
+    if (base.empty()) { note("Not installed: no home folder", 4000); return; }
+    const std::wstring dir = base + L"\\.local\\bin", file = dir + L"\\" + widen(launcherName()) + L".cmd";
+    std::string was; const bool there = host::readFile(narrow(file), was);
+    if (there && was.find(kMark) == std::string::npos) { note("Not installed: " + narrow(file) + " is there already and is not the deck's", 6000); if (testRun()) logLine("launcher: left alone (not the deck's): " + narrow(file)); return; }
+    SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+    const std::string text = std::string("@echo off\r\n") + kMark + "\r\nstart \"\" \"" + narrow(me) + "\" %*\r\n";
+    std::ofstream f(file.c_str(), std::ios::binary | std::ios::trunc); f << text; f.close();
+    if (!f) { note("Not installed: " + narrow(file) + " could not be written", 6000); return; }
+    note("Installed: " + launcherName() + " (" + narrow(file) + ")", 5000);
+    if (testRun()) logLine("launcher: written " + narrow(file));
+  }
+
   // ------------------------------------------------------------ the debug port (debugport.hpp): --debug [port]
   // The first window of the process answers it. Everything runs here, on the window's own thread.
   deck::DebugPort debugPort;

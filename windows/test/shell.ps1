@@ -678,7 +678,7 @@ if (Want 'skills') {
   Check 'Settings asks the deck what is installed (deckSkills)' ($log -match '(?m)^.*call deckSkills \[\]')
   Check "Claude's line: two accounts, one skill there, and that one is not the deck's copy" ($log -match "(?m)^  skills Claude: 1 of $(2 * $nc) installed \($nc skills, 2 accounts\), 1 of them not the deck's copy")
   Check "Codex's line where its home folder is; none for a Gemini that is not on this PC" ($(if ($nx) { $log -match "(?m)^  skills Codex: 0 of $nx installed " } else { $log -notmatch '(?m)^  skills Codex' }) -and $log -notmatch '(?m)^  skills Gemini')
-  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 2 installed')
+  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 3 installed')
   Check 'the button is there, and a click asks the deck (installDeckSkills)' ($log -notmatch 'NO ZONE: hozone set-btn skills-install' -and $log -match 'call installDeckSkills \[\]')
   Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
   Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and
@@ -866,6 +866,26 @@ if (Want 'debugport') {
   $none = -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) -and -not (Get-NetTCPConnection -LocalPort 9334 -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $p2.Id })
   $p2.WaitForExit(30000) | Out-Null
   Check 'without --debug: no debug port' $none
+  # the palette opens it for this run, and closes it again (no restart): config.json debugPort = the port that row opens
+  $st3 = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $st3 'config.json'), '{"mode":"local","debugPort":9777}')
+  $p3 = Run 'debugport-palette' 'wait 1200; key ctrl+shift+p; wait 300; dump ozones; text Debug port; wait 300; key enter; wait 6000; key ctrl+shift+p; wait 300; text Debug port; wait 300; dump ozones; key enter; wait 5000' $st3 (New-Temp 'home') -NoWait
+  $v3 = $null; for ($i = 0; $i -lt 40 -and -not $v3; $i++) { Start-Sleep -Milliseconds 250; try { $v3 = Invoke-RestMethod -Uri "$base/json/version" -TimeoutSec 3 } catch { } }
+  $closed = $false; for ($i = 0; $i -lt 45 -and -not $closed -and -not $p3.HasExited; $i++) { Start-Sleep -Milliseconds 250; $closed = -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
+  $alive = -not $p3.HasExited
+  $p3.WaitForExit(40000) | Out-Null
+  $log = if (Test-Path ((Shot 'debugport-palette') + '.log.txt')) { Get-Content ((Shot 'debugport-palette') + '.log.txt') -Raw -Encoding UTF8 } else { '' }
+  Check 'the palette: "Debug port: open for this run" opens it (no restart), and it answers' ($log -match 'Debug port: open for this run' -and $log -match 'debug port: listening on 127\.0\.0\.1:9777' -and $v3 -and $v3.port -eq 9777)
+  Check '...and "Debug port: close" closes it while the deck goes on running' ($log -match 'Debug port: close' -and $log -match 'debug port: closed from the palette' -and $closed -and $alive)
+  # the command-line launcher: written on a click into <home>\.local\bin; a file of that name that is not the deck's stays
+  $hm4 = New-Temp 'home'; $ln = [IO.Path]::GetFileNameWithoutExtension($DeckEdition.Exe).ToLower() + '.cmd'
+  $pick = 'key ctrl+shift+p; wait 300; text command-line launcher; wait 300; key enter; wait 500'
+  $log = Run 'launcher' "wait 1200; $pick" (New-Temp 'st') $hm4
+  $lf = Join-Path $hm4 ".local\bin\$ln"
+  $lt = if (Test-Path $lf) { Get-Content $lf -Raw } else { '' }
+  Check 'the palette: "Install the command-line launcher" writes it into .local\bin of the home folder, starting this exe with what follows' ($log -match 'launcher: written' -and $lt -match 'start "" "[^"]+\.exe" %\*' -and $lt.Contains($exe))
+  $hm5 = New-Temp 'home'; New-Item -ItemType Directory -Force (Join-Path $hm5 '.local\bin') | Out-Null; [IO.File]::WriteAllText((Join-Path $hm5 ".local\bin\$ln"), "@echo somebody else's`r`n")
+  $log = Run 'launcher-kept' "wait 1200; $pick" (New-Temp 'st') $hm5
+  Check '...a file of that name that is not the deck''s is left alone' ($log -match 'launcher: left alone' -and (Get-Content (Join-Path $hm5 ".local\bin\$ln") -Raw) -match 'somebody else')
 }
 
 if (Want 'copyguard') {

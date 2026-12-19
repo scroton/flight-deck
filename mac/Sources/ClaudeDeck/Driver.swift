@@ -151,11 +151,16 @@ enum Driver {
   }
 
   /// REMOTE only (sizedElsewhere, app.cpp:1514): the deck says ANOTHER kind of screen sizes this tile (`sizeBy` is set and not this
-  /// desk's word) and gave its `ptySize` although no `mirror` came: draw at the pty's size and send none. NOT WIRED: it belongs in
-  /// DeckWindowController.relayout where `if let m = t.mirror { size = (m.cols, m.rows) }` stands (and the `t.mirror == nil` that
-  /// guards `conn.resize` on the next line); see NOTES.md "Not done: who drives a pane's size".
+  /// desk's word) and gave its `ptySize` although no `mirror` came: draw at the pty's size and send none. Wired 2026-12-19 in
+  /// DeckWindowController.relayout and redraw, BEHIND A SETTING of this Mac (Settings > Layout, UserDefaults
+  /// `sizeFollowsDriver`, off unless ticked: 2026-12-19, "adding juan's changes behind a setting"; it has not been seen
+  /// on a Mac yet). Off = as before: only a `mirror` makes a pane follow another screen's size.
+  static let followKey = "sizeFollowsDriver"
+  static let followText = "A remote desk: draw a session at the size of the screen that drives it"
+  static let followTip = "When the deck says another screen (the office, a phone) sizes a session, this desk draws it at that size and sends no size of its own. Off: only a session the deck marks as mirrored follows another screen. This Mac's own; takes effect at once."
+  static var followsDriver: Bool { UserDefaults.standard.bool(forKey: followKey) }
   static func sizedElsewhere(_ c: DeckWindowController, _ t: Tile) -> (cols: Int, rows: Int)? {
-    if c.conn.isLocal { return nil }
+    if c.conn.isLocal || !followsDriver { return nil }
     let by = t.str("sizeBy")
     guard !by.isEmpty, by != me(c) else { return nil }
     let ps = t.dict("ptySize")

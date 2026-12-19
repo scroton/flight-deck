@@ -194,11 +194,13 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       guard let t = meta.tile(id) else { continue }
       let f = frame(of: id)
       var size = area.fit(f)
+      var owned = t.mirror != nil
       if let m = t.mirror { size = (m.cols, m.rows) }          // another client owns the size: render at exactly its size
+      else if let e = Driver.sizedElsewhere(self, t) { size = e; owned = true }   // ...or the deck says another kind of screen drives it (a setting of this Mac)
       let pane = panes[id] ?? { let p = TerminalPane(id: id, cols: size.cols, rows: size.rows); panes[id] = p; return p }()
       pane.resize(cols: size.cols, rows: size.rows)
       // only a visible pane this window drives pushes its size (20-terminals.js fitOne)
-      if t.mirror == nil, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
+      if !owned, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
       // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
       frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention))
@@ -286,7 +288,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     if CloudPanes.redraw(self, id) { WalkAndFocus.flash(self, id); return }   // M17: a cloud pane's page loads again (48-cloud.js cloudRedraw)
     guard let pane = panes[id], let t = meta.tile(id) else { return }
     pane.reset(); conn.attach(id, sinceResize: true)
-    if t.mirror == nil, pane.cols > 2, pane.rows > 1 { conn.fire("nudge", [id, pane.cols, pane.rows]) }
+    if t.mirror == nil, Driver.sizedElsewhere(self, t) == nil, pane.cols > 2, pane.rows > 1 { conn.fire("nudge", [id, pane.cols, pane.rows]) }
     area.paneChanged(id)
     WalkAndFocus.flash(self, id)                               // M04: the name flashes green (600 ms)
   }
