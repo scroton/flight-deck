@@ -27,4 +27,4 @@ Third-party parts keep their own licences, in their own folders:
   windows/third_party/webview2     the Microsoft WebView2 SDK header - BSD-style (LICENSE.txt, NOTICE.txt);
                                    the loader is ported from webview/webview - MIT (LICENSE-webview.txt)
   assets/fonts/*                   SIL Open Font License 1.1 (OFL.txt); Ubuntu Mono: Ubuntu Font Licence 1.0 (UFL.txt)
-  @xterm/xterm, @xterm/addon-fit   MIT, fetched by npm (not in this repository)
+  @xterm/xterm, @xterm/addon-fit, @xterm/addon-unicode11   MIT, fetched by npm (not in this repository)

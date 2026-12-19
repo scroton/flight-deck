@@ -54,8 +54,10 @@ enum SearchPane {
   }
   static func matches(_ t: Tile, _ meta: DeckMeta, _ words: [String]) -> Bool {
     if words.isEmpty { return true }
-    let kind = t.isShell ? "shell terminal" : t.kind == "agy" ? "gemini agy" : "claude"     // the Windows shell adds the shell's own name too; the Mac deck sends none
-    let hay = [t.title, t.lastText, TileStrip.acctLabel(t.account, meta), t.effort, kind].joined(separator: " ").lowercased()
+    // the Windows shell adds the shell's own name too; the Mac deck sends none (sidebar.cpp:705: Codex and Grok tiles have their words)
+    let kind = t.isShell ? "shell terminal" : t.kind == "agy" ? "gemini agy" : t.kind == "codex" ? "codex openai" : t.kind == "grok" ? "grok xai" : "claude"
+    let acct = AgentTiles.isAgent(t) ? AgentTiles.label(t.kind, meta) : TileStrip.acctLabel(t.account, meta)
+    let hay = [t.title, t.lastText, acct, TileFacePieces.effortWord(t), kind].joined(separator: " ").lowercased()
     return words.allSatisfy { hay.contains($0) }
   }
 

@@ -80,15 +80,19 @@ void D::initParity() {
     ad.liveSessions = [this](std::set<std::string>& out) {
       for (const auto& t : tiles) if (t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty() && !t->s.exited) out.insert(*t->s.sessionId);
       for (const auto& t : tiles) if (t->s.kind == "agy" && !t->agyConversation.empty() && !t->s.exited) out.insert(lowerAscii(t->agyConversation));   // a Gemini tile's pages: its conversation id
+      for (const auto& t : tiles) if (!t->s.exited) { const std::string s = agentAskSession(*t); if (!s.empty()) out.insert(s); }   // a Codex or Grok tile's: its session (deck_agentasks.cpp)
       const session::LiveMap live = readLive();
       for (const auto& kv : live.entries()) if (kv.second.alive) out.insert(kv.first);
       return true;
     };
     ad.later = [this](double ms, std::function<void()> fn) { setTimer(ms, std::move(fn)); };
     asks.reset(new AskFeed(std::move(ad)));
-    asks->writeDeckFile();                     // first: it finds out whether another deck is serving the pages (then this one is a guest)
+    // with no session kind here that can use the ask pages (no Claude, Gemini or Codex: release 41) the feed writes
+    // nothing - not its folder, not deck.json - until one is found (deck_programs.cpp askKindFound)
+    if (askKindFound()) asks->writeDeckFile();  // first: it finds out whether another deck is serving the pages (then this one is a guest)
+    syncAgentAsks();                           // (deck_agentasks.cpp)
     asks->scan();
-    if (!asks->guest()) sm.files->makeDirs(opt.askStateDir);
+    if (!asks->guest() && askKindFound()) sm.files->makeDirs(opt.askStateDir);
     // main.js also watches the folder (fs.watch, 150 ms); here the poll alone carries it: a new page shows up to 4 s later
     // (2026-12-08: both looks go beside the main thread when the shell has a quick worker, deck.cpp askScanTick / askBeatTick)
     setTimer(kAskScanMs, [this] { askScanTick(); }, kAskScanMs);
@@ -167,7 +171,9 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
   const std::string tileId = tile->s.id;
   const json title = tileTitle(*tile).empty() ? json() : json(tileTitle(*tile));
   // (a Gemini session reads a page with its own script, the only one its lane allows: main.js GEMINI_ASK_READER)
-  const json item = held->add(tileId, { { "kind", "next" }, { "text", tile->s.kind == "agy" ? composePointer(forLine, "ask.py --session-id <your conversation id> read <page id>") : composePointer(forLine) } });
+  // (a Codex or Grok session reads the JSON beside its page, with its own ask-page skill: skills-codex / skills-grok)
+  const json item = held->add(tileId, { { "kind", "next" }, { "text", tile->s.kind == "agy" ? composePointer(forLine, "ask.py --session-id <your conversation id> read <page id>")
+    : (tile->s.kind == "codex" || tile->s.kind == "grok") ? composePointer(forLine, kAgentAsksReader) : composePointer(forLine) } });
   asks->markSent(ids, { { "how", "file" }, { "file", files[0] }, { "tileId", tileId }, { "heldId", js::get(item, "id") } });
   for (const json& p : ours) asks->logDone(p["id"].get<std::string>(), p["answers"],
     esc ? "saved to a file, named in one line after Esc on its picker" : "saved to a file, named in one line", title);
@@ -296,7 +302,20 @@ void D::startDeskInbox() {
   // a request left from before this start is opened only if the on-call is still waiting for it (its expiry)
   deskInbox->start();
   // main.js also watches the folder; the 1.5 s poll is its own belt-and-braces and is all there is here
-  setTimer(DESK_INBOX_MS, [this] { if (deskInbox) deskInbox->drain(); }, DESK_INBOX_MS);
+  setTimer(DESK_INBOX_MS, [this] { deskInboxTick(); }, DESK_INBOX_MS);
+}
+// The inbox is empty nearly always: its folder is listed beside the main thread (lookBeside, as the links inbox), and only
+// a request found there brings a drain here, which lists again and takes each request by renaming it. Release 39 on a busy
+// disk, 2026-12-17: the list here held the window for up to 28 s.
+void D::deskInboxTick() {
+  if (!deskInbox || deskInboxLookOut) return;
+  const std::shared_ptr<bool> any = std::make_shared<bool>(false);
+  Files* files = sm.files;
+  const std::string dir = joinPath(stateDir, kDeskOpenDir);
+  const double asked = now();
+  deskInboxLookOut = lookBeside([files, dir, any] { for (const std::string& n : files->list(dir)) if (isRequestFileName(n)) { *any = true; break; } },
+    [this, any, asked](bool ran) { deskInboxLookOut = false; slowLookSaid("the desk-open inbox", asked); if (ran && *any && deskInbox && !down) deskInbox->drain(); });
+  if (!deskInboxLookOut) deskInbox->drain();
 }
 json D::deskWindows() {
   json out = json::array();

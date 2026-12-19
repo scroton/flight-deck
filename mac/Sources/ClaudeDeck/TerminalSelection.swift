@@ -20,7 +20,7 @@ enum TerminalSelection {
       let f = k.flags, code = k.event.keyCode
       // Ctrl+Shift+C copies the selection and sends nothing (app.cpp onKeyDown; 20-terminals.js: xterm's own copy). Taken even with nothing selected.
       if f.contains(.control) && f.contains(.shift) && !f.contains(.command) && !f.contains(.option) && code == 8 {
-        if copy(pane) { c.area.noteCopied() }
+        if copy(pane) { c.area.noteCopied(); pane.copiedAt = ProcessInfo.processInfo.systemUptime }
         return .taken
       }
       // Cmd+Up / Cmd+Down: top / bottom of the scrollback, the Mac's Ctrl+Home / Ctrl+End (20-terminals.js :155-160); Ctrl+Home /
@@ -28,7 +28,8 @@ enum TerminalSelection {
       let toTop = (f.contains(.command) && !f.contains(.shift) && code == 126) || (f.contains(.control) && code == 115)
       let toEnd = (f.contains(.command) && !f.contains(.shift) && code == 125) || (f.contains(.control) && code == 119)
       if toTop || toEnd {
-        if pane.state.alt_screen != 0 || c.areaTile(id)?.kind == "claude" { return .pass }
+        // (release 41, row 2.4: a program that tracks the mouse scrolls its own view too, as app.cpp appOwns)
+        if pane.state.alt_screen != 0 || pane.state.mouse_mode != 0 || c.areaTile(id)?.kind == "claude" { return .pass }
         pane.scrollOffset = toTop ? pane.scrollback : 0
         c.area.refresh()
         return .taken
@@ -46,7 +47,7 @@ enum TerminalSelection {
   @discardableResult static func copy(_ pane: TerminalPane) -> Bool {
     let t = pane.selectedText
     if t.isEmpty { return false }
-    setClipboard(t)
+    setClipboard(t); pane.copiedAt = ProcessInfo.processInfo.systemUptime   // (the Ctrl+C guard)
     return true
   }
 
@@ -224,7 +225,7 @@ final class SelectionController {
     guard TerminalSelection.copyOnSelectOn(tile: d?.areaTile(pane.id), local: d?.areaIsLocal == true), pane.selectionActive else { return }
     let s = pane.selectedText
     if s.isEmpty { return }
-    TerminalSelection.setClipboard(s)
+    TerminalSelection.setClipboard(s); pane.copiedAt = ProcessInfo.processInfo.systemUptime   // (the Ctrl+C guard)
     note("Copied", seconds: 0.9)
     TestHooks.note("copy on select: \(s.utf8.count) bytes")
   }

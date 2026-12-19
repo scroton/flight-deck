@@ -1,5 +1,5 @@
 'use strict';
-/* global Terminal, FitAddon, WebglAddon, deck */
+/* global Terminal, FitAddon, WebglAddon, Unicode11Addon, deck */
 // Classic scripts share one global scope; load order = the numeric prefix (see index.html).
 // ---------------------------------------------------------------- terminals
 // fallback chain per platform (Cascadia on Windows, SF Mono / Menlo on a Mac); main hands it over at init
@@ -105,6 +105,10 @@ function createTerm(id) {
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
+  // a wide character (an emoji) takes two cells, as Claude Code and the console count it: Unicode 11 widths (the user,
+  // 2026-12-08: "sometimes while scrolling this happens" - a line that opened with one left stray letters; native core/vt
+  // unicode_v11). A server that does not serve the addon leaves it out: the old widths, nothing else lost.
+  try { if (typeof Unicode11Addon !== 'undefined') { term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11'; } } catch (e) { console.error('unicode11:', e); }
   term.open(wrap);
   // the pane's name, top-left, one size under the console (2026-09-08); painted by paintPaneNames.
   // Tapping it redraws the pane (2026-09-09).
@@ -159,11 +163,13 @@ function createTerm(id) {
     const toEnd = (ev.ctrlKey && ev.key === 'End') || (mac && ev.metaKey && !ev.shiftKey && ev.key === 'ArrowDown');
     if (toTop || toEnd) {
       const tile = state.tiles.find(t => t.id === id);
-      if (term.buffer.active.type === 'alternate' || (tile && tile.kind === 'claude')) return true;
+      // (and a program that took the mouse owns them too: windows/src/app.cpp appOwns, release 41 - who owns the mouse
+      // and the keys is the program's modes, never its name)
+      if (term.buffer.active.type === 'alternate' || term.modes.mouseTrackingMode !== 'none' || (tile && tile.kind === 'claude')) return true;
       if (toTop) term.scrollToTop(); else term.scrollToBottom();
       return false;
     }
-    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey) { deck.input(id, '\x1b\r'); return false; }   // newline in the prompt
+    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey) { deck.input(id, shiftEnterBytes(id)); return false; }   // newline in the prompt (unless its kind's box says not)
     // Ctrl+C with text selected COPIES it, clears the selection and sends nothing to the session; with nothing
     // selected it is the interrupt, as ever (2026-11-18: in the browser desk "Ctrl+C risks interrupting the
     // Claude session, and Ctrl+Shift+C opens Chrome DevTools"). The same in the desktop app, as Windows Terminal
@@ -273,6 +279,8 @@ function createTerm(id) {
   if (onDesk) deskPaste(id, wrap);
   if (onDesk) deskNoReplies(term, id);
   deskCopyOnSelect(term, wrap, () => onDesk || copyOnSelectKind(id), () => { copiedAt = Date.now(); });   // every pane on a desk; in the desktop app, not a Claude tile
+  if (!onDesk) programDragCopy(term, wrap, id, () => { copiedAt = Date.now(); });   // a drag the program took and did not copy (release 41)
+  programCopy(term, wrap, id);                                                       // the program's own copy (OSC 52), put on the clipboard at once (0.9.2)
   if (onDesk) deskTouchSelect(term, wrap);
   if (onDesk) deskClickThrough(id, term, wrap);
   const rec = { term, fit, wrap };
@@ -288,10 +296,37 @@ function createTerm(id) {
 //     bracketed paste, which Claude Code answers by reading the clipboard of the PC it runs on - the office's,
 //     not this desk's - and pasting whatever picture is on it.
 // The desktop app never gets here: it pastes from Electron's clipboard and prevents the browser's paste.
+// A PASTE FROM A DESK NOBODY USED FOR 30 MINUTES IS HELD AND ASKED (D5 of the three-deck audit, decided "as native":
+// windows/src/app.cpp pasteText, 2026-12-08 "Both - but unattended to 30 minutes"): a paste can arrive at an idle remote
+// by itself - a right click, a mouse macro - with the deck PC's session behind it. When the first thing in more than 30
+// minutes (a run of input begins after 3 s of none) is a paste of more than one line, it waits for a yes: native's words.
+const DESK_UNATTENDED_MS = 30 * 60 * 1000, DESK_RUN_GAP_MS = 3000;
+const deskHand = { lastAt: Date.now(), runAt: 0, quietMs: 0 };
+function deskHandSeen(now = Date.now()) {
+  if (now - deskHand.lastAt > DESK_RUN_GAP_MS) { deskHand.quietMs = now - deskHand.lastAt; deskHand.runAt = now; }
+  deskHand.lastAt = now;
+}
+const pasteLines = t => { const s = String(t || ''); if (!s) return 0; const body = s.replace(/(\r\n|\r|\n)$/, ''); return (body.match(/\r\n|\r|\n/g) || []).length + 1; };
+// null = paste it now; else the question to ask first
+function heldPasteAsk(text, title, hand, now = Date.now()) {
+  const lines = pasteLines(text);
+  if (!(lines > 1 && hand.quietMs >= DESK_UNATTENDED_MS && hand.runAt && now - hand.runAt <= DESK_RUN_GAP_MS)) return null;
+  const mins = Math.floor(hand.quietMs / 60000), quiet = mins >= 120 ? `${Math.floor(mins / 60)} hours` : `${mins} minutes`;
+  return `Paste ${lines} lines into ${title}? Nobody has used this window for ${quiet}. OK pastes it, Cancel drops it.`;
+}
+for (const k of ['keydown', 'pointerdown', 'wheel', 'touchstart']) window.addEventListener(k, () => deskHandSeen(), true);
 function deskPaste(id, wrap) {
   wrap.addEventListener('paste', ev => {
     let text = '';
     try { text = (ev.clipboardData && ev.clipboardData.getData('text/plain')) || ''; } catch { /* no data: treated as empty */ }
+    const t0 = state.tiles.find(x => x.id === id);
+    const ask = text ? heldPasteAsk(text, (t0 && (typeof tileTitle === 'function' ? tileTitle(t0) : t0.title)) || 'this session', deskHand) : null;
+    if (ask) {
+      ev.preventDefault(); ev.stopPropagation();
+      deskHand.runAt = 0;   // (asked once: a second paste of this run goes as it is)
+      if (window.confirm(ask)) { const r = terms.get(id); if (r) { r.term.paste(text); deck.userInput(id); } }
+      return;
+    }
     if (!text) {
       ev.preventDefault(); ev.stopPropagation();
       // a PICTURE (2026-11-19, item 6): it goes to the deck, which saves it and answers its path; the
@@ -356,6 +391,15 @@ function deskPastePicture(id, file, wrap) {
 // and a Ctrl+C too many ended a Gemini session; see the Ctrl+C guard in createTerm). A Claude tile is left as it
 // was: Claude Code's full-screen TUI selects and copies on release itself, and xterm makes no selection there
 // unless Shift is held. The same switch (this window's localStorage) and palette entry. test/copyguard-e2e.js.
+// What Shift+Enter sends to a tile (2026-12-17; core/input/newline.hpp shiftEnterBytes): a new line in the prompt,
+// ESC CR, unless the box "Shift+Enter makes a new line" of its kind of AI is off in Settings > Providers
+// (settings.newlineKeys[kind].shiftEnter false): then a plain Enter. A terminal tile keeps ESC CR.
+const NEWLINE_KINDS = ['claude', 'agy', 'codex', 'grok'];
+function shiftEnterBytes(id) {
+  const t = (state.tiles || []).find(x => x.id === id), kind = t && t.kind;
+  const nk = state.settings && state.settings.newlineKeys, e = nk && kind ? nk[kind] : null;
+  return NEWLINE_KINDS.includes(kind) && e && e.shiftEnter === false ? '\r' : '\x1b\r';
+}
 const COPY_GUARD_MS = 3000;   // a Ctrl+C with nothing selected this soon after a copy is not sent (once)
 function copyOnSelectKind(id) { const t = state.tiles.find(x => x.id === id); return !!t && t.kind !== 'claude'; }
 function deskCopyOnSelectOn() { try { return localStorage.getItem('deck.desk.copyOnSelect') !== '0'; } catch { return true; } }
@@ -377,6 +421,132 @@ function deskCopyOnSelect(term, wrap, wanted = () => true, onCopy = () => {}) {
       onCopy();
       deskCopiedNote(wrap);
     }, 0);
+  }, true);
+}
+// "COPY A SELECTION EVEN WHEN THE PROGRAM DOES NOT" (2026-12-17; windows/src/app.cpp ProgramDrag, the same rules).
+// A program that turns mouse tracking on gets the press, the drag and the release (Shift: xterm's own selection, copied
+// on select as ever), and selects - and copies, or not - by itself. When it does not, the deck copies the dragged range
+// from the screen: only a left drag over two or more cells; only when the clipboard holds what it held at the press,
+// COPY_CHECK_MS after the release (never over a copy that did happen); only when the dragged rows still hold the text they
+// held at the press (no scroll, no redraw). NEVER A KEY (a Ctrl+C too many ends a Gemini session). The desktop app only: a
+// desk sends no mouse reports (R8), so its own selection copies as ever. Per kind of AI, this window's choice
+// (localStorage 'deck.copyWhenProgramDoesNot' { claude, agy, codex, grok }): unset = on for Gemini, Codex and Grok, off
+// for Claude (Claude Code copies by itself); the palette turns each one. test/agentlinks-pages-unit.js.
+const COPY_CHECK_MS = 400;
+const COPY_ANYWAY_KINDS = ['claude', 'agy', 'codex', 'grok'];
+function copyAnywayMap() { try { const v = JSON.parse(localStorage.getItem('deck.copyWhenProgramDoesNot') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
+// (0.9.2, 2026-12-18: "On by default for Claude tiles on Windows, both decks" - in a local session on Windows Claude
+// Code reaches the clipboard by starting PowerShell, a second or more on a busy PC; on a Mac its pbcopy is quick, so off there)
+function copyAnywayOn(kind) { if (!COPY_ANYWAY_KINDS.includes(kind)) return false; const v = copyAnywayMap()[kind]; return typeof v === 'boolean' ? v : (kind !== 'claude' || /^Win/.test(navigator.platform || '')); }
+function setCopyAnyway(kind, on) { const v = copyAnywayMap(); v[kind] = !!on; try { localStorage.setItem('deck.copyWhenProgramDoesNot', JSON.stringify(v)); } catch { /* this window keeps nothing */ } }
+// d: { c0, r0, c1, r1 (cells, buffer rows), on, clipBefore, clipAfter, rowsBefore / rowsAfter { row: text } }
+//   -> { copy: true, x0, y0, x1, y1 } | { copy: false, why }
+function programDragVerdict(d) {
+  if (d.c0 === d.c1 && d.r0 === d.r1) return { copy: false, why: 'a click' };
+  if (!d.on) return { copy: false, why: 'not copied by the deck (off for this kind)' };
+  if (d.clipAfter !== d.clipBefore) return { copy: false, why: 'the clipboard changed: the program copied it' };
+  const fwd = d.r0 < d.r1 || (d.r0 === d.r1 && d.c0 <= d.c1);
+  const [x0, y0, x1, y1] = fwd ? [d.c0, d.r0, d.c1, d.r1] : [d.c1, d.r1, d.c0, d.r0];
+  for (let y = y0; y <= y1; y++) if (!Object.prototype.hasOwnProperty.call(d.rowsBefore, y) || d.rowsBefore[y] !== d.rowsAfter[y]) return { copy: false, why: 'the screen changed under the drag: nothing copied' };
+  return { copy: true, x0, y0, x1, y1 };
+}
+// the text from cell (x0, y0) to (x1, y1), both kept; a wrapped row runs on with no line end
+function rangeText(buf, x0, y0, x1, y1, eol) {
+  let s = '';
+  for (let y = y0; y <= y1; y++) {
+    const l = buf.getLine(y); if (!l) continue;
+    const next = buf.getLine(y + 1);
+    s += l.translateToString(y !== y1 || !(next && next.isWrapped), y === y0 ? x0 : 0, y === y1 ? x1 + 1 : undefined);
+    if (y < y1 && !(next && next.isWrapped)) s += eol;
+  }
+  return s;
+}
+// ---- A PROGRAM'S OWN COPY, put on the clipboard by the deck (0.9.2; 2026-12-18: "it says #### chars copied but I
+// can't paste it"; windows/src/app.cpp programCopy, core/vt takeClipboardWrites). A program can copy by SENDING the text
+// to its terminal (OSC 52 "52 ; c ; <base64>"): that is how a session on another computer copies at all (Claude Code
+// "falls back to OSC 52" over SSH, its docs say; a LOCAL session starts a helper program and sends none: copyAnywayOn's
+// default is for that). The deck puts such a write on the clipboard right then. Only shortly after its person
+// pressed a key or a mouse button in that pane (PROGRAM_COPY_MS: output nobody asked for never reaches the clipboard),
+// never from a replay of old output, never a READ of the clipboard ("?" is not answered). On Windows a line feed becomes
+// CR LF, as in the deck's own copies. settings.programCopy false = left to the program, as before.
+const PROGRAM_COPY_MS = 15000;
+// what an OSC 52 string ("Pc ; Pd") asks to copy: its text, or null (a read, another selection than the clipboard, no
+// base64, nothing)
+function osc52Text(data) {
+  data = String(data == null ? '' : data);
+  const semi = data.indexOf(';'); if (semi < 0) return null;
+  const pc = data.slice(0, semi), pd = data.slice(semi + 1);
+  if (pd === '?' || (pc && !pc.includes('c'))) return null;
+  const b = pd.replace(/[ \t\r\n]/g, '');
+  if (!/^[A-Za-z0-9+/_-]*=*$/.test(b)) return null;
+  const core = b.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (!core || core.length % 4 === 1) return null;
+  let bin; try { bin = atob(core + '='.repeat((4 - core.length % 4) % 4)); } catch { return null; }
+  const text = new TextDecoder('utf-8').decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  return text || null;
+}
+// why a program's copy is not taken ('' = it is)
+function programCopyRefusal(c) {
+  if (c.replaying) return 'in a replay of old output: not copied';
+  if (c.off) return 'off (settings.programCopy): left to the program';
+  if (!c.personAt || c.now - c.personAt > PROGRAM_COPY_MS) return 'nobody pressed a key or a button in this pane just before: not copied';
+  return '';
+}
+function programCopy(term, wrap, id) {
+  let personAt = 0;
+  const pressed = () => { personAt = Date.now(); };
+  wrap.addEventListener('keydown', pressed, true);
+  wrap.addEventListener('mousedown', pressed, true);
+  term.parser.registerOscHandler(52, data => {
+    const text = osc52Text(data);
+    if (text == null) return true;                     // (handled: a read is never answered, by anything)
+    const r = terms.get(id);
+    if (programCopyRefusal({ replaying: !!(r && r.replaying), off: !!(state.settings && state.settings.programCopy === false), personAt, now: Date.now() })) return true;
+    const win = !(state.platform && state.platform.isMac) && /^Win/.test(navigator.platform || '');
+    const s = win ? text.replace(/\r?\n/g, '\r\n') : text;
+    Promise.resolve(deck.writeClipboard(s)).then(() => deskCopiedNote(wrap), () => { /* a page that may not write the clipboard: the program's own copy stands */ });
+    return true;
+  });
+}
+function programDragCopy(term, wrap, id, onCopy) {
+  let d = null;
+  const cellOf = ev => {
+    const scr = wrap.querySelector('.xterm-screen'); if (!scr) return null;
+    const b = scr.getBoundingClientRect(); if (!b.width || !b.height) return null;
+    return { col: Math.max(0, Math.min(term.cols - 1, Math.floor((ev.clientX - b.left) / (b.width / term.cols)))),
+      row: Math.max(0, Math.min(term.rows - 1, Math.floor((ev.clientY - b.top) / (b.height / term.rows)))) + term.buffer.active.viewportY };
+  };
+  const rows = () => { const buf = term.buffer.active, o = {}; for (let i = 0; i < term.rows; i++) { const l = buf.getLine(buf.viewportY + i); o[buf.viewportY + i] = l ? l.translateToString(true) : ''; } return o; };
+  wrap.addEventListener('mousedown', ev => {
+    d = null;
+    const mac = state.platform && state.platform.isMac;
+    if (ev.button !== 0 || ev.shiftKey || (mac && ev.altKey) || term.modes.mouseTrackingMode === 'none') return;   // xterm's own selection, or the program does not take the mouse
+    const t = state.tiles.find(x => x.id === id);
+    const c = cellOf(ev); if (!t || !c || !copyAnywayOn(t.kind)) return;
+    const mine = d = { c0: c.col, r0: c.row, c1: c.col, r1: c.row, on: true, rowsBefore: rows(), clipBefore: null, down: true };
+    Promise.resolve(deck.readClipboard()).then(v => { mine.clipBefore = String(v == null ? '' : v); }).catch(() => { mine.on = false; });
+  }, true);
+  wrap.addEventListener('mousemove', ev => { if (d && d.down) { const c = cellOf(ev); if (c) { d.c1 = c.col; d.r1 = c.row; } } }, true);
+  window.addEventListener('mouseup', ev => {
+    if (!d || !d.down || ev.button !== 0) return;
+    const mine = d; mine.down = false;
+    const c = cellOf(ev); if (c) { mine.c1 = c.col; mine.r1 = c.row; }
+    if (mine.c0 === mine.c1 && mine.r0 === mine.r1) { d = null; return; }   // a click (or a double click): never a copy
+    onCopy();   // the program may have copied: a Ctrl+C right after it is held back once, as after a copy of the deck's
+    setTimeout(() => {
+      if (d !== mine) return;
+      d = null;
+      Promise.resolve(deck.readClipboard()).then(v => {
+        if (mine.clipBefore == null) return;
+        const t = state.tiles.find(x => x.id === id);
+        const r = programDragVerdict({ ...mine, on: mine.on && !!t && copyAnywayOn(t.kind), clipAfter: String(v == null ? '' : v), rowsAfter: rows() });
+        if (!r.copy) return;
+        const s = rangeText(term.buffer.active, r.x0, r.y0, r.x1, r.y1, state.platform && state.platform.isMac ? '\n' : /^Win/.test(navigator.platform || '') ? '\r\n' : '\n');
+        if (!s) return;
+        Promise.resolve(deck.writeClipboard(s)).finally(() => { try { term.focus(); } catch { /* gone */ } });
+        onCopy(); deskCopiedNote(wrap, 'Copied (the program did not)', 1200);
+      }).catch(() => { /* no clipboard to read: nothing copied */ });
+    }, COPY_CHECK_MS);
   }, true);
 }
 // TOUCH SELECTION ON A REMOTE DESK (2026-11-20: the desk on a PHONE "has no touch selection" - a finger drag
@@ -614,17 +784,18 @@ function paintPaneNames(fontPx) {
     // a cloud session wears the cloud mark right after it
     const a = t && (t.kind === 'claude' || t.kind === 'cloud') ? acct(t.account) : null;
     const gem = !!t && t.kind === 'agy';   // a Gemini pane wears its account's label too, in Gemini's blue (2026-12-09)
-    const abbr = gem ? (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || '' : a && a.abbr ? a.abbr : '';   // 30-tiles.js
+    const ag = !!t && (t.kind === 'codex' || t.kind === 'grok');   // ...and a Codex or Grok pane its square's label, in its colour (2026-12-17)
+    const abbr = gem ? (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || '' : ag ? (typeof agentLabel === 'function' && agentLabel(t.kind)) || '' : a && a.abbr ? a.abbr : '';   // 30-tiles.js
     const cloudy = !!t && t.kind === 'cloud';
     const text = t ? tileTitle(t) : '';
-    const busy = !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy');
+    const busy = !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy' || t.grokState === 'busy');
     const askS = t && typeof askIdOf === 'function' ? askSession(askIdOf(t)) : null;   // 49-asks.js: a Claude tile's page, or a Gemini tile's (by its conversation id)
     const ask = askS && typeof askMarkInfo === 'function' ? askMarkInfo(askS.sessionId) : null;
-    const sig = `${abbr}|${gem ? 1 : 0}|${cloudy ? 1 : 0}|${busy ? 1 : 0}|${text}|${ask ? ask.kind + ask.text : ''}`;
+    const sig = `${abbr}|${gem ? 1 : ag ? t.kind : 0}|${cloudy ? 1 : 0}|${busy ? 1 : 0}|${text}|${ask ? ask.kind + ask.text : ''}`;
     if (label.dataset.sig === sig) continue;
     label.dataset.sig = sig;
     label.textContent = '';
-    if (abbr) { const ab = document.createElement('span'); ab.className = 'abbr' + (gem ? ' agy' : ' claude') + (busy ? ' busy' : ''); ab.textContent = abbr; label.appendChild(ab); }
+    if (abbr) { const ab = document.createElement('span'); ab.className = 'abbr' + (gem ? ' agy' : ag ? ' ' + t.kind : ' claude') + (busy ? ' busy' : ''); ab.textContent = abbr; label.appendChild(ab); }
     if (cloudy && typeof CLOUD_SVG === 'string') { const c = document.createElement('span'); c.className = 'cloud-mark' + (busy ? ' busy' : ''); c.innerHTML = CLOUD_SVG; label.appendChild(c); }
     if (abbr || cloudy) label.appendChild(document.createTextNode(' '));
     label.appendChild(document.createTextNode(text));

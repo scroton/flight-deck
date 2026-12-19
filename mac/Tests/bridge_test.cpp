@@ -9,14 +9,22 @@
 #include "DeckBridgeHost.hpp"
 #include "KeychainNames.hpp"      // mac/Sources/DeckMacSeams: the pure half of the Keychain read
 #include "MacMemory.hpp"          // mac/Sources/DeckMacSeams: the pure half of the memory guard's reading
+#include "MacPath.hpp"            // mac/Sources/DeckMacSeams: the Mac's program folders on the deck's PATH (release 41)
+#include "MacWorker.hpp"          // mac/Sources/DeckMacSeams: the deck's Worker (pure C++17: built and driven here)
 #include "core/deck/ws.hpp"
 #include "core/deck/edition.hpp"
+#include "core/deck/prompts.hpp"     // the prompts' table: db_prompt_builtin must answer what it answers
+#include "core/deck/agentmodel.hpp"  // the agents' efforts: db_agent_efforts_json must answer what it answers
 #include "core/third_party/nlohmann/json.hpp"
 #include "core/vt/selection.hpp"      // the selection tests compute their expected text through the core directly, too
 #include "core/input/shifttap.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -40,18 +48,20 @@ namespace fake {
 struct Clock : deck::core::Clock { double t = 1800000000000.0; double nowMs() override { return t; } };
 static std::string norm(std::string p) { while (p.size() > 1 && p.back() == '/') p.pop_back(); return p; }
 struct MemFiles : Files {
+  // (one lock: a real MacWorker's jobs read these files from their own thread - testWorkers)
+  mutable std::recursive_mutex mu;
   std::map<std::string, std::string> files; std::set<std::string> dirs; Clock* clock = nullptr;
-  void put(const std::string& p, const std::string& d) { files[norm(p)] = d; }
-  bool has(const std::string& p) const { return files.count(norm(p)) > 0; }
-  bool read(const std::string& p, std::string& out) override { auto it = files.find(norm(p)); if (it == files.end()) { out.clear(); return false; } out = it->second; return true; }
-  bool readFrom(const std::string& p, uint64_t off, std::string& out, uint64_t* sizeNow) override {
+  void put(const std::string& p, const std::string& d) { std::lock_guard<std::recursive_mutex> g(mu); files[norm(p)] = d; }
+  bool has(const std::string& p) const { std::lock_guard<std::recursive_mutex> g(mu); return files.count(norm(p)) > 0; }
+  bool read(const std::string& p, std::string& out) override { std::lock_guard<std::recursive_mutex> g(mu); auto it = files.find(norm(p)); if (it == files.end()) { out.clear(); return false; } out = it->second; return true; }
+  bool readFrom(const std::string& p, uint64_t off, std::string& out, uint64_t* sizeNow) override { std::lock_guard<std::recursive_mutex> g(mu);
     auto it = files.find(norm(p)); out.clear();
     if (it == files.end()) return false;
     if (sizeNow) *sizeNow = it->second.size();
     if (off < it->second.size()) out = it->second.substr((size_t)off);
     return true;
   }
-  FileStat stat(const std::string& pIn) override {
+  FileStat stat(const std::string& pIn) override { std::lock_guard<std::recursive_mutex> g(mu);
     FileStat st; const std::string p = norm(pIn);
     auto it = files.find(p);
     if (it != files.end()) { st.exists = true; st.size = it->second.size(); st.mtimeMs = clock ? clock->t : 1; return st; }
@@ -61,17 +71,17 @@ struct MemFiles : Files {
     if (lb != files.end() && lb->first.compare(0, prefix.size(), prefix) == 0) { st.exists = true; st.isDir = true; }
     return st;
   }
-  std::vector<std::string> list(const std::string& dir) override {
+  std::vector<std::string> list(const std::string& dir) override { std::lock_guard<std::recursive_mutex> g(mu);
     std::set<std::string> names; const std::string prefix = norm(dir) + "/";
     for (auto it = files.lower_bound(prefix); it != files.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) { const std::string rest = it->first.substr(prefix.size()); names.insert(rest.substr(0, rest.find('/'))); }
     return std::vector<std::string>(names.begin(), names.end());
   }
-  bool makeDirs(const std::string& p) override { dirs.insert(norm(p)); return true; }
-  bool remove(const std::string& p) override { return files.erase(norm(p)) > 0; }
-  bool copy(const std::string& a, const std::string& b) override { auto it = files.find(norm(a)); if (it == files.end()) return false; put(b, it->second); return true; }
-  bool writeAtomic(const std::string& p, const std::string& t) override { put(p, t); return true; }
-  bool write(const std::string& p, const std::string& b) override { put(p, b); return true; }
-  bool rename(const std::string& a, const std::string& b) override { auto it = files.find(norm(a)); if (it == files.end()) return false; const std::string d = it->second; files.erase(it); put(b, d); return true; }
+  bool makeDirs(const std::string& p) override { std::lock_guard<std::recursive_mutex> g(mu); dirs.insert(norm(p)); return true; }
+  bool remove(const std::string& p) override { std::lock_guard<std::recursive_mutex> g(mu); return files.erase(norm(p)) > 0; }
+  bool copy(const std::string& a, const std::string& b) override { std::lock_guard<std::recursive_mutex> g(mu); auto it = files.find(norm(a)); if (it == files.end()) return false; put(b, it->second); return true; }
+  bool writeAtomic(const std::string& p, const std::string& t) override { std::lock_guard<std::recursive_mutex> g(mu); put(p, t); return true; }
+  bool write(const std::string& p, const std::string& b) override { std::lock_guard<std::recursive_mutex> g(mu); put(p, b); return true; }
+  bool rename(const std::string& a, const std::string& b) override { std::lock_guard<std::recursive_mutex> g(mu); auto it = files.find(norm(a)); if (it == files.end()) return false; const std::string d = it->second; files.erase(it); put(b, d); return true; }
 };
 struct Ptys;
 struct Pty : deck::core::Pty {
@@ -132,6 +142,16 @@ struct Runner : deck::core::Runner {
   std::vector<deck::core::RunSpec> specs; std::vector<std::function<void(const deck::core::RunResult&)>> done;
   void run(const deck::core::RunSpec& spec, std::function<void(const deck::core::RunResult&)> d) override { specs.push_back(spec); done.push_back(std::move(d)); }
 };
+// core::Worker, gated: each job waits until the test runs it (job, then done, on the test's thread - the deck's), so a
+// scenario can look at the deck while a look is "out" (core/test/deck/fakes.hpp Worker, as a Mac host would hand it over)
+struct Worker : deck::core::Worker {
+  struct Call { std::function<void(const std::atomic<bool>&)> job; std::function<void()> done; bool ran = false; };
+  std::vector<Call> calls, quick; std::atomic<bool> stop{ false };
+  void run(std::function<void(const std::atomic<bool>&)> job, std::function<void()> done) override { calls.push_back({ std::move(job), std::move(done), false }); }
+  bool runQuick(std::function<void(const std::atomic<bool>&)> job, std::function<void()> done) override { quick.push_back({ std::move(job), std::move(done), false }); return true; }
+  size_t quickWaiting() const { size_t n = 0; for (const Call& c : quick) if (!c.ran) n++; return n; }
+  void finishQuick() { for (size_t i = 0; i < quick.size(); i++) if (!quick[i].ran) { quick[i].ran = true; auto j = quick[i].job; auto d = quick[i].done; j(stop); d(); } }
+};
 struct Host : DBHost {
   Clock clockS; MemFiles filesS; Ptys ptysS; Procs procsS; Random randomS; Env envS; Listener listenerS; Net netS; Log logS; Runner runnerS;
   Host() {
@@ -173,6 +193,105 @@ static std::string lineText(DBTerm* t, int absLine) {
   return s;
 }
 
+// ---------------------------------------------------------------------------------------------- the deck's Worker on a Mac
+// (2026-12-17: the deck's file looks and long reads beside its thread; DBHost::worker, MacWorker). With a gated worker: the
+// bridge hands it to the deck, an answer that comes late, one still out at the quit. Then MacWorker on real threads, alone
+// and through the bridge on a host whose quiesce destroys it after the deck's shutdown (MacHost's order).
+static bool waitFor(const std::function<bool()>& f, int ms = 4000) { for (int i = 0; i < ms / 2; i++) { if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(2)); } return f(); }
+static void drainTasks(db::Inbox& in) { std::deque<db::Inbox::Event> q; in.take(q); for (db::Inbox::Event& e : q) if (e.kind == db::Inbox::Task && e.task) e.task(); }
+static std::string tileModelRequest(const std::string& id) { return "{\"v\":1,\"kind\":\"tile-model\",\"id\":\"" + id + "\",\"tile\":\"aaaaaaaa-0000-4000-8000-000000000000\",\"model\":\"opus\"}"; }
+
+static void testWorkers() {
+  // ---- 1. a gated worker on the host: the deck's looks go to it; an answer that comes late; one still out at the quit
+  { fake::Host h; fake::Worker wk; h.worker = &wk;
+    DBOptions o; db_options_init(&o); const std::string st = "/Users/t/scratch-worker-deck"; o.state_dir = st.c_str();
+    char e[256]; DBDeck* d = db_deck_create(&o, &h, nullptr, e, sizeof e);
+    check("worker: a deck on a host that has a worker", d != nullptr, e);
+    if (d) {
+      db_deck_start(d); advance(d, h, 2100);
+      check("worker: the deck's looks go to the host's worker (db_deck_create hands it over as sm.worker)", wk.quick.size() >= 1, std::to_string(wk.quick.size()));
+      wk.finishQuick(); advance(d, h, 300);
+      const std::string id1 = "tm-20261124T120000Z-abcd", id2 = "tm-20261124T120100Z-abce";
+      const std::string req1 = st + "/tile-model/" + id1 + ".request.json", ack1 = st + "/tile-model/" + id1 + ".ack.json";
+      const std::string req2 = st + "/tile-model/" + id2 + ".request.json", ack2 = st + "/tile-model/" + id2 + ".ack.json";
+      h.filesS.put(req1, tileModelRequest(id1));
+      advance(d, h, 1600);
+      const bool waits = h.filesS.has(req1) && !h.filesS.has(ack1);
+      wk.finishQuick(); advance(d, h, 200);
+      check("worker: an answer that comes late - a tile-model request is taken when the look comes back (through the pump), not before", waits && !h.filesS.has(req1) && h.filesS.has(ack1));
+      advance(d, h, 1600);
+      const size_t out = wk.quickWaiting();
+      h.filesS.put(req2, tileModelRequest(id2));
+      db_deck_shutdown(d);
+      wk.finishQuick(); db_deck_pump(d);
+      check("worker: a look still out at the quit, answered after the shutdown, does nothing (the request stays, unanswered)", out >= 1 && h.filesS.has(req2) && !h.filesS.has(ack2), std::to_string(out));
+      db_deck_destroy(d);
+    } }
+
+  // ---- 2. MacWorker on real threads
+  { std::shared_ptr<db::Inbox> in = std::make_shared<db::Inbox>();
+    std::unique_ptr<deck::mac::MacWorker> w(new deck::mac::MacWorker(in));
+    const std::thread::id me = std::this_thread::get_id();
+    std::atomic<bool> jobElsewhere{ false }; bool doneRan = false, doneHere = false;
+    w->runQuick([&](const std::atomic<bool>&) { jobElsewhere = std::this_thread::get_id() != me; }, [&] { doneRan = true; doneHere = std::this_thread::get_id() == me; });
+    const bool posted = waitFor([&] { return !in->empty(); });
+    const bool notYet = !doneRan;
+    drainTasks(*in);
+    check("MacWorker: a job runs on a thread of its own; its done waits in the inbox and runs on the thread that drains it", posted && notYet && jobElsewhere && doneRan && doneHere);
+    // an answer that comes late: nothing in the inbox until the job is done, then its done once
+    std::atomic<bool> letGo{ false }; int lateDone = 0;
+    w->runQuick([&](const std::atomic<bool>& stop) { while (!letGo && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }, [&] { lateDone++; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    const bool quiet = in->empty();
+    letGo = true; waitFor([&] { return !in->empty(); }); drainTasks(*in);
+    check("MacWorker: an answer that comes late arrives once the job is done, once", quiet && lateDone == 1, std::to_string(lateDone));
+    // the short looks never wait behind the long jobs, even with both long threads taken
+    std::atomic<bool> longGo{ false }; int longDone = 0, quickDone = 0;
+    for (int i = 0; i < 2; i++) w->run([&](const std::atomic<bool>& stop) { while (!longGo && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }, [&] { longDone++; });
+    w->runQuick([](const std::atomic<bool>&) {}, [&] { quickDone++; });
+    waitFor([&] { return !in->empty(); }); drainTasks(*in);
+    check("MacWorker: a quick look is answered while long jobs hold both long threads", quickDone == 1 && longDone == 0, std::to_string(quickDone) + " " + std::to_string(longDone));
+    longGo = true; waitFor([&] { drainTasks(*in); return longDone == 2; });
+    check("MacWorker: ...and the long ones answer once let go", longDone == 2, std::to_string(longDone));
+    w.reset();
+    // the quit with a job still out: it is told to stop, the one not begun never runs, no done runs after
+    std::atomic<bool> sawStop{ false }; std::atomic<int> began{ 0 }; int quitDone = 0;
+    std::unique_ptr<deck::mac::MacWorker> w1(new deck::mac::MacWorker(in, 1));
+    w1->run([&](const std::atomic<bool>& stop) { began++; for (int i = 0; i < 4000 && !stop; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1)); sawStop = stop.load(); }, [&] { quitDone++; });
+    w1->run([&](const std::atomic<bool>&) { began++; }, [&] { quitDone++; });
+    waitFor([&] { return began.load() == 1; });
+    w1.reset();
+    drainTasks(*in);
+    check("MacWorker: destroyed with a job out - that job is told to stop, the one not begun never runs, no done runs after", sawStop && began.load() == 1 && quitDone == 0,
+      std::to_string(sawStop.load()) + " " + std::to_string(began.load()) + " " + std::to_string(quitDone)); }
+
+  // ---- 3. a real MacWorker through the bridge, on a host whose quiesce destroys it after the deck's shutdown (MacHost)
+  { struct WHost : fake::Host {
+      std::unique_ptr<deck::mac::MacWorker> w; bool quiesced = false;
+      WHost() { filesS.clock = nullptr; w.reset(new deck::mac::MacWorker(inbox)); worker = w.get(); }   // (no clock read off the deck's thread)
+      void quiesce() override { quiesced = true; w.reset(); worker = nullptr; }
+    } h;
+    DBOptions o; db_options_init(&o); const std::string st = "/Users/t/scratch-macworker-deck"; o.state_dir = st.c_str();
+    char e[256]; DBDeck* d = db_deck_create(&o, &h, nullptr, e, sizeof e);
+    check("MacWorker deck: made", d != nullptr, e);
+    if (d) {
+      db_deck_start(d);
+      const std::string id1 = "tm-20261124T120200Z-abcf", req = st + "/tile-model/" + id1 + ".request.json", ack = st + "/tile-model/" + id1 + ".ack.json";
+      h.filesS.put(req, tileModelRequest(id1));
+      bool answered = false;
+      for (int i = 0; i < 400 && !answered; i++) { advance(d, h, 250); std::this_thread::sleep_for(std::chrono::milliseconds(5)); db_deck_pump(d); answered = h.filesS.has(ack); }
+      check("MacWorker deck: a tile-model request is answered, its folder listed on the worker's thread and the answer brought through the inbox", answered && !h.filesS.has(req));
+      std::atomic<bool> sawStop{ false }, running{ false }; int lateDone = 0;
+      h.worker->run([&](const std::atomic<bool>& stop) { running = true; for (int i = 0; i < 4000 && !stop; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1)); sawStop = stop.load(); }, [&] { lateDone++; });
+      waitFor([&] { return running.load(); });
+      db_deck_shutdown(d);
+      db_deck_pump(d);
+      check("MacWorker deck: the quit - the deck shut down, then quiesce destroys the worker: the job still out is told to stop, and no done runs after", h.quiesced && h.worker == nullptr && sawStop && lateDone == 0,
+        std::to_string(h.quiesced) + " " + std::to_string(sawStop.load()) + " " + std::to_string(lateDone));
+      db_deck_destroy(d);
+    } }
+}
+
 static int wakes = 0;
 struct ShellRec { std::vector<std::string> opened; std::vector<std::string> toasts; int flashes = 0; };
 
@@ -200,6 +319,7 @@ int main(int argc, char** argv) {
   char err[256];
   check("create: refused without a state dir", db_deck_create(&opt, &host, &shell, err, sizeof err) == nullptr && std::string(err).find("state_dir") != std::string::npos, err);
   opt.state_dir = STATE.c_str(); opt.asset_root = "/app"; opt.serve_port = 8815;
+  opt.build = "20261217-bridge1";                                  // release 41: the app's build (DBOptions.build -> getSettings deckBuild)
   DBDeck* deck = db_deck_create(&opt, &host, &shell, err, sizeof err);
   check("create: a deck", deck != nullptr, err);
   if (!deck) { std::printf("cannot go on\n"); return 1; }
@@ -369,6 +489,8 @@ int main(int argc, char** argv) {
     auto at = [](const json& o, const char* k) { return o.is_object() && o.contains(k) ? o.at(k) : json(); };   // a missing key reads as null
     db_conn_call(conn, 46, "getSettings", "[]");
     const json g = win.result(46);
+    check("settings: getSettings says the deck's number and the app's build (DBOptions.build: Settings' last line, the pages')",
+          at(g, "deckBuild") == json("20261217-bridge1") && at(g, "deckVersion").is_string() && !at(g, "deckVersion").get<std::string>().empty(), at(g, "deckBuild").dump() + " " + at(g, "deckVersion").dump());
     check("settings: getSettings answers every section the panel fills (accountRows, asks, hibernate, notify, bars, phoneStatus)",
           g.is_object() && at(g, "accountRows").is_array() && at(g, "asks").is_object() && at(g, "hibernate").is_object() && at(g, "notify").is_object() && at(g, "bars").is_object() && at(g, "phoneStatus").is_object(), said(46));
     // the panel sends its numbers as the boxes' text, as 50-settings.js does; a blank threshold goes as null
@@ -577,6 +699,16 @@ int main(int argc, char** argv) {
   // ============================================================== keys (windows/src/keys.hpp, row for row)
   { char b[16];
     auto key = [&](int k, int mods, int app) { const int n = db_key_bytes(k, mods, app, b, 16); return n < 0 ? std::string("<none>") : std::string(b, (size_t)n); };
+    // release 41 (core/input/newline.hpp): Shift+Enter by the tile's kind and settings.newlineKeys; every other key as above
+    auto tkey = [&](int k, int mods, const char* kind, const char* s) { const int n = db_tile_key_bytes(k, mods, 0, kind, s, b, 16); return n < 0 ? std::string("<none>") : std::string(b, (size_t)n); };
+    check("keys: Shift+Enter by kind - on by default, off sends Enter, a shell keeps ESC CR, Alt+Enter and plain keys untouched",
+      tkey(DB_KEY_ENTER, DB_MOD_SHIFT, "codex", nullptr) == "\x1b\r"
+      && tkey(DB_KEY_ENTER, DB_MOD_SHIFT, "codex", "{\"newlineKeys\":{\"codex\":{\"shiftEnter\":false}}}") == "\r"
+      && tkey(DB_KEY_ENTER, DB_MOD_SHIFT, "claude", "{\"newlineKeys\":{\"codex\":{\"shiftEnter\":false}}}") == "\x1b\r"
+      && tkey(DB_KEY_ENTER, DB_MOD_SHIFT, "shell", "{\"newlineKeys\":{\"shell\":{\"shiftEnter\":false}}}") == "\x1b\r"
+      && tkey(DB_KEY_ENTER, DB_MOD_ALT, "codex", "{\"newlineKeys\":{\"codex\":{\"shiftEnter\":false}}}") == "\x1b\r"
+      && tkey(DB_KEY_ENTER, 0, "grok", "not json") == "\r" && tkey(DB_KEY_UP, 0, "grok", "") == key(DB_KEY_UP, 0, 0),
+      tkey(DB_KEY_ENTER, DB_MOD_SHIFT, "codex", "{\"newlineKeys\":{\"codex\":{\"shiftEnter\":false}}}"));
     check("keys: arrows, plain and application mode", key(DB_KEY_UP, 0, 0) == "\x1b[A" && key(DB_KEY_UP, 0, 1) == "\x1bOA" && key(DB_KEY_LEFT, 0, 0) == "\x1b[D");
     check("keys: modified arrows (Shift 2, Alt 3, Ctrl 5)", key(DB_KEY_RIGHT, DB_MOD_SHIFT, 0) == "\x1b[1;2C" && key(DB_KEY_RIGHT, DB_MOD_ALT, 1) == "\x1b[1;3C" && key(DB_KEY_DOWN, DB_MOD_CTRL | DB_MOD_SHIFT, 0) == "\x1b[1;6B");
     check("keys: Cmd is never part of a sequence", key(DB_KEY_UP, DB_MOD_META, 0) == "\x1b[A");
@@ -601,6 +733,30 @@ int main(int argc, char** argv) {
       && std::string(db_key_action("darwin", "b", "", 0)) == "" && std::string(db_key_action("darwin", "F9", "", 0)) == "");
     check("keys: the Windows window keys through the same function", std::string(db_key_action("win32", "F9", "", 0)) == "sidebar" && std::string(db_key_action("win32", "`", "Backquote", DB_MOD_CTRL)) == "sidebar");
     check("keys: key help and the font stack for a Mac", std::string(db_key_help_json("darwin")).find("Cmd+Shift+P") != std::string::npos && std::string(db_default_font_stack("darwin")).find("SF Mono") != std::string::npos); }
+
+  // ============================================================== the prompts' one table (core/deck/prompts.hpp), for the Mac's
+  // Codex, Grok and Gemini rows (2026-12-17): the views send these when the meta's `prompts` has no text of the user's
+  { using deck::core::prompts::builtin;
+    check("prompts: db_prompt_builtin is the core's builtin, id by id (Claude's End session, Grok's Pause, Codex's Prepare, Gemini's End)",
+      std::string(db_prompt_builtin("claude.end")) == builtin("claude.end") && !builtin("claude.end").empty()
+      && std::string(db_prompt_builtin("grok.pause.deck")) == builtin("grok.pause.deck") && !builtin("grok.pause.deck").empty()
+      && std::string(db_prompt_builtin("codex.prep.continue")) == builtin("codex.prep.continue")
+      && std::string(db_prompt_builtin("gemini.end")) == builtin("gemini.end"), db_prompt_builtin("grok.pause.deck"));
+    check("prompts: an id that is not known, and NULL, are \"\"", std::string(db_prompt_builtin("nobody.prep.continue")).empty() && std::string(db_prompt_builtin(nullptr)).empty());
+    // release 41: the agents' efforts (the tile menu's Effort submenu) and the Gemini status bridge's pure half (the app's --agy-status)
+    check("agents: the efforts a kind takes, in its own order (agentmodel.hpp)", json::parse(db_agent_efforts_json("grok")) == json(deck::core::agentmodel::efforts("grok"))
+      && json::parse(db_agent_efforts_json("agy")).at(0) == "none" && std::string(db_agent_efforts_json("codex")) == "[]" && std::string(db_agent_efforts_json(nullptr)) == "[]", db_agent_efforts_json("grok"));
+    { const char* conv = "c0ffee00-1111-2222-3333-444455556666";
+      const json st = json::parse(db_agy_bridge_status((std::string("{\"agent_state\":\"working\",\"conversation_id\":\"") + conv + "\",\"model\":{\"id\":\"gemini-4-neon-high\",\"effort\":\"high\"},\"context_window\":{\"used_percentage\":42.34}}").c_str(), "t1", "2026-12-17T10:00:00.000Z"), nullptr, false);
+      check("agy bridge: a working payload is busy, with its model, effort, context and the tile (agybridge.hpp bridgeStatus)", st.is_object() && st["state"] == "busy" && st["model"] == "gemini-4-neon-high"
+        && st["effort"] == "high" && st["contextPct"] == 42.3 && st["tile"] == "t1" && st["conversationId"] == conv, st.dump());
+      check("agy bridge: the file is the conversation's, under the folder, with '/'", std::string(db_agy_bridge_file("/Users/t/.gemini/antigravity-cli/deck-status", st.dump().c_str())) == std::string("/Users/t/.gemini/antigravity-cli/deck-status/") + conv + ".json");
+      const json early = json::parse(db_agy_bridge_status("not json", "t 2", "x"), nullptr, false);
+      check("agy bridge: no conversation yet: the tile's own file; a payload that is not JSON is starting", early.is_object() && early["state"] == "starting"
+        && std::string(db_agy_bridge_file("/d", early.dump().c_str())) == "/d/tile-t_2.json" && std::string(db_agy_bridge_tile_file("/d", "t 2")) == "/d/tile-t_2.json", early.dump());
+      check("agy bridge: a command split as agy splits it (on blanks, no quotes)", json::parse(db_agy_split_command_json("node  /x/y.js \"a b\"")) == json::array({ "node", "/x/y.js", "\"a", "b\"" }), db_agy_split_command_json("node  /x/y.js \"a b\"")); }
+    check("prompts: a tile's kind -> its provider", std::string(db_prompt_provider("cloud")) == "claude" && std::string(db_prompt_provider("agy")) == "gemini"
+      && std::string(db_prompt_provider("codex")) == "codex" && std::string(db_prompt_provider("grok")) == "grok" && std::string(db_prompt_provider("shell")).empty() && std::string(db_prompt_provider(nullptr)).empty()); }
 
   // ============================================================== mouse (windows/src/mouse.hpp behind the C surface)
   { DBMouse* m = db_mouse_create(); char b[64];
@@ -803,6 +959,19 @@ int main(int argc, char** argv) {
     check("memory: 5 % free -> 95 % used (the guard still works)", deck::mac::macMemoryFromLevel(5, GB16, used, limit) && used / limit >= 0.9);
     check("memory: no reading -> no guard (out of range, no RAM size)", !deck::mac::macMemoryFromLevel(-1, GB16, used, limit) && !deck::mac::macMemoryFromLevel(140, GB16, used, limit) && !deck::mac::macMemoryFromLevel(44, 0, used, limit));
     check("memory: 0 and 100 are readings", deck::mac::macMemoryFromLevel(0, GB16, used, limit) && used == GB16 && deck::mac::macMemoryFromLevel(100, GB16, used, limit) && used == 0); }
+
+  // ============================================================== the deck's Worker (DBHost::worker, MacWorker)
+  testWorkers();
+
+  // ============================================================== the deck's PATH on a Mac (MacPath.hpp; release 41, "any AI")
+  { const auto there = [](const std::string& d) { return d == "/opt/homebrew/bin" || d == "/Users/t/.local/bin" || d == "/Users/t/.grok/bin"; };
+    check("mac path: Finder's short PATH gets Homebrew, ~/.local/bin and ~/.grok/bin after its own (only folders that exist)",
+      deck::mac::macPathWithProgramFolders("/usr/bin:/bin:/usr/sbin:/sbin", "/Users/t", there) == "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/Users/t/.local/bin:/Users/t/.grok/bin",
+      deck::mac::macPathWithProgramFolders("/usr/bin:/bin:/usr/sbin:/sbin", "/Users/t", there));
+    check("mac path: a folder the PATH names already (a trailing / too) is not added again, and the person's order is kept",
+      deck::mac::macPathWithProgramFolders("/Users/t/.local/bin/:/usr/bin:/opt/homebrew/bin", "/Users/t", there) == "/Users/t/.local/bin/:/usr/bin:/opt/homebrew/bin:/Users/t/.grok/bin");
+    check("mac path: no PATH at all starts from launchd's; no home: Homebrew only",
+      deck::mac::macPathWithProgramFolders("", "", there) == "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" && deck::mac::macProgramFolders("").size() == 2); }
 
   std::printf("%d passed, %d failed\n", passed, failed);
   return failed ? 1 : 0;

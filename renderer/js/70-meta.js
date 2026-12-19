@@ -10,14 +10,18 @@ function applyUiSettings(s) {
   // Settings -> Tiles -> Tile buttons (30-tiles.js renderActions). Both callers hand the whole settings (the meta's, a
   // save's answer): none = a deck that predates the setting, and the strip as it was then
   state.settings.tileButtons = s.tileButtons || null;
-  const sig = JSON.stringify([s.effortStyle, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape, s.shiftTapZoom]);
+  const sig = JSON.stringify([s.effortStyle, s.effortLook, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape, s.shiftTapZoom, s.toolHideOrder, s.newlineKeys]);   // (every setting read below it)
   if (sig === uiSig) return;
   uiSig = sig;
   state.settings.oneWindow = s.oneWindow !== false;
   state.settings.stepEscape = s.stepEscape !== false;
   state.settings.shiftTapZoom = s.shiftTapZoom === true;   // 85-focus.js: a tap of Shift alone zooms
   document.body.classList.toggle('anim-on', s.animations !== false);   // gates the rainbow drift and the ultracode pulse
+  state.settings.toolHideOrder = Array.isArray(s.toolHideOrder) ? s.toolHideOrder : null;
+  if (typeof foldTools === 'function') foldTools();   // (the hide order may have changed: 81-toolfold.js)
   state.settings.effortStyle = s.effortStyle || 'tag';
+  state.settings.effortLook = s.effortLook && typeof s.effortLook === 'object' ? s.effortLook : null;   // the look of each level (30-tiles.js effortLookOf)
+  state.settings.newlineKeys = s.newlineKeys && typeof s.newlineKeys === 'object' ? s.newlineKeys : null;   // each kind's new-line keys (20-terminals.js shiftEnterBytes)
   state.settings.bars = s.bars || DEFAULT_BARS;
   state.settings.barLabels = s.barLabels || { time: true, day: true };
   state.settings.barLabelMode = s.barLabelMode || 'reset';
@@ -47,7 +51,7 @@ deck.onScreenProbe(({ id, req }) => {
     const t = r.term, b = t.buffer.active, lines = [];
     for (let i = b.baseY; i < b.baseY + t.rows; i++) { const l = b.getLine(i); lines.push(l ? l.translateToString(true) : ''); }
     const s = TrustPrompt.screenTrust(lines);
-    deck.screenProbeReply({ req, id, prompt: s.prompt, onYes: s.onYes, onNo: s.onNo });
+    deck.screenProbeReply({ req, id, prompt: s.prompt, onYes: s.onYes, onNo: s.onNo, standing: s.standing, composer: s.composer, odd: s.odd, sig: s.sig });
   });
 });
 
@@ -132,14 +136,30 @@ function applyMeta(meta) {
   state.agyUsage = meta.agyUsage || null;
   // Gemini accounts (other agy installs; lib/agy.js): [{ id, label }], the default install first; one entry = no moves
   state.agyAccounts = Array.isArray(meta.agyAccounts) ? meta.agyAccounts : [];
+  // Codex and Grok tiles (a native deck's, core/deck/deck.cpp): offered only when the deck says so; their labels ("cx",
+  // "gk" when none). Found = installed here (Settings shows their sections); absent keys = not found, no square.
+  state.codexOption = !!meta.codexOption; state.codexLabel = meta.codexLabel || 'cx';
+  state.grokOption = !!meta.grokOption; state.grokLabel = meta.grokLabel || 'gk';
+  // Codex and Grok accounts (a native deck's, 2026-12-17): [{ id, label }] each (null = a deck of an earlier build, one
+  // account); remote control per account as it applies ({ "<provider>:<id>": "on" | "off" }; null = no choice to offer)
+  state.codexAccounts = Array.isArray(meta.codexAccounts) ? meta.codexAccounts : null;
+  state.grokAccounts = Array.isArray(meta.grokAccounts) ? meta.grokAccounts : null;
+  state.accountRemote = meta.accountRemote && typeof meta.accountRemote === 'object' ? meta.accountRemote : null;
+  state.agyFound = !!meta.agyFound; state.codexFound = !!meta.codexFound; state.grokFound = !!meta.grokFound;
+  // A computer with no Claude Code (release 41, 2026-12-17): the deck says claudeFound false, and the pages show no Claude
+  // square, no "New Claude session" row and no move of every session, and say what was found. A deck that sends no such
+  // key (every one before release 41, the Electron deck) looks as before: missing = found.
+  state.claudeFound = meta.claudeFound !== false;
+  state.programsKnown = 'claudeFound' in meta;   // (a deck that looks for the four programs: the found line may speak)
   // every provider and every account of each (lib/providers.js; 2026-12-07): the new-session squares draw from
   // these. A deck of an earlier build sends neither: accountSquares() (40-new-tile.js) then makes them from the keys above.
   state.providers = Array.isArray(meta.providers) ? meta.providers : [];
   state.allAccounts = Array.isArray(meta.allAccounts) ? meta.allAccounts : null;
   // only a PUBLIC native build sends meta.edition ({ name }: core/deck/edition.hpp); this deck and the owner's native one send none
   state.edition = meta.edition && typeof meta.edition === 'object' ? meta.edition : null;
-  // ... whose { moveAll: false } hides the move-every-session button (and its palette item, 88-palette.js)
-  { const off = !!(state.edition && state.edition.moveAll === false), b = document.getElementById('moveall-btn');
+  // ... whose { moveAll: false } hides the move-every-session button (and its palette item, 88-palette.js); so does a
+  // computer with no Claude (moves are between Claude accounts)
+  { const off = !!(state.edition && state.edition.moveAll === false) || !state.claudeFound, b = document.getElementById('moveall-btn');
     if (b) b.style.display = off ? 'none' : '';
     if (off && !moveMenu.hidden) moveMenu.hidden = true; }
   if (meta.settings && meta.settings.cwd) state.settings.cwd = meta.settings.cwd;   // the cloud dialog's first folder

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight Deck setup guide</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; max-width: 860px; margin: 0 auto; padding: 24px 20px 60px; color: #1d1d1f; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #e6e6e6; background: #171717; } code, pre { background: #262626 !important; } th { background: #262626 !important; } }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 36px 0 8px; border-bottom: 1px solid #8884; padding-bottom: 4px; }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  code, pre { font: 13px/1.45 "Cascadia Mono", Consolas, Menlo, monospace; background: #f2f2f2; border-radius: 4px; }
+  code { padding: 1px 5px; }
+  pre { padding: 10px 12px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8884; vertical-align: top; }
+  th { background: #f2f2f2; }
+  .note { border-left: 4px solid #d90; padding: 6px 12px; background: #d901; margin: 12px 0; }
+  .lead { color: #666; margin: 0 0 20px; }
+  nav a { margin-right: 14px; }
+</style>
+</head>
+<body>
+<h1>Flight Deck setup guide</h1>
+<p class="lead">The steps an installer cannot do for you. This page ships with the installed deck and repeats the
+click-through guide the installer showed; INSTALL.md and USER-GUIDE.md beside it go deeper.</p>
+<nav><a href="#common">Everyone</a> <a href="#windows">Windows</a> <a href="#mac">macOS</a> <a href="#phone">Phone view</a> <a href="#daily">Day to day</a></nav>
+
+<h2 id="common">1. Before you start</h2>
+<p>The installed deck brings its own runtime: <b>Node.js is not needed</b>. It does need:</p>
+<table>
+<tr><th>What</th><th>Why</th><th>Check</th></tr>
+<tr><td><b>Claude Code CLI</b> (required)</td><td>every tile is a <code>claude</code> process</td>
+    <td><code>claude --version</code>. Install: Windows <code>irm https://claude.ai/install.ps1 | iex</code>, macOS <code>curl -fsSL https://claude.ai/install.sh | bash</code>, then sign in once.</td></tr>
+<tr><td><b>Git for Windows</b> (Windows)</td><td>moving a session to another account runs the <code>userswitch</code> script under Git Bash</td>
+    <td><code>git --version</code>; <a href="https://git-scm.com/download/win">git-scm.com/download/win</a>. On a Mac <code>/bin/bash</code> is already there.</td></tr>
+<tr><td><b>Tailscale</b> (optional)</td><td>the phone view, reachable from anywhere without opening anything to the internet</td>
+    <td><a href="https://tailscale.com/download">tailscale.com/download</a>, on the PC and on the phone.</td></tr>
+</table>
+<p>Anything missing can be installed later; the deck picks it up the next time it starts.</p>
+
+<h2>2. Accounts</h2>
+<p>The deck is built around <b>several Claude accounts on one machine</b>, each in its own config folder, so that when
+one hits its usage limit you move the session to another and carry on. An "account" is a folder plus a short
+keyword that starts Claude in it (<code>CLAUDE_CONFIG_DIR</code>). Name every account, <b>including your main
+login</b>: the deck hides the plain <code>~/.claude</code> account as soon as any named account exists.</p>
+<ol>
+  <li>Start the deck. Click the gear at the bottom of the sidebar (macOS: Cmd+,), then <b>Accounts</b>.</li>
+  <li>One row per account: <b>Keywords</b> (short, letters and digits only: <code>claudev</code>, <code>claudem</code>),
+      <b>Config folder</b> (one per account: <code>~/.claude-vv</code>), <b>Label</b> (two or three letters for the tile: <code>vv</code>).</li>
+  <li><b>Save.</b> The deck writes <code>~/.claude-code-account-aliases</code> (a dated backup is kept beside it) and creates any
+      missing folder. Nothing inside an existing folder is touched.</li>
+  <li>A row whose folder was never signed in shows <b>log in</b>. Click it: a Claude session opens in that folder; sign in with that
+      account in the browser it opens. The row then shows the email.</li>
+</ol>
+<p>Usage bars appear within a few seconds of an account having a signed-in session. Whenever you add an account later, do this
+section and the keywords section for your platform again.</p>
+
+<h2 id="windows">3. Windows</h2>
+<h3>3.1 The keywords in PowerShell</h3>
+<p>The alias file is in shell syntax; the deck and the move script read it under Git Bash, PowerShell does not. To type
+<code>claudev</code> in PowerShell, add one function per account to your profile (<code>notepad $PROFILE</code>), same folder as the
+account's row, then open a new terminal:</p>
+<pre>function claudev  { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-vv";        claude @args }
+function claudem  { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-demo";      claude @args }
+function claudets { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-thirdacct"; claude @args }</pre>
+<p>Windows PowerShell 5.1 and PowerShell 7 (pwsh) keep separate profiles; do both if you use both. In Git Bash,
+<code>source ~/.claude-code-account-aliases</code> from <code>~/.bashrc</code> gives the same keywords there.</p>
+
+<h3>3.2 One brain across the accounts (optional)</h3>
+<p>Each account folder has its own <code>CLAUDE.md</code>, memory, skills and plugins. To make every account see the same
+instructions and remember the same things, pick one folder as the source of truth and link the others to it. Do it
+<b>after</b> the logins, never before. Folders take directory junctions (no admin needed); rename anything you would replace
+rather than deleting it:</p>
+<pre>$src = "$HOME\.claude"                          # the folder that holds the real files
+foreach ($acct in '.claude-vv', '.claude-demo') {
+  $dir = "$HOME\$acct"
+  foreach ($d in 'context', 'skills', 'plugins') {
+    if (Test-Path "$dir\$d") { Rename-Item "$dir\$d" "$d.before-link" }
+    cmd /c mklink /J "$dir\$d" "$src\$d" | Out-Null
+  }
+  # memory is per project slug; link the slug you work in
+  New-Item -ItemType Directory -Force "$dir\projects\C--Users-you" | Out-Null
+  cmd /c mklink /J "$dir\projects\C--Users-you\memory" "$src\projects\C--Users-you\memory" | Out-Null
+}
+cmd /c dir /AL $HOME\.claude-vv     # &lt;JUNCTION&gt; = linked; missing from the list = a copy</pre>
+<div class="note"><b>CLAUDE.md itself: not a file symlink.</b> Claude Code saves it by writing a temporary copy and renaming it over
+the original, which silently turns a link back into a plain file and the accounts drift apart. Put one import line in each
+account's <code>CLAUDE.md</code> instead: <code>@C:/Users/you/.claude/CLAUDE.md</code>. <code>settings.json</code> is saved the same
+way, so treat it as per account and copy it by hand.</div>
+
+<h2 id="mac">4. macOS</h2>
+<h3>4.1 The keywords in your terminal</h3>
+<p>One alias per account in <code>~/.zshrc</code>, same folder as the account's row, then open a new terminal. The deck reads
+<code>~/.zshrc</code> as well as its own alias file, so aliases you already have are picked up without a second copy.</p>
+<pre>alias claudev='CLAUDE_CONFIG_DIR="$HOME/.claude-vv" claude'
+alias claudem='CLAUDE_CONFIG_DIR="$HOME/.claude-demo" claude'</pre>
+<h3>4.2 The Keychain prompt</h3>
+<p>Claude Code keeps each account's sign-in in the Keychain (item <i>Claude Code-credentials</i>, one per config folder); the usage
+bars read it. The first time the poller runs, macOS asks whether Flight Deck may read that item: choose <b>Always Allow</b>, once per
+account. Deny means no bars for that account until you allow it in Keychain Access. If an account shows no bars afterwards,
+<code>tools/mac-keychain-probe.sh "&lt;config dir exactly as the alias sets it&gt;"</code> from a checkout lists what the Keychain holds.</p>
+<h3>4.3 One brain across the accounts (optional)</h3>
+<p>As on Windows, with symlinks: <code>ln -s ~/.claude/skills ~/.claude-vv/skills</code> for each of context, skills, plugins and the
+project's memory folder, after the logins. <code>CLAUDE.md</code> gets an import line (<code>@/Users/you/.claude/CLAUDE.md</code>),
+never a symlink, for the reason in the note above.</p>
+<h3>4.4 Gatekeeper, Cmd+W and Cmd+Q</h3>
+<p>The app is unsigned: the first launch may need right-click &rarr; Open. Cmd+W closes the window but leaves every session running
+in the Dock; Cmd+Q quits, and asks first while sessions run. If macOS asks whether Flight Deck may accept incoming connections
+(the phone view), allow it.</p>
+
+<h2 id="phone">5. The phone view over Tailscale (optional)</h2>
+<p>The deck serves the phone view on a port of the PC. Tailscale makes that port reachable from your phone anywhere, with HTTPS,
+without opening anything to the internet. <b>Never use <code>tailscale funnel</code></b>, which would publish it.</p>
+<ol>
+  <li>Install Tailscale on the PC and on the phone; sign both in to the <b>same</b> tailnet. In the
+      <a href="https://login.tailscale.com/admin/dns">admin console</a> turn on <b>MagicDNS</b> and <b>HTTPS Certificates</b>
+      (the certificate is what lets the page install as a real app).</li>
+  <li>Deck &rarr; Settings &rarr; tick <b>Serve the phone view</b>, port 8788, Bind = <b>localhost only</b>, Save. The Link field shows
+      <code>http://…:8788/?t=&lt;token&gt;</code>.</li>
+  <li>Once, in an elevated PowerShell (Windows) or Terminal (Mac):
+      <pre>tailscale serve --bg https / http://localhost:8788</pre>
+      The App Store build of Tailscale on a Mac hides the CLI at <code>/Applications/Tailscale.app/Contents/MacOS/Tailscale</code>.</li>
+  <li><code>tailscale serve status</code> shows <code>https://&lt;pc&gt;.&lt;tailnet&gt;.ts.net</code>. The phone's link is that host plus the
+      <code>?t=&lt;token&gt;</code> part of the deck's Link. Open it once in Chrome on the phone (it sets a cookie), then Chrome menu &rarr;
+      <b>Install app</b>.</li>
+</ol>
+<p>The first phone attached to a session drives its size while it is open (Settings &rarr; driver). If the PC window looks phone-sized,
+click the phone icon in the bottom bar until it reads <b>desk</b>. INSTALL.md §5.4 has the fault table.</p>
+
+<h2 id="daily">6. Day to day</h2>
+<table>
+<tr><th>Start</th><td>Windows: the Start Menu or desktop shortcut. macOS: Launchpad / Spotlight. Not from inside a Claude session.</td></tr>
+<tr><th>The restart rule</th><td>Close the deck and wait until no <code>electron</code> process is left before starting it again (the native Windows deck: its one process; it is gone within seconds). It winds its
+    sessions down gently, which can take a minute; a second copy started too soon loses the single-instance lock and quits, leaving no deck.</td></tr>
+<tr><th>Trust prompt</th><td>The first Claude session in your home folder asks whether you trust the folder every launch; the deck answers
+    yes for you during startup (Settings &rarr; trust prompt).</td></tr>
+<tr><th>State</th><td>Windows <code>%APPDATA%\claude-deck</code>, macOS <code>~/Library/Application Support/claude-deck</code>: tiles.json (open tiles,
+    pins, groups), settings.json, usage cache, held prompts, phone uploads. Delete tiles.json for an empty deck. Uninstalling keeps it.</td></tr>
+<tr><th>Keys</th><td>Windows: F9 sidebar, F10 fullscreen, F11 / F12 previous / next tile, Ctrl+Shift+P palette, Ctrl+` sidebar.
+    macOS: Cmd+B, Cmd+Ctrl+F, Cmd+Shift+[ / ], Cmd+Shift+P, Cmd+, settings.</td></tr>
+<tr><th>Update</th><td>Run a newer installer over this one; state is kept.</td></tr>
+<tr><th>Docs</th><td>INSTALL.md and USER-GUIDE.md beside this file (Windows: <code>resources\docs</code> in the install folder; macOS:
+    <code>Claude Deck.app/Contents/Resources/docs</code>). The native Windows deck: USER-GUIDE.md and this file in <code>docs</code> in its
+    program folder, and in its palette (Ctrl+Shift+P) <b>Open the user guide</b> / <b>Open the setup guide</b>; its state is in a folder of its own
+    (the README.txt beside its exe names it), and Settings &rarr; Apps &rarr; Installed apps uninstalls it, keeping that state.</td></tr>
+</table>
+</body>
+</html>

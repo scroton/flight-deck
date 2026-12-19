@@ -278,17 +278,76 @@ function geminiEndSessionSpecs(busy) {
   const typed = busy ? promptText('gemini.end-busy', '') : '';
   return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
 }
+// A CODEX or a GROK tile (a native deck's; 2026-12-17, release 41 "any AI": windows/src/app.cpp promptText,
+// prepCompactSpecs, endSessionSpecs): its own texts, the deck's lib/codexprompts.js and lib/grokprompts.js
+// (window.CodexPrompts, window.GrokPrompts; index.html loads them from ../lib/, the phone as /codexprompts.js and
+// /grokprompts.js: one copy). Their tables hold TEMPLATES: the built-in text of an id is its template with its
+// provider's three lists filled in (lib/prompts.js fillLists, the same steps: test/phone/parity-unit.js runs both); a
+// user's file for an id, or for a list, comes finished in meta `prompts`. A deck that sends no `prompts` is of a build
+// before Codex had these rows (it refuses a Codex tile's Pause): such a tile then has none of them, as in the shell.
+const AGENT_LIST_RE = /\{(stop|note|restore)List\}/g;
+const agentStr = v => (typeof v === 'string' ? v : '');
+function agentFillLists(template, lists) {
+  const s = agentStr(template), of = k => agentStr(lists && typeof lists === 'object' && Object.prototype.hasOwnProperty.call(lists, k) ? lists[k] : '');
+  if (s.search(AGENT_LIST_RE) < 0) return s;
+  return s.split('\n').filter(line => ![...line.matchAll(AGENT_LIST_RE)].some(m => !of(m[1])))
+    .map(line => line.replace(AGENT_LIST_RE, (m, name) => of(name))).join('\n');
+}
+const agentTable = provider => {
+  const T = provider === 'codex' ? (typeof CodexPrompts !== 'undefined' ? CodexPrompts : null) : provider === 'grok' ? (typeof GrokPrompts !== 'undefined' ? GrokPrompts : null) : null;
+  return T && typeof T === 'object' ? T : null;
+};
+// the BUILT-IN text of a codex.* or grok.* id ('' = no such prompt); prep-busy and end-busy have none
+function agentBuiltin(id) {
+  const m = /^(codex|grok)\.(pause|resume|prep|compact|carry-on|end)(?:\.([a-z]+))?$/.exec(String(id));
+  const T = m ? agentTable(m[1]) : null;
+  if (!T) return '';
+  const own = (tab, k) => (tab && typeof tab === 'object' && Object.prototype.hasOwnProperty.call(tab, k) ? tab[k] : '');
+  const src = m[2] === 'pause' ? own(T.PAUSE, m[3]) : m[2] === 'resume' ? own(T.RESUME, m[3]) : m[2] === 'prep' ? own(T.PREP, m[3])
+    : m[3] ? '' : m[2] === 'compact' ? T.COMPACT : m[2] === 'carry-on' ? T.CARRY_ON : T.END;
+  return agentFillLists(src, T.LISTS);
+}
+const agentText = id => (state.prompts ? promptText(id, agentBuiltin(id)) : '');
+const isAgentKind = k => k === 'codex' || k === 'grok';
+// its series (windows/src/app.cpp prepCompactSpecs): the prep text, the bare /compact, the carry-on (not for park), each
+// held for its NEXT turn (a user's prep-busy file alone makes a busy tile get the first `typed`), and the series waits
+// for the checkpoint: the first carries checkpoint "ask", the ones behind it "need" (core/deck/held.hpp), so the deck
+// sends them only after an answer that ends with CHECKPOINT READY
+function agentPrepCompactSpecs(provider, variant, busy) {
+  const first = agentText(`${provider}.prep.${variant}`);
+  if (!first) return [];
+  const typed = busy ? promptText(`${provider}.prep-busy.${variant}`, '') : '';
+  const out = [typed ? { kind: 'typed', text: typed } : { kind: 'next', text: first }];
+  const line = agentText(`${provider}.compact`);
+  if (line) out.push({ kind: 'next', text: line });
+  const carryOn = variant === 'park' ? '' : agentText(`${provider}.carry-on`);
+  if (carryOn) out.push({ kind: 'next', text: carryOn });
+  return out.map((s, i) => Object.assign(s, { checkpoint: i ? 'need' : 'ask' }));
+}
+function agentEndSessionSpecs(provider, busy) {
+  const text = agentText(`${provider}.end`);
+  if (!text) return [];
+  const typed = busy ? promptText(`${provider}.end-busy`, '') : '';
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
+}
+// Pause / Resume (the deck types those itself; a row only asks): a Claude or Gemini tile always has its texts; a Codex or
+// Grok tile where its text for that reason is not blank (windows/src/app.cpp hasPausePrompt; why '' = any reason)
+const tileHasPause = (t, name, why) => !!t && (t.kind === 'claude' || t.kind === 'agy'
+  || (isAgentKind(t.kind) && ['deck', 'pc', 'account', 'wifi'].some(k => (!why || why === k) && !!agentText(`${t.kind}.${name}.${k}`))));
 // "Has this prompt", per ROW (2026-12-16; it was all or nothing for a Gemini tile): a tile gets a variant of Prepare
 // for compaction, or End session - on its menu and in the Send-to-several panel (61-sendmany.js) - only where the text
 // that row sends at an idle prompt is not blank. A Claude tile: always. A Gemini tile: with Gemini's own text for that
 // row, or the user's file for it (gemini.end.txt alone makes End session show where the built-in table is blank).
-const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)));
-const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()));
+const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)) || (isAgentKind(t.kind) && !!agentText(`${t.kind}.prep.${variant}`)));
+const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()) || (isAgentKind(t.kind) && !!agentText(`${t.kind}.end`)));
 const tileIsGemini = id => { const t = state.tiles.find(x => x.id === id); return !!t && t.kind === 'agy'; };
+// the kind of a tile by id, for the queues below: a Codex or Grok tile's own series, a Gemini tile's, else Claude's
+const agentKindOf = id => { const t = state.tiles.find(x => x.id === id); return t && isAgentKind(t.kind) ? t.kind : ''; };
 // (no text at all - the row's file was deleted between the menu and the click - is said, never a silent "sent")
 const NO_SUCH_PROMPT = 'no such prompt for this session';
 function prepCompactQueue(id, variant, busy) {
-  const specs = tileIsGemini(id) ? geminiPrepCompactSpecs(variant, !!busy) : prepCompactSpecs(variant, !!busy);
+  const ak = agentKindOf(id);
+  const specs = ak ? agentPrepCompactSpecs(ak, variant, !!busy) : tileIsGemini(id) ? geminiPrepCompactSpecs(variant, !!busy) : prepCompactSpecs(variant, !!busy);
   if (!specs.length) return Promise.reject(new Error(NO_SUCH_PROMPT));
   return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
@@ -304,6 +363,10 @@ function prepCompactItems(t) {
 // idle, the plain-words form entered at once (`typed`) when it is busy. Nothing follows it: the session closes itself
 // out and stops. One shared place: the tile menu and the Send-to-several panel (61-sendmany.js) both use endSessionQueue.
 const END_SESSION_TITLE = 'The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+// a tile that is not Claude's is sent its own words, not the end-session skill: its title says the same in neutral words
+// (as the native deck's menu, windows/src/app.cpp)
+const END_SESSION_TITLE_ANY = 'The fast close: one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+const endSessionTitle = t => (t && t.kind === 'claude' ? END_SESSION_TITLE : END_SESSION_TITLE_ANY);
 // (the BUILT-IN of claude.end-busy; claude.end's is '/end-session')
 function endSessionBusyText() {
   return 'Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.';
@@ -312,7 +375,8 @@ function endSessionSpecs(busy) {
   return [busy ? { kind: 'typed', text: promptText('claude.end-busy', endSessionBusyText()) } : { kind: 'next', text: promptText('claude.end', '/end-session') }];
 }
 function endSessionQueue(id, busy) {
-  const specs = tileIsGemini(id) ? geminiEndSessionSpecs(!!busy) : endSessionSpecs(!!busy);
+  const ak = agentKindOf(id);
+  const specs = ak ? agentEndSessionSpecs(ak, !!busy) : tileIsGemini(id) ? geminiEndSessionSpecs(!!busy) : endSessionSpecs(!!busy);
   if (!specs.length) return Promise.reject(new Error(NO_SUCH_PROMPT));
   return specs.reduce((p, spec) => p.then(() => deck.holdAdd(id, spec)), Promise.resolve());
 }
@@ -324,11 +388,11 @@ function openTileMenu(ev, id, how = {}) {
     { label: t.pinned ? 'Unpin' : 'Pin', run: () => deck.pin(id, !t.pinned) },
   ];
   // the Special prompt (no longer a button on the strip, 2026-11-23)
-  if ((t.kind === 'claude' || t.kind === 'agy') && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });
+  if ((t.kind === 'claude' || t.kind === 'agy' || isAgentKind(t.kind)) && !t.exited) items.push({ label: 'Special prompt…', run: () => { activate(id); state.confirm[id] = { kind: 'hold' }; renderTiles(); } });   // a Codex or Grok tile too (2026-12-17)
   // a Gemini tile too, with its own texts; each row only where its text is not blank (tileHasPrep / tileHasEnd)
   const prepRows = t.exited ? [] : prepCompactItems(t);
   if (prepRows.length) items.push({ label: 'Prepare for compaction', sub: prepRows });
-  if (!t.exited && tileHasEnd(t)) items.push({ label: 'End session', title: END_SESSION_TITLE, run: () => {
+  if (!t.exited && tileHasEnd(t)) items.push({ label: 'End session', title: endSessionTitle(t), run: () => {
     const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
     endSessionQueue(t.id, cur.status === 'busy').catch(e => console.error('[end-session]', e));
   } });
@@ -344,6 +408,8 @@ function openTileMenu(ev, id, how = {}) {
   // account's settings. Right-click only. The tick = what the tile runs now (t.model / t.effort from its transcript); "(this tile)" = pinned.
   if (t.kind === 'claude' && state.modelOption && typeof modelMenuItems === 'function') items.push(...modelMenuItems(t));
   if (t.kind === 'agy' && !t.exited && state.modelOption && typeof agyModelMenuItems === 'function') items.push(...agyModelMenuItems(t, ev));
+  // a Gemini tile's own Effort; a Codex or Grok tile's own Model and Effort (release 41; windows/src/app.cpp agentModelMenuItems)
+  if ((t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !t.exited && state.modelOption) items.push(...agentModelMenuItems(t, ev));
   if (t.kind === 'agy' && !t.exited && typeof agyRemoteMenuItems === 'function') items.push(agyRemoteMenuItems(t));
   // F1–F3 without the keyboard or a drag. Fill works on any grid; the named halves are a 2×2 idea, so
   // they only appear on a 2×2 (on bigger grids you place with the key chord or a drag).
@@ -357,7 +423,7 @@ function openTileMenu(ev, id, how = {}) {
   if (isPlaced(id)) items.push({ label: 'Remove from layout', run: () => unplaceTile(id) });
   items.push({ label: 'Open in a new window', run: () => openInNewWindow(id, ev.screenX, ev.screenY) });
   if (t.kind === 'cloud' && t.cloudUrl) items.push({ label: 'Open on claude.ai in the browser', run: () => openCloudOutside(t) });
-  if (t.kind === 'claude' || t.kind === 'cloud' || t.kind === 'agy') {   // a Gemini tile too (2026-12-09)
+  if (t.kind === 'claude' || t.kind === 'cloud' || t.kind === 'agy' || isAgentKind(t.kind)) {   // a Gemini tile too (2026-12-09); a Codex or Grok tile (2026-12-17)
     items.push('-');
     for (const g of state.groups || []) items.push({ label: g, checked: t.group === g, run: () => deck.setGroup(id, t.group === g ? null : g) });
     if ((state.groups || []).length) items.push({ label: 'No group', checked: !t.group, dim: true, run: () => deck.setGroup(id, null) });
@@ -431,6 +497,36 @@ function agyModelMenuItems(t, ev) {
   rows.push({ label: other ? `Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', checked: !!other, title: 'An id as `agy models` prints it, for a model this list does not have yet',
     run: () => promptInline(ev, 'model id (agy models)', v => { const id = String(v || '').trim(); if (id) pick(id); }, other ? t.modelPin : '') });
   return ['-', { label: t.modelPin ? `Model: ${(AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: rows, title: note }];
+}
+// A Gemini, Codex or Grok tile's own EFFORT, and a Codex or Grok tile's own MODEL (release 41, row 3.2; lib/agentmodel.js):
+// the program's own levels (agy --effort: none..max; grok --reasoning-effort: none, minimal..max) and a model typed as the
+// program takes it with -m (no list: `grok models` needs its leader and a sign-in, and Codex has none). Codex has no
+// Effort (only through -c, which it calls deprecated). "<program>'s default" clears the tile's own; the deck restarts the
+// tile at its next idle, its session resumed (windows/src/app.cpp agentModelMenuItems: the same rows).
+const AGENT_EFFORTS = { agy: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], grok: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] };
+// every row's title, and the two rows' that open them (the native deck's menu, windows/src/app.cpp agentModelMenuItems: as
+// AGY_MODEL_NOTE says it, for any program's tile "its session")
+const AGENT_MODEL_NOTE = 'takes effect after a restart of this tile, its session resumed (at its next idle, never mid-turn)';
+function agentModelMenuItems(t, ev) {
+  const prog = t.kind === 'agy' ? 'agy' : t.kind === 'codex' ? 'Codex' : 'Grok';
+  const note = t.modelPending ? `${AGENT_MODEL_NOTE}. A change is waiting for this tile to go idle.` : AGENT_MODEL_NOTE;
+  const set = v => deck.setTileModel(t.id, v).catch(e => console.error(`[${t.kind} model]`, e));
+  const out = [];
+  if (t.kind === 'codex' || t.kind === 'grok') {
+    const rows = [{ label: `${prog}'s default`, checked: !t.modelPin, title: note, run: () => set({ model: null }) }];
+    if (t.modelPin) rows.push({ label: `${t.modelPin} (this tile)`, checked: true, title: note, run: () => {} });
+    const ask = t.kind === 'grok' ? 'model id (as grok -m takes it)' : 'model (as codex -m takes it)';
+    rows.push({ label: 'Other\u2026', title: note, run: () => promptInline(ev, ask, v => { const s = String(v || '').trim(); if (s) set({ model: s }); }, t.modelPin || '') });
+    out.push('-', { label: t.modelPin ? `Model: ${t.modelPin}` : 'Model', sub: rows, title: note });
+  }
+  const efforts = AGENT_EFFORTS[t.kind] || [];
+  if (efforts.length) {
+    const rows = [{ label: `${prog}'s default`, checked: !t.effortPin, title: note, run: () => set({ effort: null }) }];
+    for (const e of efforts) rows.push({ label: t.effortPin === e ? `${e} (this tile)` : e, checked: t.effortPin === e, title: t.kind === 'grok' ? `a model takes only the levels its own menu lists; ${note}` : note, run: () => set({ effort: e }) });
+    if (t.kind === 'agy') out.push('-');
+    out.push({ label: t.effortPin ? `Effort: ${t.effortPin}` : 'Effort', sub: rows, title: note });
+  }
+  return out;
 }
 // 2026-12-11 (the user, ask r34: "off by default, and a per-tile switch"): one item, this tile's remote control (lib/agy.js planRemote). Same life cycle as the model: a restart at the next idle.
 const AGY_REMOTE_NOTE = 'takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn). Google allows about ten remote-control links on an account.';

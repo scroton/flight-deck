@@ -7,6 +7,7 @@
 //   - the settings: DEFAULT_SETTINGS, the merge loadSettings does over a saved file, applySettings' validation.
 #pragma once
 #include "../third_party/nlohmann/json.hpp"
+#include "../input/newline.hpp"
 #include <optional>
 #include <string>
 #include <utility>
@@ -46,6 +47,12 @@ struct Account {
 // path.win32's (else path.posix's: a Mac's account dirs keep their '/').
 std::vector<Account> parseAccounts(const std::string& aliasFileText, const std::string& home, bool win = true);
 std::string standardDirOf(const std::string& home, bool win);            // <home>/.claude, normalized
+// Where an account's sign-in is written (its `oauthAccount`), in the order to read them: the first that names an e-mail
+// wins. The standard folder's row (started with no CLAUDE_CONFIG_DIR) is Claude Code's HOME file `<home>/.claude.json`
+// first, then `<dir>/.claude.json` (a plain `claude` login showed as not signed in before: release 41). A row whose
+// folder is the standard one by another spelling (Windows: case, separators) is started WITH the variable, so its own
+// file comes first, then the home file: the credentials are the same folder's either way.
+std::vector<std::string> accountStateFiles(const Account& a, const std::string& home, bool win);
 // lib/accounts.js HEADER / lineOf / keywordOk / seedLine: the keyword file's header (its lines end "\n"), one keyword's
 // line (rel: the folder as the file writes it), which keywords it may carry (`claude` only for the standard folder), and
 // the line a deck's first start writes into a file that names no account at all
@@ -84,6 +91,9 @@ struct ClaudeLaunchInput {
   std::optional<std::string> desk;        // a desk the on-call opened: CLAUDE_ONCALL_KIND=<desk>-desk
   std::string model, prompt;              // model: the start's own (a desk's) else the tile's; prompt: this start only (a desk's first message)
   std::string effort;                     // the tile's own --effort (tilemodel.hpp); "" = the account's default
+  // remote control (2026-12-17): true = `--remote-control`; false = `--settings {"remoteControlAtStartup":false}`, this start
+  // only (the account's own settings.json may switch it on at every start: never edited); unset = as the account's settings say
+  std::optional<bool> remote;
   std::string cwd;
   std::string freshUuid;                  // crypto.randomUUID(), used when sessionId is ""
   json stripEnv;                          // Settings > Providers: the variables kept out of Claude sessions (main.js envFor; none by default)
@@ -120,5 +130,33 @@ json defaultTileButtons();
 json cleanTileButtons(const json& v, const json& base = json());
 // lib/hibernate.js config(), as the settings store it
 json hibernateConfigJson(const json& v);
+
+// ---- the effort level's look, level by level (2026-12-17: "can we move more granular display of effort levels to
+// user settings?"). settings.effortLook = { <level>: { show, color, motion } }, levels low medium high xhigh max ultracode:
+//   show    "" (as settings.effortStyle says, tag | color | none) | "tag" | "color" | "both" | "none"
+//   color   "" (the built-in one) | "#rrggbb": the tag's text (its border a darker mix of it) and the edge's colour, in
+//           place of the built-in one - for max the rainbow, for ultracode the purple
+//   motion  max's drift and ultracode's pulse (default true; the Animations setting must be on too)
+// A missing object, level or field = exactly the look before it. Any other word a program reports looks as `high`.
+extern const char* const kEffortLevels[6];
+// what may be stored: the six levels only, each field checked (an unknown word, a bad colour dropped); a level whose
+// fields are all the defaults is left out
+json cleanEffortLook(const json& v);
+struct EffortLook {
+  std::string key;          // the entry it took ("" = no level: settings.effortStyle alone)
+  bool tag = true, color = false;
+  std::string colour;       // "" = the built-in one
+  bool motion = true;
+};
+// one tile's: its level ("" = none reported) and whether ultracode is on
+EffortLook effortLookFor(const json& settings, const std::string& level, bool ultracode);
+
+// ---- the new-line keys of each kind of AI (2026-12-17; core/input/newline.hpp). settings.newlineKeys =
+// { <kind>: { shiftEnter, backslashEnter } }, kinds claude agy codex grok; a missing kind or field = on. What may be stored:
+// the four kinds only, booleans only, and `false` only (on is the default); backslashEnter only for a kind whose box
+// Settings shows (Codex, Grok: newline.hpp backslashBoxShown) - Claude Code and agy make that new line themselves.
+// A save carries the kinds it shows: each one that came replaces that kind's entry, the others are kept.
+json cleanNewlineKeys(const json& incoming, const json& current);
+input::NewlineKeys newlineKeysFor(const json& settings, const std::string& kind);
 
 }}  // namespace deck::core

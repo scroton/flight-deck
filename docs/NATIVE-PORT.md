@@ -487,7 +487,9 @@ The only gain you would *feel*: pasting a huge build log or file dump into a til
 
 `renderer/js/20-terminals.js:84` records why this repo has no WebGL addon: Chromium allows ~16 WebGL
 contexts per page and the deck runs more tiles than that. A native shell has one GPU device and one
-atlas for all tiles, so the cap disappears. **Do not "restore WebGL" in the Electron app.**
+atlas for all tiles, so the cap disappears. (One atlas per FONT, SIZE AND BACKING SCALE since 2026-12-18: an atlas
+holds a cell measured in device pixels, so two windows on displays of different scales, or a zoomed window beside a
+plain one, cannot share one. Windows that draw the same way still share theirs.) **Do not "restore WebGL" in the Electron app.**
 
 ### The recurring tax
 

@@ -83,6 +83,7 @@ struct Terminal::Impl {
   int charset = 0, glevel = 0, gsets[4] = {0, 0, 0, 0};
 
   std::string title, iconName, replies;
+  std::vector<std::string> clipWrites;   // OSC 52 writes, decoded (takeClipboardWrites)
   bool bell = false;
 
   // ---- combining sequences: Cell::extra indexes this (0 = none)
@@ -1113,7 +1114,7 @@ struct Terminal::Impl {
 
   // ------------------------------------------------------------------ OSC
   static bool oscHasHandler(long long id) {
-    switch (id) { case 0: case 1: case 2: case 4: case 8: case 10: case 11: case 12: case 104: case 110: case 111: case 112: return true; }
+    switch (id) { case 0: case 1: case 2: case 4: case 8: case 10: case 11: case 12: case 52: case 104: case 110: case 111: case 112: return true; }
     return false;
   }
   void oscReset() { oscState = OSC_START; oscId = -1; oscHandled = false; oscHitLimit = false; oscData.clear(); oscUnits = 0; }
@@ -1169,8 +1170,34 @@ struct Terminal::Impl {
     return out;
   }
 
+  // base64 (RFC 4648, the padding optional, blanks skipped); false = not base64
+  static bool base64Decode(const std::string& in, std::string& out) {
+    out.clear(); unsigned acc = 0; int bits = 0; bool padded = false;
+    for (unsigned char ch : in) {
+      if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') continue;
+      if (ch == '=') { padded = true; continue; }
+      if (padded) return false;
+      int v = ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26 : ch >= '0' && ch <= '9' ? ch - '0' + 52 : ch == '+' || ch == '-' ? 62 : ch == '/' || ch == '_' ? 63 : -1;
+      if (v < 0) return false;
+      acc = (acc << 6) | (unsigned)v; bits += 6;
+      if (bits >= 8) { bits -= 8; out.push_back((char)((acc >> bits) & 0xff)); }
+    }
+    return bits < 6;   // 6 bits left over is half a character: not base64
+  }
   void oscDispatch(int id, const std::string& data) {
     switch (id) {
+      case 52: {                         // a program's copy: "Pc ; Pd". xterm.js leaves it to an addon; the shells here apply it
+        const size_t semi = data.find(';');
+        if (semi == std::string::npos) break;
+        const std::string pc = data.substr(0, semi), pd = data.substr(semi + 1);
+        if (pd == "?") break;                                        // a READ of the clipboard: never answered
+        if (!pc.empty() && pc.find('c') == std::string::npos) break;  // another selection (primary, a cut buffer): not the clipboard
+        std::string text;
+        if (!base64Decode(pd, text) || text.empty()) break;           // no base64, or nothing: nothing is copied (never a clear)
+        if (clipWrites.size() >= 16) clipWrites.erase(clipWrites.begin());   // a shell that never takes them keeps the newest
+        clipWrites.push_back(std::move(text));
+        break;
+      }
       case 0: title = data; iconName = data; break;
       case 1: iconName = data; break;
       case 2: title = data; break;
@@ -1463,6 +1490,7 @@ int Terminal::scrollBottom() const { return d->buf->scrollBottom; }
 
 const std::string& Terminal::title() const { return d->title; }
 std::string Terminal::takeReplies() { std::string r; r.swap(d->replies); return r; }
+std::vector<std::string> Terminal::takeClipboardWrites() { std::vector<std::string> r; r.swap(d->clipWrites); return r; }
 std::u32string Terminal::cellText(const Cell& c) const {
   if (c.extra && c.extra < d->comb.size()) return d->comb[c.extra];
   if (c.ch) return std::u32string(1, c.ch);

@@ -173,7 +173,8 @@ bool nameMatches(const std::string& pattern, const std::string& name, bool ci) {
   return n.size() - at >= last.size() && n.compare(n.size() - last.size(), last.size(), last) == 0;
 }
 bool isLaunchFact(const std::string& name, bool isWin) {
-  static const char* const facts[] = { "CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "TERM_PROGRAM", "COLORTERM" };
+  // (CODEX_HOME, GROK_HOME: a Codex or Grok account's folder, 2026-12-17)
+  static const char* const facts[] = { "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "TERM_PROGRAM", "COLORTERM" };
   std::string n = name;
   if (isWin) for (char& c : n) if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
   for (const char* f : facts) if (n == f) return true;

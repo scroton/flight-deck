@@ -31,15 +31,20 @@ function smWhat() {
 // Can this tile take the chosen action? The SAME conditions as its right-click menu; '' = yes, else the reason.
 function smWhy(t) {
   if (t.kind === 'cloud') return 'a cloud session';
-  if (sm.action === 'prompt') {
-    if (t.kind !== 'claude' && t.kind !== 'agy') return 'not a Claude or Gemini session';
+  if (sm.action === 'prompt') {   // a Codex or Grok tile takes a prompt of one's own too (2026-12-17; windows/src/app.cpp smWhy)
+    if (t.kind !== 'claude' && t.kind !== 'agy' && t.kind !== 'codex' && t.kind !== 'grok') return 'not a Claude, Gemini, Codex or Grok session';
     return t.exited ? 'the session has exited' : '';
   }
   const pauseAct = sm.action === 'pause' || sm.action === 'pauseRestart' || sm.action === 'resume';   // these reach a Gemini tile too (2026-12-08)
   // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09), each row only where a Gemini
   // tile has a text for it: the chosen variant's, or End session's (2026-12-16; 35-groups.js tileHasPrep / tileHasEnd)
-  const gemAct = pauseAct || (typeof tileHasPrep === 'function' && (sm.action === 'compact' ? tileHasPrep({ kind: 'agy' }, smSub()) : sm.action === 'end' && tileHasEnd({ kind: 'agy' })));
-  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy')) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
+  const lifeAct = sm.action === 'compact' || sm.action === 'end';
+  const has = kind => typeof tileHasPrep === 'function' && (sm.action === 'compact' ? tileHasPrep({ kind }, smSub()) : sm.action === 'end' && tileHasEnd({ kind }));
+  const gemAct = pauseAct || (lifeAct && has('agy'));
+  // ...and a Codex or Grok tile (a native deck's, 2026-12-17) each where its own text for the chosen sub-choice is not
+  // blank: the reason's Pause / Resume text, or the variant's, or End session's (35-groups.js tileHasPause)
+  const agentAct = kind => (pauseAct ? typeof tileHasPause === 'function' && tileHasPause({ kind }, sm.action === 'resume' ? 'resume' : 'pause', smSub()) : lifeAct && has(kind));
+  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy') && !((t.kind === 'codex' || t.kind === 'grok') && agentAct(t.kind))) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
   if (t.exited) return 'the session has exited';
   if (sm.action === 'compact' || sm.action === 'end') return '';
   const items = pauseItems(t);                       // 30-tiles.js: the rows its menu would show
@@ -54,15 +59,15 @@ function smBusy(id) {
   const rows = ((typeof restartInfo !== 'undefined' && restartInfo && restartInfo.blockers) || []).filter(b => b.id === id);
   return rows.length ? rows[0].reason + (rows.length > 1 ? `  +${rows.length - 1} more` : '') : '';
 }
-const smName = t => `${t.kind === 'agy' ? (agyAccountLabel(t) || 'Gemini') : acctLabel(t.account)}  ${t.title || 'New session'}`;
+const smName = t => `${t.kind === 'agy' ? (agyAccountLabel(t) || 'Gemini') : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) : acctLabel(t.account)}  ${t.title || 'New session'}`;
 const smPaused = t => !!(t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && t.pause.by !== 'resume');
 // (not a tile whose account a rule hides "Send to several" from: meta hiddenFeatures, lib/accountrules.js)
 const smHidden = t => Array.isArray(t.hiddenFeatures) && t.hiddenFeatures.includes('send');
-const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy') && !smHidden(t));
+const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !smHidden(t));   // a Codex or Grok tile too (2026-12-17)
 const smTicked = () => smTiles().filter(t => sm.want.has(t.id) && !smWhy(t));
 // `pre` (the restart strip's "Pause these…"): { action, ids } - that action chosen, exactly those sessions ticked
 function openSendMenu(pre) {
-  sm.want = new Set(smTiles().filter(t => !t.exited).map(t => t.id));   // every running Claude session and Gemini tile (one the action cannot reach is dimmed)
+  sm.want = new Set(smTiles().filter(t => !t.exited).map(t => t.id));   // every running session of the four kinds (one the action cannot reach is dimmed)
   if (pre && pre.action && Array.isArray(pre.ids)) { sm.action = pre.action; sm.want = new Set(pre.ids); }
   sm.result = null; sm.busy = false;
   $('#sm-text').value = ''; $('#sm-typed').checked = false;
@@ -90,6 +95,12 @@ function renderSendMenu() {
   for (const a of accts) quick(acctLabel(a), () => { sm.want = new Set(smTiles().filter(t => t.kind === 'claude' && t.account === a && !smWhy(t)).map(t => t.id)); }, 'sm-acct');
   const gems = [...new Set(smTiles().filter(t => t.kind === 'agy').map(t => t.agyAccount || ''))];
   for (const g of gems) quick(agyAccountLabel({ agyAccount: g }) || 'Gemini', () => { sm.want = new Set(smTiles().filter(t => t.kind === 'agy' && (t.agyAccount || '') === g && !smWhy(t)).map(t => t.id)); }, 'sm-acct sm-gem');
+  // ...and Codex's and Grok's (one sign-in each, their own: windows/src/app.cpp smAcct "c:codex", "x:grok")
+  // (one quick pick per Codex or Grok account, 2026-12-17: windows/src/app.cpp smAcct "c:<id>", "x:<id>")
+  for (const k of ['codex', 'grok']) {
+    const accts = [...new Set(smTiles().filter(t => t.kind === k).map(t => (k === 'codex' ? t.codexAccount : t.grokAccount) || ''))];
+    for (const id of accts) quick(agentAccountLabel({ kind: k, [`${k}Account`]: id }), () => { sm.want = new Set(smTiles().filter(t => t.kind === k && ((k === 'codex' ? t.codexAccount : t.grokAccount) || '') === id && !smWhy(t)).map(t => t.id)); }, `sm-acct sm-${k}`);
+  }
   smPaint();
 }
 // the part that changes with the action or a tick: the sub-choice select, the text box, the rows, the button
@@ -129,7 +140,7 @@ function smSendOne(t, sub, text) {
   if (sm.action === 'end') return endSessionQueue(t.id, t.status === 'busy');   // 35-groups.js: one prompt (a busy tile's as `typed`, in plain words)
   if (sm.action === 'prompt') return deck.holdAdd(t.id, { kind: $('#sm-typed').checked ? 'typed' : 'next', text });
   const item = pauseItems(t).find(i => i.label === (sm.action === 'resume' ? 'Resume' : sm.action === 'pause' ? 'Pause' : 'Pause until restart'));
-  const s = item && item.sub.find((x, i) => (sm.action === 'resume' ? PAUSE_KINDS : sm.action === 'pause' ? PAUSE_KINDS : PAUSE_RESTARTS)[i].kind === sub);
+  const s = item && item.sub.find(x => x.kind === sub);   // (by its reason: a Codex or Grok tile's rows hold only the reasons it has a text for)
   if (!s) return Promise.reject(new Error(smWhy(t) || 'not available now'));
   return Promise.resolve(s.run());
 }

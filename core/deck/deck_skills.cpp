@@ -9,6 +9,7 @@
 #include "deck_impl.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
+#include "grok.hpp"
 #include "skills.hpp"
 
 namespace deck { namespace core {
@@ -29,8 +30,15 @@ std::vector<skills::Target> Deck::Impl::skillsTargets() {
     }
   }
   for (std::vector<skills::Target>* l : { &claude, &gemini }) for (skills::Target& t : *l) { if (l->size() < 2) t.label.clear(); out.push_back(t); }
-  const std::string codexHome = codex::homeDir(*sm.env, home);
-  if (there(codexHome)) out.push_back({ "codex", "", joinPath(codexHome, "skills") });
+  // Codex: each account's own CODEX_HOME (2026-12-17), labelled when there are two or more (every row removed: none)
+  // Grok (row 3.3, the same day): each account's own GROK_HOME, only where Grok is found and the folder is there - written
+  // only by the button, as every other kind's (the start's refresh touches only the deck's own)
+  for (const std::string k : { "codex", "grok" }) {
+    if (k == "grok" && grokExePath.empty()) continue;
+    std::vector<skills::Target> l;
+    for (const json& r : agentAccounts(k)) { const std::string own = js::str(r["home"]), dir = k == "codex" ? codexHomeFor(own) : grokHomeFor(own); if (there(dir)) l.push_back({ k, js::str(r["label"]), joinPath(dir, "skills") }); }
+    for (skills::Target& t : l) { if (l.size() < 2) t.label.clear(); out.push_back(t); }
+  }
   out.push_back({ "command", "", joinPath(joinPath(home, ".local"), "bin") });
   return out;
 }
@@ -49,8 +57,18 @@ void Deck::Impl::skillsNext() {
   Files* files = sm.files;
   const std::string root = opt.skillsRoot, what = job.first;
   const std::vector<skills::Target> targets = skillsTargets();
-  const auto work = [res, files, root, what, targets] {
-    const skills::Shipped s = skills::shipped(root, *files);
+  // what is offered at all (release 41, "any AI"): a command only where a kind of session that can run it is on this
+  // computer (deck-link: Claude, Gemini, Codex or Grok; deck-tile-model: Claude), Claude's skills only where Claude Code is (so a
+  // person without it is never told "Claude: no account folder yet")
+  std::set<std::string> commands;
+  if (claudeFound() || !agyExePath.empty() || !codexExePath.empty() || !grokExePath.empty()) commands.insert("deck-link");   // Codex and Grok tiles connect too (row 3.5)
+  if (claudeFound()) commands.insert("deck-tile-model");
+  const bool claude = claudeFound();
+  const auto work = [res, files, root, what, targets, commands, claude] {
+    skills::Shipped s = skills::shipped(root, *files);
+    { std::vector<skills::Skill>& c = s.kinds["command"];
+      c.erase(std::remove_if(c.begin(), c.end(), [&commands](const skills::Skill& k) { return !commands.count(k.name); }), c.end()); }
+    if (!claude) s.kinds.erase("claude");
     *res = what == "view" ? skills::view(s, targets, *files) : skills::apply(s, targets, *files, what == "install" ? skills::Mode::Install : skills::Mode::Refresh);
   };
   const std::shared_ptr<bool> alive = tailAlive;

@@ -22,6 +22,7 @@
 //   - errors the JS logs with console.error are swallowed.
 #include "asks.hpp"
 #include "edition.hpp"
+#include "hash.hpp"
 #include "util.hpp"
 #include "../session/jsutil.hpp"
 
@@ -517,6 +518,7 @@ json sessionNameOf(const RX& x) { const OJ* v = prop(x.state, "session_name"); r
 // The file half of a scan. It reads `plan` and `files` and nothing else, so it may run on any thread.
 // A session file that exists is in the answer (so it stays in the feed); `fresh` = it changed AND read whole with a
 // `rounds` array. One that changed but is mid-write, a folder, or not such a document keeps what the feed has of it.
+void agentLook(Files& files, bool win, const AskAgentDir& a, AskLook& look);   // (below)
 AskLook askLookAt(Files& files, const AskLookPlan& plan) {
   AskLook look; look.seq = plan.seq;
   for (const std::string& n : files.list(plan.dir)) {
@@ -535,7 +537,57 @@ AskLook askLookAt(Files& files, const AskLookPlan& plan) {
     }
     look.files.push_back(std::move(lf));
   }
+  for (const std::string& p : plan.pages) look.pages[p] = files.stat(p).exists;
+  for (const AskAgentDir& a : plan.agents) agentLook(files, plan.win, a, look);
   return look;
+}
+
+// a Codex or Grok tile's own ask folder (asks.hpp AskAgentDir): read whole at every look; its sessions are named for the
+// tile the state says, its rounds kept only with a page in this very folder
+// (a project folder is anyone's: a state file over 1 MB is not read, and a folder is read up to its first 200 names;
+// neither .flight-deck nor asks may be a link)
+constexpr uint64_t kAgentStateMax = 1u << 20;
+constexpr size_t kAgentFilesMax = 200;
+void agentLook(Files& files, bool win, const AskAgentDir& a, AskLook& look) {
+  if (a.dir.empty() || files.isLink(a.dir) || files.isLink(dirnameP(normPath(a.dir, win), win)) || !files.isDir(a.dir)) return;
+  const auto low = [win](std::string s) { return win ? lowerAscii(s) : s; };
+  const std::string here = low(normPath(a.dir, win));
+  const std::string tag = "agent-" + hexOf(sha256(here)).substr(0, 8) + "-";
+  size_t seen = 0;
+  for (const std::string& n : files.list(a.dir)) {
+    if (++seen > kAgentFilesMax) break;
+    if (!endsWith(n, ".json") || endsWith(n, ".answers.json") || n == "deck.json" || n[0] == '.') continue;
+    const std::string f = joinP(a.dir, n, win);
+    if (files.isLink(f)) continue;
+    const FileStat st = files.stat(f);
+    if (!st.exists || st.isDir || st.size > kAgentStateMax) continue;
+    std::string text; OJ j;
+    if (!files.read(f, text) || !parseJs(text, j) || !j.is_object()) continue;
+    const OJ* rs = prop(&j, "rounds");
+    if (!rs || !rs->is_array()) continue;
+    std::string fsid; for (char c : n.substr(0, n.size() - 5)) fsid += ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') ? c : '-';
+    const OJ* dt = prop(&j, "deck_tile");
+    const auto it = dt && dt->is_string() ? a.tiles.find(dt->get<std::string>()) : a.tiles.end();
+    const std::string session = it != a.tiles.end() ? it->second : std::string();
+    const OJ* sn = prop(&j, "session_name");
+    const std::string name = sn && sn->is_string() && !sn->get<std::string>().empty() ? sn->get<std::string>() : std::string("session");
+    OJ out = j;
+    out["session_id"] = session.empty() ? "no-tile-" + fsid : session;
+    out["session_name"] = session.empty() ? "no tile - " + name : name;
+    out["account"] = a.kind;
+    OJ keep = OJ::array();
+    for (const OJ& r : *rs) {
+      const OJ* page = prop(&r, "page");
+      if (!page || !page->is_string()) continue;
+      const std::string p = page->get<std::string>(), b = lowerAscii(basenameP(p, win));
+      if (p.find("..") != std::string::npos || b.size() < 9 || !startsWith(b, "ask_") || !endsWith(b, ".html")) continue;
+      if (low(dirnameP(normPath(p, win), win)) != here || files.isLink(p)) continue;
+      keep.push_back(r);
+    }
+    out["rounds"] = keep;
+    AskLook::File lf; lf.sid = tag + fsid; lf.mtimeMs = st.mtimeMs; lf.size = st.size; lf.fresh = true; lf.data = std::move(out);
+    look.files.push_back(std::move(lf));
+  }
 }
 
 struct AskFeed::Impl {
@@ -551,6 +603,7 @@ struct AskFeed::Impl {
   std::string sig;
   bool pending = false; uint64_t gen = 0; int depth = 0;
   bool guest = false;                          // another deck's fresh heartbeat is in deck.json: this deck writes nothing shared
+  std::vector<AskAgentDir> agents;             // the Codex and Grok tiles' own ask folders (asks.hpp AskAgentDir)
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
   double now() { return deps.clock ? deps.clock->nowMs() : 0; }
@@ -636,15 +689,24 @@ struct AskFeed::Impl {
   // that changed: about 130 file calls with 126 files, every 4 s) touches nothing of the feed's, so the deck can run
   // it beside its main thread; what it found is then applied here. scan() does both in place.
   uint64_t scanSeq = 0;                        // every apply: a look taken before another apply is dropped (it is older)
+  // the ask log's pages, as the last look found them (lookPagesBeside); off = logView stats each page in place
+  bool pagesBeside = false; std::map<std::string, bool> pageSeen;
   std::shared_ptr<AskLookPlan> lookPlan() const {
     std::shared_ptr<AskLookPlan> p = std::make_shared<AskLookPlan>();
-    p->dir = deps.stateDir; p->win = deps.win; p->seq = scanSeq;
+    p->dir = deps.stateDir; p->win = deps.win; p->seq = scanSeq; p->agents = agents;
     for (const Sess& s : sessions) p->known[s.sid] = { s.mtimeMs, s.size };
+    if (pagesBeside) for (const json& e : log) { const json* page = prop(&e, "page"); if (truthy(page) && page->is_string()) p->pages.push_back(page->get<std::string>()); }
     return p;
+  }
+  bool pageThere(const std::string& path) {
+    if (!pagesBeside) return files().stat(path).exists;
+    const auto it = pageSeen.find(path);
+    return it != pageSeen.end() && it->second;
   }
   bool applyLook(AskLook& look) {
     if (look.seq != scanSeq) return false;
     scanSeq++;
+    if (pagesBeside) pageSeen = std::move(look.pages);
     std::set<std::string> seen;
     for (AskLook::File& lf : look.files) {
       seen.insert(lf.sid);
@@ -676,6 +738,8 @@ struct AskFeed::Impl {
     }
     json logSig = json::array();
     for (const json& e : log) logSig.push_back(tpl(prop(&e, "id")) + tpl(prop(&e, "at")));
+    // (looked at beside: a page found, or gone, since the last look changes the links the views show)
+    if (pagesBeside) for (const json& e : log) { const json* page = prop(&e, "page"); logSig.push_back(truthy(page) && page->is_string() && pageThere(page->get<std::string>()) ? "+" : "-"); }
     const std::string next = dumpCompact(json::array({ parts, logSig }));
     if (next != sig) { sig = next; if (deps.onChange) deps.onChange(); }
     return true;
@@ -1058,7 +1122,7 @@ struct AskFeed::Impl {
     for (const json& e : log) {
       const json* page = prop(&e, "page");
       std::string url;
-      if (truthy(page) && page->is_string() && files().stat(page->get_ref<const std::string&>()).exists) url = pathToFileUrl(page->get_ref<const std::string&>(), deps.win);
+      if (truthy(page) && page->is_string() && pageThere(page->get_ref<const std::string&>())) url = pathToFileUrl(page->get_ref<const std::string&>(), deps.win);
       const json* idv = prop(&e, "id");
       const RX* x = idv && idv->is_string() ? findRound(all, idv->get_ref<const std::string&>()) : nullptr;
       const OJ* byv = x ? prop(x->round, "superseded_by") : nullptr;
@@ -1088,9 +1152,11 @@ AskFeed::~AskFeed() { *d_->alive = false; }
 
 void AskFeed::scan() { d_->scan(); }
 std::shared_ptr<AskLookPlan> AskFeed::lookPlan() const { return d_->lookPlan(); }
+void AskFeed::setAgentDirs(std::vector<AskAgentDir> dirs) { d_->agents = std::move(dirs); }
 bool AskFeed::scanWith(AskLook& look) { return d_->scanWith(look); }
 json AskFeed::view() { return d_->view(); }
 json AskFeed::logView() { return d_->logView(); }
+void AskFeed::lookPagesBeside(bool on) { if (d_->pagesBeside != on) { d_->pagesBeside = on; d_->pageSeen.clear(); } }
 const std::vector<std::string>& AskFeed::downloads() const { return d_->deps.downloads; }
 const std::string& AskFeed::stateDir() const { return d_->deps.stateDir; }
 void AskFeed::flushDrafts() { if (d_->pending) d_->writeDrafts(); }

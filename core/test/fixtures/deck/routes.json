@@ -29,8 +29,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 14233,
-    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
+    "length": 14380,
+    "sha256": "6edb7ca035fc6446b4884b44ecf898b5259a6086f1cc42c5778f99fe7857c7cb",
     "text": null
    }
   },
@@ -47,8 +47,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 14233,
-    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
+    "length": 14380,
+    "sha256": "6edb7ca035fc6446b4884b44ecf898b5259a6086f1cc42c5778f99fe7857c7cb",
     "text": null
    }
   },
@@ -65,8 +65,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 14233,
-    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
+    "length": 14380,
+    "sha256": "6edb7ca035fc6446b4884b44ecf898b5259a6086f1cc42c5778f99fe7857c7cb",
     "text": null
    }
   },
@@ -101,8 +101,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 282652,
-    "sha256": "716200095565c8eaf078a885f171ae305f77c3af057e6d64050f803c86fcb98c",
+    "length": 309963,
+    "sha256": "1b72b22eea5c59dd4dc232495f586750010b6b07c53be7d15d8987ee2a824ebe",
     "text": null
    }
   },
@@ -119,8 +119,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 46049,
-    "sha256": "51316e971743696e4bf6234050ae5e3a595ff7e3edc7ce29ea875ed1bcfc3452",
+    "length": 49983,
+    "sha256": "2318f53199f02e4d3eb04b697bebcd448d8619deca8ce5aad29b09be0d149023",
     "text": null
    }
   },
@@ -137,8 +137,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 3342,
-    "sha256": "6a883c9e6583fba69321e8ed647fb57734759f5fb92e1e2e5ad69bcce182ad95",
+    "length": 3472,
+    "sha256": "5d757d0dfe1681464cb1002daa8535f3c7881b43c216062d4cac1123dfdaf6b1",
     "text": null
    }
   },
@@ -400,6 +400,78 @@
   },
   {
    "method": "GET",
+   "target": "/codexprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 26309,
+    "sha256": "a1e19603d4314d0878764ae2137bed1e15b2578582ced3cc7b4eb120a9d388a8",
+    "text": null
+   }
+  },
+  {
+   "method": "GET",
+   "target": "/grokprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 26256,
+    "sha256": "d3d7a987769a0a736671a762374567c32cec6674d0611c7c8c31e642207f55b7",
+    "text": null
+   }
+  },
+  {
+   "method": "GET",
+   "target": "/desk/lib/codexprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 26309,
+    "sha256": "a1e19603d4314d0878764ae2137bed1e15b2578582ced3cc7b4eb120a9d388a8",
+    "text": null
+   }
+  },
+  {
+   "method": "GET",
+   "target": "/desk/lib/grokprompts.js",
+   "headers": {
+    "cookie": "deck_phone=0123456789abcdef"
+   },
+   "body": null,
+   "res": {
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "cache": "no-cache",
+    "cookie": null,
+    "csp": null,
+    "length": 26256,
+    "sha256": "d3d7a987769a0a736671a762374567c32cec6674d0611c7c8c31e642207f55b7",
+    "text": null
+   }
+  },
+  {
+   "method": "GET",
    "target": "/desk/?t=0123456789abcdef",
    "headers": {},
    "body": null,
@@ -409,8 +481,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -427,8 +499,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -445,8 +517,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -463,8 +535,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -481,8 +553,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -499,8 +571,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 31973,
-    "sha256": "2a539cbf8fa963dc3e5873120efd36ad6062a19d2ff2192d0727600a0d880adc",
+    "length": 33524,
+    "sha256": "430ae61f78c3fbb43230e29d1e6b317ddd991c99837e2645c7806f417f932ad6",
     "text": null
    }
   },
@@ -533,8 +605,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 68962,
-    "sha256": "0e2374e82eef039c77524fb1a876e88a8b32eda6913edf9ebae7f964a50ee6e9",
+    "length": 75883,
+    "sha256": "901b007b8e7cf820d7f37448255e78c4a44035faeae64173f1e597ff49388f6c",
     "text": null
    }
   },
@@ -551,8 +623,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 24264,
-    "sha256": "7e6b238fd552fcee7700cd83ccfcb0ddfd5ff07fb3444cc2caa4c61b778d4462",
+    "length": 24408,
+    "sha256": "f89cb7ad14d5a1a8c5958a89f5209bcd8b34c4527ed8d099a50ce6cccba2712a",
     "text": null
    }
   },
@@ -767,8 +839,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 68962,
-    "sha256": "0e2374e82eef039c77524fb1a876e88a8b32eda6913edf9ebae7f964a50ee6e9",
+    "length": 75883,
+    "sha256": "901b007b8e7cf820d7f37448255e78c4a44035faeae64173f1e597ff49388f6c",
     "text": null
    }
   },
@@ -929,8 +1001,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 282652,
-    "sha256": "716200095565c8eaf078a885f171ae305f77c3af057e6d64050f803c86fcb98c",
+    "length": 309963,
+    "sha256": "1b72b22eea5c59dd4dc232495f586750010b6b07c53be7d15d8987ee2a824ebe",
     "text": null
    }
   },
@@ -947,8 +1019,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 282652,
-    "sha256": "716200095565c8eaf078a885f171ae305f77c3af057e6d64050f803c86fcb98c",
+    "length": 309963,
+    "sha256": "1b72b22eea5c59dd4dc232495f586750010b6b07c53be7d15d8987ee2a824ebe",
     "text": null
    }
   },
@@ -965,8 +1037,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 14233,
-    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
+    "length": 14380,
+    "sha256": "6edb7ca035fc6446b4884b44ecf898b5259a6086f1cc42c5778f99fe7857c7cb",
     "text": null
    }
   },
@@ -1242,8 +1314,8 @@
     "cache": "no-cache",
     "cookie": null,
     "csp": null,
-    "length": 14233,
-    "sha256": "a0d438714e02fa634ae1b722132e170f80cb880b6a81b17d1bf21f228e011880",
+    "length": 14380,
+    "sha256": "6edb7ca035fc6446b4884b44ecf898b5259a6086f1cc42c5778f99fe7857c7cb",
     "text": null
    }
   },
@@ -1258,8 +1330,8 @@
     "cache": "no-cache",
     "cookie": "deck_phone=0123456789abcdef; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
     "csp": null,
-    "length": 282652,
-    "sha256": "716200095565c8eaf078a885f171ae305f77c3af057e6d64050f803c86fcb98c",
+    "length": 309963,
+    "sha256": "1b72b22eea5c59dd4dc232495f586750010b6b07c53be7d15d8987ee2a824ebe",
     "text": null
    }
   }

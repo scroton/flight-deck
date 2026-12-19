@@ -2,8 +2,8 @@
 # Sourced by ../ci-run.sh; uses its `run <name> <check> <driver args...>`. The tiles are made up with the driver's addtile /
 # fakesetting / fakeusage (mac/Tests/TESTDRIVER.md), so no Claude session is needed. `'` stands for `"` inside the JSON.
 
-# a Gemini tile sits cool (#15181e), a Claude tile warm (#191715); the face's pieces include the M06 ones
-run m06-tint "log:face f-agy kind=agy fill=#15181e" \
+# a Gemini tile sits cool (#15181d), a Claude tile warm (#1c1613; 2026-12-17: AgentTone); the face's pieces include the M06 ones
+run m06-tint "log:face f-agy kind=agy fill=#15181d" \
   --after 1200 \
   --do "addtile {'id':'f-cl','kind':'claude','title':'Claude one','account':'a1','status':'idle'}; addtile {'id':'f-agy','kind':'agy','title':'Gemini one','status':'idle','agyAccount':'g1'}; wait 600; dump face; dump zones; shot tint"   # (the first tile made is the selected one, whose fill is the lighter tint: the Gemini tile is second)
 

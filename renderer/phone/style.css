@@ -72,8 +72,19 @@ h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .t-top { display: flex; align-items: baseline; gap: 7px; }
 .t-abbr { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--fg-dim); }
 .t-abbr.busy { color: var(--green); }
-.tile.agy .t-abbr { color: #8ab4f8; }   /* a Gemini tile's account label (as the desk's .tile.agy .t-abbr) */
-.tile.agy .t-abbr.busy { color: var(--green); }
+/* THE COLOURS OF EACH KIND OF AGENT, in this ONE place (windows/src/ui.hpp toneOf is the table, the desk's style.css the
+   same values; 2026-12-17, ask r43: "a balanced set for all four"): its label, its tile, the tile pressed, selected,
+   the selected border, its square and that hovered; --ag-hover-border is the selected border at 45 %. Read by a tile
+   and its label and by the rows of Elsewhere and Past ("the same colors as the tiles in the left panel"). */
+.tile.claude, .ag-claude { --ag-label: #d5a58d; --ag-tile: #1c1613; --ag-hover: #221b17; --ag-sel: #2a211b; --ag-sel-border: #d1b6a7; --ag-square: #ac5233; --ag-square-hover: #b75d3d; --ag-hover-border: rgba(209, 182, 167, 0.45); }
+.tile.agy, .ag-agy { --ag-label: #92b5ef; --ag-tile: #15181d; --ag-hover: #191d23; --ag-sel: #1e232c; --ag-sel-border: #afbdd5; --ag-square: #3363bc; --ag-square-hover: #4071cb; --ag-hover-border: rgba(175, 189, 213, 0.45); }
+.tile.codex, .ag-codex { --ag-label: #bfa6dc; --ag-tile: #19171c; --ag-hover: #1d1b22; --ag-sel: #24212b; --ag-sel-border: #c0b7d1; --ag-square: #794ec7; --ag-square-hover: #865ed4; --ag-hover-border: rgba(192, 183, 209, 0.45); }
+.tile.grok, .ag-grok { --ag-label: #9dcfc8; --ag-tile: #121a18; --ag-hover: #151f1d; --ag-sel: #192624; --ag-sel-border: #a2c5bf; --ag-square: #097773; --ag-square-hover: #168581; --ag-hover-border: rgba(162, 197, 191, 0.45); }
+/* a tile wears its agent's tint and label colour (as the desk's sidebar); a busy label is green whatever the agent */
+.tile.claude, .tile.agy, .tile.codex, .tile.grok { background: var(--ag-tile); }
+.tile.claude:active, .tile.agy:active, .tile.codex:active, .tile.grok:active { background: var(--ag-sel); }
+.tile.claude .t-abbr, .tile.agy .t-abbr, .tile.codex .t-abbr, .tile.grok .t-abbr { color: var(--ag-label); }
+.tile.claude .t-abbr.busy, .tile.agy .t-abbr.busy, .tile.codex .t-abbr.busy, .tile.grok .t-abbr.busy { color: var(--green); }
 .t-title { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .t-title.untitled { color: var(--fg-dim); font-style: italic; }
 .t-effort { flex: 0 0 auto; font-size: 10px; border: 1px solid #4a4a4a; background: #1f1f1f; color: #cfcbc4; padding: 0 4px; line-height: 15px; }
@@ -87,6 +98,13 @@ h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: 
    top of the next line show through the padding */
 .t-msg .in { white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--msg-lines); max-height: calc(var(--msg-lines) * 15px); }
 body.hide-msgs .t-msg { display: none !important; }
+/* a question Codex asked, its options as buttons (app.js codexAskView): plain, one row that wraps */
+.t-cxask { margin-top: 3px; font-size: 11.5px; line-height: 15px; color: #c9c9c9; }
+.t-cxask .cx-q { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.t-cxask .cx-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.t-cxask .cx-opts button { max-width: 100%; font-size: 12px; padding: 4px 9px; color: #e6e6e6; background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-cxask .cx-opts button.chosen { border-color: #c0b7d1; background: #24212b; }
+.t-cxask .cx-note { color: #9a9a9a; margin-top: 2px; }
 body.hide-bars .t-bars { display: none !important; }
 
 /* bars: the desktop's geometry, one notch taller for a phone screen */
@@ -108,6 +126,14 @@ body.hide-bars .t-bars { display: none !important; }
 .row:active { background: #232323; }
 .row .sub { display: block; color: var(--fg-faint); font-size: 12px; margin-top: 2px; }
 .row .chev { color: var(--fg-faint); flex: 0 0 auto; }
+/* a row of Elsewhere or Past (and a new Codex / Grok row) reads as its agent's tile: its tile colour, its label colour
+   (busy: green), pressed the selected colour with the selected border at 45 %; 2 px between the rows of a list */
+.row[class*="ag-"] { background: var(--ag-tile); }
+.row[class*="ag-"]:active { background: var(--ag-sel); border-color: var(--ag-hover-border); }
+.row .pr-abbr { font-weight: 600; color: var(--ag-label, var(--fg-dim)); }
+.row .pr-abbr.busy { color: var(--green); }
+#elsewhere-body .rows, #past-body .rows { gap: 2px; }
+.new-found { margin: 0 2px 4px; }
 /* a new session is starting: the new / resume rows ignore taps until it opens (newTileOnce) */
 .new-starting #new-accts .row, .new-starting #new-shell, .new-starting #past-body .row { opacity: .45; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--tile); padding: 10px 12px; margin-bottom: 4px; }
@@ -433,28 +459,34 @@ body.termview #screens { bottom: 0; }
 /* Effort, the desktop's three modes (Settings → Tiles → "Effort level shown as"):
    tag — the small label; colour — the level rides the tile's left edge and the tag is hidden;
    none — neither. Specificity puts the effort colour above .tile.pinned's grey, so a pinned tile
-   shows its effort and an effortless pinned one stays grey. */
-body:not(.effort-tag) .t-effort { display: none !important; }
-body.effort-color .tile { border-left-width: 2px; }
-body.effort-color .tile.effort-low { border-left-color: #4a4a4a; }
-body.effort-color .tile.effort-medium { border-left-color: #8a8a8a; }
-body.effort-color .tile.effort-xhigh { border-left-color: #ffffff; }
-body.effort-color .tile.effort-max::before,
-body.effort-color .tile.ultracode::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; pointer-events: none; }
-body.effort-color .tile.effort-max::before { background: linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff); }
-body.effort-color .tile.ultracode::before { background: linear-gradient(180deg, #c084fc, #6d28d9); }
+   shows its effort and an effortless pinned one stays grey.
+   PER TILE (2026-12-17: the deck's Settings -> each effort level; app.js applyEffortLook, the desk's 30-tiles.js): .e-tag
+   = its tag shows, .e-color = its edge (each from effortStyle, or its level's own choice), .e-own = a colour of its own in
+   --e-own (the tag's border --e-own-dark) over every built-in value below, a level with no built-in edge included. */
+body .tile:not(.e-tag) .t-effort { display: none !important; }
+body .tile.e-color { border-left-width: 2px; }
+body .tile.e-color.e-own { border-left-color: var(--e-own); }
+body .tile.e-color.effort-low { border-left-color: var(--e-own, #4a4a4a); }
+body .tile.e-color.effort-medium { border-left-color: var(--e-own, #8a8a8a); }
+body .tile.e-color.effort-xhigh { border-left-color: var(--e-own, #ffffff); }
+body .tile.e-color.effort-max::before,
+body .tile.e-color.ultracode::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; pointer-events: none; }
+body .tile.e-color.effort-max::before { background: var(--e-own, linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff)); }
+body .tile.e-color.ultracode::before { background: var(--e-own, linear-gradient(180deg, #c084fc, #6d28d9)); }
 /* ultracode at max, as on the desktop: the ultracode purple edge with a 1px rainbow line on its inner side */
-body.effort-color .tile.ultracode.effort-max::before { width: 3px;
-  background: linear-gradient(180deg, #c084fc, #6d28d9) left top / 2px 100% no-repeat,
-              linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) right top / 1px 100% no-repeat; }
+body .tile.e-color.ultracode.effort-max::before { width: 3px;
+  background: var(--e-own, linear-gradient(180deg, #c084fc, #6d28d9) left top / 2px 100% no-repeat,
+              linear-gradient(180deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) right top / 1px 100% no-repeat); }
 
 /* the tag itself carries the level too, as on the desktop */
-.tile.effort-low .t-effort { color: #7a7a7a; border-color: #3a3a3a; }
-.tile.effort-medium .t-effort { color: #a8a8a8; border-color: #4a4a4a; }
-.tile.effort-xhigh .t-effort { color: #ffffff; border-color: #8a8a8a; background: #2a2a2a; }
-.tile.effort-max .t-effort { color: #ffd6c4; border-color: #da7756; background: #2a1f1a; font-weight: 700; }
-.tile.ultracode .t-effort { color: #d8b4fe; border-color: #7c3aed; background: #1d1530; }
+.tile.e-own .t-effort { color: var(--e-own); border-color: var(--e-own-dark); }
+.tile.effort-low .t-effort { color: var(--e-own, #7a7a7a); border-color: var(--e-own-dark, #3a3a3a); }
+.tile.effort-medium .t-effort { color: var(--e-own, #a8a8a8); border-color: var(--e-own-dark, #4a4a4a); }
+.tile.effort-xhigh .t-effort { color: var(--e-own, #ffffff); border-color: var(--e-own-dark, #8a8a8a); background: #2a2a2a; }
+.tile.effort-max .t-effort { color: var(--e-own, #ffd6c4); border-color: var(--e-own-dark, #da7756); background: #2a1f1a; font-weight: 700; }
+.tile.ultracode .t-effort { color: var(--e-own, #d8b4fe); border-color: var(--e-own-dark, #7c3aed); background: #1d1530; }
 .tile.ultracode.effort-max .t-effort { border-image: linear-gradient(90deg, #ff5f6d, #ffc371, #c4f26a, #4fd1ff, #b388ff) 1; }   /* ultracode at max: rainbow frame */
+.tile.e-own.ultracode.effort-max .t-effort { border-image: none; }
 
 /* ---------------------------------------------------------------- asks (the ask-page skill's pages; app.js "asks") */
 :root { --ask: #6aa9ff; --ask-ink: #0b1220; --ask-dim: #4a6c99; }

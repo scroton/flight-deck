@@ -23,7 +23,11 @@ bool heldInWindow(int mins, int start, int end);
 // lastInputAt: when something was last typed into the tile, by a person or by the deck (0 = never).
 // compactedAt: when the session's last compaction was done (ms; 0 = none known): Claude's /compact output record
 // (session/transcript.hpp TailFacts), a Gemini tile's first MODEL row after agy's CHECKPOINT row (agy.hpp View).
-struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; int promptSeen = -1; double turnOverAt = 0, lastInputAt = 0, compactedAt = 0; };
+struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; int promptSeen = -1; double turnOverAt = 0, lastInputAt = 0, compactedAt = 0, turnAt = 0;   // turnAt: when its newest turn began (Codex, Grok: their session files say it)
+  bool composerEmpty = true; double askedAt = 0; };   // its prompt holds nothing, as counted; the question it has open (Codex: when it asked; 0 = none)
+// AN ANSWER TO A QUESTION (2026-12-17: an option of a question Codex asked, clicked on its tile): a `next` spec may carry
+// `answers` (when the question was asked) and `emptyComposer`. It goes in only while the tile's open question is that one
+// (else it is dropped: "failed", the question answered or asked anew), and only at an empty composer.
 
 // A SERIES THAT WAITS FOR A CHECKPOINT (2026-12-16: Prepare for compaction on a Codex tile). A `next` / `typed` spec may
 // carry `checkpoint`, a field only the deck's own views set, and only for such a series:
@@ -34,7 +38,11 @@ struct HeldTile { bool exists = false; std::string kind; json sessionId; bool ex
 // "need" is bound to the newest "ask" of the same tile as it is added (there must be one); once one of them went in, the
 // rest of that series is free (the answer to the /compact is no checkpoint). A prompt without the field - every one a
 // person queues, a bare /compact too - is never held or dropped by this: that is why the views say it, and the queue
-// does not guess a series from its texts. A tile that is no Codex tile: the field is left out.
+// does not guess a series from its texts. A tile that is no Codex or Grok tile: the field is left out.
+//
+// A GROK TILE (2026-12-17; grok.hpp) is typed into only at its idle prompt: `typed` waits as `next` does (a permission
+// card can come up mid-turn between two keys, and its digits answer it), its text goes in its own way (HeldDeps::paste),
+// ONE Enter follows it and never another (an Enter on its empty composer mid-turn sends its queue and cancels the turn).
 struct HeldCheckpoint { enum State { Waiting, Ready, NotReady } state = Waiting; std::string why; };
 
 struct HeldDeps {
@@ -46,6 +54,8 @@ struct HeldDeps {
   std::function<HeldTile(const std::string& tileId)> tile;        // tileById + statusOf
   std::function<std::string(const std::string& tileId)> recentOutput;
   std::function<void(const std::string& tileId, const std::string& data)> write;
+  // a prompt's text into the tile, the way its kind takes it (deck_grok.cpp pasteFor); unset = a bracketed paste via write
+  std::function<void(const std::string& tileId, const std::string& text)> paste;
   std::function<void(const std::string& tileId)> noteInput;
   std::function<double(const std::string& name)> triggerRisenAt;
   std::function<HeldCheckpoint(const std::string& tileId, double askedAt)> checkpoint;   // asked while the tile is idle
@@ -53,6 +63,11 @@ struct HeldDeps {
   std::function<void()> onChange;
   std::function<void(double ms, std::function<void()>)> later;    // setTimeout
   double confirmMs = 3000;                                        // 0 = deliver + confirm at once (tests)
+  // A "next" prompt for a BUSY Codex tile handed to Codex's own queue (`codex queue`) instead of waiting for its idle
+  // prompt (release 41, row 3.9; OFF unless settings.codex.queueWhenBusy). The deck says whether this item may go that way
+  // and starts it (true); `done` comes once Codex answered: ok, or why not - the item then waits for the idle prompt as
+  // ever, and never tries the queue again. Unset = never.
+  std::function<bool(const std::string& tileId, const json& item, std::function<void(bool ok, const std::string& why)> done)> queue;
 };
 
 class HeldPrompts {
@@ -71,11 +86,12 @@ class HeldPrompts {
   bool due(const json& i, double now) const;
   void changed();
   void deliver(const std::string& itemId, double now);
-  bool confirmedNow(const std::string& tileId) const;
+  bool confirmedNow(const std::string& tileId, double since = 0) const;
   void finishSent(const std::string& id, double now, bool confirmed);
   void confirm(const std::string& id, const std::string& tileId, double now, int tries);
   std::set<std::string> noEnter_;   // typed, its Enter held back: a Codex tile's approval prompt had come up
   bool enterHeldBack(const std::string& id, double now);
+  bool queueBusy(json& item, const std::string& tileId, double now);   // HeldDeps::queue: handed to Codex's queue (true)
   json* find(const std::string& id);
   std::string checkpointHold(json& i, const HeldTile& t, double now);   // why a "need" waits, "" = it may go; drops its series when it may never
   HeldDeps d_;

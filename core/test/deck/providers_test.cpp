@@ -38,11 +38,16 @@ void testProviders(const std::string& fixtures) {
   i = 0;
   for (const json& c : f["view"]) { const json got = providers::view(c["offered"]); check("providers view #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 200)); }
   i = 0;
-  for (const json& c : f["allAccounts"]) { const json got = providers::allAccounts(c["claude"], c["offered"].get<bool>(), c["accounts"], c["order"]); check("providers allAccounts #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["allAccounts"]) { const json got = providers::allAccounts(c["claude"], c["offered"].get<bool>(), c["accounts"], c["order"], c["agents"]); check("providers allAccounts #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
-  for (const json& c : f["accountRows"]) { const json got = providers::accountRows(c["claudeRows"], c["aliases"], c["gemini"], c["order"]); check("providers accountRows #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["accountRows"]) { const json got = providers::accountRows(c["claudeRows"], c["aliases"], c["gemini"], c["order"], c["agents"]); check("providers accountRows #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
   i = 0;
-  for (const json& c : f["splitRows"]) { const json got = providers::splitRows(c["rows"], c["hasGemini"].get<bool>()); check("providers splitRows #" + std::to_string(i++), got == c["out"], c["rows"].dump().substr(0, 200) + " -> " + got.dump() + "  want " + c["out"].dump()); }
+  for (const json& c : f["splitRows"]) { const json got = providers::splitRows(c["rows"], c["hasGemini"].get<bool>(), c["hasCodex"].get<bool>(), c["hasGrok"].get<bool>()); check("providers splitRows #" + std::to_string(i++), got == c["out"], c["rows"].dump().substr(0, 200) + " -> " + got.dump() + "  want " + c["out"].dump()); }
+  // Codex and Grok accounts (2026-12-17): a list as stored, and the one row every earlier deck had
+  i = 0;
+  for (const json& c : f["cleanAccounts"]) { const json got = providers::cleanAccounts(c["list"]); check("providers cleanAccounts #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }
+  i = 0;
+  for (const json& c : f["agentAccounts"]) { const json got = providers::agentAccounts(c["settings"], c["id"]); check("providers agentAccounts #" + std::to_string(i++), got == c["out"], c["settings"].dump() + " " + c["id"].dump() + " -> " + got.dump() + "  want " + c["out"].dump()); }
   // the user's order of the rows (2026-12-08: nothing is first by rule)
   i = 0;
   for (const json& c : f["ordered"]) { const json got = providers::ordered(c["rows"], c["order"]); check("providers ordered #" + std::to_string(i++), got == c["out"], got.dump() + "  want " + c["out"].dump()); }

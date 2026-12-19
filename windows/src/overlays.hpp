@@ -99,7 +99,7 @@ void drawPullMenu(Gfx& g, const json& meta, const State& st, PullMenu& m, const 
     q.qH = 0;
     if (asking) { q.qH = p.wrap(m.question, 0, 0, rowW - 12, qf, kDim, p.LN(11.5f), 0, false, false); rowH = 1 + rowH + 4 + q.qH + 4 + 17 + 4 + 1; }
     q.y = cy; q.h = rowH; rs.push_back(q);
-    cy += rowH + ((!past && i + 1 < m.rows.size()) ? 2 : 0);
+    cy += rowH + (i + 1 < m.rows.size() ? 2 : 0);              // (2 px between rows in both lists: each row is its agent's colour)
   }
   if (m.rows.empty() && !m.empty.empty()) cy += emptyH;
   const float content = cy + 4;
@@ -110,6 +110,7 @@ void drawPullMenu(Gfx& g, const json& meta, const State& st, PullMenu& m, const 
   p.fill(box, Rgba::hex(0x1c1c1c)); p.border(box, Rgba::hex(0x333333));
   const RectF view(box.x + 1, box.y + 1, box.w - 2, box.h - 2);
   g.pushClip(view);
+  if (st.texts) st.texts->begin("pull", view, m.scroll);   // its rows' text is selectable (textsel.hpp, A15)
   const float oy = view.y - m.scroll;
   if (past) {
     // .past-head: the filter box and "n on disk"
@@ -131,10 +132,12 @@ void drawPullMenu(Gfx& g, const json& meta, const State& st, PullMenu& m, const 
     if (asking) { p.border(RectF(inX, ry, inW, q.h), Rgba::hex(0xffffff)); rx += 1; rw -= 2; ry += 1; }
     const float rowH = asking ? q.h - 2 - 4 - q.qH - 4 - 17 - 4 : q.h;
     const RectF row(rx, ry, rw, rowH);
-    if ((int)i == m.hover) p.fill(row, asking ? Rgba::hex(0x161616) : Rgba::hex(0x2a2a2a));
+    const Tone tone = toneOf(r.kind);                                // the row reads as that agent's tile does in the sidebar
+    p.fill(row, Rgba::hex(asking ? tone.rest : (int)i == m.hover ? tone.sel : tone.rest));
+    if (!asking && (int)i == m.hover) p.border(row, Rgba::hex(tone.selBorder, 0.45f));
     const float mid = row.y + (rowH - lh) / 2;                       // align-items: center
     float tx = row.x + 6;
-    p.tb(r.label, tx, mid + p.baseIn(lh, 12), q.abbrW + 2, af, r.busy ? kGreen : kDim, Align::Left, false);
+    p.tb(r.label, tx, mid + p.baseIn(lh, 12), q.abbrW + 2, af, r.busy ? kGreen : Rgba::hex(tone.label), Align::Left, false);
     if (r.cloud) { SidebarPainter::Xf xf(p, p.rnd(tx + p.tw(r.label, af) + 3), p.rnd(mid + (lh - 12) / 2), 12.f / 16); p.fillD(kCloudPath, r.busy ? kGreen : kCloud); }
     tx += q.abbrW + 6;
     p.wrap(r.title, tx, row.y + 4, q.titleW, rf, kFg, lh, 0, true, true);
@@ -153,6 +156,7 @@ void drawPullMenu(Gfx& g, const json& meta, const State& st, PullMenu& m, const 
     }
   }
   if (m.rows.empty() && !m.empty.empty()) p.tb(m.empty, inX + 6, oy + 4 + headH + (past ? 2 : 0) + 6 + p.baseIn(p.LN(11.5f), 11.5f), inW - 12, p.F(11.5f), kFaint, Align::Left, true);
+  if (st.texts) st.texts->end();
   g.popClip();
   m.box = box;
 }
@@ -295,7 +299,9 @@ void drawMoveAll(Gfx& g, const json& meta, const State& st, MoveAll& m, const Re
   const RectF box = p.snap(RectF(x, area.b() - 42 - h, w, h));
   shadow(g, box, 8, 24, 0.667f);
   p.fill(box, Rgba::hex(0x1c1c1c)); p.border(box, Rgba::hex(0x333333));
+  if (st.texts) st.texts->begin("moveall", box, 0);        // its text is selectable (textsel.hpp, A15)
   layout(box.y, true);
+  if (st.texts) st.texts->end();
   m.box = box;
 }
 
@@ -443,7 +449,9 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
   const RectF box = p.snap(RectF(x, area.b() - 42 - h, w, h));
   shadow(g, box, 8, 24, 0.667f);
   p.fill(box, Rgba::hex(0x1c1c1c)); p.border(box, Rgba::hex(0x333333));
+  if (st.texts) st.texts->begin("sendmany", box, 0);       // its text is selectable (textsel.hpp, A15)
   layout(box.y, true);
+  if (st.texts) st.texts->end();
   m.box = box;
 }
 

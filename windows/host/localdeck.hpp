@@ -144,8 +144,8 @@ struct LocalDeckOptions {
   // The on-call's desk requests (<stateDir>\desk-open): on, as in the Electron deck. The folder is the deck's own.
   bool deskOpenInbox = true;
   // Cloud sessions (lib/cloud.js). `cloudPolling` reads the accounts' tokens and asks Anthropic's API, exactly as
-  // usagePolling does: OFF by default, the owner's to allow, never run for real. `allowCloudCreate` lets
-  // `claude --cloud "<task>"` be started (it makes a session in Anthropic's cloud): OFF by default.
+  // usagePolling does. `allowCloudCreate` lets `claude --cloud "<task>"` be started (it makes a session in Anthropic's
+  // cloud). Both ON in the app's own real run, off under --state-dir (shippingOwnerSwitchesHere, 2026-11-19).
   bool cloudPolling = shippingOwnerSwitchesHere();
   bool allowCloudCreate = shippingOwnerSwitchesHere();
   // Settings -> Accounts may write the alias file (core::HostOptions::allowAccountEdit)
@@ -158,6 +158,8 @@ struct LocalDeckOptions {
   // app.getVersion(), for deck-state.json's `deck.version`. Empty = core/deck/version.hpp's kNativeDeckVersion,
   // the one place the version is written (buildDeckOptions).
   std::string version;
+  // the exe's build ("20261217-abcdef0": core/deck/version.hpp DECK_BUILD_ID), for getSettings' last line ("" = none)
+  std::string build;
   // labels to show when this deck's own settings have none for an account: { login e-mail: short label }, e.g. the
   // Electron deck's settings.json `aliases` (office check 2026-11-20: a first local run showed the e-mails)
   nlohmann::json labelFallback = nlohmann::json::object();
@@ -168,8 +170,8 @@ struct LocalDeckOptions {
   // The remote-desk rule is the default: a remote desk is not one of the deck's own windows (one home per session
   // and sleep are this box's). True = the Electron deck's behaviour on `main` today.
   bool remoteDeskIsAWindow = false;
-  // The driver as a claim — a proposal, so whatever the core's default is (false until it is accepted; the day it
-  // is, core::DeckOptions::driverClaim's initialiser flips and this follows).
+  // The driver as a claim: ON in the app's own real run, off under --state-dir (shippingOwnerSwitchesHere, the user
+  // 2026-11-19; it was a proposal before that).
   bool driverClaim = shippingOwnerSwitchesHere();
 };
 

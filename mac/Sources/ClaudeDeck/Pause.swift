@@ -4,6 +4,8 @@
 // UNBUILT, UNTESTED on a Mac (written on Windows; the CI's `swift build` compiles it).
 // JS mirrored: renderer/js/30-tiles.js PAUSE_KINDS / pauseWords / pauseTipOf / pauseItems, 88-palette.js (the deck rows).
 // Windows counterpart: windows/src/app.cpp pauseKindRows / pauseItems, ui.hpp pauseWords.
+// 2026-12-17 (release 41): a Codex or Grok tile's rows (`agentItems`: a reason only where its text is not blank, a Grok tile's Pause
+// typed only while it is idle) and the palette's deck rows counting them (`deckRows(_:meta:)`). UNBUILT on a Mac.
 //
 // The four reasons (lib/pause.js KINDS, 2026-12-01): each has its own PAUSE and RESUME prompt (the core holds the texts).
 // Resume is there for a tile that is NOT paused too: the deck queues the RESUME and types it when the turn ends.
@@ -71,17 +73,40 @@ enum Pause {
     return out
   }
 
+  /// app.cpp pauseItems for a Codex or Grok tile (2026-12-16 / 12-17): the same rows as a Claude tile's, each reason only where
+  /// that tile's own PAUSE / RESUME text is not blank (Compaction.hasPause: Codex's and Grok's texts, or the user's files), a row
+  /// with no reason left not shown. A Grok tile's Pause has no Esc: the deck types it only while Grok is idle.
+  static func agentItems(_ t: Tile, _ meta: DeckMeta) -> [Item] {
+    guard t.kind == "codex" || t.kind == "grok", !t.exited else { return [] }
+    var o = t.raw; o["kind"] = "claude"
+    var out: [Item] = []
+    for it in items(Tile(o)) {
+      let name = it.label == "Resume" ? "resume" : "pause"
+      let sub = it.sub.filter { s in Compaction.hasPause(t.kind, name, reasonOf(s), meta: meta) }
+      if sub.isEmpty { continue }
+      let hint = t.kind == "grok" && it.label == "Pause" ? "the PAUSE prompt, typed only while it is idle" : it.hint
+      out.append(Item(label: it.label, palette: it.palette, hint: hint, sub: sub))
+    }
+    return out
+  }
+  /// the reason a row is for: the `kind` in its call's options
+  static func reasonOf(_ s: Sub) -> String { (s.args.last as? [String: Any])?["kind"] as? String ?? "" }
+
   /// One row of the palette's Deck section (88-palette.js): Pause every session (per reason), Pause every session until
   /// restart (the two restarts), Resume every paused session (each its own reason), Resume every session (paused or
   /// not; an asleep one is left asleep)
   struct DeckRow { let title, hint, fn: String; let args: [Any] }
-  static func deckRows(_ tiles: [Tile]) -> [DeckRow] {
+  /// `meta` given (the palette): a Gemini, Codex or Grok tile counts too where it has the text (app.cpp paletteCommands: pauseAll /
+  /// resumeAll reach them); without it, Claude sessions only, as before
+  static func deckRows(_ tiles: [Tile], meta: DeckMeta? = nil) -> [DeckRow] {
     var canPause = false, canResumeAny = false, paused = 0
-    for t in tiles where t.kind == "claude" && !t.exited {
+    for t in tiles where !t.exited && (t.kind == "claude" || (meta != nil && ["agy", "codex", "grok"].contains(t.kind))) {
+      let hasP = meta.map { Compaction.hasPause(t.kind, "pause", meta: $0) } ?? true
+      let hasR = meta.map { Compaction.hasPause(t.kind, "resume", meta: $0) } ?? true
       let p = t.pause, ps = p?.str("state") ?? "", want = p?.bool("want") ?? false
-      if awake(t) && (p == nil || ps == "resuming") { canPause = true }
-      if (ps == "pausing" || ps == "paused") && !want { paused += 1 }
-      if awake(t) && !(ps == "resuming" || want) { canResumeAny = true }
+      if hasP && awake(t) && (p == nil || ps == "resuming") { canPause = true }
+      if hasR && (ps == "pausing" || ps == "paused") && !want { paused += 1 }
+      if hasR && awake(t) && !(ps == "resuming" || want) { canResumeAny = true }
     }
     var rows: [DeckRow] = []
     if canPause {

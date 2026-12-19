@@ -18,7 +18,7 @@
           <div class="t-top"><span class="t-title">New terminal</span><span class="t-age">+</span></div>
           <div class="new-accts"></div>
           <!-- past and elsewhere span the bottom of the tile, equal halves -->
-          <span class="new-links"><button id="pull-btn" class="pull-btn" title="Claude sessions running in other windows: bring one in here">Elsewhere</button><button id="past-btn" class="pull-btn" title="Sessions on disk that are not open: reopen one">Past</button></span>
+          <span class="new-links"><button id="pull-btn" class="pull-btn" title="Sessions running in other windows: bring one in here">Elsewhere</button><button id="past-btn" class="pull-btn" title="Sessions on disk that are not open: reopen one">Past</button></span>
         </div>
         <div id="pull-menu" class="menu" hidden></div>
         <div id="search-pane" class="search-pane" hidden>
@@ -68,6 +68,7 @@
           <button id="restart-btn" class="icon-btn" title="Restart the deck when every session is quiet">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4.5v4.5h-4.5"/></svg>
           </button>
+          <button id="more-btn" class="icon-btn" title="More (the icons the narrow row has no room for)" hidden>&#x22EF;</button>
           <button id="settings-btn" class="icon-btn" title="Settings">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
           </button>
@@ -119,6 +120,10 @@
           <div class="field"><span>Effort level shown as</span>
             <select id="set-effort"><option value="tag">tag</option><option value="color">color (left border; whole border when selected)</option><option value="none">nothing</option></select>
           </div>
+          <details id="set-effort-look" class="set-fold"><summary>Each effort level</summary>
+            <p class="hint">How each level is shown, over the choice above: as above, a tag, a colour on the tile's edge, both, or nothing; a colour of its own for the tag's words (its border a darker shade) and the edge, in place of the built-in one (the max rainbow and the ultracode purple are those of max and ultracode); and whether max and ultracode move (the rainbow drift, the purple pulse; Animations, under Terminal, must be on as well). A level another program reports that is not listed here is shown as high.</p>
+            <div id="effort-look-rows" class="effort-look"></div>
+          </details>
           <div class="field"><span>Sidebar on the</span>
             <select id="set-side"><option value="left">left</option><option value="right">right</option></select>
           </div>
@@ -138,6 +143,10 @@
             <p class="hint">The buttons a session tile shows when it is selected. Tick the ones you want. A button shows only when the tile is in a state it can act on: wake on a sleeping session, resume on one that ended. Your own words replace the button's (blank = its own); on the move button the account's name still follows them.</p>
             <div id="tb-rows" class="tb-settings"></div>
           </details>
+          <details id="set-toolhide" class="set-fold"><summary>Narrow sidebar: the order the icons leave in</summary>
+            <p class="hint">When the sidebar is too narrow for its bottom row, its icons go into the "&#x22EF;" menu one by one, the first of this list first. Their place in the row does not change; collapse and Settings never go.</p>
+            <div id="toolhide-rows" class="tb-settings"></div>
+          </details>
           <p class="hint">The question a session asks you (its DECIDE, and the tile turns orange), else what it is waiting on, else Claude Code's recap, else the last paragraph of its last answer. The name is written from the first message and never changes; this line follows the conversation.</p>
           <h3>Layout</h3>
           <p class="hint">The terminal area is a grid of up to 4&times;4. Place a session with the number keys (hold the cells you want, in reading order &mdash; <code>1&nbsp;2&nbsp;3</code> top row, <code>4&nbsp;5&nbsp;6</code> next &mdash; and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.</p>
@@ -149,7 +158,7 @@
           <label class="field check"><span>A tap of Shift alone zooms, as the zoom key does</span><input id="set-shift-zoom" type="checkbox"></label>
           <p class="hint">Press and let go of Shift by itself, within a third of a second. It does nothing while you type capitals, hold Shift with another key or the mouse, or are in a text box. It can still act on a Shift you press and release for nothing, and when another program takes a Shift shortcut for itself.</p>
           <h3>Asks</h3>
-          <p class="hint">Claude sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.</p>
+          <p class="hint">Sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.</p>
           <div class="subhead">How sessions in the deck ask you</div>
           <label class="field check" title="On: sessions use ask pages, by the rules below.&#10;Off: sessions in the deck never make a page; every question is asked in their terminal, Claude Code&#39;s own picker included. Nothing new shows in the asks tile (the recently answered stay)."><span>Use ask pages</span><input id="set-ask-pages" type="checkbox"></label>
           <div class="field ask-dep" title="A session puts its questions on a page when it has MORE than this many at once; at or under it, it asks in its terminal.&#10;Blank = the skill&#39;s own number (3). 0 = always the page, never the terminal. A big number (99) = practically never a page by itself."><span>A page when a session has more than</span><span class="inline-fields"><input id="set-ask-threshold" type="number" min="0" max="999" placeholder="3"> <span class="hint">questions</span></span></div>
@@ -230,6 +239,7 @@
           <div class="field"><span>Pages on the phone</span></div>
           <textarea id="set-phone-pages" class="phone-url phone-pages" rows="3" spellcheck="false" placeholder="Report = C:\Users\you\report.html"></textarea>
           <p class="hint">One per line, <code>Label = full path of an .html file</code>. Each becomes a button in the phone's top bar that opens the file as it is on this PC now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.</p>
+          <p id="set-about" class="hint"></p>
         </div>
       </div>
       <div id="sb-resize" title="Drag to resize"></div>
@@ -251,6 +261,7 @@
   </div>
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js"></script>
   <script src="js/00-state.js"></script>
   <script src="js/10-format.js"></script>
   <script src="js/20-terminals.js"></script>
@@ -259,6 +270,8 @@
   <script src="js/25-layout.js"></script>
   <script src="js/30-tiles.js"></script>
   <script src="js/34-geminiprompts.js"></script>
+  <script src="../lib/codexprompts.js"></script>
+  <script src="../lib/grokprompts.js"></script>
   <script src="js/35-groups.js"></script>
   <script src="js/40-new-tile.js"></script>
   <script src="js/45-elsewhere.js"></script>
@@ -271,6 +284,7 @@
   <script src="js/61-sendmany.js"></script>
   <script src="js/70-meta.js"></script>
   <script src="js/80-sidebar.js"></script>
+  <script src="js/81-toolfold.js"></script>
   <script src="js/82-restart.js"></script>
   <script src="js/84-shifttap.js"></script>
   <script src="js/85-focus.js"></script>

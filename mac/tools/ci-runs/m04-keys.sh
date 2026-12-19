@@ -71,6 +71,45 @@ v="$(m04_walk_field m04-shifttap 2 zoomed)"
 if [ -n "$v" ] && [ "$v" != "-" ]; then m04_report 0 "m04-shifttap: setting on: a tap zoomed ($v)"; else m04_report 1 "m04-shifttap: setting on, still not zoomed ($v)"; fi
 m04_field_is m04-shifttap 3 zoomed - "a second tap brought the grid back"
 
+# (4b) release 41 (2026-12-17: "add it to the mac for 41 too"), as windows/test/shell.ps1's `shifttap` group: with the setting on, a
+#      tap zooms and a tap takes it back; held too long, a capital, Shift+click, Shift+wheel, Ctrl or Option held, Ctrl pressed
+#      during the press, Caps Lock pressed during it, a key right behind the release, Sticky Keys, a lone release, an open panel and
+#      a text box do nothing; then a tap zooms again. One letter per `dump walk`: Z = zoomed, - = the grid.
+#      The steps: `shift down|up` and `m04mod <key> down|up` feed the tap the flagsChanged macOS sends (a run cannot post one a
+#      monitor sees), `m04wheel` the monitor's own wheel handling, `m04tapthen` a tap with a key (x) at once behind it, `m04sticky`
+#      Sticky Keys as the tap reads it (ShiftTap.swift); `dump shifttap` says why a tap is blocked.
+M04_ON="call saveSettings [{'shiftTapZoom':true}]; wait 800"
+m04_zooms() { # <run> -> one letter per `walk=` line
+  [ -f "$(m04_log "$1")" ] && grep '^walk=' "$(m04_log "$1")" | sed -n 's/.* zoomed=\([^ ]*\).*/\1/p' | while read -r z; do if [ "$z" = "-" ]; then printf -- '-'; else printf 'Z'; fi; done
+}
+run m04-shifttap-guards "log:a tap of Shift" \
+  --after 1200 \
+  --do "$TWO; $M04_ON; shift down; shift up; wait 300; dump walk; shift down; shift up; wait 300; dump walk; shift down; wait 450; shift up; wait 300; dump walk; shift down; text A; shift up; wait 300; dump walk; shift down; downcell 1 1; upcell; shift up; wait 300; dump walk; shift down; m04wheel; shift up; wait 300; dump walk; m04mod ctrl down; shift down; shift up; m04mod ctrl up; wait 300; dump walk; m04mod option down; shift down; shift up; m04mod option up; wait 300; dump walk; shift down; m04mod ctrl down; m04mod ctrl up; shift up; wait 300; dump walk; shift down; m04mod caps down; shift up; m04mod caps up; wait 300; dump walk; m04tapthen; wait 300; dump walk; m04sticky on; shift down; shift up; wait 300; dump walk; dump shifttap; m04sticky off; shift up; wait 300; dump walk; zone tool settings-btn; wait 600; shift down; shift up; wait 300; dump walk; dump shifttap; key esc; wait 300; rzone tile sel; wait 200; menu Rename; wait 300; shift down; shift up; wait 300; dump walk; dump shifttap; key esc; wait 300; downcell 1 1; upcell; wait 200; shift down; shift up; wait 300; dump walk; dump shifttap; shot shifttap-guards"
+z="$(m04_zooms m04-shifttap-guards)"
+if [ "$z" = "Z--------------Z" ]; then m04_report 0 "m04-shifttap-guards: a tap zooms, a tap takes it back, every guard holds, a tap zooms again ($z)"
+else m04_report 1 "m04-shifttap-guards: zoom pattern $z, wanted Z--------------Z (tap, tap, held, capital, click, wheel, ctrl, option, ctrl-during, caps, key-behind, sticky, lone release, panel, text box, tap)"; fi
+m04_expect m04-shifttap-guards "exactly the three taps that acted are in the log" 'a tap of Shift \(held [0-9]+ ms\): the zoom key' 3
+m04_expect m04-shifttap-guards "Sticky Keys blocks it" "^shifttap .*blocked='Sticky Keys'" 1
+m04_expect m04-shifttap-guards "an open panel blocks it" "^shifttap .*blocked='a panel'" 1
+m04_expect m04-shifttap-guards "a text box blocks it" "^shifttap .*blocked='a text box or a page has the keys'" 1
+m04_expect m04-shifttap-guards "back in the pane, nothing blocks it" "^shifttap sides=0 waiting=0 blocked=- " 1
+# (4c) Cmd+Shift chords are never also a tap: Cmd+Shift+Enter zooms ONCE (the Shift's release does not take it back), and
+#      Cmd+Shift+[ (refused while zoomed) leaves it zoomed
+run m04-shifttap-chord "log:walk=" \
+  --after 1200 \
+  --do "$TWO; $M04_ON; m04mod shift down; m04mod cmd down; key cmd+shift+enter; m04mod cmd up; m04mod shift up; wait 300; dump walk; m04mod cmd down; m04mod shift down; key cmd+shift+[; m04mod shift up; m04mod cmd up; wait 300; dump walk"
+z="$(m04_zooms m04-shifttap-chord)"
+if [ "$z" = "ZZ" ]; then m04_report 0 "m04-shifttap-chord: Cmd+Shift+Enter zoomed once; no tap after either chord ($z)"; else m04_report 1 "m04-shifttap-chord: zoom pattern $z, wanted ZZ"; fi
+m04_expect m04-shifttap-chord "no tap acted" 'a tap of Shift \(held' 0
+# (4d) a walk, then a tap: the walk is committed first (Esc afterwards does not go back to where it started), as the zoom key does
+run m04-shifttap-walk "log:walk=" \
+  --after 1200 \
+  --do "$TWO; $M04_ON; dump walk; key cmd+shift+]; wait 300; dump walk; shift down; shift up; wait 300; key esc; wait 300; dump walk"
+w1="$(m04_walk_field m04-shifttap-walk 1 selected)"; w2="$(m04_walk_field m04-shifttap-walk 2 selected)"; w3="$(m04_walk_field m04-shifttap-walk 3 selected)"
+if [ -n "$w2" ] && [ "$w1" != "$w2" ] && [ "$w3" = "$w2" ]; then m04_report 0 "m04-shifttap-walk: the tap committed the walk ($w1 -> $w2, kept)"
+else m04_report 1 "m04-shifttap-walk: selected $w1 -> $w2 -> $w3 (wanted the walked-to tile kept)"; fi
+m04_expect m04-shifttap-walk "the tap acted" 'a tap of Shift \(held' 1
+
 # (5) the selected empty slot: a click on an empty cell selects it (zone slot); stepping to the unplaced tile fills THAT slot
 run m04-slot "log:cells=[4]" \
   --after 1200 \

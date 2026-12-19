@@ -5,20 +5,32 @@
 #include "../session/jsutil.hpp"
 #include <algorithm>
 #include <cctype>
+#include <set>
 
 namespace deck { namespace core { namespace providers {
 
 namespace js = deck::session::js;
 
 const json& registry() {
+  // (the squares' colours: 2026-12-17, windows/src/ui.hpp toneOf's square and hover)
   static const json reg = json::array({
     { { "id", "claude" }, { "name", "Claude" }, { "program", "Claude Code" }, { "kind", "claude" }, { "settingsKey", "claude" },
-      { "colour", { { "fill", "#b85c3c" }, { "border", "#b85c3c" }, { "text", "#ffffff" }, { "hover", "#c96d4c" } } },
-      { "account", { { "tells", "env" }, { "env", "CLAUDE_CONFIG_DIR" }, { "command", "keywords" }, { "commandHint", "keyword(s)" }, { "folderHint", "~/.claude-name" } } },
+      { "colour", { { "fill", "#ac5233" }, { "border", "#ac5233" }, { "text", "#ffffff" }, { "hover", "#b75d3d" } } },
+      { "account", { { "tells", "env" }, { "env", "CLAUDE_CONFIG_DIR" }, { "command", "keywords" }, { "commandHint", "keyword(s)" }, { "folderHint", "~/.claude-name" }, { "blank", "unset" }, { "stored", "" }, { "label", "" } } },
       { "stripEnv", json::array() } },
     { { "id", "gemini" }, { "name", "Gemini" }, { "program", "agy" }, { "kind", "agy" }, { "settingsKey", "agy" },
-      { "colour", { { "fill", "#2b5bb5" }, { "border", "#2b5bb5" }, { "text", "#ffffff" }, { "hover", "#3a6bc7" } } },
-      { "account", { { "tells", "home" }, { "env", "" }, { "command", "exe" }, { "commandHint", "its agy (blank = the one found)" }, { "folderHint", "its home folder (blank = yours)" } } },
+      { "colour", { { "fill", "#3363bc" }, { "border", "#3363bc" }, { "text", "#ffffff" }, { "hover", "#4071cb" } } },
+      { "account", { { "tells", "home" }, { "env", "" }, { "command", "exe" }, { "commandHint", "its agy (blank = the one found)" }, { "folderHint", "its home folder (blank = yours)" }, { "blank", "keep" }, { "stored", "" }, { "label", "gm" } } },
+      { "stripEnv", agy::secretEnv() } },
+    // OpenAI's Codex CLI: an account is its own CODEX_HOME (`codex --help`: "-p Layer $CODEX_HOME/<name>.config.toml"), one program for all
+    { { "id", "codex" }, { "name", "Codex" }, { "program", "Codex CLI" }, { "kind", "codex" }, { "settingsKey", "codex" },
+      { "colour", { { "fill", "#794ec7" }, { "border", "#794ec7" }, { "text", "#ffffff" }, { "hover", "#865ed4" } } },
+      { "account", { { "tells", "env" }, { "env", "CODEX_HOME" }, { "command", "none" }, { "commandHint", "" }, { "folderHint", "its CODEX_HOME (blank = ~/.codex)" }, { "blank", "keep" }, { "stored", "codexAccounts" }, { "label", "cx" } } },
+      { "stripEnv", agy::secretEnv() } },
+    // xAI's Grok Build: an account is its own GROK_HOME (its guide, 05-configuration: "Override config directory (default: ~/.grok)")
+    { { "id", "grok" }, { "name", "Grok" }, { "program", "Grok Build" }, { "kind", "grok" }, { "settingsKey", "grok" },
+      { "colour", { { "fill", "#097773" }, { "border", "#097773" }, { "text", "#ffffff" }, { "hover", "#168581" } } },
+      { "account", { { "tells", "env" }, { "env", "GROK_HOME" }, { "command", "none" }, { "commandHint", "" }, { "folderHint", "its GROK_HOME (blank = ~/.grok)" }, { "blank", "keep" }, { "stored", "grokAccounts" }, { "label", "gk" } } },
       { "stripEnv", agy::secretEnv() } },
   });
   return reg;
@@ -77,6 +89,8 @@ EnvList accountEnv(const std::string& id, const EnvList& env, const json& acct, 
   const json p = byId(id);
   if (p.is_null()) return env;
   if (p["account"]["tells"] != "env") return agy::accountEnv(env, acct, isWin);
+  // Codex, Grok: a row with no folder leaves the environment as the deck has it (account.blank "keep")
+  if (p["account"]["blank"] == "keep" && !(acct.is_object() && js::truthy(js::get(acct, "dir")))) return env;
   const std::string var = js::str(p["account"]["env"]);
   EnvList out;
   for (const auto& kv : env) {
@@ -119,11 +133,13 @@ json ordered(const json& rows, const json& order) {
   for (const auto& kv : list) out.push_back(kv.second);
   return out;
 }
+// the providers whose rows are named by their id (a Claude row by a keyword)
+static bool rowProvider(const json& p) { return p == json("gemini") || p == json("codex") || p == json("grok"); }
 json orderFrom(const json& list, const std::function<std::string(const std::string&)>& claudeIdOf) {
   json out = json::array();
   if (list.is_array()) for (const json& r : list) {
     if (!r.is_object()) continue;
-    const std::string provider = js::get(r, "provider") == json("gemini") ? "gemini" : "claude";
+    const std::string provider = rowProvider(js::get(r, "provider")) ? js::get(r, "provider").get<std::string>() : std::string("claude");
     const std::string key = js::truthy(js::get(r, "key")) ? js::toString(js::get(r, "key")) : std::string();
     const std::string id = provider == "claude" && claudeIdOf ? claudeIdOf(key) : key;
     const json k = provider + ":" + id;
@@ -132,7 +148,43 @@ json orderFrom(const json& list, const std::function<std::string(const std::stri
   return out;
 }
 
-json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts, const json& order) {
+// lib/agy.js ACCOUNT_ID: /^[a-z0-9][a-z0-9-]{0,23}$/
+static bool accountIdOk(const std::string& id) {
+  if (id.empty() || id.size() > 24) return false;
+  for (size_t i = 0; i < id.size(); i++) { const char c = id[i]; const bool an = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); if (!an && !(i > 0 && c == '-')) return false; }
+  return true;
+}
+static std::string lowered(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
+json cleanAccounts(const json& list) {
+  json out = json::array();
+  std::set<std::string> seen, where;
+  if (!list.is_array()) return out;
+  for (const json& a : list) {
+    if (!a.is_object()) continue;
+    const std::string id = lowered(js::trim(js::truthy(js::get(a, "id")) ? js::toString(js::get(a, "id")) : std::string()));
+    if (!accountIdOk(id) || seen.count(id)) continue;
+    const std::string home = js::trim(js::truthy(js::get(a, "home")) ? js::toString(js::get(a, "home")) : std::string());
+    if (where.count(lowered(home))) continue;            // the same folder twice: one row
+    seen.insert(id); where.insert(lowered(home));
+    std::string label = js::sliceUnits(js::trim(js::truthy(js::get(a, "label")) ? js::toString(js::get(a, "label")) : std::string()), 8);
+    if (label.empty()) label = id.substr(0, 8);
+    out.push_back({ { "id", id }, { "label", label }, { "home", home } });
+  }
+  return out;
+}
+json agentAccounts(const json& settings, const std::string& id) {
+  const json p = byId(id);
+  if (p.is_null() || js::str(p["account"]["stored"]).empty()) return json::array();
+  const json& list = js::get(settings, js::str(p["account"]["stored"]).c_str());
+  if (list.is_array()) return cleanAccounts(list);
+  const json& own = js::get(settings, js::str(p["settingsKey"]).c_str());
+  const json& lj = own.is_object() ? js::get(own, "label") : json();
+  std::string label = js::sliceUnits(js::trim(js::truthy(lj) ? js::toString(lj) : std::string()), 8);
+  if (label.empty()) label = js::str(p["account"]["label"]);
+  return json::array({ { { "id", id }, { "label", label }, { "home", "" } } });
+}
+
+json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccounts, const json& order, const json& agents) {
   json out = json::array();
   if (claude.is_array()) for (const json& a : claude) {
     out.push_back({ { "provider", "claude" }, { "id", js::get(a, "id") }, { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") },
@@ -143,10 +195,20 @@ json allAccounts(const json& claude, bool geminiOffered, const json& geminiAccou
     out.push_back({ { "provider", "gemini" }, { "id", js::get(a, "id") }, { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") },
       { "title", "New Gemini session (agy) in " + lab } });
   }
+  for (const char* k : { "codex", "grok" }) {
+    const json& x = js::get(agents, k);
+    if (!js::truthy(js::get(x, "offered"))) continue;
+    const json& list = js::get(x, "accounts");
+    if (list.is_array()) for (const json& a : list) {
+      const std::string lab = firstOf(js::get(a, "label"), js::get(a, "id"));
+      out.push_back({ { "provider", k }, { "id", js::get(a, "id") }, { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") },
+        { "title", "New " + js::str(byId(k)["name"]) + " session in " + lab } });
+    }
+  }
   return ordered(out, order);
 }
 
-json accountRows(const json& claudeRows, const json& aliases, const json& gemini, const json& order) {
+json accountRows(const json& claudeRows, const json& aliases, const json& gemini, const json& order, const json& agents) {
   json out = json::array();
   if (claudeRows.is_array()) for (const json& r : claudeRows) {
     std::string command;
@@ -165,14 +227,23 @@ json accountRows(const json& claudeRows, const json& aliases, const json& gemini
         { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") }, { "who", nullptr }, { "fixed", false } });
     }
   }
+  for (const char* k : { "codex", "grok" }) {
+    const json& x = js::get(agents, k);
+    if (!x.is_object() || !js::truthy(js::get(x, "found"))) continue;
+    const json& list = js::get(x, "accounts");
+    if (list.is_array()) for (const json& a : list)
+      out.push_back({ { "provider", k }, { "id", js::get(a, "id") }, { "command", "" }, { "dir", js::truthy(js::get(a, "home")) ? js::get(a, "home") : json("") },
+        { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") }, { "who", nullptr }, { "fixed", false } });
+  }
   return ordered(out, order);
 }
 
 // String(x || '').trim()
 static std::string trimmed(const json& v) { return js::trim(js::truthy(v) ? js::toString(v) : std::string()); }
-json splitRows(const json& rows, bool hasGemini) {
+json splitRows(const json& rows, bool hasGemini, bool hasCodex, bool hasGrok) {
   json claude = json::array(), accounts = json::array(), order = json::array();
-  bool seenGemini = false;
+  json agents = { { "codex", json::array() }, { "grok", json::array() } };
+  bool seenGemini = false, seenCodex = false, seenGrok = false;
   if (rows.is_array()) for (const json& r : rows) {
     if (!r.is_object()) continue;
     const std::string provider = js::truthy(js::get(r, "provider")) ? js::toString(js::get(r, "provider")) : std::string("claude");
@@ -182,6 +253,18 @@ json splitRows(const json& rows, bool hasGemini) {
       claude.push_back({ { "keywords", command }, { "dir", dir }, { "label", lab }, { "id", js::truthy(rid) ? rid : json() } });
       const std::vector<std::string> kws = splitNames(command);          // command.split(/[\s,]+/).filter(Boolean)[0]
       for (const std::string& k : kws) if (!k.empty()) { order.push_back({ { "provider", "claude" }, { "key", k } }); break; }
+      continue;
+    }
+    if (provider == "codex" || provider == "grok") {
+      (provider == "codex" ? seenCodex : seenGrok) = true;
+      const std::string base = agy::idFrom(js::truthy(rid) ? js::toString(rid) : lab);
+      if (base.empty()) continue;
+      json& list = agents[provider];
+      std::string id = base;
+      auto taken = [&](const std::string& x) { for (const json& a : list) if (a["id"] == x) return true; return false; };
+      for (int n = 2; taken(id); n++) id = base.substr(0, 21) + "-" + std::to_string(n);
+      list.push_back({ { "id", id }, { "label", lab.empty() ? id.substr(0, 8) : lab }, { "home", dir } });
+      order.push_back({ { "provider", provider }, { "key", id } });
       continue;
     }
     if (provider != "gemini") continue;
@@ -196,6 +279,8 @@ json splitRows(const json& rows, bool hasGemini) {
   }
   json out = { { "claude", claude } };
   out["gemini"] = seenGemini || hasGemini ? json{ { "accounts", accounts }, { "listed", true } } : json();
+  out["codex"] = seenCodex || hasCodex ? agents["codex"] : json();
+  out["grok"] = seenGrok || hasGrok ? agents["grok"] : json();
   out["order"] = order;
   return out;
 }

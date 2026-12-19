@@ -19,6 +19,7 @@ function ensureTileEl(id) {
     <div class="t-bars">${BARS_HTML}
     </div>
     <div class="t-msg" hidden></div>
+    <div class="t-cxask" hidden></div>
     <div class="t-held" hidden></div>
     <div class="t-diverged" hidden></div>
     <div class="t-actions" hidden></div>`;
@@ -136,7 +137,78 @@ function renderTiles() {
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 // The name a tile goes by everywhere it is written: the sidebar line, the pane label (20-terminals.js).
-function tileTitle(t) { return t.title || (t.kind === 'shell' ? shellName() : t.kind === 'cloud' ? 'New cloud session' : t.kind === 'agy' ? 'Gemini' : 'New session'); }
+function tileTitle(t) { return t.title || (t.kind === 'shell' ? shellName() : t.kind === 'cloud' ? 'New cloud session' : t.kind === 'agy' ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'New session'); }
+// A Codex or a Grok tile's label: its square's words (meta codexLabel, grokLabel; "cx" / "gk" when the deck sends none,
+// as windows/src/sidebar.cpp codexLabel / grokLabel). One sign-in each, so one label for every tile of the kind.
+const agentLabel = kind => (kind === 'codex' ? state.codexLabel || 'cx' : kind === 'grok' ? state.grokLabel || 'gk' : '');
+// a Codex or Grok tile's label: its account's (meta codexAccounts / grokAccounts, 2026-12-17); a deck of an earlier build
+// has one account and lists none: the square's. An account that is not in Settings: the id the tile carries.
+function agentAccountLabel(t) {
+  const list = t.kind === 'codex' ? state.codexAccounts : t.kind === 'grok' ? state.grokAccounts : null, id = t.kind === 'codex' ? t.codexAccount : t.grokAccount;
+  if (!Array.isArray(list)) return agentLabel(t.kind);
+  const a = list.find(x => x.id === id);
+  return (a && a.label) || id || agentLabel(t.kind);
+}
+// REMOTE CONTROL, as "with the browser" (2026-12-17): the choices that differ from what an account's new session gets, or
+// from what a tile's next start uses (its meta `remote`: { can, own, account, next }). Grok: "without" only; Codex none.
+function remoteNewChoices(provider, id) {
+  if (!state.accountRemote || provider === 'codex') return [];
+  const v = state.accountRemote[`${provider}:${id}`] || '', out = [];
+  if (provider !== 'grok' && v !== 'on') out.push(true);
+  if (v !== 'off') out.push(false);
+  return out;
+}
+function remoteRefreshChoices(t) {
+  const r = t.remote; if (!r || !Array.isArray(r.can)) return [];
+  const out = [];
+  if (r.can.includes('on') && r.next !== true) out.push(true);
+  if (r.can.includes('off') && r.next !== false) out.push(false);
+  return out;
+}
+const remoteWords = on => on ? 'with remote control' : 'without remote control';
+// A Codex tile's effort: its meta `effort` when the deck sends one, else the last word of codexModel ("gpt-6.3-astra low");
+// a Grok tile's: the meta's alone (windows/src/sidebar.cpp). Every other kind: its meta `effort`.
+function effortOf(t) {
+  if (t.effort) return t.effort;
+  if (t.kind !== 'codex') return '';
+  const m = String(t.codexModel || ''), sp = m.lastIndexOf(' ');
+  return sp >= 0 && sp + 1 < m.length ? m.slice(sp + 1) : '';
+}
+// the tile kinds that wear an effort, a last answer and their provider's colours (2026-12-17: Codex and Grok too)
+const agentTile = t => !!t && (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok');
+// "its turn is busy" for what a refresh would lose (windows/src/sidebar.cpp: a Codex tile's turn is codexState, a Grok
+// tile's grokState; their status is "shell" while they run)
+const turnBusy = t => !!t && (t.status === 'busy' || (t.kind === 'codex' && t.codexState === 'busy') || (t.kind === 'grok' && t.grokState === 'busy'));
+// THE LOOK OF EACH EFFORT LEVEL (2026-12-17: "can we move more granular display of effort levels to user
+// settings?"): settings.effortLook, an entry per level - low, medium, high, xhigh, max, ultracode; any other word a program
+// reports takes high's - each { show: '' | 'tag' | 'color' | 'both' | 'none', color: '' | '#rrggbb', motion: true | false }.
+// '' = as effortStyle (the one setting, still every level's default) / the built-in colour; motion (max's drift,
+// ultracode's pulse) is on unless false. No object, no entry, or a word or colour this does not know = the look before.
+// An ultracode tile takes ultracode's entry. A tile with no level: effortStyle alone, no colour of its own.
+// A colour of one's own replaces the tag's text colour (its border a darker mix of it) and the edge's colour, the max
+// rainbow and the ultracode purple included (style.css: --e-own, --e-own-dark over the built-in values).
+const EFFORT_LOOK_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
+const EFFORT_LOOK_SHOWS = ['tag', 'color', 'both', 'none'];
+const effortDark = hex => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.5).toString(16).padStart(2, '0')).join('');
+function effortLookOf(level, ultra, settings) {
+  const s = settings || {};
+  const style = s.effortStyle === 'color' || s.effortStyle === 'none' ? s.effortStyle : 'tag';
+  const key = ultra ? 'ultracode' : !level ? '' : EFFORT_LOOK_LEVELS.includes(level) ? level : 'high';
+  const all = s.effortLook && typeof s.effortLook === 'object' ? s.effortLook : {};
+  const look = key && Object.prototype.hasOwnProperty.call(all, key) && all[key] && typeof all[key] === 'object' ? all[key] : {};
+  const how = EFFORT_LOOK_SHOWS.includes(look.show) ? look.show : style;
+  const own = typeof look.color === 'string' && /^#[0-9a-f]{6}$/i.test(look.color) ? look.color.toLowerCase() : '';
+  return { tag: how === 'tag' || how === 'both', color: how === 'color' || how === 'both', own, ownDark: own ? effortDark(own) : '', still: look.motion === false };
+}
+// a tile's look on its element: the classes e-tag (its tag shows), e-color (its edge), e-own (a colour of its own, in
+// --e-own / --e-own-dark), e-still (no drift, no pulse)
+function applyEffortLook(el, t) {
+  const ultra = !!t.ultracode, look = effortLookOf(agentTile(t) || ultra ? String(effortOf(t) || '').toLowerCase() : '', ultra, state.settings);
+  el.classList.toggle('e-tag', look.tag); el.classList.toggle('e-color', look.color);
+  el.classList.toggle('e-own', !!look.own); el.classList.toggle('e-still', look.still);
+  if (look.own) { el.style.setProperty('--e-own', look.own); el.style.setProperty('--e-own-dark', look.ownDark); }
+  else if (el.style.getPropertyValue('--e-own')) { el.style.removeProperty('--e-own'); el.style.removeProperty('--e-own-dark'); }
+}
 // Tiles that belong to an account: a Claude session on this machine, or one in the cloud (48-cloud.js).
 const hasAcct = t => !!t && (t.kind === 'claude' || t.kind === 'cloud');
 
@@ -174,7 +246,10 @@ const barCfg = k => (state.settings.bars && state.settings.bars[k]) || DEFAULT_B
 // Fill a bar block for an account. opts: { fable: show the Fable-scoped window, context: percent for the context bar }
 function applyBars(bars, accountId, opts = {}) {
   const u = opts.usage !== undefined ? opts.usage : state.usage[accountId];   // opts.usage: a Gemini tile's quota (state.agyUsage)
-  const ok = !!(u && u.session && u.week);
+  // seen: a week read off the program's own screen (a Grok tile's footer, "Weekly limit left: 5%"; 2026-12-17): the week
+  // bar alone, its label the time it was seen (no reset time is said there)
+  const seen = !!(u && u.seen && u.week);
+  const ok = !!(u && u.session && u.week) || seen;
   bars.classList.toggle('unavailable', !ok);
   const labels = state.settings.barLabels || { time: true, day: true };
   const countdown = state.settings.barLabelMode === 'countdown';
@@ -195,14 +270,16 @@ function applyBars(bars, accountId, opts = {}) {
       const used = Math.max(0, Math.min(100, seg.used));
       if (l) setText(l, fmt(seg.resetsAt));
       f.style.width = `${used}%`;
-      // a Codex tile's context has three levels of its own (core/deck/codex.hpp contextOf)
-      const cx = key === 'context' && opts.codexContext;
+      // a Codex tile's context has three levels of its own (core/deck/codex.hpp contextOf); a Grok tile's the same
+      const cx = key === 'context' && (opts.codexContext || opts.grokContext);
       f.style.background = cx ? ({ red: '#ef4444', yellow: '#fbbf24' }[cx.level] || '#22c55e') : rampColor(cfg, used);
       row.title = `${cfg.name}: ${Math.round(used)}%` + (cx ? ` used (${Math.round(cx.tokens / 1000)}k of ${Math.round(cx.window / 1000)}k tokens)${cx.level === 'red' ? ': compact at the next safe moment' : cx.level === 'yellow' ? ': prepare for compaction' : ''}` : '');
     } else { if (l) setText(l, '—'); f.style.width = '0%'; row.title = cfg.name; }
   };
   setBar('session', '.s-lbl', '.s-fill', u && u.session, fmtSession);
-  setBar('week', '.w-lbl', '.w-fill', u && u.week, fmtWeek);
+  setBar('week', '.w-lbl', '.w-fill', u && u.week, seen ? (() => new Date(u.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : fmtWeek);
+  if (seen) { bars.querySelector('.s-fill').parentElement.hidden = true; bars.querySelector('.s-lbl').hidden = true;
+    bars.querySelector('.w-fill').parentElement.title = `week: ${Math.round(u.week.used)}% (its screen said: Weekly limit left: ${Math.round(u.week.left)}%, at the time on the left)`; }
   const fable = opts.fable && u && Array.isArray(u.scoped) ? u.scoped.find(x => /fable/i.test(x.model)) : null;
   setBar('fable', null, '.f-fill', fable, null);
   setBar('context', null, '.c-fill', opts.context == null ? null : { used: opts.context }, null, true);
@@ -229,12 +306,14 @@ const BARS_HTML = `
 function updateTile(t, el) {
   const isActive = t.id === state.active;
   const a = hasAcct(t) ? acct(t.account) : null;
-  const busy = t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy';   // a Gemini tile: agy's statusLine (main.js agyLive); a native deck's Codex tile: its session file
+  const busy = t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy' || t.grokState === 'busy';   // a Gemini tile: agy's statusLine (main.js agyLive); a native deck's Codex or Grok tile: its session files
   const isCloud = t.kind === 'cloud';
   el.classList.toggle('active', isActive);
   el.classList.toggle('cloud', isCloud);
   el.classList.toggle('agy', t.kind === 'agy');
   el.classList.toggle('claude', t.kind === 'claude' || isCloud);   // the provider's tint (style.css .tile.claude / .tile.agy)
+  el.classList.toggle('codex', t.kind === 'codex');                // ...and a Codex or Grok tile's (style.css: the one table)
+  el.classList.toggle('grok', t.kind === 'grok');
   el.classList.toggle('pinned', !!t.pinned);
   el.classList.toggle('desk-attn', !!t.attention);   // a desk the Claude on-call just opened here (main.js openDeskRequest): pulses until typed into
   el.draggable = true;
@@ -262,7 +341,7 @@ function updateTile(t, el) {
 
   // line 1: [abbr] title age — the abbreviation only when the account has one
   const abbrEl = el.querySelector('.t-abbr');
-  const abbr = t.kind === 'agy' ? agyAccountLabel(t) : (a && a.abbr);   // a Gemini tile wears its button's label (another Gemini account's: that account's)
+  const abbr = t.kind === 'agy' ? agyAccountLabel(t) : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) : (a && a.abbr);   // a Gemini tile wears its button's label (another Gemini account's: that account's); a Codex or Grok tile its square's
   abbrEl.hidden = !abbr;
   if (abbr) { setText(abbrEl, abbr); abbrEl.classList.toggle('busy', busy); }
   // the cloud mark sits right after the account's name: the abbreviation on line 1, or the name on line 2
@@ -283,8 +362,12 @@ function updateTile(t, el) {
     const tip = t.status === 'asleep' ? `asleep since ${t.sleptAt ? new Date(t.sleptAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '?'}`
       : t.sleepBlocker ? `awake: ${t.sleepBlocker}` : 'awake: may sleep at the next check';
     if (ageEl.title !== tip) ageEl.title = tip;
-  } else if (t.kind === 'agy') {
-    const tip = t.conversationId ? `Gemini (agy), conversation ${t.conversationId}: never sleeps; a refresh or restart resumes it` : 'Gemini (agy): its conversation is kept from its first prompt on; never sleeps';
+  } else if (t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') {   // (windows/src/sidebar.cpp, word for word: they sleep too since release 41)
+    const sid = t.kind === 'agy' ? t.conversationId : t.kind === 'codex' ? t.codexSession : t.grokSession;
+    let tip = t.kind === 'agy' ? (sid ? `Gemini (agy), conversation ${sid}: a refresh, a restart or its wake resumes it` : 'Gemini (agy): its conversation is kept from its first prompt on')
+      : sid ? `${t.kind === 'codex' ? 'Codex' : 'Grok'}, session ${sid}: a refresh, a restart or its wake resumes it` : t.kind === 'codex' ? 'Codex: its session is kept once Codex has made it' : 'Grok: its session is kept from its start';
+    tip = t.status === 'asleep' ? `asleep since ${t.sleptAt ? new Date(t.sleptAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '?'}: ${tip}`
+      : `${tip}\nawake: ${t.sleepBlocker || 'may sleep at the next check'}`;
     if (ageEl.title !== tip) ageEl.title = tip;
   } else if (isCloud) {
     const tip = t.cloudError ? `cloud session; its status could not be read: ${t.cloudError}` : 'cloud session: runs on claude.ai, never sleeps';
@@ -298,12 +381,13 @@ function updateTile(t, el) {
   // Ultracode is a mode on top of an effort level (xhigh by default, max when switched on at max), so while it
   // is on the tag names the mode and the tooltip the level. Claude Code itself calls xhigh + workflows "ultracode".
   const ultra = t.kind === 'claude' && !!t.ultracode;
-  const effortText = t.modelPending ? 'restart pending' : (ultra ? 'ultracode' : t.effort);   // a model / effort change waits for the next idle (lib/tilemodel.js)
-  effortEl.hidden = !((t.kind === 'claude' || t.kind === 'agy') && effortText);
+  const effortText = t.modelPending ? 'restart pending' : (ultra ? 'ultracode' : effortOf(t));   // a model / effort change waits for the next idle (lib/tilemodel.js)
+  effortEl.hidden = !(agentTile(t) && effortText);
   if (effortText) setText(effortEl, effortText);
   const effortTip = t.modelPending ? 'a model / effort change takes effect when this tile next goes idle; the first answer after it re-reads its context' : ultra ? `ultracode on · effort ${t.effort || '?'}` : 'effort level of the last answer';
   if (t.kind === 'agy' && effortEl.title !== (t.agyModel || 'effort')) effortEl.title = t.agyModel || 'effort';
-  else if (t.kind !== 'agy' && effortEl.title !== effortTip) effortEl.title = effortTip;
+  else if ((t.kind === 'codex' || t.kind === 'grok') && effortEl.title !== ((t.kind === 'codex' ? t.codexModel : t.grokModel) || 'effort')) effortEl.title = (t.kind === 'codex' ? t.codexModel : t.grokModel) || 'effort';   // its model, as the shell's tooltip
+  else if (t.kind !== 'agy' && t.kind !== 'codex' && t.kind !== 'grok' && effortEl.title !== effortTip) effortEl.title = effortTip;
   // refit whenever anything sharing the line changed: sidebar width, abbreviation, effort, age text, title text
   const fitKey = `${sidebar.clientWidth}|${abbrEl.hidden ? '' : abbrEl.textContent}|${cloudTop.hidden ? '' : 'c'}|${effortEl.hidden ? '' : effortText}|${el.querySelector('.t-age').textContent}|${title}|${askSig}|${linkSig}`;
   if (!renaming.has(t.id) && titleEl.dataset.fitted !== fitKey) fitTitle(titleEl, fitKey);
@@ -313,16 +397,25 @@ function updateTile(t, el) {
   if (t.exited && t.elsewhere) statusText = t.elsewhere === 'deck' ? 'open in the other deck' : 'open elsewhere';   // the same-session guard
   // its account is not in Settings (meta accountGone, 2026-12-08): it stays here, not started; the move buttons take it to one that is
   else if (t.exited && t.accountGone) statusText = `account ${t.accountGone.id} is not in Settings`;
+  // a move to another account is out (meta moving: its label; 2026-12-17): its files are being compared and copied
+  else if (t.moving) statusText = `moving to ${t.moving}…`;
   else if (t.exited) statusText = isCloud && !t.cloudId ? 'no cloud session made' : t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
   else if (t.status === 'asleep') statusText = 'asleep';
-  else if (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting') statusText = 'waiting for you';   // a Gemini tile: agy's statusLine bridge
+  // a Grok tile (native deck): what it waits for (meta grokWaitingFor); the order is windows/src/sidebar.cpp's
+  else if (t.kind === 'grok' && t.grokState === 'waiting' && t.grokWaitingFor) statusText = ({ permission: 'waits for a yes or no', question: 'asked you something', plan: 'a plan to review', limit: 'usage limit reached' })[t.grokWaitingFor] || 'waiting for you';
+  else if (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting' || t.grokState === 'waiting') statusText = 'waiting for you';   // a Gemini tile: agy's statusLine bridge
   else if (t.status === 'starting') statusText = isCloud ? 'making the cloud session' : 'starting';
   else if (t.status === 'archived') statusText = 'archived';
+  // a Codex tile on Codex's own sandbox setup screen: nothing typed reaches it yet; a Grok tile on one of Grok's first-run screens
+  else if (t.kind === 'codex' && t.codexState === 'setup') statusText = 'Codex is setting up its sandbox';
+  else if (t.kind === 'grok' && t.grokState === 'setup') statusText = "Grok's first-run screen is up (sign-in, folder trust or a notice): nothing is typed into it";
   // a Gemini tile at its prompt with a background task it started still open (meta agyTasks, 2026-12-08): a restart would end it
   else if (t.kind === 'agy' && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
   // a Codex tile (native deck, 2026-12-16): it asked its person something and works on; or its turn is over and a command of its still runs
   else if (t.kind === 'codex' && busy && typeof t.codexQuestion === 'string') statusText = 'asked you something';
   else if (t.kind === 'codex' && !busy && Array.isArray(t.codexTasks) && t.codexTasks.length) statusText = t.codexTasks.length === 1 ? '1 job still running' : `${t.codexTasks.length} jobs still running`;
+  // ...and a Grok tile whose turn is over with a background command of its still running
+  else if (t.kind === 'grok' && !busy && Array.isArray(t.grokTasks) && t.grokTasks.length) statusText = t.grokTasks.length === 1 ? '1 job still running' : `${t.grokTasks.length} jobs still running`;
   // Pause / Resume (main.js, lib/pause.js): the deck's word goes first
   const pw = pauseWords(t);
   if (pw) statusText = statusText ? `${pw} · ${statusText}` : pw;
@@ -342,7 +435,7 @@ function updateTile(t, el) {
   setText(st, statusText && showName ? `· ${statusText}` : statusText);
   st.classList.toggle('exited', !!t.exited);
   st.classList.toggle('asleep', t.status === 'asleep');
-  st.classList.toggle('waiting', !t.exited && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting'));
+  st.classList.toggle('waiting', !t.exited && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting' || t.grokState === 'waiting'));
   st.classList.toggle('paused', !!pw);
   const pauseTip = pw ? pauseTipOf(t) : '';
   if (st.title !== pauseTip) st.title = pauseTip;
@@ -374,21 +467,26 @@ function updateTile(t, el) {
   // else from the deck's `agy usage --json` poll (main.js syncAgyUsage); its context from the statusLine
   const agyU = t.kind === 'agy' ? (t.agyUsage || state.agyUsage) : null;
   const cxU = t.kind === 'codex' && (t.codexUsage || t.context != null);   // a native deck's Codex tile: its own limits and context
-  bars.hidden = !hasAcct(t) && !agyU && !cxU;
+  const gkU = t.kind === 'grok' && (t.grokUsage || t.context != null);     // a native deck's Grok tile: the week its footer said (grokUsage, 2026-12-17) and its context
+  bars.hidden = !hasAcct(t) && !agyU && !cxU && !gkU;
   if (hasAcct(t)) applyBars(bars, t.account, { fable: /fable/i.test(t.model || ''), context: t.context });
   else if (agyU) applyBars(bars, null, { usage: agyU.error ? { state: 'error', error: agyU.error } : agyU, context: t.context });
   else if (cxU) applyBars(bars, null, { usage: t.codexUsage || null, context: t.context, codexContext: t.codexContext });
+  else if (gkU) applyBars(bars, null, { usage: t.grokUsage || null, context: t.context, grokContext: t.grokContext });
   // effort as colour: a class per level (styled only when body.effort-color is set)
   for (const c of [...el.classList]) if (c.startsWith('effort-')) el.classList.remove(c);
-  if ((t.kind === 'claude' || t.kind === 'agy') && t.effort) el.classList.add(`effort-${String(t.effort).toLowerCase()}`);
+  if (agentTile(t) && effortOf(t)) el.classList.add(`effort-${String(effortOf(t)).toLowerCase()}`);   // a Codex or Grok tile too (2026-12-17)
   el.classList.toggle('ultracode', !!t.ultracode);   // ultracode is on (at any effort): purple pulse
+  applyEffortLook(el, t);                            // and how its level is shown: settings.effortLook over effortStyle
 
   // last message box
   const msg = el.querySelector('.t-msg');
-  const showMsg = (hasAcct(t) || t.kind === 'agy') && !!t.lastText && !busy;
+  const showMsg = (hasAcct(t) || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !!t.lastText && !busy;   // a Codex or Grok tile's last answer too (its session files: 2026-12-17)
   msg.hidden = !showMsg;
   if (showMsg) setText(msg, t.lastText.replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'));
 
+  // a question Codex asked while it works on, with its options as buttons (meta codexQuestion / codexOptions / codexAnswer)
+  renderCodexAsk(t, el.querySelector('.t-cxask'));
   // prompts the deck is holding for this session (every tile, so a glance shows what is scheduled)
   renderHeld(t, el.querySelector('.t-held'));
   renderDiverged(t, el.querySelector('.t-diverged'));
@@ -414,6 +512,44 @@ function heldWhen(i) {
 // A move userswitch refused as DIVERGED (2026-11-27): the tile runs on the source again; this strip says what each copy
 // holds and offers the three ways on. Words and numbers come from main (lib/diverge.js stripView).
 const divSig = new Map();
+// A question Codex asked while it works on (request_user_input_async; 2026-12-17: it is text in its transcript, not
+// a picker, and could not be clicked): the question, shortened, and its options as small buttons in one row that wraps.
+// A click types that option as the person's answer (the deck's codexAnswer: the held path, at Codex's idle prompt with
+// an empty composer, confirmed as usual; while Codex works it waits, and the tile says so). Several questions in one
+// call: the text and no buttons (the deck sends no options). Answered or asked anew: gone. A deck without the call
+// (deck.codexAnswer missing): the text only. PURE: what the tile shows, or null.
+function codexAskView(t, canAnswer) {
+  if (!t || t.kind !== 'codex' || typeof t.codexQuestion !== 'string' || !t.codexQuestion) return null;
+  const q = t.codexQuestion.replace(/\s+/g, ' ').trim();
+  const options = canAnswer && Array.isArray(t.codexOptions) ? t.codexOptions.map((o, i) => ({ o, i })).filter(x => typeof x.o === 'string' && x.o.trim()) : [];   // (each keeps its index: the deck's)
+  const a = t.codexAnswer && typeof t.codexAnswer.text === 'string' ? t.codexAnswer : null;
+  return {
+    text: q.length > 160 ? q.slice(0, 159).trimEnd() + '…' : q, full: t.codexQuestion,
+    options: options.map(({ o, i }) => ({ i, label: o.length > 40 ? o.slice(0, 39).trimEnd() + '…' : o, full: o, chosen: !!a && a.text === o })),
+    queued: a ? (t.codexState === 'busy' ? 'Your answer goes in when Codex is idle' : a.note ? `Your answer waits: ${a.note}` : 'Your answer is going in') : '',
+  };
+}
+const cxAskSig = new Map();
+function renderCodexAsk(t, box) {
+  const v = codexAskView(t, typeof deck.codexAnswer === 'function');
+  const sig = JSON.stringify(v);
+  if (cxAskSig.get(t.id) === sig) return;
+  cxAskSig.set(t.id, sig);
+  box.innerHTML = '';
+  box.hidden = !v;
+  if (!v) return;
+  const q = document.createElement('div'); q.className = 'cx-q'; q.textContent = `Codex asks: ${v.text}`; q.title = v.full; box.appendChild(q);
+  if (v.options.length) {
+    const row = document.createElement('div'); row.className = 'cx-opts';
+    for (const o of v.options) {
+      const b = document.createElement('button'); b.textContent = o.label; b.title = `Answer: ${o.full}`; if (o.chosen) b.className = 'chosen';
+      b.addEventListener('click', ev => { ev.stopPropagation(); deck.codexAnswer(t.id, o.i).catch(e => { const r = terms.get(t.id); if (r) r.term.write(`\r\n\x1b[31m[claude-deck] ${e && e.message || e}\x1b[0m\r\n`); }); });
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+  if (v.queued) { const n = document.createElement('div'); n.className = 'cx-note'; n.textContent = v.queued; box.appendChild(n); }
+}
 function renderDiverged(t, box) {
   const d = t.diverged || null;
   const sig = JSON.stringify(d);
@@ -534,8 +670,11 @@ function nextAuditorString() {
 // (flat: one row per auditor instead of a second menu) list the same
 function auditorItems(t, ev, flat) {
   const items = [];
-  if (!t || (t.kind !== 'claude' && t.kind !== 'agy') || t.exited) return items;   // a Gemini tile too (2026-12-03)
-  const say = p => Promise.resolve(p).catch(e => console.error(e));
+  if (!t || (t.kind !== 'claude' && t.kind !== 'agy' && t.kind !== 'codex' && t.kind !== 'grok') || t.exited) return items;   // a Gemini tile too (2026-12-03); Codex and Grok (release 41)
+  // (a Codex or Grok tile only where the deck audits them: a deck of release 41 sends their `links`; an older one refuses)
+  if ((t.kind === 'codex' || t.kind === 'grok') && !Array.isArray(t.links)) return items;
+  // (a call's `note` - a Grok auditor asks before each file it writes - is said in the pane: paneNote, 25-layout.js)
+  const say = p => Promise.resolve(p).then(r => { if (r && typeof r.note === 'string' && typeof paneNote === 'function') paneNote(r.note, 6000); }).catch(e => console.error(e));
   const at = ev || { clientX: Math.round(window.innerWidth / 2) - 100, clientY: Math.round(window.innerHeight / 3) };
   const later = f => (ev ? f() : setTimeout(f, 0));   // from the palette: after the click that ran it (document click closes menus)
   if (t.auditor) {
@@ -563,7 +702,7 @@ const linkName = x => (x && (x.title || (x.sessionId ? x.sessionId.slice(0, 8) :
 // Who a tile CAN connect with: the other live Claude sessions and Gemini tiles it has no link to yet. The list and the
 // picking mode share it.
 // (not a tile whose account a rule hides links from: meta hiddenFeatures, lib/accountrules.js - the deck refuses it too)
-const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
+const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy' || x.kind === 'codex' || x.kind === 'grok') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
 function connectCandidates(t) {
   if (!linkKind(t) || !Array.isArray(t.links)) return [];
   const linked = new Set(t.links.map(l => l.other));
@@ -661,20 +800,26 @@ function paintLinkMark(el, t) {
 // Resume is there for a tile that is not paused too (the user, the same day); Pause until restart only for the two restarts.
 function pauseItems(t) {
   const items = [];
-  // a Claude session, or a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is 'shell' while it runs)
-  if (!t || (t.kind !== 'claude' && t.kind !== 'agy') || t.exited) return items;
+  // a Claude session, or a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is 'shell' while it runs), or a
+  // Codex or Grok tile (a native deck's, 2026-12-17: windows/src/app.cpp pauseItems): a reason is listed only where that
+  // tile's text for it is not blank (35-groups.js tileHasPause), and a row with no reason left is not shown. A Grok tile
+  // gets no Esc: the deck types its PAUSE only while it is idle, and refuses it otherwise (core/deck/deck_more.cpp)
+  if (!t || (t.kind !== 'claude' && t.kind !== 'agy' && t.kind !== 'codex' && t.kind !== 'grok') || t.exited) return items;
+  const has = (name, k) => typeof tileHasPause !== 'function' || tileHasPause(t, name, k);
   const p = t.pause;
   if (t.status !== 'asleep' && t.status !== 'off' && (!p || p.state === 'resuming')) {
-    items.push({ label: 'Pause', palette: 'Pause session', hint: 'Esc, then the PAUSE prompt',
-      sub: PAUSE_KINDS.map(k => ({ label: k.label, palette: k.why, run: () => deck.pauseTile(t.id, { kind: k.kind }) })) });
-    items.push({ label: 'Pause until restart', palette: 'Pause session until restart', hint: 'resumed by itself at the next deck start',
-      sub: PAUSE_RESTARTS.map(k => ({ label: k.label, palette: k.why, run: () => deck.pauseTile(t.id, { untilRestart: true, kind: k.kind }) })) });
+    const a = PAUSE_KINDS.filter(k => has('pause', k.kind)), b = PAUSE_RESTARTS.filter(k => has('pause', k.kind));
+    if (a.length) items.push({ label: 'Pause', palette: 'Pause session', hint: t.kind === 'grok' ? 'the PAUSE prompt, typed only while it is idle' : 'Esc, then the PAUSE prompt',
+      sub: a.map(k => ({ kind: k.kind, label: k.label, palette: k.why, run: () => deck.pauseTile(t.id, { kind: k.kind }) })) });
+    if (b.length) items.push({ label: 'Pause until restart', palette: 'Pause session until restart', hint: 'resumed by itself at the next deck start',
+      sub: b.map(k => ({ kind: k.kind, label: k.label, palette: k.why, run: () => deck.pauseTile(t.id, { untilRestart: true, kind: k.kind }) })) });
   }
   // Resume: paused or not (a queued or typed one is already on its way); the tick = what it was paused for
   const paused = !!(p && (p.state === 'pausing' || p.state === 'paused') && p.by !== 'resume');
-  if (!(p && (p.state === 'resuming' || p.want))) {
+  const r = PAUSE_KINDS.filter(k => has('resume', k.kind));
+  if (!(p && (p.state === 'resuming' || p.want)) && r.length) {
     items.push({ label: 'Resume', palette: 'Resume session', hint: paused ? 'when its turn ends' : 'not paused: the RESUME prompt when its turn ends',
-      sub: PAUSE_KINDS.map(k => ({ label: k.resume, palette: k.after, checked: paused && pauseKindOf(p.kind).kind === k.kind, run: () => deck.resumeTile(t.id, { kind: k.kind }) })) });
+      sub: r.map(k => ({ kind: k.kind, label: k.resume, palette: k.after, checked: paused && pauseKindOf(p.kind).kind === k.kind, run: () => deck.resumeTile(t.id, { kind: k.kind }) })) });
   }
   return items;
 }
@@ -700,7 +845,7 @@ function renderHoldForm(t, box, rerender) {
     typed: 'Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.',
     timed: 'Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.',
     recurring: 'While the deck is running and the time of day is in the window, sent every N minutes.',
-    triggered: 'Sent when the named trigger goes true — a Claude session can raise it with the deck-triggers skill.',
+    triggered: 'Sent when the named trigger goes true — a session with the deck-triggers skill can raise it.',
   };
   function selectKind(k) {
     kind = k;
@@ -745,7 +890,7 @@ function renderHoldForm(t, box, rerender) {
   const dl = document.createElement('datalist'); dl.id = 'sp-trig-list';
   for (const tr of (state.triggers || [])) { const o = document.createElement('option'); o.value = tr.name; dl.appendChild(o); }
   const trigHint = document.createElement('div'); trigHint.className = 'confirm-text sp-hint';
-  trigHint.textContent = 'Sent when this trigger turns on. Adding the prompt does not turn it on: a Claude session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).';
+  trigHint.textContent = 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).';
   trigPane.append(mkLabel('trigger', trig), dl, trigHint);
 
   const row = document.createElement('div'); row.className = 'btn-row';
@@ -779,7 +924,8 @@ function renderActions(t, box) {
   const tbs = state.settings.tileButtons || null;
   const shows = id => tbs ? !!(tbs[id] && tbs[id].on) : id !== 'special';
   const words = (id, own) => (tbs && tbs[id] && tbs[id].label) || own;
-  const sig = JSON.stringify([t.kind, t.account, t.exited, t.status === 'asleep', c, others.map(a => a.id + a.label), 'browser' in t, t.browser, t.cloudId || null, tbs]);
+  const sig = JSON.stringify([t.kind, t.account, t.exited, t.status === 'asleep', c, others.map(a => a.id + a.label), 'browser' in t, t.browser, t.cloudId || null, tbs,
+    t.codexAccount || t.grokAccount || null, t.kind === 'codex' ? state.codexAccounts : t.kind === 'grok' ? state.grokAccounts : null, t.remote || null]);
   if (actionSig.get(t.id) === sig) return;
   actionSig.set(t.id, sig);
   box.innerHTML = '';
@@ -794,8 +940,10 @@ function renderActions(t, box) {
   const report = (e) => { const r = terms.get(t.id); if (r) r.term.write(`\r\n\x1b[31m[claude-deck] ${e && e.message || e}\x1b[0m\r\n`); };
   box.appendChild(row);
   // c.browser (set by the right-click on `open …` / `refresh`): turn Claude in Chrome on or off as it restarts
-  const browserWord = c && c.browser === true ? ' with the browser on' : c && c.browser === false ? ' with the browser off' : '';
-  const browserOpts = c && typeof c.browser === 'boolean' ? { browser: c.browser } : undefined;
+  const browserWord = (c && c.browser === true ? ' with the browser on' : c && c.browser === false ? ' with the browser off' : '')
+    + (c && c.remote === true ? ' with remote control on' : c && c.remote === false ? ' with remote control off' : '');   // (2026-12-17)
+  const browserOpts = c && (typeof c.browser === 'boolean' || typeof c.remote === 'boolean')
+    ? Object.assign({}, typeof c.browser === 'boolean' ? { browser: c.browser } : {}, typeof c.remote === 'boolean' ? { remoteControl: c.remote } : {}) : undefined;
 
   // A cloud tile: nothing runs here, so nothing here can be lost — no confirmations. Its page reloads, opens in
   // the default browser, or the tile goes (the session keeps running in the cloud and Elsewhere lists it).
@@ -815,6 +963,13 @@ function renderActions(t, box) {
     btn('Cancel', '', () => { delete state.confirm[t.id]; rerender(); });
     return;
   }
+  if (c && c.kind === 'move' && (t.kind === 'codex' || t.kind === 'grok')) {   // a Codex or Grok session to another account of its provider (2026-12-17)
+    const name = t.kind === 'codex' ? 'Codex' : 'Grok';
+    text(`Move this ${name} session to ${c.label}? It stops; its session files are copied to that account (nothing is deleted here) and it resumes there.`);
+    btn(`Move to ${c.label}`, 'danger', () => { delete state.confirm[t.id]; deck.moveTile(t.id, c.account).catch(report); rerender(); });
+    btn('Cancel', '', () => { delete state.confirm[t.id]; rerender(); });
+    return;
+  }
   if (c && c.kind === 'move') {
     text(`Move this session to ${acctLabel(c.account)}${browserWord}? This window closes and reopens there.`);
     btn(`Move to ${acctLabel(c.account)}`, 'danger', () => { delete state.confirm[t.id]; deck.moveTile(t.id, c.account, browserOpts).catch(report); rerender(); });
@@ -822,7 +977,7 @@ function renderActions(t, box) {
     return;
   }
   if (c && c.kind === 'refresh') {
-    text(t.status === 'busy' ? `Refresh this session${browserWord}? It is busy, so the turn in progress is lost.` : `Refresh this session${browserWord}? The process restarts and resumes where it was.`);
+    text(turnBusy(t) ? `Refresh this session${browserWord}? It is busy, so the turn in progress is lost.` : `Refresh this session${browserWord}? The process restarts and resumes where it was.`);
     btn('Refresh', 'danger', () => { delete state.confirm[t.id]; deck.refreshTile(t.id, browserOpts); rerender(); });
     btn('Cancel', '', () => { delete state.confirm[t.id]; rerender(); });
     return;
@@ -854,18 +1009,29 @@ function renderActions(t, box) {
     if (!t.exited && t.status !== 'asleep' && shows('special')) btn(words('special', 'special'), '', () => { state.confirm[t.id] = { kind: 'hold' }; rerender(); }).title = 'Special prompt: next turn, at a time, recurring or on a trigger';
   } else {
     if (t.exited && shows('restart')) btn(words('restart', 'restart'), '', () => deck.restartTile(t.id));
+    // a Gemini, Codex or Grok tile sleeps too (release 41): its own session resumed at its wake (the deck's `sleepable`:
+    // running, its session on disk; the deck refuses a sleep mid-turn, with a job or text typed and not sent, and says why)
+    else if (t.status === 'asleep' && (t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok')) { if (shows('wake')) btn(words('wake', 'wake'), '', () => deck.wakeTile(t.id)); }
+    else if (t.sleepable && shows('sleep')) iconOr('sleep', 'Sleep', () => deck.sleepTile(t.id).then(ok => { if (!ok && t.sleepBlocker) paneNote(`Not put to sleep: ${t.sleepBlocker}`, 4000); }).catch(report));
     // a Gemini tile takes special prompts too (2026-12-03): the same button, where Settings shows it
-    if (t.kind === 'agy' && !t.exited && shows('special')) btn(words('special', 'special'), '', () => { state.confirm[t.id] = { kind: 'hold' }; rerender(); }).title = 'Special prompt: next turn, at a time, recurring or on a trigger';
+    if ((t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !t.exited && shows('special')) btn(words('special', 'special'), '', () => { state.confirm[t.id] = { kind: 'hold' }; rerender(); }).title = 'Special prompt: next turn, at a time, recurring or on a trigger';   // a Codex or Grok tile too (windows/src/sidebar.cpp)
 // a Gemini tile: "↪ <label>" for each other Gemini account (another agy install, Settings > Gemini): its conversation
     // moves there (2026-12-03; built, not run against a real second install)
     if (t.kind === 'agy' && shows('move')) for (const a of (state.agyAccounts || []).filter(x => x.id !== (t.agyAccount || 'default'))) {
       const b = btn(`${words('move', '↪')} ${a.label}`, 'move', () => { state.confirm[t.id] = { kind: 'move', account: a.id, label: a.label }; rerender(); });
       b.title = `Move this Gemini conversation to ${a.label} (another agy install)`;
     }
+    // a Codex or Grok tile: "↪ <label>" for each other account of its provider (meta codexAccounts / grokAccounts, 2026-12-17)
+    const agents = t.kind === 'codex' ? state.codexAccounts : t.kind === 'grok' ? state.grokAccounts : null;
+    if (Array.isArray(agents) && shows('move') && !t.moving) for (const a of agents.filter(x => x.id !== (t.kind === 'codex' ? t.codexAccount : t.grokAccount))) {
+      const b = btn(`${words('move', '↪')} ${a.label}`, 'move', () => { state.confirm[t.id] = { kind: 'move', account: a.id, label: a.label }; rerender(); });
+      b.title = `Move this ${t.kind === 'codex' ? 'Codex' : 'Grok'} session to ${a.label} (its files are copied there)`;
+    }
   }
   if (!t.exited && t.status !== 'asleep' && shows('refresh')) {
     const b = btn(words('refresh', 'refresh'), '', () => { if (t.fresh) { deck.refreshTile(t.id); return; } state.confirm[t.id] = { kind: 'refresh' }; rerender(); });   // same rule as close
-    browserMenu(t, b, `Refresh ${browserPhrase(t)}`, browser => { if (t.fresh) { deck.refreshTile(t.id, { browser }); return; } state.confirm[t.id] = { kind: 'refresh', browser }; rerender(); });
+    browserMenu(t, b, `Refresh ${browserPhrase(t)}`, browser => { if (t.fresh) { deck.refreshTile(t.id, { browser }); return; } state.confirm[t.id] = { kind: 'refresh', browser }; rerender(); },
+      remoteRefreshChoices(t).map(on => ({ label: `Refresh ${remoteWords(on)}`, run: () => { state.confirm[t.id] = { kind: 'refresh', remote: on }; rerender(); } })));
   }
   if (shows('close')) iconOr('close', t.exited ? 'Remove' : 'Close', () => { if (t.fresh || t.exited) { deck.closeTile(t.id); return; } state.confirm[t.id] = { kind: 'close' }; rerender(); });
   requestAnimationFrame(() => fitButtons(row));
@@ -887,11 +1053,14 @@ const TILE_ICONS = {
 // (null = the account's own default); a main process that predates the option sends no key, and then
 // nothing is offered rather than a menu item that would quietly do a plain refresh.
 function browserPhrase(t) { return t.browser === true ? 'without the browser' : 'with the browser'; }
-function browserMenu(t, b, label, go) {
-  if (t.kind !== 'claude' || !('browser' in t)) return;
+// `more`: other rows of the same menu (2026-12-17: the refresh with / without remote control, any kind that has the choice)
+function browserMenu(t, b, label, go, more = []) {
+  const withBrowser = t.kind === 'claude' && ('browser' in t);
+  if (!withBrowser && !more.length) return;
   const next = t.browser !== true;
-  b.title = `right-click: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
-  b.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); showCtxMenu(ev, [{ label, run: () => go(next) }]); });
+  const items = (withBrowser ? [{ label, run: () => go(next) }] : []).concat(more);
+  b.title = `right-click: ${items.map(i => i.label.charAt(0).toLowerCase() + i.label.slice(1)).join('; ')}`;
+  b.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); showCtxMenu(ev, items); });
 }
 
 // Shrink a button row's font until every button fits on the single line (down to 7.5px).

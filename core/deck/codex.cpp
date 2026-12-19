@@ -59,9 +59,13 @@ json settingsOf(const json& sIn) {
   for (const std::string& n0 : names) { const std::string n = js::trim(n0); if (envNameOk(n) && std::find(clean.begin(), clean.end(), n) == clean.end()) clean.push_back(n); }
   const std::string label = js::sliceUnits(js::trim(js::truthy(a["label"]) ? js::toString(a["label"]) : std::string()), 8);
   const std::string profile = js::trim(js::truthy(a["profile"]) ? js::toString(a["profile"]) : std::string());
-  return { { "enabled", a["enabled"] != json(false) }, { "label", label.empty() ? std::string("cx") : label },
+  json out = { { "enabled", a["enabled"] != json(false) }, { "label", label.empty() ? std::string("cx") : label },
     { "cwd", js::trim(js::truthy(a["cwd"]) ? js::toString(a["cwd"]) : std::string()) },
     { "profile", profileOk(profile) ? profile : std::string() }, { "stripEnv", clean } };
+  // a busy Codex tile takes Prepare for compaction, End session and a connection's message through Codex's own
+  // `codex queue` (release 41, row 3.9): OFF unless said, and kept only when said (the defaults' shape is unchanged)
+  if (a["queueWhenBusy"] == json(true)) out["queueWhenBusy"] = true;
+  return out;
 }
 
 std::string startFolder(const json& s, const std::string& home, Files& files) {
@@ -294,9 +298,9 @@ json usageOf(const json& rl, double at) {
   const json& plan = js::get(rl, "plan_type");
   return { { "session", session }, { "week", week }, { "plan", plan.is_string() ? plan : json() }, { "at", at } };
 }
-json contextOf(const View* v) {
-  if (!v || v->ctxWindow <= 0) return json();
-  const double t = v->ctxTokens, w = v->ctxWindow;
+json contextOf(const View* v) { return v ? contextFor(v->ctxTokens, v->ctxWindow) : json(); }
+json contextFor(double t, double w) {
+  if (!(w > 0)) return json();
   const char* level = t > std::min(500000.0, 0.85 * w) ? "red" : t >= std::min(400000.0, 0.70 * w) ? "yellow" : "green";
   return { { "used", std::min(100.0, js::round(100 * t / w)) }, { "tokens", t }, { "window", w }, { "level", level } };
 }
@@ -328,9 +332,19 @@ static void applyCall(View& v, const json& p, double at) {
     const json args = raw.is_string() ? json::parse(raw.get<std::string>(), nullptr, false) : raw;
     if (name == "request_user_input") { v.waiting = true; v.waitCall = call; }
     else if (name == "request_user_input_async") {
-      v.asked = true; v.askedAt = at; v.question.clear();
+      v.asked = true; v.askedAt = at; v.question.clear(); v.options.clear();
       const json& q = js::get(args, "questions");
       if (q.is_array() && !q.empty()) for (const char* k : { "title", "question" }) if (v.question.empty() && js::get(q[0], k).is_string()) v.question = firstLine(q[0][k].get<std::string>());
+      // its options (seen in real calls: { questions: [{ title, options: [<string>, ...] }] }; Codex's protocol also has
+      // { label, description } objects): one question = its options as buttons; several = no one-line answer, none
+      if (q.is_array() && q.size() == 1) {
+        const json& o = js::get(q[0], "options");
+        if (o.is_array()) for (const json& x : o) {
+          const json& l = x.is_string() ? x : js::get(x, "label");
+          const std::string s = l.is_string() ? firstLine(l.get<std::string>()) : std::string();
+          if (!s.empty() && v.options.size() < 12 && std::find(v.options.begin(), v.options.end(), s) == v.options.end()) v.options.push_back(s);
+        }
+      } else if (q.is_array() && q.size() > 1 && !v.question.empty()) v.question += " (and " + std::to_string(q.size() - 1) + (q.size() == 2 ? " more question)" : " more questions)");
     } else if (name == "wait" && !call.empty()) {
       const json& c = js::get(args, "cell_id");
       v.waitCells[call] = c.is_string() ? c.get<std::string>() : c.is_number_integer() ? std::to_string(c.get<int64_t>()) : std::string();
@@ -396,7 +410,7 @@ void applyLine(View& v, const std::string& line) {
     if (it == "UserMessage") {
       const std::string text = itemText(item);
       v.hasPrompt = true; v.promptAt = at; v.promptKind = session::promptKind(text);   // (a PAUSE / RESUME prompt, the deck's or a pasted one: pause.hpp)
-      if (v.promptKind != "pause" && v.promptKind != "resume" && !deckPrompt(text)) { v.asked = false; v.question.clear(); v.answeredAt = at; }   // the person spoke: that is the answer
+      if (v.promptKind != "pause" && v.promptKind != "resume" && !deckPrompt(text)) { v.asked = false; v.question.clear(); v.options.clear(); v.answeredAt = at; }   // the person spoke: that is the answer
       if (v.title.empty()) v.title = firstLine(text);
     } else if (it == "CommandExecution") {
       const json& n = js::get(item, "process_id");                                        // a command ended, maybe long after its turn
@@ -460,13 +474,17 @@ bool checkpointReadyLine(const std::string& text) {
   return false;
 }
 Checkpoint checkpointOf(const View* v, double askedAt, std::string& why) {
+  if (!v) { why.clear(); return Checkpoint::Waiting; }
+  return checkpointFrom(v->hasPrompt, v->promptAt, v->busy, v->doneAt, v->lastText, v->textAt, askedAt, why);
+}
+Checkpoint checkpointFrom(bool hasPrompt, double promptAt, bool busy, double doneAt, const std::string& lastText, double textAt, double askedAt, std::string& why) {
   why.clear();
-  if (!v || !v->hasPrompt || v->promptAt < askedAt) return Checkpoint::Waiting;          // the prompt is not in the file yet
-  if (!v->busy && v->doneAt < v->promptAt) return Checkpoint::Waiting;                   // its turn's end is not
-  if (v->lastText.empty() || v->textAt < v->promptAt) { why = "its turn ended without an answer"; return Checkpoint::NotReady; }   // (an older answer is never read as this one's)
-  if (checkpointReadyLine(v->lastText)) return Checkpoint::Ready;
+  if (!hasPrompt || promptAt < askedAt) return Checkpoint::Waiting;                       // the prompt is not in the file yet
+  if (!busy && doneAt < promptAt) return Checkpoint::Waiting;                             // its turn's end is not
+  if (lastText.empty() || textAt < promptAt) { why = "its turn ended without an answer"; return Checkpoint::NotReady; }   // (an older answer is never read as this one's)
+  if (checkpointReadyLine(lastText)) return Checkpoint::Ready;
   const std::string blocked = "CHECKPOINT BLOCKED";
-  for (const std::string& l : plainLines(v->lastText)) if (l.compare(0, blocked.size(), blocked) == 0) { why = "the session answered \"" + js::sliceUnits(l, BLOCKED_WHY_MAX) + "\""; return Checkpoint::NotReady; }
+  for (const std::string& l : plainLines(lastText)) if (l.compare(0, blocked.size(), blocked) == 0) { why = "the session answered \"" + js::sliceUnits(l, BLOCKED_WHY_MAX) + "\""; return Checkpoint::NotReady; }
   why = "its last answer does not end with the line CHECKPOINT READY";
   return Checkpoint::NotReady;
 }

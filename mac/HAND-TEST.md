@@ -1,7 +1,7 @@
 # Trying the Mac shell by hand
 
-The Mac shell has only ever run on GitHub's macOS runners, driven by script (`Tests/TESTDRIVER.md`). This page is
-for the first person who sits at a real Mac with it. About 30 to 45 minutes. Nothing here touches your Claude
+The Mac shell ran by hand on a real Mac for the first time on 2026-12-17 (docs/HANDOFF.md, entry 2026-12-17 03:36); before
+that only on GitHub's macOS runners, driven by script (`Tests/TESTDRIVER.md`). This page is for a person at a real Mac with it. About 30 to 45 minutes. Nothing here touches your Claude
 sessions until the last part, and that part says so.
 
 ## 0. What you need
@@ -9,7 +9,7 @@ sessions until the last part, and that part says so.
 - Apple's command line tools: `xcode-select --install` (full Xcode also works). `swift --version` must answer.
 - This repository checked out on the Mac.
 - Optional, only for the phone page and the remote desk: Node, then once in the repo root
-  `npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0`.
+  `npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0 @xterm/addon-unicode11@0.9.0`.
 
 ## 1. Build, and let the scripted checks run on YOUR screen (about 25 minutes)
 ```
@@ -69,12 +69,13 @@ stores nothing.
 swift build -c release && tools/make-app.sh
 open ~/Applications
 ```
-`make-app.sh` wraps the build as an app in `~/Applications` (unsigned: the first time, right-click > Open). Started
+`make-app.sh` wraps the build as an app in `~/Applications` (signed ad hoc, not with a paid Apple certificate: the first time, Open Anyway in System Settings, Privacy &
+Security, as mac/INSTALL.md says; right-click > Open no longer gets past it). Started
 from there, on its own state folder (`~/Library/Application Support/<the deck's folder>`), it is a real deck: it
 reads the account keyword file, offers a button per account, and a click STARTS A CLAUDE CODE SESSION on that account.
 It also reads each account's sign-in from the Keychain for the usage bars (macOS asks once).
-Do not run it beside another deck that manages the same sessions unless you mean to: the one-deck rule is the deck's
-own, and this shell's side of it has not been tried.
+Do not run it beside another deck that manages the same sessions unless you mean to: the one-deck rule (a second deck with
+live sessions blocks this one) has no Mac side yet (mac/PARITY.md, "One deck at a time": not started).
 
 ## What to bring back
 - `mac/test-out/` from part 1 (the summary and any FAIL's picture + `.log.txt`).

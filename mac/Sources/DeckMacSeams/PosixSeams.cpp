@@ -7,6 +7,7 @@
 // (tailscaleAddress / tailscaleServeUrl's bin list), main.js (armExitWatchdog, restartDeck).
 #include "MacSeams.hpp"
 #include "MacMemory.hpp"
+#include "MacPath.hpp"            // release 41: the Mac's program folders on the deck's PATH (pure; tested on Windows)
 #include "DeckMacSeams.h"
 #include "core/deck/edition.hpp"     // the state folder's name (claude-deck-native in this copy)
 
@@ -211,6 +212,14 @@ MacEnv::MacEnv(bool login) {
       env_ = std::move(l);
     }
   }
+  // release 41 ("any AI"): the places a Mac keeps programs in, after the PATH's own (MacPath.hpp): Claude Code, agy, Codex and
+  // Grok are found - and what they run, an npm codex's `node` - even when the app came from Finder with a short PATH
+  std::string h; for (const auto& kv : env_) if (kv.first == "HOME") h = kv.second;
+  if (h.empty()) h = homeDir();
+  const auto isDir = [](const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); };
+  bool hasPath = false;
+  for (auto& kv : env_) if (kv.first == "PATH") { kv.second = macPathWithProgramFolders(kv.second, h, isDir); hasPath = true; }
+  if (!hasPath) env_.push_back({ "PATH", macPathWithProgramFolders(std::string(), h, isDir) });
 }
 core::EnvList MacEnv::environment() { return env_; }
 std::string MacEnv::get(const std::string& name) { for (const auto& kv : env_) if (kv.first == name) return kv.second; return std::string(); }

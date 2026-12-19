@@ -26,8 +26,10 @@ $flags = @('-std=c++17', '-O1', '-Wall', '-Wextra')
 $sources = (Get-ChildItem (Join-Path $root 'core\deck') -Filter *.cpp | ForEach-Object { 'core/deck/' + $_.Name }) +
   (Get-ChildItem (Join-Path $root 'core\session') -Filter *.cpp | ForEach-Object { 'core/session/' + $_.Name }) +
   @('core/model/layout.cpp') +
+  # the terminal engine: the trust watch keeps a tile's screen (core/deck/trustscreen.hpp)
+  (Get-ChildItem (Join-Path $root 'core\vt') -Filter *.cpp | ForEach-Object { 'core/vt/' + $_.Name }) +
   (Get-ChildItem (Join-Path $root 'core\test\deck') -Filter *.cpp | ForEach-Object { 'core/test/deck/' + $_.Name })
-$headers = Get-ChildItem (Join-Path $root 'core\deck'), (Join-Path $root 'core\session'), (Join-Path $root 'core\model'), (Join-Path $root 'core\test\deck') -Include *.hpp -Recurse
+$headers = Get-ChildItem (Join-Path $root 'core\deck'), (Join-Path $root 'core\session'), (Join-Path $root 'core\model'), (Join-Path $root 'core\vt'), (Join-Path $root 'core\test\deck') -Include *.hpp -Recurse
 $newestHeader = ($headers | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 $objects = @()
 foreach ($s in $sources) {
@@ -59,7 +61,7 @@ if (-not $Only -or $Only -eq 'askcards') {
 }
 # the same deck on the POSIX twin of the fakes (darwin, '/' paths, $SHELL -l): every section that runs the deck on
 # the fakes (the fixture replays are recordings made on this box, with its paths: win32 only)
-$posixSections = @('deck', 'hosting', 'options', 'remoterule', 'driverrule', 'ruling', 'server', 'onedeck', 'skills')
+$posixSections = @('deck', 'hosting', 'options', 'remoterule', 'driverrule', 'ruling', 'server', 'onedeck', 'skills', 'grok')
 $posixExit = 0
 if (-not $Only -or $posixSections -contains $Only) { & $out @run --posix; $posixExit = $LASTEXITCODE }
 if ($winExit -ne 0 -or $posixExit -ne 0) { exit 1 }

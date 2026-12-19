@@ -99,13 +99,15 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   if (t.asleep) status = "asleep";
   else if (t.waking) status = "starting";
   else if (t.running) {
-    if (t.kind == "shell" || t.kind == "agy" || t.kind == "codex") status = "shell";   // agy, codex: their turn is their own field (agyState / codexState)
+    if (t.kind == "shell" || t.kind == "agy" || t.kind == "codex" || t.kind == "grok") status = "shell";   // agy, codex, grok: their turn is their own field (agyState / codexState / grokState)
     else status = live ? (l->status.is_string() ? l->statusText() : toString(l->status)) : "starting";
   }
   else if (t.kind == "cloud" && has(t.cloudId)) status = (in.cloud && in.cloud->is_object()) ? toString(get(*in.cloud, "status")) : "idle";   // busy / waiting / idle / archived
   std::optional<std::string> startupWait;
   if (in.startupOpen) {
-    if (live || now - in.startupSince > 30 * 60000.0) { if (fx) fx->finishStartup = true; }
+    // (no clock: until 2026-12-17 it also ended 30 minutes after the tile's start, and a settings warning drawn after a
+    // long move and load was never answered; the deck ends it when the session has opened, D::trustOpened)
+    if (live) { if (fx) fx->finishStartup = true; }
     else if (status == "starting" && !t.waking) startupWait = in.startupWaitTitle;
   }
   if (startupWait) status = "waiting";
@@ -124,7 +126,8 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   // like a Claude session's. Its status stays 'shell', so nothing that acts on an idle Claude session (sleep, held
   // prompts, auditors) acts on it.
   // A Codex tile (kind "codex", 2026-12-16) rides the same slot: its turn is read off its session file (core/deck/codex.hpp).
-  const bool agent = t.kind == "agy" || t.kind == "codex";
+  // A Grok tile (kind "grok", 2026-12-17) too: its turn is read off its session's files (core/deck/grok.hpp).
+  const bool agent = t.kind == "agy" || t.kind == "codex" || t.kind == "grok";
   const TileTick::Agy* ag = agent ? in.agy : nullptr;
   const std::optional<std::string> agState = ag ? ag->state : std::nullopt;
   if (agent) {
@@ -145,10 +148,11 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else if (f && has(f->title)) title = *f->title;
   else if (has(t.knownTitle)) title = *t.knownTitle;
   else if (ag && has(ag->title)) title = *ag->title;
-  else if (osc && t.kind != "codex") title = *osc;   // (a Codex tile's comes cleaned in ag->title: its raw one can be "[ ! ] Action Required")
+  else if (osc && t.kind != "codex" && t.kind != "grok") title = *osc;   // (a Codex or Grok tile's comes cleaned in ag->title: its raw one can say "Action Required")
   else if (l && truthy(l->name)) title = l->name;
   else if (t.kind == "agy") title = "Gemini";
   else if (t.kind == "codex") title = "Codex";
+  else if (t.kind == "grok") title = "Grok";
 
   json lastAt;
   if (live && l->statusUpdatedAt != 0) lastAt = num(l->statusUpdatedAt);
@@ -179,6 +183,11 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
     m["codexModel"] = ag ? orNull(ag->model) : json();
     m["codexUsage"] = ag && !ag->usage.is_null() ? ag->usage : json();
   }
+  if (t.kind == "grok") {                    // grokSession, grokState, grokModel: a Grok tile's only (no limits: none are on disk)
+    m["grokSession"] = ag && !ag->conversationId.empty() ? json(ag->conversationId) : json();
+    m["grokState"] = orNull(agState);
+    m["grokModel"] = ag ? orNull(ag->model) : json();
+  }
   m["lastText"] = (f && has(f->lastText)) ? json(*f->lastText) : (ag && has(ag->lastText)) ? json(*ag->lastText) : json();
   // where the conversation stands (core/session/stateline: DECIDE, WAITING, the recap, the last paragraph), only with
   // settings.stateLine on (2026-11-30: "gate the behavior behind a setting")
@@ -187,8 +196,8 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   m["effort"] = (f && has(f->lastEffort)) ? json(*f->lastEffort) : (ag && ag->live && has(ag->effort)) ? json(*ag->effort) : json();
   m["ultracode"] = !!(f && t.running && f->ultracodeSince(std::max(t.startedAt, live ? l->startedAt : 0.0)));
   m["browser"] = t.browser ? json(*t.browser) : json();
-  m["modelPin"] = (t.kind == "claude" || t.kind == "agy") && has(t.model) ? json(*t.model) : json();   // a Gemini tile: agy's own id
-  m["effortPin"] = t.kind == "claude" && has(t.effort) ? json(*t.effort) : json();
+  m["modelPin"] = (t.kind == "claude" || t.kind == "agy" || t.kind == "codex" || t.kind == "grok") && has(t.model) ? json(*t.model) : json();   // a Gemini tile: agy's own id; Codex, Grok: the name typed (release 41)
+  m["effortPin"] = (t.kind == "claude" || t.kind == "agy" || t.kind == "grok") && has(t.effort) ? json(*t.effort) : json();
   m["modelPending"] = t.modelPending;
   m["desk"] = has(t.desk) ? json(*t.desk) : json();
   m["attention"] = t.attentionAt != 0 && now - t.attentionAt < 10 * 60000.0 && !(t.lastInputAt > t.attentionAt);
@@ -226,7 +235,10 @@ json settingsMeta(const json& s, const json& pagesShown) {
   copy("fontSize");
   o["zoomFontSize"] = truthy(get(s, "zoomFontSize")) ? get(s, "zoomFontSize") : json(0);
   o["fontFamily"] = truthy(get(s, "fontFamily")) ? get(s, "fontFamily") : json("");
-  copy("cwd"); copy("effortStyle"); copy("sidebarSide"); copy("pinSide"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify"); copy("tileButtons");
+  copy("cwd"); copy("effortStyle");
+  copy("effortLook");   // each effort level's own look (core/deck/rules.hpp effortLook; release 41): only once one was saved
+  copy("newlineKeys");  // each kind of AI's new-line keys (core/deck/rules.hpp cleanNewlineKeys): only once one was saved
+  copy("sidebarSide"); copy("pinSide"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify"); copy("tileButtons");
   o["animations"] = !(get(s, "animations") == false);
   o["stateLine"] = get(s, "stateLine") == true;
   o["driver"] = truthy(get(s, "driver")) ? get(s, "driver") : json("auto");

@@ -1,6 +1,11 @@
 # text files are LF in the repository and native on checkout; binaries are never touched
 * text=auto
 *.sh text eol=lf
+# scripts without an extension that a Mac runs: LF whatever core.autocrlf says (bash rejects a CRLF first line)
+bin/userswitch text eol=lf
+bin/deck-link text eol=lf
+bin/deck-tile-model text eol=lf
+mac/pkg/* text eol=lf
 *.cmd text eol=crlf
 *.png binary
 *.ico binary

@@ -314,6 +314,10 @@ final class CloudAccountMenu: NSObject {
     }
     let id = a.id, label = a.label
     if c.meta.bool("browserOption") { add("New \(label) session with the browser") { [weak c] in c?.newTile(["kind": "claude", "account": id, "browser": true]) } }
+    for rc in AgentAccounts.newChoices(c.meta, "claude", id) {                 // release 41: with / without remote control (app.cpp openAcctMenu)
+      let on = rc.on
+      add("New \(label) session \(rc.words)") { [weak c] in c?.newTile(["kind": "claude", "account": id, "remoteControl": on]) }
+    }
     add("New \(label) session in a new window") { TileStrip.newSessionInNewWindow(id) }         // M05's row, kept
     if c.meta.bool("cloudOption") { add("New \(label) cloud session\u{2026}") { [weak c] in if let c = c { CloudDialog.open(c, account: id) } } }
     return m

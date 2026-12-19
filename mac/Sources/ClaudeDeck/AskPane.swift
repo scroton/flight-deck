@@ -44,6 +44,9 @@ struct AskModel {
   var cfg: JSONObject = [:]
   var guest = false, guestWhy = ""
   var now: Double = 0
+  /// no kind of session here can make an ask page (meta claudeFound false and none of agyFound / codexFound / grokFound)
+  /// and none is listed: the asks tile is not shown (49-asks.js asksUnused). A deck that sends no claudeFound: never.
+  var noAskKind = false
 
   mutating func apply(_ meta: JSONObject) {
     asks = meta.arr("asks").compactMap { $0 as? JSONObject }
@@ -56,7 +59,9 @@ struct AskModel {
     guest = feed.str("state") == "guest"
     guestWhy = guest ? (feed.str("reason").isEmpty ? "another deck is serving the ask pages" : feed.str("reason")) : ""
     now = meta.double("now") ?? Date().timeIntervalSince1970 * 1000
+    noAskKind = (meta["claudeFound"] as? Bool) == false && !meta.bool("agyFound") && !meta.bool("codexFound") && !meta.bool("grokFound")
   }
+  var asksUnused: Bool { noAskKind && asks.isEmpty && askLog.isEmpty }
   // Settings -> Asks (ASK_DEFAULTS: every one on)
   var showTile: Bool { (cfg["showTile"] as? Bool) != false }
   var showMarks: Bool { (cfg["showMarks"] as? Bool) != false }

@@ -96,7 +96,14 @@ Other threads **only enqueue** (`db::Inbox`, a mutex and a deque, in `DeckBridge
 
 - one thread per live pty (`MacPty.cpp`): polls the master, pushes bytes, reaps the child, pushes the exit last;
 - one thread for all sockets (`MacListener.cpp`);
-- URLSession's delegate queue for a usage / cloud request (`MacHttp.mm`), when the owner has allowed polling.
+- URLSession's delegate queue for a usage / cloud request (`MacHttp.mm`), when the owner has allowed polling;
+- the Runner's thread for a run (`MacRunLog.cpp`: Gemini's `agy usage --json`, only while a Gemini tile runs);
+- the deck's Worker (`MacWorker.cpp`, 2026-12-17): two threads for long jobs (a transcript, the Past listing, the deck's skills)
+  and one for the short looks at small files (the sessions' status files, the Gemini / Codex / Grok tiles' files, the inboxes),
+  each `done` handed back as an inbox task, so it runs on the main thread at the next pump. `db_deck_shutdown` destroys it
+  after the deck's own shutdown (`MacHost::quiesce`: jobs not begun dropped, the threads joined, no `done` after): a long job
+  under way holds the quit until it ends (the exit watchdog is the bound). The Swift needs nothing for it: `pump()` and `stop()`
+  are as before, and a wake that lands after `stop()` finds no deck.
 
 The inbox's wake callback is the one function called off the main thread; it does `DispatchQueue.main.async`.
 Frames for a window are queued and delivered when the OUTERMOST bridge call returns, so a reply never re-enters a
@@ -221,6 +228,15 @@ Line counts are `wc -l` of the file as of 2026-12-10.
 | `Sources/ClaudeDeck/RemoteDesk.swift` | rules of a remote desk: click reports, held paste, picture paste, local grid layout, drops (M07) | 324 |
 | `Sources/ClaudeDeck/Providers.swift` | providers and their accounts handled one way: the new-session squares, Gemini helpers (M08) | 239 |
 | `Sources/ClaudeDeck/GeminiTile.swift` | what is a Gemini (agy) tile's own: ask id, face words, menu rows, model list (M08) | 178 |
+| `Sources/ClaudeDeck/ProgramDrag.swift` | release 41: the deck copies a drag the program took and did not copy (per kind, this Mac's own) | 99 |
+| `Sources/ClaudeDeck/CodexAsk.swift` | release 41: Codex's open question as buttons on its tile (codexAnswer) | 137 |
+| `Sources/ClaudeDeck/AppVersion.swift` | release 41: "Flight Deck 0.9.0, build <tag>" for Settings and About | 35 |
+| `Sources/ClaudeDeck/AgentAccounts.swift` | release 41: Codex and Grok accounts (labels, the move's words), remote control per account and per tile, a Gemini or Grok square's right-click, the Codex note | 117 |
+| `Sources/ClaudeDeck/Diverged.swift` | release 41: a move userswitch refused as DIVERGED, the amber strip and its three buttons | 121 |
+| `Sources/ClaudeDeck/LoginItem.swift` | release 41: start the deck when I sign in (SMAppService.mainApp) | 23 |
+| `Sources/ClaudeDeck/AgyStatusMode.swift` | release 41: `--agy-status`, the deck's own Gemini status bridge (run by agy before any window; the link with no blank) | 131 |
+| `Sources/DeckMacSeams/MacPath.hpp` | release 41: the Mac's program folders after the deck's PATH (pure; tested on Windows) | 45 |
+| `Sources/ClaudeDeck/AgentTiles.swift` | release 41 (2026-12-17): THE ONE TABLE of every agent's colours (`AgentTone`), and what a Codex or Grok tile has of its own: label, turn, line 2, Special prompt / Pause rows, palette rows, `dump m22` | 229 |
 | `Sources/ClaudeDeck/Settings.swift` | the Settings panel, every section the deck's `getSettings` answers (M09) | 626 |
 | `Sources/ClaudeDeck/SettingsProviders.swift` | one account table for every provider, Settings > Providers (M09) | 629 |
 | `Sources/ClaudeDeck/SettingsRules.swift` | Settings > Accounts > "What each account sees": labels, why view, rules table (M09) | 189 |
@@ -250,7 +266,7 @@ Line counts are `wc -l` of the file as of 2026-12-10.
 | `Tests/seams_smoke.cpp` | every real seam once (the Runner and the Log too), then the deck on them — **runs in the workflow** | 175 |
 | `Tests/TESTDRIVER.md` | the driver's options, step words and dumps | 130 |
 | `tools/ci-run.sh` | the driven runs: launch, shell, palette, menu, then `ci-runs/*.sh` | 113 |
-| `tools/ci-runs/*.sh` | one file per package, 18 files, sourced in name order (named in "How it is tested") | — |
+| `tools/ci-runs/*.sh` | one file per package, 19 files, sourced in name order (named in "How it is tested") | — |
 | `tools/make-app.sh` | wrap the build in `Flight Deck.app` (signed ad hoc: for the Mac that built it) | 65 |
 | `tools/open-setup-session.sh` | the first-run setup session in Terminal (settings, then "set up the rest with Claude Code") — unrun | 262 |
 | `PARITY.md` | the Windows parity rows, with this shell's status | 370 |
@@ -334,6 +350,7 @@ sourced in name order, each calling the same `run`:
 | `m17-cloud.sh` | the cloud pane and the New cloud session dialog |
 | `m18-local.sh` | local-mode extras |
 | `m21-firstrun.sh` | first run and the remembered link |
+| `m22-anyai.sh` | release 41, any AI: Codex and Grok squares, palette rows and tiles, `claudeFound`, the one colour table, their menu rows and refusals, Send to several, Elsewhere / Past colours, Settings > Providers, the per-level effort look |
 | `mfx1-toolrow.sh` | the sidebar's tool row at narrow widths (fix-up 1) |
 
 What this proves: the code runs and its handlers do what the scripts say. What it does not: real keyboards and input
@@ -355,7 +372,7 @@ change; fix `// VERIFY:` marks as you meet them and delete the mark.
    clang++ -std=c++17 -O2 -Wall core/vt/terminal.cpp core/vt/buffer.cpp core/vt/parser.cpp core/vt/unicode.cpp core/test/vt/vt_test.cpp -o /tmp/deck-vt && /tmp/deck-vt core/test/fixtures/vt
    clang++ -std=c++17 -O1 -Wall core/test/proto/proto_test.cpp -o /tmp/deck-proto && /tmp/deck-proto core/test/fixtures
    clang++ -std=c++17 -O1 -Wall core/session/*.cpp core/test/session/session_test.cpp -o /tmp/deck-session && /tmp/deck-session core/test/fixtures/session
-   clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck && /tmp/deck-deck core/test/fixtures/deck "$PWD"
+   clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck && /tmp/deck-deck core/test/fixtures/deck "$PWD"
    ```
    The workflow also runs the deck suite with `--posix`, the POSIX-path proof. Expected on Windows today: model all passed, vt 184/184 × 3, proto 51/51, deck 27,852 passed. **Expect on a Mac:**
    missing `#include`s that libstdc++ supplied transitively and libc++ does not (`<cstring>`, `<cstdio>`,
@@ -365,18 +382,18 @@ change; fix `// VERIFY:` marks as you meet them and delete the mark.
    under test is not at fault — the bridge test below is the POSIX-path proof).
 2. **The bridge, with clang** — *done on the runners* (the test that passes on Windows today, unchanged):
    ```
-   clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
+   clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
      core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp \
-     mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge mac/Tests
+     mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge mac/Tests
    ```
-   → `256 passed, 0 failed` (the count on Windows; the workflow prints the tail). This is the deck configured as a Mac (`darwin`, `/` paths, `$SHELL -l`) on fakes.
+   → `272 passed, 0 failed` (the count on Windows; the workflow prints the tail). This is the deck configured as a Mac (`darwin`, `/` paths, `$SHELL -l`) on fakes.
 3. **The seams, for real** — *done on the runners* (starts `/bin/sh`, `/bin/cat`, your login shell; binds 127.0.0.1:8811–8812; writes
    under `/tmp`; never Claude, never the Keychain):
    ```
-   clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
+   clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
      core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp mac/Sources/DeckCoreBridge/DeckBridge.cpp \
      mac/Sources/DeckMacSeams/PosixSeams.cpp mac/Sources/DeckMacSeams/MacPty.cpp mac/Sources/DeckMacSeams/MacListener.cpp \
-     mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
+     mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
      -x objective-c++ -fobjc-arc mac/Sources/DeckMacSeams/MacHttp.mm -x c++ mac/Tests/seams_smoke.cpp \
      -framework Foundation -framework CoreFoundation -o /tmp/deck-seams && /tmp/deck-seams
    ```

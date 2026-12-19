@@ -13,7 +13,7 @@ import AppKit
 enum TileStrip {
   // ---------------------------------------------------------------------------------------------- state
   /// a question the strip is asking: kind move | refresh | close; `browser` -1 = the account's own, 0 = off, 1 = on (state.confirm)
-  struct Confirm { var kind: String; var account = ""; var browser = -1 }
+  struct Confirm { var kind: String; var account = ""; var browser = -1; var remote = -1 }   // remote: 1 with, 0 without remote control (2026-12-17)
   /// tile id -> its open question. Shared by every window of the deck (a tile is one tile everywhere); pruned when it goes
   static var confirms: [String: Confirm] = [:]
 
@@ -119,10 +119,16 @@ enum TileStrip {
         }
       }
       if !exited && !asleep { add("special", "special", "tile-action", "special", special) }
-      if !exited && !asleep { add("refresh", "refresh", "tile-action", "refresh", hasBrowser ? "right-click: refresh " + phrase : "") }
+      if !exited && !asleep { add("refresh", "refresh", "tile-action", "refresh", hasBrowser ? "right-click: refresh " + phrase : !AgentAccounts.refreshChoices(t).isEmpty ? "right-click: refresh with or without remote control" : "") }
     } else {
       if exited { add("restart", "restart", "tile-action", "restart", "") }
-      if t.kind == "agy" && !exited { add("special", "special", "tile-action", "special", special) }
+      // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41, sidebar.cpp :951): wake while asleep; sleep once the
+      // deck says its session is on disk to resume (meta sleepable)
+      if (t.kind == "agy" || t.kind == "codex" || t.kind == "grok") && !exited {
+        if asleep { add("wake", "wake", "tile-action", "wake", "") }
+        else if t.bool("sleepable") && shows("sleep", meta) { out.append(iconOr("sleep", "tile-action", "sleep", "Sleep: its process ends, its session is resumed when you open it", meta)) }
+      }
+      if (t.kind == "agy" || t.kind == "codex" || t.kind == "grok") && !exited { add("special", "special", "tile-action", "special", special) }   // a Codex / Grok tile too (sidebar.cpp :938)
       if t.kind == "agy" && shows("move", meta) {              // a Gemini conversation to another agy install
         let mine = t.str("agyAccount").isEmpty ? "default" : t.str("agyAccount")
         for a in meta.list("agyAccounts").compactMap({ $0 as? JSONObject }) where a.str("id") != mine {
@@ -130,7 +136,16 @@ enum TileStrip {
                          tip: "Move this Gemini conversation to " + a.str("label") + " (another agy install)"))
         }
       }
-      if !exited && !asleep { add("refresh", "refresh", "tile-action", "refresh", "") }
+      // a Codex or Grok tile: "↪ <label>" for each other account of its provider (meta codexAccounts / grokAccounts, sidebar.cpp
+      // :963): its session is copied there and resumed (refused while it works, open elsewhere, or diverged there)
+      if (t.kind == "codex" || t.kind == "grok") && shows("move", meta), let accts = AgentAccounts.list(meta, t.kind) {
+        let mine = t.str(t.kind + "Account"), name = t.kind == "codex" ? "Codex" : "Grok"
+        for a in accts where a.str("id") != mine {
+          out.append(Btn(label: words("move", "\u{21AA}", meta) + " " + a.str("label"), kind: "tile-action", arg: "open:" + a.str("id"),
+                         tip: "Move this \(name) session to \(a.str("label")) (its files are copied there)"))
+        }
+      }
+      if !exited && !asleep { add("refresh", "refresh", "tile-action", "refresh", AgentAccounts.refreshChoices(t).isEmpty ? "" : "right-click: refresh with or without remote control") }
     }
     if shows("close", meta) { out.append(iconOr("close", "tile-close", "", exited ? "Remove" : "Close", meta)) }
     return out
@@ -149,14 +164,20 @@ enum TileStrip {
 
   /// the question's words and its danger button (sidebar.cpp actions(): the `confirming` branch)
   static func question(_ t: Tile, _ c: Confirm, _ meta: DeckMeta) -> (text: String, yes: String) {
-    let bw = c.browser == 1 ? " with the browser on" : c.browser == 0 ? " with the browser off" : ""
+    let bw = (c.browser == 1 ? " with the browser on" : c.browser == 0 ? " with the browser off" : "")
+      + (c.remote == 1 ? " with remote control on" : c.remote == 0 ? " with remote control off" : "")   // (2026-12-17)
     if c.kind == "move" && t.kind == "agy" {
       let lab = agyAccountLabel(c.account, meta)
       return ("Move this Gemini conversation to \(lab)? Its agy stops; the conversation is copied to that install and resumed there.", "Move to \(lab)")
     }
+    if c.kind == "move" && (t.kind == "codex" || t.kind == "grok") {      // sidebar.cpp :1011 (2026-12-17)
+      let lab = AgentAccounts.label(meta, t.kind, c.account)
+      return ("Move this \(t.kind == "codex" ? "Codex" : "Grok") session to \(lab)? It stops; its session files are copied to that account (nothing is deleted here) and it resumes there.", "Move to \(lab)")
+    }
     if c.kind == "move" { let lab = acctLabel(c.account, meta); return ("Move this session to \(lab)\(bw)? This window closes and reopens there.", "Move to \(lab)") }
     if c.kind == "refresh" {
-      return (t.status == "busy" ? "Refresh this session\(bw)? It is busy, so the turn in progress is lost." : "Refresh this session\(bw)? The process restarts and resumes where it was.", "Refresh")
+      let busy = t.status == "busy" || ((t.kind == "codex" || t.kind == "grok") && AgentTiles.turn(t) == "busy")   // (a Codex tile's turn: codexState; a Grok tile's: grokState)
+      return (busy ? "Refresh this session\(bw)? It is busy, so the turn in progress is lost." : "Refresh this session\(bw)? The process restarts and resumes where it was.", "Refresh")
     }
     return (t.exited ? "Remove this tile?" : "Close this session? The process is killed.", t.exited ? "Remove" : "Close")
   }
@@ -279,6 +300,28 @@ enum TileStrip {
   }
   /// a right press on `open …` / `refresh` (30-tiles.js browserMenu): the same action with Claude in Chrome switched on, or off when it is on
   static func rightPress(_ t: Tile, _ r: CGRect, at p: CGPoint, event: NSEvent, in list: TileListView) -> Bool {
+    // right-click `refresh` on a tile whose remote control can be chosen (app.cpp openBrowserMenu, 2026-12-17): the refresh with /
+    // without it; a Claude tile with the browser gets its browser row first
+    let rcs = AgentAccounts.refreshChoices(t)
+    if !rcs.isEmpty, let c = list.delegate as? DeckWindowController, let g = placed(t, list, r), !g.plan.confirming,
+       let hit = g.row.first(where: { $0.rect.contains(p) }), hit.btn.kind == "tile-action", hit.btn.arg == "refresh" {
+      let id = t.id
+      let menu = NSMenu(); menu.autoenablesItems = false
+      func add(_ title: String, _ run: @escaping () -> Void) {
+        let item = NSMenuItem(title: title, action: #selector(TileMenuRunner.fire(_:)), keyEquivalent: "")
+        item.target = TileMenuRunner.shared; item.representedObject = TileMenuAction(run); menu.addItem(item)
+      }
+      if t.kind == "claude" && t.raw["browser"] != nil {
+        let next = (t.raw["browser"] as? Bool) == true ? 0 : 1
+        add("Refresh " + browserPhrase(t)) { [weak c, weak list] in
+          guard let c = c, let list = list, let now = c.meta.tile(id) else { return }
+          if now.fresh { call(c, id, "refreshTile", [id, ["browser": next == 1]]) } else { confirms[id] = Confirm(kind: "refresh", browser: next); list.relayout() }
+        }
+      }
+      for rc in rcs { let on = rc.on ? 1 : 0; add("Refresh " + rc.words) { [weak list] in confirms[id] = Confirm(kind: "refresh", remote: on); list?.relayout() } }
+      TestHooks.pop(menu, with: event, for: list)
+      return true
+    }
     guard t.kind == "claude", t.raw["browser"] != nil, let c = list.delegate as? DeckWindowController,
           let g = placed(t, list, r), !g.plan.confirming, let hit = g.row.first(where: { $0.rect.contains(p) }), hit.btn.kind == "tile-action" else { return false }
     let next = (t.raw["browser"] as? Bool) == true ? 0 : 1
@@ -334,7 +377,10 @@ enum TileStrip {
   }
   static func confirmYes(_ c: DeckWindowController, _ t: Tile, _ list: TileListView) {
     guard let cf = confirms.removeValue(forKey: t.id) else { return }
-    let opts: [Any] = cf.browser >= 0 ? [["browser": cf.browser == 1]] : []
+    var o: JSONObject = [:]                                                   // app.cpp browserOpts: the browser and remote control choices
+    if cf.browser >= 0 { o["browser"] = cf.browser == 1 }
+    if cf.remote >= 0 { o["remoteControl"] = cf.remote == 1 }
+    let opts: [Any] = o.isEmpty ? [] : [o]
     switch cf.kind {
     case "move": call(c, t.id, "moveTile", [t.id, cf.account] + opts)
     case "refresh": call(c, t.id, "refreshTile", [t.id] + opts)
@@ -349,6 +395,7 @@ enum TileStrip {
   /// `id` "" = whichever pane is selected. (DeckWindowController.report goes through here.)
   static func refused(_ c: DeckWindowController, _ id: String, _ r: Result<Any?, DeckError>) {
     guard case .failure(let e) = r else { return }
+    if TestHooks.active { TestHooks.note("refused \(id.isEmpty ? "-" : id): \(e.message)") }   // (a driven run reads the deck's words in `dump calls`)
     func shown(_ i: String) -> Bool { c.panes[i] != nil && (!c.layout.cells(of: i).isEmpty || (c.layout.isEmpty && c.selected == i)) }
     if !id.isEmpty && shown(id) { say(c, id, e.message); return }
     if let s = c.selected, shown(s) { say(c, s, e.message); return }

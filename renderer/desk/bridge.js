@@ -333,6 +333,7 @@
     saveSettings: (s) => call('saveSettings', s),
     setDriver: (mode) => call('setDriver', mode),
     holdAdd: (id, item) => call('holdAdd', id, item),
+    codexAnswer: (id, index) => call('codexAnswer', id, index),   // an option of the question a Codex tile asked (30-tiles.js renderCodexAsk)
     holdRemove: (qid) => call('holdRemove', qid),
     triggersList: () => call('triggersList'),
     triggerDeclare: (name) => call('triggerDeclare', name),

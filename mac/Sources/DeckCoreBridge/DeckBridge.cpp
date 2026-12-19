@@ -16,11 +16,16 @@
 #include "core/deck/asks.hpp"
 #include "core/deck/deck.hpp"
 #include "core/deck/platform.hpp"
+#include "core/deck/prompts.hpp"   // db_prompt_builtin: the views' built-in prompt texts
+#include "core/deck/agentmodel.hpp" // db_agent_efforts_json: a Gemini, Codex or Grok tile's Effort submenu (release 41)
+#include "core/deck/agybridge.hpp"  // db_agy_bridge_*: the app's Gemini status mode (release 41)
 #include "core/deck/server.hpp"
 #include "core/deck/skills.hpp"
 #include "core/deck/util.hpp"
 #include "core/deck/version.hpp"
 #include "core/input/keys.hpp"     // quotePath: a dropped file's path as typed
+#include "core/input/newline.hpp"  // db_tile_key_bytes: Shift+Enter by a tile's kind (release 41)
+#include "core/deck/rules.hpp"     // newlineKeysFor: that kind's boxes in settings.newlineKeys
 #include "core/model/layout.hpp"
 #include "core/proto/frames.hpp"
 #include "core/vt/selection.hpp"   // SelectionFollow, DragSpill, copyText32At: the shells' one selection engine
@@ -90,6 +95,7 @@ struct DBTerm {
     bool same(const Sel& o) const { return ax == o.ax && ay == o.ay && bx == o.bx && by == o.by; }
   };
   vt::Terminal t; std::string scratch;
+  std::vector<std::string> clip;                              // OSC 52 writes not yet taken (db_term_take_clipboard)
   Sel sel, heldSel;
   vt::SelectionFollow follow;     // the covered rows' text when the selection was made
   vt::DragSpill drag;             // a drag on the alternate screen while the application scrolls by redrawing
@@ -258,9 +264,15 @@ void buildOptions(const DBOptions& in, DBHost& h, core::DeckOptions& o, core::Se
   const core::platform::Shell sh = core::platform::shellCommand(env);
   o.shellFile = sh.file; o.shellArgs = sh.args; o.shellName = sh.name;
   o.claudeExe = core::platform::claudeExe(env, files, !S(in.claude_exe).empty() ? S(in.claude_exe) : env.get("CLAUDE_DECK_CLAUDE"));
+  // release 41 ("any AI"): the deck looks for Claude Code itself and offers it only where found (deck.hpp claudeLookup; the
+  // Windows shell's options.cpp sets the same): a Mac without Claude shows no Claude square, palette row or move-all
+  o.claudeLookup = true; o.claudeOverride = S(in.claude_exe);
+  // the Gemini status bridge: the app's own program in its `--agy-status` mode (the Swift made a path with no blank for it)
+  o.agyStatusCommand = S(in.agy_status_command);
   o.bash = core::platform::bashPath(env, files, env.get("CLAUDE_DECK_BASH"));
   o.cwdOverride = env.get("CLAUDE_DECK_CWD");
   o.version = !S(in.version).empty() ? S(in.version) : std::string(core::kNativeDeckVersion);
+  o.build = S(in.build);                                                 // release 41: getSettings deckBuild (HostOptions::build)
   if (in.remote_desk_is_a_window >= 0) o.remoteDeskIsAWindow = in.remote_desk_is_a_window != 0;
   if (in.driver_claim >= 0) o.driverClaim = in.driver_claim != 0;
   if (!S(in.ask_state_dir).empty()) {
@@ -305,6 +317,7 @@ DBDeck* db_deck_create(const DBOptions* options, DBHost* host, const DBShellCall
     core::Seams sm;
     sm.clock = host->clock; sm.files = host->files; sm.ptys = host->ptys; sm.procs = host->procs; sm.random = host->random; sm.env = host->env;
     sm.log = host->log; sm.runner = host->runner;      // optional: the deck's event log, the Gemini quota poll's hidden process
+    sm.worker = host->worker;                         // optional: the file looks and long reads beside the deck's thread (2026-12-17)
     if (shell) { sm.notifier = &d->notifier; sm.lifecycle = &d->lifecycle; }
     if (host->listener && host->net) {
       d->server.reset(new core::Server(so, *host->files, *host->clock, *host->listener, *host->net));
@@ -610,6 +623,15 @@ const char* db_term_take_replies(DBTerm* t, size_t* n) {
   if (n) *n = t->scratch.size();
   return t->scratch.data();
 }
+const char* db_term_take_clipboard(DBTerm* t, size_t* n) {
+  if (n) *n = 0;
+  if (!t) return "";
+  for (std::string& w : t->t.takeClipboardWrites()) t->clip.push_back(std::move(w));
+  if (t->clip.empty()) return "";
+  t->scratch = std::move(t->clip.front()); t->clip.erase(t->clip.begin());
+  if (n) *n = t->scratch.size();
+  return t->scratch.data();
+}
 namespace {
 const vt::Line* lineAt(const vt::Terminal& v, int abs) {
   const int sb = v.scrollbackSize();
@@ -877,6 +899,18 @@ int db_key_bytes(int key, int mods, int app_cursor, char* out, int cap) {
   std::memcpy(out, o.data(), o.size());
   return (int)o.size();
 }
+int db_tile_key_bytes(int key, int mods, int app_cursor, const char* kind, const char* settings_json, char* out, int cap) {
+  const int n = db_key_bytes(key, mods, app_cursor, out, cap);
+  const bool shift = (mods & DB_MOD_SHIFT) != 0, alt = (mods & DB_MOD_ALT) != 0, ctrl = (mods & DB_MOD_CTRL) != 0;
+  if (n < 0 || key != DB_KEY_ENTER || !shift || alt || ctrl) return n;
+  json s = json::object();
+  if (settings_json && *settings_json) { s = json::parse(settings_json, nullptr, false); if (s.is_discarded() || !s.is_object()) s = json::object(); }
+  const std::string k = kind ? kind : "";
+  const std::string b = deck::input::shiftEnterBytes(k, deck::core::newlineKeysFor(s, k));
+  if ((int)b.size() > cap) return -1;
+  std::memcpy(out, b.data(), b.size());
+  return (int)b.size();
+}
 int db_meta_text(const char* utf8, size_t n, char* out, int cap) {
   if (!utf8 || !out || (int)n + 1 > cap) return -1;
   out[0] = 0x1b; std::memcpy(out + 1, utf8, n);
@@ -915,6 +949,27 @@ const char* db_key_action(const char* os, const char* key, const char* code, int
 }
 const char* db_key_help_json(const char* os) { static thread_local std::string r; try { r = dump(core::platform::keyHelp(S(os))); } catch (...) { r = "null"; } return r.c_str(); }
 const char* db_default_font_stack(const char* os) { static thread_local std::string r; r = core::platform::defaultFontStack(S(os)); return r.c_str(); }
+// the prompts' one table (core/deck/prompts.hpp): the views' built-in texts, so the Mac shell keeps no copy of a prompt
+const char* db_prompt_builtin(const char* id) { static thread_local std::string r; try { r = core::prompts::builtin(S(id)); } catch (...) { r.clear(); } return r.c_str(); }
+const char* db_prompt_provider(const char* kind) { static thread_local std::string r; try { r = core::prompts::providerOf(S(kind)); } catch (...) { r.clear(); } return r.c_str(); }
+// release 41: the agents' efforts, and the Gemini status bridge's pure half (the I/O is the app's: AgyStatusMode.swift)
+const char* db_agent_efforts_json(const char* kind) { static thread_local std::string r; try { r = json(core::agentmodel::efforts(S(kind))).dump(); } catch (...) { r = "[]"; } return r.c_str(); }
+const char* db_agy_bridge_status(const char* payload_json, const char* tile_id, const char* now_iso) {
+  static thread_local std::string r;
+  try {
+    json p = json::parse(S(payload_json), nullptr, false);
+    if (p.is_discarded() || !p.is_object()) p = json::object();
+    r = core::agy::bridgeStatus(p, S(tile_id), S(now_iso)).dump();
+  } catch (...) { r = "{}"; }
+  return r.c_str();
+}
+const char* db_agy_bridge_file(const char* dir, const char* status_json) {
+  static thread_local std::string r;
+  try { const json st = json::parse(S(status_json), nullptr, false); r = st.is_discarded() ? std::string() : core::agy::bridgeFile(S(dir), st, '/'); } catch (...) { r.clear(); }
+  return r.c_str();
+}
+const char* db_agy_bridge_tile_file(const char* dir, const char* tile_id) { static thread_local std::string r; try { r = core::agy::bridgeTileFile(S(dir), S(tile_id), '/'); } catch (...) { r.clear(); } return r.c_str(); }
+const char* db_agy_split_command_json(const char* command) { static thread_local std::string r; try { r = json(core::agy::splitCommand(S(command))).dump(); } catch (...) { r = "[]"; } return r.c_str(); }
 
 // ---------------------------------------------------------------------------------------------- mouse
 struct DBMouse { deck::mouse::Encoder enc; deck::mouse::WheelSum wheel; };

@@ -48,7 +48,7 @@ m09_hasnt m09-ids "no Claude strip box beside the rules table" "m09 edit set-cla
 m09_has m09-ids "the rules are sent" "m09 flags installed=1 providersSent=1 rulesSent=1 agyFound=1"
 
 # without agy: no Gemini block and no Gemini row, the rest is there
-run m09-no-agy "log:m09 flags installed=1 providersSent=1 rulesSent=1 agyFound=0" \
+CLAUDE_DECK_AGY="$WORK/no-such-agy" run m09-no-agy "log:m09 flags installed=1 providersSent=1 rulesSent=1 agyFound=0" \
   --after 1200 \
   --do "$M09_OPEN; dump m09; shot m09-no-agy"
 m09_hasnt m09-no-agy "no set-agy-on without agy" "m09 check set-agy-on="
@@ -109,3 +109,36 @@ m09_has m09-rules "its zones" "zone set-select rule-way:0 "
 m09_has m09-rules "Save sends the row" '"name":"M09_TEST_VAR"'
 m09_has m09-rules "and the labels" '"accountLabels":'
 m09_hasnt m09-rules "no saveAccounts: the Claude rows are untouched" "call saveAccounts"
+
+# Providers > Deck skills (2026-12-17; settings.hpp 674-682, as windows/test/shell.ps1 -Only skills): the skills shown are this checkout's
+# own (--assets: the repo's skills/, skills-gemini/, skills-codex/ and bin/), the deck's line for each kind of session, the button. The
+# home is made up before the run (two accounts in its alias file, one skill of the person's own in the first); CODEX_HOME is cleared,
+# and there is no agy. The scratch deck refuses the install (it runs on a scratch state folder): NOTHING is written into the home.
+M09_REPO="$(cd "$HERE/../.." && pwd)"
+m09_home="$WORK/m09-skills/home"
+mkdir -p "$m09_home/.claude-aa/skills/prep-compact" "$m09_home/.claude-bb"
+printf '%s' "a skill of the person's own" > "$m09_home/.claude-aa/skills/prep-compact/SKILL.md"
+printf '%s\n' "alias claudeaa='CLAUDE_CONFIG_DIR=\"\$HOME/.claude-aa\" claude'" "alias claudebb='CLAUDE_CONFIG_DIR=\"\$HOME/.claude-bb\" claude'" > "$m09_home/.claude-code-account-aliases"
+m09_nc=0; for m09_d in "$M09_REPO"/skills/*/; do [ -f "$m09_d/SKILL.md" ] && m09_nc=$((m09_nc + 1)); done
+CODEX_HOME= run m09-skills "log:call deckSkills []" \
+  --assets "$M09_REPO" --after 1500 \
+  --do "$M09_OPEN; wait 1000; dump m09; dump zones; shot m09-skills; zone set-btn skills-install; wait 1500; dump m09; dump calls; shot m09-skills-said"
+m09_has m09-skills "the block is shown (the deck ships skills)" "m09 skills available=1 busy=0 shown=1"
+m09_has m09-skills "Claude's line: two accounts, one skill there, and that one is not the deck's copy" "m09 skills line Claude: 1 of $((2 * m09_nc)) installed ($m09_nc skills, 2 accounts), 1 of them not the deck's copy"
+m09_has m09-skills "the commands' line" "m09 skills line Commands in ~/.local/bin: 0 of 2 installed"
+m09_hasnt m09-skills "no Gemini line (no agy on this deck)" "m09 skills line Gemini"
+m09_has m09-skills "the button is a zone" "zone set-btn skills-install "
+m09_has m09-skills "a click asks the deck (installDeckSkills)" "call installDeckSkills []"
+m09_has m09-skills "which a scratch deck refuses, in words under the button" "m09 skills said Not installed: this deck runs on a scratch state folder"
+if [ ! -e "$m09_home/.claude-bb/skills" ] && [ ! -e "$m09_home/.local/bin" ] && [ "$(find "$m09_home/.claude-aa/skills" -type f | wc -l | tr -d ' ')" = "1" ]; then
+  PASS=$((PASS + 1)); line="ok   m09-skills / nothing was written into an account or ~/.local/bin"
+else FAILN=$((FAILN + 1)); line="FAIL m09-skills / something was written into the home's account folders or ~/.local/bin"; fi
+echo "$line"
+SUMMARY="$SUMMARY$line
+"
+# a deck that ships no skills (its assets an empty folder, whichever binary runs): no block, no button
+mkdir -p "$WORK/m09-noskills"
+run m09-skills-none "log:m09 skills available=0" \
+  --assets "$WORK/m09-noskills" --after 1200 \
+  --do "$M09_OPEN; wait 800; dump m09; dump zones"
+m09_hasnt m09-skills-none "no button without skills" "zone set-btn skills-install "

@@ -23,6 +23,14 @@ namespace deck { namespace core {
 extern const char* const kLinksDir;        // DIR: "links"
 extern const char* const kLinksFile;       // FILE: "links.json"
 extern const char* const kLinksKeyEnv;     // KEY_ENV: "CLAUDE_DECK_TILE_KEY"
+// the same key under a name with no KEY, SECRET or TOKEN in it (2026-12-17, release 41): Codex and Grok keep every variable
+// whose name holds one of those words out of the commands they run (their shell_environment_policy's default excludes;
+// Grok: docs/18-sandbox.md "Shell environment policy"), so bin/deck-link in a Codex or Grok tile reads this one
+extern const char* const kLinksProofEnv;   // "CLAUDE_DECK_TILE_PROOF"
+// where bin/deck-link writes its request when the deck names a folder (2026-12-17): a Codex or Grok tile's own
+// <start folder>/.flight-deck/links, the one place a sandboxed Codex (and Grok's sandbox on a Mac) may always write;
+// else beside CLAUDE_DECK_STATE, as ever
+extern const char* const kLinksDirEnv;     // "CLAUDE_DECK_LINKS"
 constexpr size_t kLinksTextMax = 20000;    // UTF-16 units
 constexpr size_t kLinksPurposeMax = 400;
 constexpr double kLinksExpireMs = 10 * 60e3;
@@ -32,7 +40,7 @@ constexpr double kLinksPollMs = 1500;
 std::string linkTag(const std::string& id);                      // ⟦⇄ id⟧
 bool linkIdOk(const std::string& id);                            // ID_RE
 bool linkRequestName(const std::string& name, std::string* base); // REQ_RE: <base>.request.json
-std::string linkKindWord(const std::string& kind);               // "Gemini" for agy, else "Claude"
+std::string linkKindWord(const std::string& kind);               // "Gemini" for agy, "Codex", "Grok", else "Claude"
 std::string linkChannelOf(const json& a, const json& b);         // "native" | "deck"
 std::string linkCleanText(const json& v, size_t max = kLinksTextMax);
 std::string linkCleanPurpose(const json& v);
@@ -46,6 +54,12 @@ class Links {
   static std::string other(const json& l, const std::string& t); // "" = not in it
   // -> { link, fresh }; throws std::invalid_argument on a bad pair. rand: Random::hex
   json open(const std::string& a, const std::string& b, const std::string& channel, const std::string& by, const json& purpose, double now, Random& rand);
+  // THE ID EACH SIDE IS NAMED BY, fixed when the link opens (0.9.2; Alex 2026-12-18: a session saw a reply whose
+  // "sender ID doesn't match the one the deck gave when the link opened"). A Gemini, Codex or Grok tile has no
+  // conversation of its own until its first turn, so it was named by its tile's id in the CONNECTED message and by its
+  // conversation's id in every message after. `named` { <tile id>: <the id promised> } is kept with the link; linkWho
+  // reads it (a link from before this has none: the id as it is now, as before).
+  void name(const std::string& id, const std::string& tile, const std::string& who);
   json close(const std::string& id);                             // the link, or null
   std::vector<json> dropTile(const std::string& t);
   std::vector<json> keepTiles(const std::function<bool(const std::string&)>& has);
@@ -55,26 +69,32 @@ class Links {
 };
 
 std::string linkDescribe(const json& party);
+std::string linkWho(const json& link, const json& party);     // the id `party` is named by on this link
 std::string linkHeader(const json& link, const json& from);
-// opener: null = the user from the deck; else the party that opened it
-std::string linkConnectText(const json& link, const json& me, const json& other, const json& opener);
+// opener: null = the user from the deck; else the party that opened it. command: the deck-link command line as the session
+// must type it ("" = `deck-link`, as a skill teaches it): a Grok session has no skill (the deck writes nothing under
+// ~/.grok), so its CONNECTED message carries the whole of how to send, list and close (release 41)
+std::string linkConnectText(const json& link, const json& me, const json& other, const json& opener, const std::string& command = std::string());
 std::string linkMessageText(const json& link, const json& from, const json& body);
 std::string linkClosedText(const json& link, const json& other, const std::string& why);
 // other(id) -> the party, or null
 std::string linkListText(const std::vector<json>& mine, const std::string& me, const std::function<json(const std::string&)>& other);
-// -> { ok: true, op, ... } | { ok: false, error }; tiles: the deck's Claude tiles as parties (with key)
-json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now);
+// -> { ok: true, op, ... } | { ok: false, error }; tiles: the deck's linkable tiles as parties (with key). kinds: the tile
+// kinds a session may connect to (lib/links.js: Claude and Gemini; the native deck since release 41: Codex and Grok too)
+json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now,
+  const std::vector<std::string>& kinds = { "claude", "agy" });
 
 class LinksInbox {
  public:
-  // handle(raw) -> { ok, note } | { ok: false, error }; it may throw std::exception
-  LinksInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& raw)> handle);
+  // handle(raw) -> { ok, note } | { ok: false, error }; it may throw std::exception. logDir: where log.jsonl is kept ("" =
+  // dir; a Codex or Grok tile's own folder keeps its log in the deck's links folder)
+  LinksInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& raw)> handle, std::string logDir = std::string());
   void start();                 // mkdir + the first drain
   std::vector<json> drain();    // the answers written this pass
   const std::string& dir() const { return dir_; }
  private:
   Files& files_; Clock& clock_;
-  std::string dir_;
+  std::string dir_, logDir_;
   std::function<json(const json&)> handle_;
   bool busy_ = false;
 };

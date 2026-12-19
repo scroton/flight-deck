@@ -129,6 +129,7 @@ enum WalkAndFocus {
     DeckEvents.on("view:asks") { c, _ in ShiftTapper.stop(c); c.askPane.asksKey(activeTileId: c.selected) }
     DeckEvents.on("grid:changed") { c, _ in c.m04.emptySlot = []; refresh(c) }   // a new shape: the slot's cells mean nothing now
     installMonitor()
+    ShiftTapper.register()                                                   // the Shift tap's driver steps and dump (release 41)
   }
 
   static func log(_ s: String) { if TestHooks.active { TestDriver.log(s) } else { NSLog("%@", s) } }
@@ -145,7 +146,7 @@ enum WalkAndFocus {
       guard let c = e.window?.delegate as? DeckWindowController else { return e }
       switch e.type {
       case .flagsChanged: ShiftTapper.flagsChanged(c, keyCode: e.keyCode, flags: e.modifierFlags)
-      case .scrollWheel: ShiftTapper.stop(c)
+      case .scrollWheel: wheelSeen(c)
       default: pressed(c, e)
       }
       return e
@@ -156,6 +157,8 @@ enum WalkAndFocus {
       commit(c); ShiftTapper.stop(c); c.m04.tap.sides = 0
     }
   }
+  /// the wheel anywhere in a window: Shift+wheel is no tap of Shift (app.cpp onWheel: shiftTapStop); the driver's `m04wheel` too
+  static func wheelSeen(_ c: DeckWindowController) { ShiftTapper.stop(c) }
   /// a mouse press anywhere in a window: commits the walk, ends a Shift press, and moves the keyboard between the chrome and
   /// the terminal (app.cpp click(): a pane, a tile or its list = the terminal; the tool row and the rest of the sidebar = the chrome)
   private static func pressed(_ c: DeckWindowController, _ e: NSEvent) {
@@ -689,7 +692,7 @@ final class WalkOverlayView: NSView {
     CGRect(x: f.minX + 1, y: f.minY + 1, width: f.width - 2, height: Theme.paneNameBand - 1).fill()
     var x = f.minX + Theme.panePadLeft
     let y = f.minY + 3
-    let abbr = t.isShell ? "" : (c.meta.account(t.account)?.abbr ?? "")
+    let abbr = AgentTiles.abbr(t, c.meta)
     if !abbr.isEmpty {
       let a = NSAttributedString(string: abbr, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: color])
       a.draw(at: CGPoint(x: x, y: y)); x += a.size().width + 6

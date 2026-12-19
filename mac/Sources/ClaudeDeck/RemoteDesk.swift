@@ -135,14 +135,16 @@ enum RemoteDesk {
       guard let c = c else { return }
       switch r {
       case .failure(let e):
-        var msg = e.message
-        if msg.contains("unknown action") { msg = "This deck cannot take pictures yet: it needs its next restart." }
-        if TestHooks.active { TestHooks.note("paste: the picture was refused: \(msg)") }
-        c.note(msg, seconds: 4.5)
+        // app.cpp pastePicture / 20-terminals.js deskPastePicture (parity A7): "The picture was not taken: <why>", or that the deck
+        // needs its next restart
+        let said = e.message.contains("unknown action") ? "This deck cannot take pictures yet: it needs its next restart." : "The picture was not taken: " + e.message
+        if TestHooks.active { TestHooks.note("paste: the picture was refused: \(e.message) (note '\(said)')") }
+        c.note(said, seconds: 4.5)
       case .success(let v):
         guard c.panes[id] != nil, let path = v as? String else { return }
-        if TestHooks.active { TestHooks.note("paste: the deck saved it as \(path); that path pasted") }
+        if TestHooks.active { TestHooks.note("paste: the deck saved it as \(path); that path pasted (note 'Picture pasted')") }
         c.areaSend(id, TerminalKeys.paste(path, bracketed: RemoteDesk.bracketed(c, id)), realKey: true)
+        c.note("Picture pasted", seconds: 2.5)                                // (as the browser desk says it, once the path went in)
       }
     }
   }
@@ -179,6 +181,11 @@ enum RemoteDesk {
   // is held is dropped (a macro's own second paste, a newline). LOCAL never asks: its clipboard is the deck's machine's.
   private struct Held { weak var controller: DeckWindowController?; let id: String, text: String; let until: Date }
   private static var held: Held?
+  /// a paste of this window waits for its answer (Enter / Esc): the Shift tap stands still meanwhile (app.cpp shiftTapFlags heldPaste)
+  static func pasteWaiting(_ c: DeckWindowController) -> Bool {
+    guard let h = held, h.controller === c else { return false }
+    return Date() < h.until
+  }
 
   static func pasteLines(_ t: String) -> Int {
     let s = Array(t.unicodeScalars)

@@ -7,6 +7,11 @@
 // agyAccountLabel (:885); app.cpp:5412 (a click on `new-agy`), moveIds / moveGem (:2964). JS mirrored: renderer/js/40-new-tile.js
 // accountSquares / newAgyTile, 88-palette.js, 60-move.js moveAccts. Core: core/deck/providers.cpp (meta `providers`, `allAccounts`).
 //
+// 2026-12-17 (release 41, "any AI"): Codex's and Grok's squares (meta codexOption / grokOption, their labels codexLabel / grokLabel,
+// or the deck's own `allAccounts` rows for them), their palette rows, no Claude square while the meta says `claudeFound` false
+// (missing = true), and every square's colours from AgentTone (AgentTiles.swift), the one table. UNBUILT on a Mac.
+// Windows counterpart for these: sidebar.cpp layoutAccts (:1724-1771), app.cpp paletteCommands (:2695-2698), 5540 (the clicks).
+//
 // WHAT IS NOT HERE: the squares do not wrap onto a second line when they do not fit (the Windows layoutAccts' flex-wrap);
 // they keep the stack's natural widths. Settings -> Providers (the Gemini full-screen checkbox `set-agy-full`, "Other Gemini
 // accounts") is M09's.
@@ -14,9 +19,9 @@ import AppKit
 
 /// One square of the new-session row
 struct ProviderSquareSpec {
-  let provider: String       // "claude" | "gemini"
-  let id: String             // the account's id ("default" = the install the deck found, for Gemini)
-  let zoneId: String         // what the driver calls it: the account id; "agy" for the Gemini install the deck found
+  let provider: String       // "claude" | "gemini" | "codex" | "grok"
+  let id: String             // the account's id ("default" = the install the deck found, for Gemini; "codex" / "grok": their one square)
+  let zoneId: String         // what the driver calls it: the account id; "agy" for the Gemini install the deck found; "codex" / "grok"
   let label: String, tip: String
 }
 
@@ -38,9 +43,23 @@ final class ProviderSquare: NSButton, TestZoneProviding {
   override func mouseEntered(with event: NSEvent) { if alphaValue >= 1 { layer?.backgroundColor = hoverFill.cgColor } }   // a dimmed (Claude off) square has no hover
   override func mouseExited(with event: NSEvent) { layer?.backgroundColor = fill.cgColor }
 
-  /// windows/src/ui.hpp Hit kinds: `new-agy` for a Gemini square, `new-acct` for the others
+  /// windows/src/ui.hpp Hit kinds: `new-agy` for a Gemini square, `new-codex` / `new-grok` for Codex's and Grok's, `new-acct` for a Claude one
   func testZones() -> [TestZone] {
-    [TestZone(provider == "gemini" ? "new-agy" : "new-acct", zoneId, label: toolTip ?? "", frame: testFrame(bounds), activate: { [weak self] in self?.performClick(nil) })]
+    let kind = provider == "gemini" ? "new-agy" : provider == "codex" ? "new-codex" : provider == "grok" ? "new-grok" : "new-acct"
+    var out = [TestZone(kind, zoneId, label: toolTip ?? "", frame: testFrame(bounds), activate: { [weak self] in self?.performClick(nil) })]
+    if let m = squareMenu() {   // release 41: `zone square-menu <zone>` pops a Gemini or Grok square's right-click menu
+      out.append(TestZone("square-menu", zoneId, label: "right-click", frame: testFrame(bounds), activate: { [weak self] in if let s = self { AgentAccounts.pop(m, for: s) } }))
+    }
+    return out
+  }
+  /// a Gemini or Grok square's right-click (app.cpp openAgentSquareMenu, 2026-12-17): New <label> session with / without remote
+  /// control; a Claude square's menu is CloudAccountMenu's (its own press recognizer)
+  private func squareMenu() -> NSMenu? {
+    guard provider == "gemini" || provider == "grok", let c = window?.delegate as? DeckWindowController else { return nil }
+    return AgentAccounts.squareMenu(provider, zoneId: zoneId, c)
+  }
+  override func rightMouseDown(with event: NSEvent) {
+    if let m = squareMenu() { TestHooks.pop(m, with: event, for: self) } else { super.rightMouseDown(with: event) }
   }
 }
 
@@ -56,11 +75,14 @@ enum Providers {
     return String(format: "#%02x%02x%02x", Int((k.redComponent * 255).rounded()), Int((k.greenComponent * 255).rounded()), Int((k.blueComponent * 255).rounded()))
   }
 
-  /// sidebar.cpp squareColours: the registry's own values (core/deck/providers.cpp), then what the meta's `providers` says
+  /// sidebar.cpp squareColours: the one table's (AgentTone, 2026-12-17) for the four agents it knows - the
+  /// meta's `providers` colours (core/deck/providers.cpp's registry, which still held the earlier Claude and Gemini squares when this
+  /// was written) do not override them, so the Mac shows one set whatever deck it is on; a provider the table does not know takes
+  /// the meta's colours over Claude's
   static func colours(_ provider: String, _ meta: DeckMeta) -> (fill: NSColor, hover: NSColor, border: NSColor, text: NSColor) {
-    var c = provider == "gemini"
-      ? (fill: Theme.rgb(0x2b5bb5), hover: Theme.rgb(0x3a6bc7), border: Theme.rgb(0x2b5bb5), text: Theme.rgb(0xffffff))
-      : (fill: Theme.rgb(0xb85c3c), hover: Theme.rgb(0xc96d4c), border: Theme.rgb(0xb85c3c), text: Theme.rgb(0xffffff))
+    let tone = AgentTone.of(provider)
+    var c = (fill: Theme.rgb(tone.square), hover: Theme.rgb(tone.squareHover), border: Theme.rgb(tone.square), text: Theme.rgb(0xffffff))
+    if ["claude", "gemini", "codex", "grok"].contains(provider) { return c }
     for p in meta.list("providers").compactMap({ $0 as? JSONObject }) where p.str("id") == provider {
       let k = p.obj("colour")
       if let x = hex(k.str("fill")) { c.fill = x }; if let x = hex(k.str("hover")) { c.hover = x }
@@ -70,10 +92,18 @@ enum Providers {
   }
 
   /// sidebar.cpp layoutAccts: the meta's `allAccounts` ([{ provider, id, label, title }], in the user's order); a deck of an
-  /// earlier build sends none, then its Claude accounts and the one Gemini button, when the deck offers it (`agyOption`)
+  /// earlier build sends none, then its Claude accounts and the one Gemini button, when the deck offers it (`agyOption`). Codex and
+  /// Grok: one square each, after the rest, when the deck offers them (`codexOption` / `grokOption`), unless `allAccounts` lists them
+  /// itself. No Claude square at all while the meta says `claudeFound` is false (Claude Code is not on this computer; missing = true).
   static func squares(_ meta: DeckMeta) -> [ProviderSquareSpec] {
     func gem(_ id: String, _ label: String, _ tip: String) -> ProviderSquareSpec {
       ProviderSquareSpec(provider: "gemini", id: id, zoneId: id.isEmpty || id == "default" ? "agy" : id, label: label, tip: tip)
+    }
+    // a Codex or Grok square: one per account (allAccounts rows, 2026-12-17: id = the account, a click names it); the one
+    // square of a deck that lists no accounts has no account id (its zone is still `codex` / `grok`)
+    func agent(_ kind: String, _ id: String, _ label: String, _ title: String) -> ProviderSquareSpec {
+      ProviderSquareSpec(provider: kind, id: id, zoneId: id.isEmpty ? kind : id, label: label.isEmpty ? AgentTiles.label(kind, meta) : label,
+                         tip: !title.isEmpty ? title : kind == "codex" ? "New Codex session" : "New Grok session")
     }
     func claude() -> [ProviderSquareSpec] {
       meta.accounts.map { a in
@@ -81,12 +111,14 @@ enum Providers {
                            tip: "New Claude session in " + (a.str("email").isEmpty ? a.id : a.str("email")))
       }
     }
+    var out: [ProviderSquareSpec]
     let all = meta.list("allAccounts").compactMap { $0 as? JSONObject }
     if !all.isEmpty {
-      var out: [ProviderSquareSpec] = all.compactMap { a in
+      out = all.compactMap { (a: JSONObject) -> ProviderSquareSpec? in
         let pr = a.str("provider")
         if pr == "gemini" { return gem(a.str("id"), a.str("label"), a.str("title")) }
         if pr == "claude" { return ProviderSquareSpec(provider: "claude", id: a.str("id"), zoneId: a.str("id"), label: a.str("label"), tip: a.str("title")) }
+        if pr == "codex" || pr == "grok" { return agent(pr, a.str("id"), a.str("label"), a.str("title")) }   // one per account (2026-12-17)
         return nil
       }
       // the meta's accounts win when the list's Claude entries are not the same set of ids (a test that made accounts up with
@@ -96,12 +128,36 @@ enum Providers {
       let listed = Set(out.filter { $0.provider == "claude" }.map { $0.id })
       if !meta.accounts.isEmpty && listed != Set(meta.accounts.map { $0.id }) { out = claude() + out.filter { $0.provider != "claude" } }
       else if !out.contains(where: { $0.provider == "claude" }) { out = claude() + out }
-      return out
+    } else {
+      out = claude()
+      if meta.bool("agyOption") { out.append(gem("default", meta.str("agyLabel").isEmpty ? "gm" : meta.str("agyLabel"), "New Gemini session (agy)")) }
     }
-    var out = claude()
-    if meta.bool("agyOption") { out.append(gem("default", meta.str("agyLabel").isEmpty ? "gm" : meta.str("agyLabel"), "New Gemini session (agy)")) }
+    // sidebar.cpp 1809-1811: the one square of a deck that offers Codex / Grok but lists no accounts (a deck that lists them
+    // and has none left: no square)
+    let kinds = Set(out.map { $0.provider })
+    if !kinds.contains("codex") && meta.bool("codexOption") && AgentAccounts.list(meta, "codex") == nil { out.append(agent("codex", "", "", "")) }
+    if !kinds.contains("grok") && meta.bool("grokOption") && AgentAccounts.list(meta, "grok") == nil { out.append(agent("grok", "", "", "")) }
+    if !claudeFound(meta) { out = out.filter { $0.provider != "claude" } }
+    // a program the core does not offer here gets no square, whatever list names it (meta providers: offered = found here and
+    // switched on; deck_impl.hpp providersView, release 41). Claude's is claudeFound's, above.
+    let notOffered = Set(meta.list("providers").compactMap { $0 as? JSONObject }.filter { ($0["offered"] as? Bool) == false }.map { $0.str("id") })
+    if !notOffered.isEmpty { out = out.filter { $0.provider == "claude" || !notOffered.contains($0.provider) } }
     return out
   }
+  /// meta `claudeFound` (release 41): false = Claude Code is not installed on this computer; a deck that does not say = true
+  static func claudeFound(_ meta: DeckMeta) -> Bool { (meta.raw["claudeFound"] as? Bool) ?? true }
+  /// The quiet line of what was found, over the new-session squares (sidebar.cpp foundLine, the same words and the same
+  /// condition, the user's ruling for 41): nothing while every program is here or the deck does not say (no `claudeFound` in the meta)
+  static func foundLine(_ meta: DeckMeta) -> String {
+    guard meta.raw["claudeFound"] != nil else { return "" }
+    let p: [(String, Bool)] = [("Claude", claudeFound(meta)), ("Gemini", meta.raw["agyFound"] as? Bool == true),
+                               ("Codex", meta.raw["codexFound"] as? Bool == true), ("Grok", meta.raw["grokFound"] as? Bool == true)]
+    let yes = p.filter { $0.1 }.map { $0.0 }, no = p.filter { !$0.1 }.map { $0.0 }
+    if no.isEmpty { return "" }
+    if yes.isEmpty { return "No AI program found (Claude, Gemini, Codex, Grok): install one, or give its path in Settings > Providers" }
+    return "Found: " + yes.joined(separator: ", ") + ". Not found: " + no.joined(separator: ", ")
+  }
+  static let foundTip = ". Where the deck looked, and a path of your own: Settings > Providers. One installed later shows here by itself."
 
   /// 40-new-tile.js newAgyTile / app.cpp:5412: `newTile { kind: "agy" }`, plus the account when it is not the install the deck found
   static func newGemini(_ c: DeckWindowController?, account id: String) {
@@ -141,15 +197,18 @@ enum Providers {
       b.layer?.backgroundColor = col.fill.cgColor; b.layer?.borderColor = col.border.cgColor; b.layer?.borderWidth = 1
       b.attributedTitle = NSAttributedString(string: " \(s.label) ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: col.text])
       b.target = b; b.action = #selector(ProviderSquare.fireClick)
-      let gemini = s.provider == "gemini"
-      b.toolTip = !gemini && !allowed ? offTip : s.tip
-      if !gemini && !allowed { b.alphaValue = 0.4 }                      // nothing behind it: the Windows `.none` look
+      let claude = s.provider == "claude"
+      b.toolTip = claude && !allowed ? offTip : s.tip
+      if claude && !allowed { b.alphaValue = 0.4 }                       // nothing behind it: the Windows `.none` look
       b.heightAnchor.constraint(equalToConstant: 17).isActive = true
       weak var d = delegate
-      let id = s.id
-      if gemini { b.onClick = { Providers.newGemini(d as? DeckWindowController, account: id) } }
-      else { b.onClick = { d?.sidebarNewSession(account: id) } }
-      if !gemini, let a = meta.account(s.id) { TileStrip.decorate(accountButton: b, a) }   // M05: right-click = New … session in a new window
+      let id = s.id, kind = s.provider
+      switch kind {
+      case "gemini": b.onClick = { Providers.newGemini(d as? DeckWindowController, account: id) }
+      case "codex", "grok": b.onClick = { (d as? DeckWindowController)?.newTile(AgentAccounts.spec(kind, id)) }    // app.cpp 5685: that account (the deck refuses it when off or absent)
+      default: b.onClick = { d?.sidebarNewSession(account: id) }
+      }
+      if claude, let a = meta.account(s.id) { TileStrip.decorate(accountButton: b, a) }   // M05: right-click = New … session in a new window
       stack.addArrangedSubview(b)
     }
     stack.setAccessibilityIdentifier(sig)
@@ -157,16 +216,23 @@ enum Providers {
   }
 
   // ------------------------------------------------------------------------------------------------ the palette
-  /// Panels.swift's one inserted call (88-palette.js): "New Gemini session (agy)" for each Gemini account the deck offers; for the
-  /// selected Gemini tile "Open in <other Gemini account>" (asked on the tile), Pause / Resume and the auditors
+  /// Panels.swift's one inserted call (88-palette.js): "New Gemini session (agy)" for each Gemini account the deck offers, "New
+  /// Codex session" / "New Grok session" when the deck offers them; for the selected Gemini tile "Open in <other Gemini account>"
+  /// (asked on the tile), Pause / Resume and the auditors; for a selected Codex or Grok tile its Pause / Resume rows
   // VERIFY: the palette's nested `row` func (a defaulted parameter) passes as the function-typed `row:` argument
   static func paletteRows(meta: DeckMeta, selected: String?, controller c: DeckWindowController?, row: (String, String, String, @escaping () -> Void) -> Void) {
     let conn = c?.conn
-    let gems = squares(meta).filter { $0.provider == "gemini" }
-    for g in gems {
+    let sq = squares(meta)
+    for g in sq where g.provider == "gemini" {
       let first = g.zoneId == "agy"
       row("New", first ? "New Gemini session (agy)" : g.tip, first ? (meta.str("agyLabel").isEmpty ? "gm" : meta.str("agyLabel")) : "") { [weak c] in newGemini(c, account: g.id) }
     }
+    for a in sq where a.provider == "codex" || a.provider == "grok" {   // app.cpp 2695-2698
+      let kind = a.provider
+      let aid = a.id
+      row("New", a.tip, a.label) { [weak c] in c?.newTile(AgentAccounts.spec(kind, aid)) }
+    }
+    AgentTiles.paletteRows(meta: meta, selected: selected, controller: c, row: row)   // a Codex or Grok tile's Pause / Resume
     guard let id = selected, let t = meta.tile(id), GeminiTile.isAgy(t), !t.exited else { return }
     let mine = t.str("agyAccount").isEmpty ? "default" : t.str("agyAccount")
     for a in meta.list("agyAccounts").compactMap({ $0 as? JSONObject }) where a.str("id") != mine {
@@ -207,6 +273,11 @@ enum Providers {
   // ------------------------------------------------------------------------------------------------ plug in
   static func register() {
     GeminiTile.register()
+    ProgramDrag.register()                                          // release 41: the deck copies a drag the program did not (row 2.4)
+    CodexAsk.register()                                             // release 41: Codex's open question as buttons (feat/keys-and-questions)
+    Diverged.register()                                             // release 41: a move refused as DIVERGED (audit B6)
+    AgentAccounts.register()                                        // release 41: Codex and Grok accounts, remote control (the Codex note)
+    AgentTiles.register()                                           // release 41: Codex and Grok tiles (after Gemini's: its face wrappers and factory first)
     TestSteps.step { cmd, rest, args, win in
       switch cmd {
       case "m08new":                                                  // m08new <zone id>: a click on that new-session square ("agy" = the Gemini install the deck found)

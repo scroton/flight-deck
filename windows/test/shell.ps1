@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -18,6 +18,8 @@ New-Item -ItemType Directory -Force $outDir | Out-Null
 $env:CLAUDE_DECK_LINK = $null
 $env:CLAUDE_DECK_AGY = Join-Path $env:TEMP 'cdn-shell-no-agy\agy.exe'   # this PC's own agy is never found (the agy test names a fake one; the deck as before agy)
 $env:CLAUDE_DECK_CODEX = Join-Path $env:TEMP 'cdn-shell-no-codex\codex.exe'   # ...nor its own codex (the codex test names a fake one)
+$env:CLAUDE_DECK_GROK = Join-Path $env:TEMP 'cdn-shell-no-grok\grok.exe'   # ...nor its own grok (the grok test names a fake one)
+$env:GROK_HOME = Join-Path $env:TEMP 'cdn-shell-no-grok\.grok'   # ...and never this PC's ~/.grok: a folder that does not exist (the grok test names its own)
 $script:pass = 0; $script:fail = 0; $script:pids = @(); $script:temps = @(); $script:procs = @{}
 # Every deck this suite starts is KEPT (its Process object, so its handle) until the end: Windows does not hand a
 # process id to another process while a handle to it is open. Dropped, a dead deck's id went to some other process on
@@ -131,6 +133,8 @@ if (Want 'windows') {
   Check 'a tile dragged out of the window opens a third (window:open at the drop point)' ($log -match 'window opened: w2 holding \S+ at -?\d+,\d+, 3 windows')
   Check 'one home per tile: the window that had it lost it (layout:evict)' ($log -match '(?s)windows 3.*window w1 inited 1 \S+ selected\s+layout \{\} shown \[\]')
   Check 'a double-click on it in the first window takes it back (the third is evicted)' ($log -match '(?s)windows 3.*windows 3 \(deck clients 3\)\s+window w0 primary inited 1 \S+ selected (\S+) layout \{"\1":\[1,2,3,4\]\} shown \[\1\].*?window w2 inited 1 \S+ selected\s+layout \{\} shown \[\]')
+  # A6 (25-layout.js paintWindowTitle): a window beside the first that no single tile fills says it is one; the first never does
+  Check 'a second window''s title: "<product> . auxiliary [n]"; the first window''s never' (($log -match "(?m)^window w2 inited 1 [^\r\n]* title '[^'\r\n]*\u00B7 auxiliary \[\d+\] \u2014 local'") -and ($log -notmatch "(?m)^window w0 primary [^\r\n]*auxiliary"))
   Check 'closing one window leaves the others and every session' (($w.Count -ge 4) -and ($w[$w.Count - 1].Groups[1].Value -eq '2') -and (([regex]::Matches($log, "(?m)^tile \S+ shell 'cmd' status \S+ pinned 0 exited 0")).Count -ge 4))
   Check 'scene == whole frame in every shot, in every window' (NoMismatch $log)
 }
@@ -222,7 +226,7 @@ if (Want 'state') {
   Check 'restored: shown again' ($log -match '(?s)windowState w0 visible 1 focused 1.*shownBy \["win:0"\]')
   Check 'focus lost and regained are reported' ($log -match '(?s)windowState w0 visible 1 focused 0.*windowState w0 visible 1 focused 1')
   Check 'a key that reaches no tile (F9) still says the user is at this PC' ($log -match '(?s)deck-state\.json where "office" lastInputFrom null.*deck-state\.json where "office" lastInputFrom "office"')
-  Check 'deck-state.json carries the native deck''s version' ($log -match '"version":"0\.1\.0-native"')
+  Check 'deck-state.json carries the native deck''s version' ($log -match ('"version":"' + [regex]::Escape(([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\VERSION'))).Trim()) + '-native"'))
 }
 
 # ---------------------------------------------------------------- 8. the update offer
@@ -349,7 +353,7 @@ if (Want 'agy') {
   $savedAgy = $env:CLAUDE_DECK_AGY
   try {
     $env:CLAUDE_DECK_AGY = $fakeAgy
-    $log = Run 'agy-on' ("click 60 800; wait 1200; move 700 450; shot shell-agy-square; dump zones; zone new-agy gm; wait 300; $settingsTop; shot shell-agy-settings; dump ozones; hozone set-btn acct-rm:0; hozone set-btn acct-rm:1; hozone edit set:acct:0:kw; hozone edit set:acct:1:kw; hozone edit set:acct:1:dir; hozone edit set:acct:1:label; hozone set-btn acct-login:1; hozone edit set:set-claude-strip; hozone edit set:set-agy-strip; ozone set-check set-agy-on; wait 100; dump settings; " +
+    $log = Run 'agy-on' ("click 60 800; wait 1200; move 700 450; shot shell-agy-square; dump zones; zone new-agy gm; wait 300; $settingsTop; shot shell-agy-settings; dump ozones; hozone set-btn acct-rm:0; hozone set-btn acct-rm:1; hozone edit set:acct:0:kw; hozone edit set:acct:1:kw; hozone edit set:acct:1:dir; hozone edit set:acct:1:label; hozone set-btn acct-login:1; hozone edit set:set-claude-strip; hozone edit set:set-agy-strip; sscroll set-check set-agy-on; wait 250; ozone set-check set-agy-on; wait 100; dump settings; wheel 300 400 6000; wait 250; " +
       "ozone set-btn acct-add; wait 150; dump ozones; hozone set-btn acct-prov:2; ozone set-btn acct-prov:2; wait 150; shot shell-agy-newrow; dump ozones; ozone edit set:acct:2:dir; text D:\agy2; ozone edit set:acct:2:label; text g2; ozone edit set:acct:1:label; text x; wait 100; dump settings; " +
       "ozone set-btn acct-login:1; wait 300; " +
       "call saveSettings [{'agy':{'label':'gx','accounts':[{'id':'work','label':'gw','home':'D:/agy-work'}]}}]; wait 900; move 700 450; shot shell-agy-two; dump zones; zone new-agy work; wait 300; $settingsTop; wait 200; shot shell-agy-table2; dump ozones; hozone set-btn acct-rm:2; hozone edit set:acct:2:dir; dump settings; " +
@@ -371,7 +375,7 @@ if (Want 'agy') {
   # (2026-12-09, what each account sees is rules: the two strip boxes are rows of the rules table under the accounts)
   Check 'Settings > Providers: Gemini''s block; the two strip boxes are gone (their names are rows of the rules table), and Save sends no list - the table instead (enabled unticked here)' (
     $s1 -match 'NO ZONE: hozone edit set:set-claude-strip' -and $s1 -match 'NO ZONE: hozone edit set:set-agy-strip' -and $s1 -match '(?m)^  check set-agy-on 1' -and
-    $s1 -match 'settings payload .*"agy":\{"accounts":\[\{"exe":"","home":"","id":"gm","label":"gm"\}\],"cwd":"","enabled":false,"fullScreen":true,"listed":true,"remoteControl":false\}' -and $s1 -notmatch 'settings payload .*"claude":\{' -and
+    $s1 -match 'settings payload .*"agy":\{"accounts":\[\{"exe":"","home":"","id":"gm","label":"gm"\}\],"cwd":"","enabled":false,"fullScreen":true,"listed":true,"remoteControl":false\}' -and $s1 -notmatch 'settings payload .*"claude":\{"stripEnv"' -and
     $s1 -match 'settings payload \{"accountLabels":\{"claude:claude":"","gemini:gm":""\},.*"accountRules":\[\{"kind":"variable","name":"SLACK_MCP_TOKEN","note":"","way":"hide","who":"provider gemini"\},')
   Check '+ add account: a new row picks its provider (a button, Claude first); a click makes it a Gemini row' ($s1 -notmatch 'NO ZONE: hozone set-btn acct-prov:2' -and $s1 -match '(?m)^  box acct-prov 2:claude ' -and $s2 -match '(?m)^  box acct-prov 2:gemini ')
   Check 'the new Gemini row and the first row''s new label go out inside settings.agy (a new row''s id from its label), every Gemini account a row, never as a Claude account' (
@@ -387,9 +391,44 @@ if (Want 'agy') {
   Check 'absent: no gm square' ($log0 -match 'NO ZONE: zone new-agy gm' -and $log0 -notmatch '(?m)^zone new-agy')
   Check 'absent: no Gemini block, no Gemini row, a new row is a Claude row with nothing to pick; Save would send no agy and no list (the rules table goes out)' (
     $log0 -match 'NO ZONE: hozone set-check set-agy-on' -and $log0 -notmatch '(?m)^  box acct-prov \d+:gemini' -and $log0 -match 'NO ZONE: hozone set-btn acct-prov:1' -and $log0 -match '(?m)^  box acct-prov 1:claude ' -and $log0 -match 'NO ZONE: hozone edit set:set-claude-strip' -and
-    $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"agy":' -and $log0 -notmatch 'settings payload .*"claude":\{' -and $log0 -match 'settings payload .*"accountRules":\[')
+    $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"agy":\{' -and $log0 -notmatch 'settings payload .*"claude":\{"stripEnv"' -and $log0 -match 'settings payload .*"accountRules":\[')
   Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|cloud))')
   Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10b5. Codex and Grok accounts (2026-12-17; docs/PROVIDERS.md)
+# Two Codex and two Grok accounts in settings.json (fake programs, as above): a square each, their rows in Settings >
+# Accounts (folder, label, remote control), what Save sends, a Codex tile's move buttons, a Grok square's menu.
+if (Want 'accounts') {
+  '== accounts: a square per Codex and Grok account; their rows in Settings > Accounts; remote control per row; the move buttons'
+  $hm = New-Temp 'home'; $d = New-Temp 'agents'; $fakeCx = Join-Path $d 'codex.exe'; $fakeGk = Join-Path $d 'grok.exe'; $fakeCl = Join-Path $d 'claude.exe'
+  [IO.File]::WriteAllText($fakeCx, ''); [IO.File]::WriteAllText($fakeGk, ''); [IO.File]::WriteAllText($fakeCl, '')   # (a Claude found: its one row first)
+  $work = Join-Path $d 'cx-work'; $lab = Join-Path $d 'gk-lab'
+  $st = New-Temp 'st'
+  $seed = @{ codexAccounts = @(@{ id = 'codex'; label = 'cx'; home = '' }, @{ id = 'work'; label = 'cw'; home = $work }); grokAccounts = @(@{ id = 'grok'; label = 'gk'; home = '' }, @{ id = 'lab'; label = 'gl'; home = $lab }) }
+  $loc = Join-Path $st 'local'; New-Item -ItemType Directory -Force $loc | Out-Null   # (the local deck's own state folder)
+  [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), (ConvertTo-Json -Depth 6 -Compress $seed))
+  $settingsTop = 'zone tool settings-btn; wait 600'
+  $savedCx = $env:CLAUDE_DECK_CODEX; $savedGk = $env:CLAUDE_DECK_GROK; $savedCl = $env:CLAUDE_DECK_CLAUDE
+  try {
+    $env:CLAUDE_DECK_CODEX = $fakeCx; $env:CLAUDE_DECK_GROK = $fakeGk; $env:CLAUDE_DECK_CLAUDE = $fakeCl
+    $log = Run 'accounts' ("click 60 800; wait 1200; move 700 450; shot shell-accounts-squares; dump zones; zone new-codex work; wait 300; zone new-grok lab; wait 300; rzone new-grok lab; wait 200; dump ozones; key Escape; wait 150; " +
+      "faketile kind 'codex'; faketile codexAccount 'codex'; faketile codexState 'idle'; wait 200; dump zones; dump tips; shot shell-accounts-tile; " +
+      "$settingsTop; shot shell-accounts-settings; dump ozones; ozone set-btn acct-rc:0; ozone set-btn acct-rc:4; wait 100; dump ozones; dump settings; ozone set-btn acct-login:2; wait 300") $st $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CODEX = $savedCx; $env:CLAUDE_DECK_GROK = $savedGk; $env:CLAUDE_DECK_CLAUDE = $savedCl }
+  Check 'a square per Codex account and per Grok account, each under its account''s id' ($log -match '(?m)^zone new-codex codex ' -and $log -match '(?m)^zone new-codex work ' -and $log -match '(?m)^zone new-grok grok ' -and $log -match '(?m)^zone new-grok lab ')
+  Check 'a click on one asks for a tile on THAT account (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"codexAccount":"work","kind":"codex"\}\]' -and $log -match 'BLOCKED newTile \[\{"grokAccount":"lab","kind":"grok"\}\]')
+  Check 'a Grok square''s menu: a new session without remote control (no "with": Grok has no start option for it)' ($log -match 'without remote control' -and $log -notmatch 'session with remote control')
+  Check 'a Codex tile on one account has a move button to the other ("Move this Codex session to cw")' ($log -match "(?m)^zone tile-action \S+ \(open:work\)" -and $log -match "Move this Codex session to cw")
+  Check 'Settings > Accounts: a row per Codex and Grok account after the Claude one, each with its provider' (
+    $log -match '(?m)^  box acct-prov 1:codex ' -and $log -match '(?m)^  box acct-prov 2:codex ' -and $log -match '(?m)^  box acct-prov 3:grok ' -and $log -match '(?m)^  box acct-prov 4:grok ')
+  Check '...no command box for them (one program for every account), a folder box, "sign in" on a saved row' ($log -match 'NO ZONE: hozone edit set:acct:2:kw' -or $log -notmatch '(?m)^  ozone edit set:acct:2:kw')
+  Check 'remote control per row: a click cycles it (Claude on, Grok off) and Save sends settings.accountRemote; Codex''s row has none to pick' (
+    $log -match 'settings payload .*"accountRemote":\{"claude:claude":"on","grok:lab":"off"\}' -and $log -notmatch 'set-btn acct-rc:1')
+  Check 'Save sends the Codex and Grok rows as settings.codexAccounts / grokAccounts, and their places in accountOrder' (
+    $log -match 'settings payload .*"codexAccounts":\[\{"home":"","id":"codex","label":"cx"\},\{"home":"[^"]*cx-work","id":"work","label":"cw"\}\]' -and $log -match 'settings payload .*"grokAccounts":\[' -and $log -match '"accountOrder":\[[^\]]*\{"key":"work","provider":"codex"\}')
+  Check '"sign in" on a Codex row asks for a new session of THAT account' (([regex]::Matches($log, 'BLOCKED newTile \[\{"codexAccount":"work","kind":"codex"\}\]')).Count -ge 2)
+  Check 'scene == whole frame' (NoMismatch $log)
 }
 
 # ---------------------------------------------------------------- 10b3. Codex tiles (2026-12-16; core/deck/codex.hpp)
@@ -404,7 +443,7 @@ if (Want 'codex') {
   try {
     $env:CLAUDE_DECK_CODEX = $fakeCx
     $log = Run 'codex-on' ("click 60 800; wait 1200; move 700 450; shot shell-codex-square; dump zones; zone new-codex codex; wait 300; $settingsTop; shot shell-codex-settings; dump ozones; " +
-      "hozone set-check set-codex-on; hozone edit set:set-codex-cwd; hozone edit set:set-codex-profile; wheel 300 400 -300; wait 200; hozone edit set:set-codex-strip; ozone edit set:set-codex-profile; text vine; wait 100; dump settings; " +
+      "sscroll set-check set-codex-on; wait 250; hozone set-check set-codex-on; hozone edit set:set-codex-cwd; hozone edit set:set-codex-profile; hozone edit set:set-codex-strip; ozone edit set:set-codex-profile; text vine; wait 100; dump settings; " +
       "call saveSettings [{'codex':{'label':'cdx','profile':'vine'}}]; wait 900; move 700 450; shot shell-codex-label; dump zones; zone tool settings-btn; wait 400; " +
       "faketile kind 'codex'; faketile codexState 'busy'; faketile title 'Compose E1M8'; wait 150; shot shell-codex-tile; " +
       # what it says of its person and its jobs (meta codexQuestion / codexTasks, 2026-12-16): pictures, looked at
@@ -420,7 +459,7 @@ if (Want 'codex') {
     $log0 = Run 'codex-off' "click 60 800; wait 1200; move 700 450; dump zones; zone new-codex codex; wait 300; $settingsTop; dump ozones; hozone set-check set-codex-on; hozone edit set:set-codex-profile; dump settings" (New-Temp 'st') $hm '--allow-claude'
   } finally { $env:CLAUDE_DECK_CODEX = $savedCx }
   Check 'found: the cx square is drawn (its zone new-codex, id codex)' ($log -match '(?m)^zone new-codex codex ')
-  Check 'found: a click asks the deck for a Codex tile (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"kind":"codex"\}\]')
+  Check 'found: a click asks the deck for a Codex tile on its account (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"codexAccount":"codex","kind":"codex"\}\]')
   Check 'Settings > Providers has Codex''s block: its switch (on), its folder, its profile and its kept-out list' (
     $log -notmatch 'NO ZONE: hozone set-check set-codex-on' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-cwd' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-profile' -and $log -notmatch 'NO ZONE: hozone edit set:set-codex-strip' -and $log -match '(?m)^  check set-codex-on 1')
   Check '...and Save would send it: enabled, the folder, the profile typed, the list as text' ($log -match 'settings payload .*"codex":\{"cwd":"","enabled":true,"profile":"vine","stripEnv":"SLACK_MCP_TOKEN, FLOOR_DB_URL, SSOT_DB_URL, GV_SHARED_SECRET, PLAN_PROD_WEBAPP_TOKEN, PLAN_PROD_WEBAPP_URL"\}')
@@ -430,14 +469,191 @@ if (Want 'codex') {
   Check 'a Codex tile: a selection is copied as it is made (copy on select, as in a terminal or Gemini tile; 2026-12-16)' (([regex]::Matches($menu, 'copy on select: \d+ chars')).Count -eq 1)
   # Pause, Prepare for compaction and End session with Codex's own texts (core/deck/codex_prompts.hpp), in both editions
   $cxRows = @('Prepare for compaction \(sub\)', 'End session', 'Prompts \(sub\)', 'Pause \(sub\)', 'Pause until restart \(sub\)', 'Resume \(sub\)' | Where-Object { $menu -match "(?m)^  $_ " })
-  Check 'a Codex tile''s menu has Special prompt, Prepare for compaction, End session and (under Prompts) Pause / Pause until restart / Resume - and not what is not built for it (Connect, Model)' (
-    $menu -match '(?m)^ctx ' -and $menu -match 'Special prompt' -and $cxRows.Count -eq 6 -and $menu -notmatch 'Connect with' -and $menu -notmatch '(?m)^  Model')
+  Check 'a Codex tile''s menu has Special prompt, Prepare for compaction, End session and (under Prompts) Pause / Pause until restart / Resume - and not what is not built for it (Connect)' (
+    $menu -match '(?m)^ctx ' -and $menu -match 'Special prompt' -and $cxRows.Count -eq 6 -and $menu -notmatch 'Connect with')
+  Check 'a Codex tile''s menu has its own Model (release 41: codex -m, typed) and no Effort (Codex takes one only through -c, deprecated)' ($menu -match '(?m)^  Model \(sub\)' -and $menu -notmatch '(?m)^  Effort')
   Check 'Past lists a Codex session, "codex" typed in its box finds it, and Open here asks for a tile that resumes it' ($logP -match ('BLOCKED newTile \[\{"account":"codex","cwd":"C:\\\\x","kind":"codex","sessionId":"' + $cxS + '"\}\]'))
   Check 'found, Claude off (--no-claude): no cx square (codexOption needs a deck that may start sessions)' ($logN -match 'NO ZONE: zone new-codex codex' -and $logN -notmatch '(?m)^zone new-codex')
   Check 'absent: no cx square, no Codex block in Settings, and Save would send no codex' ($log0 -match 'NO ZONE: zone new-codex codex' -and $log0 -notmatch '(?m)^zone new-codex' -and $log0 -match 'NO ZONE: hozone set-check set-codex-on' -and
-    $log0 -match 'NO ZONE: hozone edit set:set-codex-profile' -and $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"codex":')
-  Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|cloud))')
+    $log0 -match 'NO ZONE: hozone edit set:set-codex-profile' -and $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"codex":\{')
+  Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $log0) -notmatch '(?m)^call newTile \[\{"(account|codexAccount|kind":"(claude|agy|codex|cloud))')
   Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10b3b. New-line keys and Codex's question as buttons (2026-12-17)
+# feat/keys-and-questions: Shift+Enter by the selected tile's kind and settings.newlineKeys (core/input/newline.hpp; the
+# shell's own half - the "\ then Enter" is the core's, core/test/deck/keys_scenarios.cpp), the boxes in Settings >
+# Providers under each found program, and a question Codex asked with its options as buttons on its tile (meta
+# codexQuestion / codexOptions / codexAnswer; the click is the deck's codexAnswer, which refuses the test's shell tile).
+# Codex and Grok are found as fake files (as the codex and grok groups do); nothing is ever started but the shell tile.
+if (Want 'keys') {
+  '== keys: Shift+Enter by kind and box; the boxes in Settings > Providers; a Codex question''s options as buttons'
+  $hm = New-Temp 'home'; $kDir = New-Temp 'keys'; $fakeCx = Join-Path $kDir 'codex.exe'; $fakeGk = Join-Path $kDir 'grok.exe'; $fakeCl = Join-Path $kDir 'claude.exe'; $fakeAg = Join-Path $kDir 'agy.exe'
+  foreach ($f in @($fakeCx, $fakeGk, $fakeCl, $fakeAg)) { [IO.File]::WriteAllText($f, '') }
+  $gkHome = New-Temp 'grokhome'; [IO.File]::WriteAllText((Join-Path $gkHome 'config.toml'), "[claude_compat]`nimported = true`n")
+  $savedCx = $env:CLAUDE_DECK_CODEX; $savedGk = $env:CLAUDE_DECK_GROK; $savedGkHome = $env:GROK_HOME; $savedCl = $env:CLAUDE_DECK_CLAUDE; $savedAg = $env:CLAUDE_DECK_AGY
+  try {
+    $env:CLAUDE_DECK_CODEX = $fakeCx; $env:CLAUDE_DECK_GROK = $fakeGk; $env:GROK_HOME = $gkHome; $env:CLAUDE_DECK_CLAUDE = $fakeCl; $env:CLAUDE_DECK_AGY = $fakeAg
+    # 1. Shift+Enter: a shell tile, then the same tile as Codex would show it (its kind), with the box on and off
+    $logK = Run 'keys-shift' ("click 60 800; wait 1200; key shift+enter; wait 100; faketile kind 'codex'; key shift+enter; wait 100; " +
+      "fakeset settings.newlineKeys {'codex':{'shiftEnter':false}}; wait 100; key shift+enter; wait 100; key alt+enter; wait 100; " +
+      "faketile kind 'grok'; key shift+enter; wait 100; faketile kind 'shell'; key shift+enter; wait 100") (New-Temp 'st') $hm '--allow-claude'
+    # 2. Settings > Providers: each found program's boxes; one switched off and what Save would send
+    $logS = Run 'keys-settings-run' ("click 60 800; wait 1200; zone tool settings-btn; wait 600; " +
+      "sscroll set-check set-nl-shift:claude; wait 300; shot shell-keys-settings-claude; hozone set-check set-nl-shift:claude; hozone set-check set-nl-bs:claude; " +
+      "sscroll set-check set-nl-shift:agy; wait 300; shot shell-keys-settings-gemini; hozone set-check set-nl-shift:agy; hozone set-check set-nl-bs:agy; " +
+      "sscroll set-check set-nl-shift:codex; wait 300; shot shell-keys-settings; dump ozones; hozone set-check set-nl-shift:codex; hozone set-check set-nl-bs:codex; hozone set-check set-nl-shift:grok; hozone set-check set-nl-bs:grok; " +
+      "ozone set-check set-nl-bs:codex; ozone set-check set-nl-shift:grok; wait 100; dump settings; " +
+      "call saveSettings [{'newlineKeys':{'codex':{'backslashEnter':false}}}]; wait 600; zone tool settings-btn; wait 300; zone tool settings-btn; wait 600; sscroll set-check set-nl-shift:codex; wait 300; dump settings") (New-Temp 'st') $hm '--allow-claude'
+    # 3. a question Codex asked: its options as buttons (one row that wraps), a click, a waiting answer, two questions
+    $logQ = Run 'keys-ask-run' ("click 60 800; wait 1200; faketile kind 'codex'; faketile codexState 'busy'; faketile title 'Compose E1M8'; " +
+      "faketile codexQuestion 'Which scope should the change cover, and should the tests move with it?'; faketile codexOptions ['This project only','Everything in the repo','Only the files I named, nothing else'];  wait 200; move 700 450; shot shell-keys-ask; dump zones; " +
+      "hzone cx-answer sel 1; wait 100; shot shell-keys-ask-hover; zone cx-answer sel 1; wait 600; dump screen; " +
+      "faketile codexAnswer {'text':'Everything in the repo','note':'the session is busy'}; wait 200; move 700 450; shot shell-keys-ask-queued; " +
+      "faketile codexAnswer null; faketile codexState 'idle'; faketile codexOptions []; faketile codexQuestion 'Which scope? (and 1 more question)'; wait 200; shot shell-keys-ask-two; dump zones; " +
+      "faketile codexQuestion null; wait 200; dump zones") (New-Temp 'st') $hm '--allow-claude'
+    $logN = Run 'keys-ask-many-run' ("click 60 800; wait 1200; faketile kind 'codex'; faketile codexState 'busy'; faketile title 'Renderer swap'; faketile codexQuestion 'Keep the old renderer as a fallback?'; faketile codexOptions ['Yes, keep it','No, remove it','Keep it until the next release','Ask me later','Only on Windows']; wait 200; move 700 450; shot shell-keys-ask-many; dump zones") (New-Temp 'st') $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CODEX = $savedCx; $env:CLAUDE_DECK_GROK = $savedGk; $env:GROK_HOME = $savedGkHome; $env:CLAUDE_DECK_CLAUDE = $savedCl; $env:CLAUDE_DECK_AGY = $savedAg }
+  $ins = @([regex]::Matches($logK, '(?m)^input \S+ (.*)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
+  Check 'Shift+Enter: a shell tile, ESC CR; a Codex tile with no setting, ESC CR (as always)' ($ins.Count -ge 2 -and $ins[0] -eq '\e\x0d' -and $ins[1] -eq '\e\x0d')
+  Check 'Shift+Enter: Codex''s box off - a plain Enter; Alt+Enter is still ESC CR (xterm''s)' ($ins.Count -ge 4 -and $ins[2] -eq '\x0d' -and $ins[3] -eq '\e\x0d')
+  Check 'Shift+Enter: another kind (Grok) keeps its own box (on): ESC CR; a terminal tile keeps ESC CR whatever Codex''s box says' ($ins.Count -eq 6 -and $ins[4] -eq '\e\x0d' -and $ins[5] -eq '\e\x0d')
+  Check 'Settings > Providers: Claude, Gemini, Codex and Grok each have "Shift+Enter makes a new line"; Codex and Grok "\ then Enter" too; Claude and Gemini a sentence, no box' (
+    $logS -notmatch 'NO ZONE: hozone set-check set-nl-shift:claude' -and $logS -match 'NO ZONE: hozone set-check set-nl-bs:claude' -and
+    $logS -notmatch 'NO ZONE: hozone set-check set-nl-shift:agy' -and $logS -match 'NO ZONE: hozone set-check set-nl-bs:agy' -and
+    $logS -notmatch 'NO ZONE: hozone set-check set-nl-shift:codex' -and $logS -notmatch 'NO ZONE: hozone set-check set-nl-bs:codex' -and
+    $logS -notmatch 'NO ZONE: hozone set-check set-nl-shift:grok' -and $logS -notmatch 'NO ZONE: hozone set-check set-nl-bs:grok')
+  Check '...all on by default; switched off, Save sends them for the kinds shown (no \ box for Claude or Gemini)' ($logS -match 'settings payload .*"newlineKeys":\{"agy":\{"shiftEnter":true\},"claude":\{"shiftEnter":true\},"codex":\{"backslashEnter":false,"shiftEnter":true\},"grok":\{"backslashEnter":true,"shiftEnter":false\}\}')
+  Check '...and a saved setting comes back into the boxes' ($logS -match '(?s)saveSettings.*settings payload .*"codex":\{"backslashEnter":false,"shiftEnter":true\}')
+  $first = $logQ.Substring(0, [Math]::Max(0, $logQ.IndexOf('n-shell-keys-ask-hover.png')))
+  Check 'a Codex question: its three options are buttons on the tile (zone cx-answer, index 0..2)' ($first -match '(?m)^zone cx-answer \S+ \(0\) ' -and $first -match '(?m)^zone cx-answer \S+ \(1\) ' -and $first -match '(?m)^zone cx-answer \S+ \(2\) ')
+  Check '...a click asks the deck for that option (codexAnswer [id, 1]); the deck refuses a shell tile and its pane says so' ($logQ -match 'call codexAnswer \["[^"]+",1\]' -and $logQ -match 'no such Codex session')
+  $afterTwo = $logQ.Substring([Math]::Max(0, $logQ.IndexOf('n-shell-keys-ask-two.png')))
+  Check 'two questions in one call (no options): the text, no buttons; the question gone: nothing' ($logQ.IndexOf('n-shell-keys-ask-two.png') -gt 0 -and [regex]::Matches($afterTwo, '(?m)^zone cx-answer ').Count -eq 0)
+  $rowsY = @([regex]::Matches($logN, '(?m)^zone cx-answer \S+ \(\d\) \[\d+,(\d+) ') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+  Check 'five options: the row wraps (two lines of buttons) and every option is still a button' ([regex]::Matches($logN, '(?m)^zone cx-answer ').Count -eq 5 -and $rowsY.Count -ge 2)
+  Check 'nothing tried to start a session (only the shell tile the script opens)' (($logK + $logS + $logQ + $logN) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|grok|cloud))')
+  Check 'scene == whole frame' ((NoMismatch $logK) -and (NoMismatch $logS) -and (NoMismatch $logQ) -and (NoMismatch $logN))
+}
+
+# ---------------------------------------------------------------- 10b4. Grok tiles (2026-12-17; core/deck/grok.hpp)
+# CLAUDE_DECK_GROK names the grok the deck finds, as CLAUDE_DECK_CODEX does for Codex: an empty file here (found:
+# nothing ever runs it, a test's newTile for a Grok tile is blocked), a missing one there (absent). GROK_HOME is a
+# scratch folder of the test's own (its config.toml says [claude_compat] imported = true, and the test home has no
+# ~/.claude/settings.json: the deck's fence would let it start), so this PC's ~/.grok is never read or written.
+# NOT RUN by the session that wrote it (2026-12-17): another run had the suite.
+if (Want 'grok') {
+  '== grok: its square only while grok is found and sessions may start; its block in Settings > Providers; what Save sends; its tile, menu and Past'
+  $hm = New-Temp 'home'; $gkDir = New-Temp 'grok'; $fakeGk = Join-Path $gkDir 'grok.exe'; [IO.File]::WriteAllText($fakeGk, '')
+  $gkHome = New-Temp 'grokhome'; [IO.File]::WriteAllText((Join-Path $gkHome 'config.toml'), "[claude_compat]`nimported = true`n")
+  $settingsTop = 'zone tool settings-btn; wait 600'
+  $savedGk = $env:CLAUDE_DECK_GROK; $savedGkHome = $env:GROK_HOME
+  $gkFill = '\e[2J\e[H' + (('x' * 100) + '\r\n') * 60
+  try {
+    $env:CLAUDE_DECK_GROK = $fakeGk; $env:GROK_HOME = $gkHome
+    $log = Run 'grok-on' ("click 60 800; wait 1200; move 700 450; shot shell-grok-square; dump zones; zone new-grok grok; wait 300; $settingsTop; shot shell-grok-settings; dump ozones; " +
+      "sscroll set-check set-grok-on; wait 250; hozone set-check set-grok-on; hozone edit set:set-grok-cwd; hozone edit set:set-grok-model; hozone edit set:set-grok-strip; ozone edit set:set-grok-model; text grok-4.5; wait 100; dump settings; " +
+      "call saveSettings [{'grok':{'label':'gx','model':'grok-4.5'}}]; wait 900; move 700 450; shot shell-grok-label; dump zones; zone tool settings-btn; wait 400; " +
+      "faketile kind 'grok'; faketile grokState 'busy'; faketile title 'Sketch a level'; wait 150; shot shell-grok-tile; " +
+      # what it says it waits for (meta grokWaitingFor), its first-run screens (grokState setup), its jobs (grokTasks) and its context bar alone (grokContext): pictures, looked at
+      "faketile grokState 'waiting'; faketile grokWaitingFor 'permission'; wait 150; shot shell-grok-permission; faketile grokWaitingFor 'question'; wait 150; shot shell-grok-question; faketile grokWaitingFor 'plan'; wait 150; shot shell-grok-plan; " +
+      "faketile grokWaitingFor null; faketile grokState 'setup'; wait 150; shot shell-grok-setup; faketile grokState 'idle'; faketile grokTasks ['7f3c']; faketile context 74; faketile grokContext {'used':74,'tokens':95000,'window':128000,'level':'yellow'}; wait 600; shot shell-grok-job; dump zones; faketile grokTasks []; faketile grokState 'busy'; wait 100; " +
+      "feed $gkFill; wait 300; dbl 700 200; wait 200; dump selection; shot shell-grok-copysel; rzone tile sel; wait 150; dump ozones; shot shell-grok-menu; menu Prompts; wait 150; dump ozones") (New-Temp 'st') $hm '--allow-claude'
+    $logN = Run 'grok-noclaude' "click 60 800; wait 1200; move 700 450; dump zones; zone new-grok grok; wait 300" (New-Temp 'st') $hm '--no-claude'
+    # Past has a Grok session of the (fake) disk, shaped as Grok writes it (sessions\<cwd percent-encoded>\<id>\summary.json;
+    # cg/xai-grok-config/src/paths.rs encode_cwd_dirname, cg/xai-grok-shell/src/session/persistence.rs Summary): filtered to Grok's, picked, it asks for a tile that resumes it
+    $hmP = New-Temp 'home'; $gkHomeP = New-Temp 'grokhome'; $gkS = '01a28089-0000-7000-8000-00000000000b'
+    $sDir = Join-Path $gkHomeP ('sessions\C%3A%5Cx\' + $gkS); New-Item -ItemType Directory -Force $sDir | Out-Null
+    [IO.File]::WriteAllText((Join-Path $sDir 'summary.json'), '{"info":{"id":"' + $gkS + '","cwd":"C:\\x"},"session_summary":"","created_at":"2026-12-17T10:00:00.000Z","updated_at":"2026-12-17T10:05:00.000Z","num_messages":4,"num_chat_messages":4,"current_model_id":"grok-4.5","last_active_at":"2026-12-17T10:05:00.000Z","generated_title":"a past Grok session"}')
+    $env:GROK_HOME = $gkHomeP
+    $logP = Run 'grok-past' "click 60 800; wait 1200; zone past; wait 700; text grok; wait 200; shot shell-grok-past-list; dump ozones; ozone pull-row 0; wait 200; shot shell-grok-past-ask; ozone pull-yes 0; wait 300" (New-Temp 'st') $hmP '--allow-claude'
+    $env:CLAUDE_DECK_GROK = Join-Path $gkDir 'missing.exe'; $env:GROK_HOME = $gkHome
+    $log0 = Run 'grok-off' "click 60 800; wait 1200; move 700 450; dump zones; zone new-grok grok; wait 300; $settingsTop; dump ozones; hozone set-check set-grok-on; hozone edit set:set-grok-model; dump settings" (New-Temp 'st') $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_GROK = $savedGk; $env:GROK_HOME = $savedGkHome }
+  Check 'found: the gk square is drawn (its zone new-grok, id grok)' ($log -match '(?m)^zone new-grok grok ')
+  Check 'found: a click asks the deck for a Grok tile on its account (which a test blocks)' ($log -match 'BLOCKED newTile \[\{"grokAccount":"grok","kind":"grok"\}\]')
+  Check 'Settings > Providers has Grok''s block: its switch (on), its folder, its model and its kept-out list' (
+    $log -notmatch 'NO ZONE: hozone set-check set-grok-on' -and $log -notmatch 'NO ZONE: hozone edit set:set-grok-cwd' -and $log -notmatch 'NO ZONE: hozone edit set:set-grok-model' -and $log -notmatch 'NO ZONE: hozone edit set:set-grok-strip' -and $log -match '(?m)^  check set-grok-on 1')
+  Check '...and Save would send it: enabled, the folder, the model typed, the list as text (Codex''s names by default)' ($log -match 'settings payload .*"grok":\{"cwd":"","enabled":true,"model":"grok-4.5","stripEnv":"SLACK_MCP_TOKEN, FLOOR_DB_URL, SSOT_DB_URL, GV_SHARED_SECRET, PLAN_PROD_WEBAPP_TOKEN, PLAN_PROD_WEBAPP_URL"\}')
+  $after = $log.Substring([Math]::Max(0, $log.IndexOf('n-shell-grok-label.png')))
+  Check 'a label saved in Settings: the square stays (its word is drawn from the deck''s meta)' ($after -match '(?m)^zone new-grok grok ')
+  $menu = $log.Substring([Math]::Max(0, $log.IndexOf('n-shell-grok-tile.png')))
+  Check 'a Grok tile: a selection is copied as it is made (copy on select: never a Ctrl+C, which can cancel a Grok turn)' (([regex]::Matches($menu, 'copy on select: \d+ chars')).Count -eq 1)
+  # Pause, Prepare for compaction and End session with Grok's own texts (the grok.* prompt ids), in both editions
+  $gkRows = @('Prepare for compaction \(sub\)', 'End session', 'Prompts \(sub\)', 'Pause \(sub\)', 'Pause until restart \(sub\)', 'Resume \(sub\)' | Where-Object { $menu -match "(?m)^  $_ " })
+  Check 'a Grok tile''s menu has Special prompt, Prepare for compaction, End session and (under Prompts) Pause / Pause until restart / Resume - and not what is not built for it (Connect)' (
+    $menu -match '(?m)^ctx ' -and $menu -match 'Special prompt' -and $gkRows.Count -eq 6 -and $menu -notmatch 'Connect with')
+  Check 'a Grok tile''s menu has its own Model (grok -m, typed) and Effort (grok --reasoning-effort; release 41)' ($menu -match '(?m)^  Model \(sub\)' -and $menu -match '(?m)^  Effort \(sub\)')
+  Check 'Past lists a Grok session (its summary.json), "grok" typed in its box finds it, and Open here asks for a tile that resumes it in its folder' ($logP -match ('BLOCKED newTile \[\{"account":"[^"]*","cwd":"C:\\\\x","kind":"grok","sessionId":"' + $gkS + '"\}\]'))
+  Check 'found, Claude off (--no-claude): no gk square (grokOption needs a deck that may start sessions)' ($logN -match 'NO ZONE: zone new-grok grok' -and $logN -notmatch '(?m)^zone new-grok')
+  Check 'absent: no gk square, no Grok block in Settings, and Save would send no grok' ($log0 -match 'NO ZONE: zone new-grok grok' -and $log0 -notmatch '(?m)^zone new-grok' -and $log0 -match 'NO ZONE: hozone set-check set-grok-on' -and
+    $log0 -match 'NO ZONE: hozone edit set:set-grok-model' -and $log0 -match 'settings payload ' -and $log0 -notmatch 'settings payload .*"grok":\{')
+  Check 'nothing tried to start a session (only the shell tile the script opens)' (($log + $logN + $logP + $log0) -notmatch '(?m)^call newTile \[\{"(account|grokAccount|kind":"(claude|agy|codex|grok|cloud))')
+  Check 'nothing was made in the test''s Grok home but what the test wrote (the deck never writes Grok''s configuration or its sessions)' (
+    @(Get-ChildItem -Recurse -Force $gkHome | Where-Object { -not $_.PSIsContainer }).Count -eq 1 -and @(Get-ChildItem -Recurse -Force $gkHomeP | Where-Object { -not $_.PSIsContainer }).Count -eq 1)
+  Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logN) -and (NoMismatch $logP) -and (NoMismatch $log0))
+}
+
+# ---------------------------------------------------------------- 10b5. any AI (release 41, 2026-12-17): a computer with no Claude
+# CLAUDE_DECK_CLAUDE names a Claude that is not there (the deck's own search is never asked: the test's word is taken as
+# it is), as the suite does for agy, Codex and Grok. What the deck offers then, what Settings says, and each effort
+# level's own look (Settings > Tiles; core/deck/rules.hpp effortLook) on fake Claude tiles.
+if (Want 'anyai') {
+  '== anyai: no Claude on the computer - no Claude square, palette row or move-all; the line of what was found; Settings > Providers says where it looked; each effort level''s own look'
+  $hm = New-Temp 'home'; $none = New-Temp 'noclaude'
+  $savedCl = $env:CLAUDE_DECK_CLAUDE; $savedAgy = $env:CLAUDE_DECK_AGY
+  $agyDir = New-Temp 'agy'; $fakeAgy = Join-Path $agyDir 'agy.exe'; [IO.File]::WriteAllText($fakeAgy, '')
+  $settingsTop = 'zone tool settings-btn; wait 600'
+  try {
+    $env:CLAUDE_DECK_CLAUDE = Join-Path $none 'claude.exe'
+    # 1. nothing at all: no square, one line saying so, no asks tile, Settings without Claude's own and without Asks
+    $log = Run 'anyai-none' ("wait 1200; move 700 450; shot shell-anyai-none-sidebar; dump zones; dump tips; key ctrl+shift+p; wait 300; dump ozones; key esc; wait 200; " +
+      "$settingsTop; shot shell-anyai-none-settings; sscroll edit set:set-prog-claude; wait 250; shot shell-anyai-none-providers; hozone edit set:set-prog-claude; sscroll edit set:set-prog-agy; wait 250; hozone edit set:set-prog-agy; sscroll edit set:set-prog-grok; wait 250; hozone edit set:set-prog-codex; hozone edit set:set-prog-grok; " +
+      "sscroll set-check set-autotrust; sscroll set-check set-hib-enabled; sscroll set-check set-ask-pages; ozone edit set:set-prog-codex; text D:/nope/codex.exe; wait 100; dump settings; wheel 300 400 -6000; wait 200; shot shell-anyai-none-settings-end; zone tool settings-btn; wait 300; " +
+      "zone new-tile; wait 1200; dump tiles") (New-Temp 'st') $hm '--allow-claude'
+    # 2. only Gemini: its square, the line, the asks tile (Gemini sessions use ask pages), Claude's own settings still hidden
+    $env:CLAUDE_DECK_AGY = $fakeAgy
+    $logG = Run 'anyai-gemini' ("wait 1200; move 700 450; shot shell-anyai-gemini-sidebar; dump zones; dump tips; $settingsTop; sscroll set-check set-agy-on; wait 250; shot shell-anyai-gemini-settings; hozone set-check set-agy-on; sscroll set-check set-autotrust; sscroll set-check set-ask-pages; wait 250; hozone set-check set-ask-pages; dump settings") (New-Temp 'st') $hm '--allow-claude'
+    # 3. Claude there (an empty file the deck is told of: nothing runs it): its square, no line for it; the effort rows and their looks
+    $clDir = New-Temp 'claude'; $fakeCl = Join-Path $clDir 'claude.exe'; [IO.File]::WriteAllText($fakeCl, ''); $env:CLAUDE_DECK_CLAUDE = $fakeCl
+    $env:CLAUDE_DECK_AGY = $savedAgy
+    $tiles = ''
+    foreach ($e in @('low', 'medium', 'high', 'xhigh', 'max', 'turbo')) { $tiles += "zone new-tile; wait 1300; faketile kind 'claude'; faketile effort '$e'; faketile title 'effort $e'; faketile status 'idle'; " }
+    $look = "{'low':{'show':'none'},'medium':{'show':'both','color':'#22c55e'},'xhigh':{'color':'#f59e0b'},'max':{'show':'both','motion':false},'high':{'show':'tag','color':'#38bdf8'}}"
+    $logE = Run 'anyai-effort' ("wait 1200; move 700 450; dump zones; $tiles wait 300; fakeset settings.effortStyle 'color'; wait 300; shot shell-anyai-effort-built-in; " +
+      "fakeset settings.effortLook $look; wait 400; shot shell-anyai-effort-own; dump tips; " +
+      "$settingsTop; sscroll set-select set-effort; wait 250; shot shell-anyai-effort-rows; dump ozones; hozone set-select set-effort; hozone set-select eff-show:max; hozone set-color eff:max; hozone set-check eff-motion:max; hozone set-btn eff-reset:max; " +
+      "call saveSettings [{'effortLook':$look}]; wait 600; zone tool settings-btn; wait 300; $settingsTop; sscroll set-select set-effort; wait 250; shot shell-anyai-effort-rows-set; dump settings; ozone set-btn eff-reset:medium; wait 150; dump settings") (New-Temp 'st') $hm '--allow-claude'
+    # 4. a Codex and a Grok tile with pages of their own (row 3.3): the ask mark on each, filed under its session
+    $askFake = "fakeset asks [{'sessionId':'gk-s1','name':'q','account':'grok','rounds':[{'id':'ask_q_8cc87e28_r1_1217-1411_f97b','round':1,'total':1,'answered':0,'items':[{'qid':'Q1','title':'Color'}]}]},{'sessionId':'cx-s1','name':'c','account':'codex','rounds':[{'id':'ask_c_9dd98f39_r1_1217-1412_a1b2','round':1,'total':2,'answered':0,'items':[{'qid':'Q1','title':'A'},{'qid':'Q2','title':'B'}]}]}]; "
+    $logA = Run 'anyai-asks' ("wait 1200; zone new-tile; wait 1300; faketile kind 'grok'; faketile grokSession 'gk-s1'; faketile title 'grok asks'; zone new-tile; wait 1300; faketile kind 'codex'; faketile codexSession 'cx-s1'; faketile title 'codex asks'; " +
+      $askFake + "wait 400; move 700 450; shot shell-anyai-asks; dump tips") (New-Temp 'st') $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CLAUDE = $savedCl; $env:CLAUDE_DECK_AGY = $savedAgy }
+  Check 'asks (row 3.3): a Grok tile and a Codex tile each wear the ask mark of their own session''s page' (
+    $logA -match "(?m)^tip tile \S+ '1 question waiting on an ask page \(F7\)'" -and $logA -match "(?m)^tip tile \S+ '2 questions waiting on an ask page \(F7\)'")
+  Check 'asks (row 3.3): the asks tile finds their tiles (no "outside the deck" on their rows)' ($logA -match "(?m)^tip asks gk-s1 'q . grok'" -and $logA -match "(?m)^tip asks cx-s1 'c . codex'" -and $logA -notmatch 'runs outside the deck')
+  Check 'no claude: the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'no claude: no Claude square, no Gemini, Codex or Grok square (none found)' ($log -notmatch '(?m)^zone new-(acct|agy|codex|grok) ')
+  Check 'no claude: the new-session tile says what it found - nothing - and what to do' ($log -match "(?m)^tip programs line 'No AI program found \(Claude, Gemini, Codex, Grok\)")
+  Check 'no claude: no move-all button, no asks tile' ($log -notmatch '(?m)^zone tool moveall-btn' -and $log -notmatch '(?m)^zone asks ')
+  Check 'no claude: the palette has no "New Claude session" and no "Move every session"' ($log -match '(?m)^palette ' -and $log -notmatch 'New Claude session' -and $log -notmatch 'Move every session')
+  Check 'no claude: Settings > Providers has a program box for each of the four, and none of Claude''s own settings, and no Asks' (
+    $log -notmatch 'NO ZONE: hozone edit set:set-prog-(claude|agy|codex|grok)' -and $log -match 'NO SETTING: set-check set-autotrust' -and $log -match 'NO SETTING: set-check set-hib-enabled' -and $log -match 'NO SETTING: set-check set-ask-pages')
+  Check 'no claude: Save would send the path typed for Codex' ($log -match 'settings payload .*"programs":\{"agy":"","claude":"","codex":"D:/nope/codex.exe","grok":""\}')
+  Check 'no claude: a new terminal still opens' ($log -match 'call newTile \[\{"kind":"shell"\}\]')
+  Check 'gemini only: its square, and the line names what was found and what was not' ($logG -match '(?m)^zone new-agy ' -and $logG -notmatch '(?m)^zone new-acct ' -and $logG -match "(?m)^tip programs line 'Found: Gemini\. Not found: Claude, Codex, Grok")
+  Check 'gemini only: the asks tile and Settings > Asks are there (Gemini sessions use ask pages); Claude''s own settings are not' ($logG -match '(?m)^zone asks ' -and $logG -notmatch 'NO ZONE: hozone set-check set-ask-pages' -and $logG -match 'NO SETTING: set-check set-autotrust' -and $logG -notmatch 'NO ZONE: hozone set-check set-agy-on')
+  Check 'claude there: its square, and the line names only what is missing' ($logE -match '(?m)^zone new-acct ' -and $logE -match "(?m)^tip programs line 'Found: Claude\. Not found: Gemini, Codex, Grok")
+  $own = $logE.Substring([Math]::Max(0, $logE.IndexOf('n-shell-anyai-effort-own.png')))
+  Check 'effort look: low shown as nothing (no tag), high as a tag; a word no row names (turbo) looks as high does' (
+    $own -notmatch "tip tile \S+ 'effort level of the last answer'.*effort low" -and ([regex]::Matches($own, "(?m)^tip tile \S+ 'effort level of the last answer'")).Count -ge 3)
+  Check 'effort rows: one row per level - shown as, its colour, max''s motion and a built-in button - drawn in Settings > Tiles' (
+    $logE -notmatch 'NO ZONE: hozone set-select eff-show:max' -and $logE -notmatch 'NO ZONE: hozone set-color eff:max' -and $logE -notmatch 'NO ZONE: hozone set-check eff-motion:max' -and $logE -notmatch 'NO ZONE: hozone set-btn eff-reset:max')
+  Check 'effort rows: Save sends each level as set (cleaned by the deck)' ($logE -match 'settings payload .*"effortLook":\{"high":\{"color":"#38bdf8","motion":true,"show":"tag"\},"low":\{"color":"","motion":true,"show":"none"\},"max":\{"color":"","motion":false,"show":"both"\},"medium":\{"color":"#22c55e","motion":true,"show":"both"\}')
+  Check 'effort rows: "built-in" puts a row back' ($logE -match 'settings payload .*"medium":\{"color":"","motion":true,"show":""\}')
+  Check 'nothing tried to start a session (only the shell tiles the scripts open)' (($log + $logG + $logE) -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|grok|cloud))')
+  Check 'no claude: nothing of Claude''s was made in the test''s home (no keyword file, no .claude)' (-not (Test-Path (Join-Path $hm '.claude-code-account-aliases')) -and -not (Test-Path (Join-Path $hm '.claude')))
+  Check 'scene == whole frame' ((NoMismatch $log) -and (NoMismatch $logG) -and (NoMismatch $logE))
 }
 
 # ---------------------------------------------------------------- 10b4. the deck's skills (2026-12-16; core/deck/skills.hpp, deck_skills.cpp)
@@ -455,7 +671,7 @@ if (Want 'skills') {
   try {
     $env:CODEX_HOME = $null
     # (a tall window: the block is below the accounts, the rules and Claude's own, and a zone is there only where it is drawn)
-    $log = Run 'skills' ("wait 1500; zone tool settings-btn; wait 1500; dump ozones; hozone set-btn skills-install; wait 100; shot shell-skills; " +
+    $log = Run 'skills' ("wait 1500; zone tool settings-btn; wait 1500; sscroll set-btn skills-install; wait 300; dump ozones; hozone set-btn skills-install; wait 100; shot shell-skills; " +
       "ozone set-btn skills-install; wait 900; dump ozones; shot shell-skills-said") (New-Temp 'st') $hm "--assets `"$root`"" -Size '1400x1500'
   } finally { $env:CODEX_HOME = $savedHome }
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
@@ -503,6 +719,94 @@ if (Want 'rules') {
 }
 
 # ---------------------------------------------------------------- 10c. the Ctrl+C guard (20-terminals.js COPY_GUARD_MS)
+# ---------------------------------------------------------------- 10b5. release 41, feat/agent-links: who owns the mouse is the
+# program's modes (row 2.4), "copy a selection even when the program does not" (2026-12-17), and the view's side of
+# rows 3.7 (a Gemini, Codex or Grok tile's sleep and wake buttons) and 3.5 (Connect on a Codex or Grok tile). A shell tile
+# stands in for each program: the test writes the modes a full-screen program switches on (alternate screen, mouse
+# tracking 1002 + SGR 1006) into its pane and says which kind it is (faketile); nothing runs a real program.
+if (Want 'agentui') {
+  '== agentui: a drag the program took - copied by the deck only when the program did not; Ctrl+Home to a program that tracks the mouse; sleep / wake and Connect on Gemini, Codex and Grok tiles'
+  $fs = '\e[?1049h\e[?1002h\e[?1006h\e[2J\e[H' + ((1..30 | ForEach-Object { "row $_ " + ('word' * 16) + '\r\n' }) -join '')   # (each row its own: a scroll shows)
+  $drag = 'down 640 200; move 760 200; move 900 230; up 900 230; wait 700'
+  $tb = "{'sleep':{'on':true,'label':''},'wake':{'on':true,'label':''}}"
+  $log = Run 'agentui' ("click 60 800; wait 1500; faketile kind 'agy'; wait 150; feed $fs; wait 300; " +
+    # 1. a drag the program did not copy: the deck copies it; a Ctrl+C right after is held back once
+    "$drag; dump selection; key ctrl+c; wait 200; shot shell-agentui-copied; " +
+    # 2. a program that copies (another program's copy moves the clipboard): left to it
+    "down 640 260; move 900 260; up 900 260; clipset its own copy; wait 700; " +
+    # 3. the screen scrolls under the drag: nothing copied
+    "down 640 300; move 900 300; feed \e[2S; up 900 300; wait 700; " +
+    # 4. a click and a double click: never a copy
+    "down 640 320; up 640 320; wait 700; dbl 640 320; wait 700; " +
+    # 5. Codex, Grok and (since 0.9.2, 2026-12-18) Claude tiles: on by default; the palette's row for the Claude tile
+    "faketile kind 'codex'; wait 150; feed $fs; wait 200; $drag; faketile kind 'grok'; wait 150; feed $fs; wait 200; $drag; " +
+    "faketile kind 'claude'; wait 150; feed $fs; wait 200; $drag; key ctrl+shift+p; wait 300; dump ozones; key esc; wait 200; " +
+    # 6. Ctrl+Home with the program tracking the mouse on the MAIN screen: the program's key, not the deck's scroll
+    "faketile kind 'grok'; wait 150; feed \e[?1049l\e[?1002h\e[?1006h; wait 200; key ctrl+home; wait 200; " +
+    # 7. Settings > Tiles: the four boxes, this PC's own; Save keeps a change in config.json
+    "zone tool settings-btn; wait 600; sscroll set-check set-copyany-agy; wait 250; hozone set-check set-copyany-claude; hozone set-check set-copyany-agy; ozone set-check set-copyany-codex; wait 100; ozone set-btn save; wait 600; key esc; wait 300; " +
+    # 8. a Codex tile: Connect in its menu (meta links), its sleep button once its session is on disk (meta sleepable), wake while asleep
+    "faketile kind 'codex'; faketile status 'shell'; faketile links [{'id':'abc123','other':'zz','otherTitle':'The other one','channel':'deck','by':'user','purpose':''}]; faketile sleepable false; fakeset settings.tileButtons $tb; wait 300; shot shell-agentui-nosleep; dump zones; " +
+    "faketile sleepable true; wait 300; shot shell-agentui-sleep; dump zones; rzone tile sel; wait 200; dump ozones; key esc; " +
+    "faketile status 'asleep'; faketile asleep true; wait 300; shot shell-agentui-wake; dump zones") (New-Temp 'st') (New-Temp 'home')
+  $seg = { param($from, $to) $a = $log.IndexOf($from); $b = if ($to) { $log.IndexOf($to) } else { $log.Length }; if ($a -lt 0) { '' } else { $log.Substring($a, [Math]::Max(0, $b - $a)) } }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'a drag the program took and did not copy: the deck copies the dragged range (it made no selection of its own)' ($log -match 'program drag: copied by the deck: \d+ chars')
+  Check '...and a Ctrl+C right after it is held back once (a Ctrl+C too many cancels a Grok turn, ends a Gemini session)' ($log -match 'ctrl\+c not sent: just copied' -and $log -notmatch 'input \S+ \\x03')
+  Check 'a program that copied it (the clipboard moved): never overwritten' ($log -match 'program drag: the clipboard changed: the program copied it')
+  Check 'the screen scrolled under the drag: nothing copied' ($log -match 'program drag: the screen changed under the drag: nothing copied')
+  Check 'a click and a double click: never a copy (six drags in all, a line each)' (([regex]::Matches($log, 'program drag: ')).Count -eq 6)
+  Check 'Codex, Grok and Claude tiles: copied as Gemini''s (0.9.2: a Claude tile is on by default on Windows)' (([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 4 -and $log -notmatch 'program drag: not copied by the deck \(off for this kind\)')
+  Check 'the palette has the row for the selected tile''s kind (Claude Code: on, "turn off")' ($log -match 'Copy a selection even when Claude Code does not: turn off')
+  Check 'Ctrl+Home with the program tracking the mouse on the main screen: the key goes to it' ($log -match 'input \S+ \\e\[1;5H')
+  Check 'Settings > Tiles: the four boxes; Save keeps the change in config.json, this PC''s own' ($log -notmatch 'NO ZONE: hozone set-check set-copyany-claude' -and $log -notmatch 'NO SETTING: set-check set-copyany-agy' -and $log -match 'copy when the program does not kept: \{[^}]*"codex":false')
+  $ns = & $seg 'n-shell-agentui-nosleep.png' 'n-shell-agentui-sleep.png'; $sl = & $seg 'n-shell-agentui-sleep.png' 'n-shell-agentui-wake.png'; $wk = & $seg 'n-shell-agentui-wake.png' $null
+  Check 'a Codex tile: no sleep button until the deck says its session is on disk (sleepable), then one' ($ns -notmatch '(?m)^zone tile-action \S+ \(sleep\)' -and $sl -match '(?m)^zone tile-action \S+ \(sleep\)')
+  Check 'a Codex tile: its connections in its menu (Disconnect, as on a Claude or Gemini tile)' ($sl -match 'Disconnect The other one')
+  Check 'asleep: its wake button' ($wk -match '(?m)^zone tile-action \S+ \(wake\)')
+  Check 'scene == whole frame' (NoMismatch $log)
+
+  # a PC where somebody set the Claude box by hand keeps it: off stays off
+  $stOff = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $stOff 'config.json'), '{"mode":"local","copyWhenProgramDoesNot":{"claude":false}}')
+  $log = Run 'agentui-claudeoff' ("click 60 800; wait 1500; faketile kind 'claude'; wait 150; feed $fs; wait 300; $drag; key ctrl+shift+p; wait 300; dump ozones; key esc") $stOff (New-Temp 'home')
+  Check 'a Claude box set to off by hand stays off: the drag is left to Claude Code, the palette offers "turn on"' ($log -match 'program drag: not copied by the deck \(off for this kind\)' -and $log -notmatch 'program drag: copied by the deck' -and $log -match 'Copy a selection even when Claude Code does not: turn on')
+}
+
+# ---------------------------------------------------------------- 10b6. 0.9.2: a program's own copy (OSC 52) is put on the
+# clipboard by the deck at once (2026-12-18: "it says #### chars copied but I can't paste it": Claude Code says so
+# and then starts a helper program to reach the clipboard, a second or more on a loaded PC). Only shortly after a key or
+# a button of the person's in that pane, never from a replay, never a read; config.json programCopy false = off.
+if (Want 'programcopy') {
+  '== programcopy: a program''s copy (OSC 52) lands on the clipboard at once - after the person''s key, never from a replay or unasked'
+  $w = { param($b64) '\e]52\sc\s' + $b64 + '\a' }
+  $hello = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("hello`nworld"))
+  $uni = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(([string][char]0xE9) + ' ok'))
+  $log = Run 'programcopy' ("click 60 800; wait 1500; clipset before; " +
+    # 1. nobody pressed anything in this pane: output alone never reaches the clipboard
+    "feed $(& $w $hello); wait 150; dump clipboard; " +
+    # 2. after a key of the person's: copied at once, line feeds as CR LF, the note
+    "text a; wait 100; feed $(& $w $hello); wait 150; dump clipboard; shot shell-programcopy; " +
+    # 3. a replay of old output: never
+    "clipset kept; refeed $(& $w $uni); wait 150; dump clipboard; " +
+    # 4. a READ of the clipboard is never answered; another selection than the clipboard is not the clipboard's
+    "feed \e]52\sc\s?\a; feed \e]52\sp\s$uni\a; wait 150; dump clipboard; " +
+    # 5. split over two reads, and text that is not ASCII
+    "feed \e]52\sc\s$($uni.Substring(0, 3)); feed $($uni.Substring(3))\a; wait 150; dump clipboard") (New-Temp 'st') (New-Temp 'home')
+  $clips = @([regex]::Matches($log, "(?ms)^clipboard '(.*?)'\r?$") | ForEach-Object { $_.Groups[1].Value })   # (the text as it is: a line end inside it is a real one)
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'output nobody asked for (no key, no button in that pane): not copied, and the log says why' ($clips[0] -eq 'before' -and $log -match 'program copy: nobody pressed a key or a button in this pane just before: not copied')
+  Check 'after the person''s key: the program''s copy is on the clipboard at once, line feeds as CR LF' (($clips[1] -replace "`r", '') -eq "hello`nworld" -and $log -match 'program copy: copied 12 chars')   # (12 = the 10 letters and CR LF: the log's own line ends may differ)
+  Check 'a replay of old output: never copied' ($clips[2] -eq 'kept' -and $log -match 'program copy: in a replay of old output: not copied')
+  Check 'a read of the clipboard is never answered (nothing typed back), another selection is not the clipboard' ($clips[3] -eq 'kept' -and $log -notmatch 'input \S+ \\e\]52')
+  Check 'a copy split over two reads, with a letter that is not ASCII' ($clips[4] -eq (([string][char]0xE9) + ' ok'))
+  Check 'five looks at the clipboard' ($clips.Count -eq 5)
+  Check 'scene == whole frame' (NoMismatch $log)
+
+  $st2 = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $st2 'config.json'), '{"mode":"local","programCopy":false}')
+  $log = Run 'programcopy-off' ("click 60 800; wait 1500; clipset before; text a; wait 100; feed $(& $w $hello); wait 150; dump clipboard") $st2 (New-Temp 'home')
+  Check 'config.json programCopy false: left to the program, as before' ($log -match "(?m)^clipboard 'before'" -and $log -match 'program copy: off \(config.json programCopy\): left to the program')
+}
+
 if (Want 'copyguard') {
   '== copyguard: Ctrl+C copies a selection; the next press (nothing selected, within 3 s) is not sent; the one after is the interrupt'
   $fill = '\e[2J\e[H' + (('x' * 100) + '\r\n') * 60
@@ -915,7 +1219,7 @@ if (Want 'tilebuttons') {
   $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'tb-s1'; faketile status 'idle'; wait 300; dump zones; shot shell-tb-default; " +
     "fakeset settings.tileButtons $mine; wait 300; dump zones; dump tips; shot shell-tb-mine; zone tile-action sel special; wait 200; dump ozones; " +
     "fakeset settings.tileButtons $none; wait 300; dump zones; shot shell-tb-none; " +
-    "zone tool settings-btn; wait 600; wheel 300 400 -1000; wait 200; dump settings; hozone set-check tb-on:sleep; ozone set-fold set-tb; wait 200; shot shell-tb-settings; dump ozones; " +
+    "zone tool settings-btn; wait 600; sscroll set-fold set-tb; wait 250; dump settings; hozone set-check tb-on:sleep; ozone set-fold set-tb; wait 200; shot shell-tb-settings; dump ozones; " +
     "ozone set-check tb-on:sleep; wait 100; ozone set-check tb-on:close; wait 100; ozone edit set:tb-label:refresh; text 1234567890123456789012345678; wait 100; dump settings; " +
     "ozone set-fold set-tb; wait 200; hozone set-check tb-on:sleep"
   $log = Run 'tilebuttons' $do $st $hm
@@ -1119,7 +1423,7 @@ if (Want 'modelmenu') {
     "rzone tile sel; wait 150; menu Effort; wait 150; shot shell-modelmenu-c; dump ozones; key esc; wait 80; key esc; wait 80; " +
     "faketile modelPin 'claude-sonnet-5-5'; faketile effortPin 'medium'; faketile modelPending true; wait 300; shot shell-modelmenu-pending; " +
     "rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-d; dump ozones; key esc; wait 80; key esc; wait 80; " +
-    # a Gemini tile (2026-12-06): one Model submenu of agy's own ids (they carry the effort: no Effort submenu), and "Other..."
+    # a Gemini tile (2026-12-06): one Model submenu of agy's own ids, and "Other..."; since release 41 also an Effort submenu (agy --effort)
     "faketile kind 'agy'; faketile model null; faketile effort null; faketile modelPin null; faketile effortPin null; faketile modelPending false; wait 300; " +
     "rzone tile sel; wait 150; shot shell-modelmenu-g1; dump ozones; menu Model; wait 150; shot shell-modelmenu-g2; dump ozones; menu Gemini 4 Neon (High); wait 300; " +
     "rzone tile sel; wait 150; menu Model; wait 150; menu Other; wait 200; shot shell-modelmenu-g3; text gemini-4-carbon-low; key enter; wait 400; " +
@@ -1139,7 +1443,7 @@ if (Want 'modelmenu') {
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
   $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' 'r1'
   $r1 = & $seg 'r1' 'r2'; $r2 = & $seg 'r2' 'r3'; $r3 = & $seg 'r3' 'r4'; $r4 = & $seg 'r4' ''
-  Check 'a Gemini tile''s menu has Model as a submenu and no Effort' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -notmatch '(?m)^  Effort')
+  Check 'a Gemini tile''s menu has Model and (release 41: agy --effort) Effort as submenus' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -match '(?m)^  Effort \(sub\)')
   Check 'its Model: agy''s default ticked, agy''s own ids by name (20), Other...' ($g2 -match "(?m)^  agy's default \[x\]" -and $g2 -match '(?m)^  Gemini 4 Neon \(High\) \[' -and $g2 -match '(?m)^  Gemini 4 Carbon \(Low\) \[' -and $g2 -match '(?m)^  Orchestrator \(Carbon\) \[' -and $g2 -match '(?m)^  Claude Sonnet 5\.5 \(High\) \[' -and $g2 -match '(?m)^  Other\S* \[' -and ([regex]::Matches($g2, '(?m)^  (Gemini 4|Orchestrator|Claude) [^\n]*\[')).Count -eq 20)
   Check 'a pick sends the id alone: setTileModel { model: gemini-4-neon-high }' ($log -match 'call setTileModel \["\S+",\{"model":"gemini-4-neon-high"\}\]')
   Check 'Other...: the id typed is sent the same way' ($log -match 'call setTileModel \["\S+",\{"model":"gemini-4-carbon-low"\}\]' -and (Test-Path (Shot 'modelmenu-g3')))
@@ -1551,6 +1855,23 @@ if (Want 'onedeck') {
   # 2. its Quit button (the strip's right end, 1400 DIPs wide: x 1304..1384, y 13..45) ends the deck
   $log = Run 'onedeck-quit' 'click 1344 29' $st $hm
   Check 'blocked: Quit ends it' (($log -match 'onedeck: quit') -and ($log -match '(?m)^exit 0'))
+  # 2b. launched again while blocked (main.js `second-instance` in blockedMode; parity row A1): it looks again. Still busy
+  #     over there = the strip stays; the other deck down to no live session = this deck starts for real, in place
+  $p = Run 'onedeck-again' 'wait 300; wait 11000; dump windows' $st $hm -NoWait
+  Start-Sleep -Milliseconds 2500
+  $l2a = Run 'onedeck-again-2' 'wait 200' $st $hm
+  Start-Sleep -Milliseconds 600
+  $still = (Get-Content (Join-Path $sh 'active.json') -Raw) -eq $before
+  & $mk $sh 0
+  $l2b = Run 'onedeck-again-3' 'wait 200' $st $hm
+  $p.WaitForExit(40000) | Out-Null
+  $log = Get-Content ((Shot 'onedeck-again') + '.log.txt') -Raw -Encoding UTF8
+  $m = $null; try { $m = Get-Content (Join-Path $sh 'active.json') -Raw | ConvertFrom-Json } catch { }
+  Check 'again: both later launches leave (exit 8) and tell the blocked deck' (($l2a -match '(?m)^exit 8') -and ($l2b -match '(?m)^exit 8') -and ([regex]::Matches($log, 'onedeck: launched again while blocked: the guard looks again')).Count -eq 2)
+  Check 'again: the other deck still busy: blocked again, nothing of its own written' ($still -and ([regex]::Matches($log, 'onedeck: blocked - ')).Count -eq 2)
+  Check 'again: the other deck with no live session: this deck starts, in the same process' (($log -match 'onedeck: the other deck has no live session now: this deck starts') -and ($log -match '(?m)^windows 1 \(deck clients 1\)') -and $p.ExitCode -eq 0)
+  Check 'again: it took the marker (native), and quit cleanly' ($m -and $m.deck -eq 'native' -and $m.running -eq $false)
+  & $mk $sh 4; $before = Get-Content (Join-Path $sh 'active.json') -Raw
   # 3. the same deck with no live session over there: it starts, takes the marker, and a clean quit leaves running:false
   & $mk $sh 0
   $log = Run 'onedeck-start' 'wait 600' $st $hm
@@ -1643,7 +1964,7 @@ if (Want 'setlayout') {
     $blocks = @(); $cur = @(); $in = $false
     foreach ($ln in ($text -split "`r?`n")) {
       if ($ln -match '^settings \[') { if ($in) { $blocks += , $cur }; $cur = @(); $in = $true }
-      elseif ($in -and $ln -match '^  box (\S+) (\S+) \[(-?[\d.]+),(-?[\d.]+) ([\d.]+)x([\d.]+)\]') { $cur += , @($Matches[1], $Matches[2], [double]$Matches[3], [double]$Matches[4], [double]$Matches[5], [double]$Matches[6]) }
+      elseif ($in -and $ln -match '^  box (\S+) (\S+) \[(-?[\d.]+),(-?[\d.]+) ([\d.]+)x([\d.]+)\]') { if ($Matches[1] -eq 'eff-row') { continue }; $cur += , @($Matches[1], $Matches[2], [double]$Matches[3], [double]$Matches[4], [double]$Matches[5], [double]$Matches[6]) }
     }
     if ($in) { $blocks += , $cur }
     , $blocks }
@@ -1788,7 +2109,7 @@ if (Want 'narrowbar') {
   Check 'narrowbar order: no overlap, every icon at its natural 26px' ((& $overlapOf $row1) -eq 0 -and (& $smallOf $row1) -eq 0 -and (& $overlapOf $row2) -eq 0 -and (& $smallOf $row2) -eq 0)
   # Settings -> Tiles: the folding list with up / down buttons (the user's pick of the mockup). This PC's own: not in the payload the deck is sent
   $stS = New-Temp 'st'
-  $log = Run 'narrowbar-setting' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; ozone set-fold set-toolhide; wait 200; dump ozones; shot narrowbar-setting; ' +
+  $log = Run 'narrowbar-setting' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll set-fold set-toolhide; wait 250; ozone set-fold set-toolhide; wait 200; dump ozones; shot narrowbar-setting; ' +
     'ozone set-btn toolhide-up:sendmany-btn; ozone set-btn toolhide-down:search-btn; ' +
     'ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-up:restart-btn; wait 50; ozone set-btn toolhide-down:sendmany-btn; wait 100; ' +
     'shot narrowbar-setting-moved; dump settings; ozone set-btn save; wait 600') $stS $hm -Size '1400x900'
@@ -1799,8 +2120,8 @@ if (Want 'narrowbar') {
   Check 'narrowbar order: up three times and down once moves the rows one step each' ($log -match '(?m)^tool hide order: restart, move, send, drive, groups, messages, bars, search\s*$')
   Check 'narrowbar order: Save keeps it on this PC' ($log -match '(?m)^tool hide order kept: restart, move, send, drive, groups, messages, bars, search\s*$')
   Check 'narrowbar order: ...and it is not part of what the deck is sent' ($log -match '(?m)^settings payload ' -and $log -notmatch '(?m)^settings payload .*(?i)toolhide')
-  $log = Run 'narrowbar-setting-cancel' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; ozone set-fold set-toolhide; wait 200; ozone set-btn toolhide-up:search-btn; wait 100; ozone set-btn cancel; wait 300; ' +
-    'zone tool settings-btn; wait 700; wheel 300 400 -820; wait 200; dump ozones; ozone set-btn toolhide-down:search-btn; wait 100') (New-Temp 'st') $hm -Size '1400x900'
+  $log = Run 'narrowbar-setting-cancel' ('click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll set-fold set-toolhide; wait 250; ozone set-fold set-toolhide; wait 200; ozone set-btn toolhide-up:search-btn; wait 100; ozone set-btn cancel; wait 300; ' +
+    'zone tool settings-btn; wait 700; sscroll set-fold set-toolhide; wait 250; dump ozones; ozone set-btn toolhide-down:search-btn; wait 100') (New-Temp 'st') $hm -Size '1400x900'
   Check 'narrowbar order: closing the panel without Save forgets the move (search is last again: it has no down)' ($log -match '(?m)^exit 0' -and $log -match '(?m)^tool hide order: send, move, drive, restart, groups, messages, search, bars\s*$' -and
     $log -notmatch 'tool hide order kept' -and $log -match 'NO ZONE: ozone set-btn toolhide-down:search-btn')
 
@@ -1929,6 +2250,192 @@ if (Want 'pausebusy') {
   Check 'nothing was sent by the button itself' ($p -notmatch '(?m)^call pauseTile')
   $pt = @([regex]::Matches($log, "(?m)^call pauseTile \[""(\S+?)"",(\{.*\})\]") | ForEach-Object { [pscustomobject]@{ Id = $_.Groups[1].Value; Json = $_.Groups[2].Value } })
   Check 'Send + Yes: pauseTile {untilRestart} for those two sessions, each its own' ($pt.Count -eq 2 -and (@($pt | Where-Object { $_.Json -match '"untilRestart":true' }).Count -eq 2) -and (@($pt | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -eq 2))
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- the native deck's gaps against the Electron one (release 41,
+# parity rows A2-A5): Settings "Away after"; the titles of the tile menu's rows, the state line and the pause mark. (A1 is
+# in onedeck, A6 in windows; A7 in remote-view.ps1 paste.) The tile is a terminal underneath, read as a Claude, Gemini or
+# Codex tile (faketile); `dump menutips` asks the same function a rest of the pointer asks (ctxTipOf).
+if (Want 'gaps') {
+  '== gaps: Away after; what the tile menu''s rows, the state line and the pause mark say on a rest'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile account 'claude'; faketile sessionId 'gp-s1'; faketile status 'idle'; " +
+    "faketile state {'text':'Pick the blue one or the green one','from':'latest','needsYou':true}; faketile pause {'state':'paused','kind':'pc','by':'deck','want':false,'untilRestart':false}; " +
+    "faketile links [{'id':'L7','other':'nobody','channel':'deck','by':'me','otherTitle':'the other one'}]; wait 300; shot shell-gaps-tile; dump tips; " +
+    "rzone tile sel; wait 150; shot shell-gaps-menu; dump menutips; menu Model; wait 150; dump menutips; key esc; wait 80; key esc; wait 80; " +
+    "faketile state {'text':'the build is green','from':'recap'}; faketile pause {'state':'resuming','kind':'pc','by':'deck'}; wait 200; shot shell-gaps-b; dump tips; " +
+    "faketile pause {'state':'paused','kind':'wifi','by':'prompt'}; wait 200; shot shell-gaps-c; dump tips; " +
+    "faketile pause {'state':'paused','kind':'account','by':'resume'}; wait 200; shot shell-gaps-d; dump tips; " +
+    "faketile kind 'agy'; faketile pause null; faketile links null; wait 300; rzone tile sel; wait 150; menu Model; wait 150; shot shell-gaps-agy; dump menutips; key esc; wait 80; key esc; wait 80; " +
+    "rzone tile sel; wait 150; menu Remote control; wait 150; dump menutips; key esc; wait 80; key esc; wait 80; " +
+    "faketile kind 'codex'; wait 300; rzone tile sel; wait 150; shot shell-gaps-codex; dump menutips; menu Model; wait 150; dump menutips; key esc; wait 80; key esc; wait 80"
+  $log = Run 'gaps' $do $st $hm
+  $seg = { param($a, $b) $i = $log.IndexOf("n-shell-gaps-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-gaps-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $t0 = & $seg 'tile' 'menu'; $m0 = & $seg 'menu' 'b'; $tb = & $seg 'b' 'c'; $tc = & $seg 'c' 'd'; $td = & $seg 'd' 'agy'; $ag = & $seg 'agy' 'codex'; $cx = & $seg 'codex' ''
+  $mnote = 'takes effect after a restart of this tile; the first answer re-reads its context \(at its next idle, never mid-turn\)'
+  Check 'the run ended cleanly, every menu row found' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO MENU ROW|BAD FAKETILE'))
+  Check 'A4: the state line says what it is and the line in full ("Needs you: ...")' ($t0 -match "(?m)^tip tile \S+ 'Needs you: Pick the blue one or the green one'")
+  Check 'A4: ...a recap reads "Recap: ..."' ($tb -match "(?m)^tip tile \S+ 'Recap: the build is green'")
+  Check 'A5: the pause mark: "paused by the deck for a PC restart; the mark goes with the next prompt it gets (RESUME or any other)"' ($t0 -match "(?m)^tip tile \S+ 'paused by the deck for a PC restart; the mark goes with the next prompt it gets \(RESUME or any other\)'")
+  Check 'A5: ...resuming: "the deck typed RESUME; plain again once that turn ends"' ($tb -match "(?m)^tip tile \S+ 'the deck typed RESUME; plain again once that turn ends'")
+  Check 'A5: ...a PAUSE prompt pasted: "a PAUSE prompt was sent to this session; ..."' ($tc -match "(?m)^tip tile \S+ 'a PAUSE prompt was sent to this session; the mark goes with the next prompt")
+  Check 'A5: ...Resume picked on a tile not paused: "Resume picked (not paused): the RESUME for an account switch goes when its turn ends"' ($td -match "(?m)^tip tile \S+ 'Resume picked \(not paused\): the RESUME for an account switch goes when its turn ends'")
+  Check 'A3: End session on a Claude tile: "The fast close (the end-session skill): ..."' ($m0 -match "(?m)^menutip 0 'End session' 'The fast close \(the end-session skill\): one pass to land what would otherwise be lost, then a short reply so you can close the tile'")
+  Check 'A3: a connection''s Disconnect row: "link L7, through the deck, this session opened it"' ($m0 -match "(?m)^menutip 0 'Disconnect the other one' 'link L7, through the deck, this session opened it'")
+  Check 'A3: Model and Effort, and every row of the Model submenu: the note (35-groups.js MODEL_NOTE)' (($m0 -match "(?m)^menutip 0 'Model' '$mnote'") -and ($m0 -match "(?m)^menutip 0 'Effort' '$mnote'") -and ($m0 -match "(?m)^menutip 1 'Account default' '$mnote'") -and ($m0 -match "(?m)^menutip 1 'Opus 5\.5[^']*' '$mnote'"))
+  Check 'A3: rows with nothing to explain carry no title (Rename, Pin)' (($m0 -match "(?m)^menutip 0 'Rename' ''") -and ($m0 -match "(?m)^menutip 0 'Pin' ''"))
+  Check 'A3: a Gemini tile''s Model rows: "its conversation resumed"; Other...: the agy models line' (($ag -match "(?m)^menutip 1 'agy's default' 'takes effect after a restart of this tile, its conversation resumed \(at its next idle, never mid-turn\)'") -and ($ag -match "(?m)^menutip 1 'Other[^']*' 'An id as ``agy models`` prints it, for a model this list does not have yet'"))
+  Check 'A3: its Remote control rows: the note and Google''s limit' ($ag -match "(?m)^menutip 1 'On for this tile' 'takes effect after a restart of this tile, its conversation resumed \(at its next idle, never mid-turn\)\. Google allows about ten remote-control links on an account\.'")
+  Check 'A3: a Codex tile: End session in neutral words (no skill named), its Model rows "its session resumed"' (($cx -match "(?m)^menutip 0 'End session' 'The fast close: one pass to land") -and ($cx -match "(?m)^menutip 1 'Codex's default' 'takes effect after a restart of this tile, its session resumed \(at its next idle, never mid-turn\)'"))
+
+  # A2: Settings > Tiles "Away after" (index.html #set-away, 50-settings.js awayMinutes): 30 by default, saved as typed
+  $st = New-Temp 'st'
+  $log = Run 'gaps-away' ("click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll edit set:set-away; wait 200; shot shell-gaps-away; dump ozones; " +
+    "ozone edit set:set-away; key ctrl+a; text 12; wait 100; dump settings; ozone set-btn cancel; wait 200; call saveSettings [{'awayMinutes':'12'}]; wait 600; " +
+    "zone tool settings-btn; wait 700; sscroll edit set:set-away; wait 200; dump ozones") $st $hm
+  $sj = Get-Content (Join-Path $st 'local\settings.json') -Raw -ErrorAction SilentlyContinue
+  Check 'A2: the run ended cleanly, the field found' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO SETTING|NO ZONE'))
+  Check 'A2: "Away after" shows 30 minutes by default' ($log -match "(?m)^  edit set-away '30'")
+  Check 'A2: what is typed is what Save sends (awayMinutes)' ($log -match '(?m)^settings payload .*"awayMinutes":"12"')
+  Check 'A2: the deck keeps it (settings.json) and the panel shows it next time' (($sj -match '"awayMinutes":\s*12') -and ($log -match "(?m)^  edit set-away '12'"))
+  # the number people see (the repo's VERSION, release 41 = 0.9.0) and the build, Settings' last line
+  $ver = ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim()
+  Check "Settings ends with `"$($DeckEdition.Product) $ver, build <date>-<commit>`" (the repo's VERSION; the build of this exe)" ($log -match ("(?m)^  about '" + [regex]::Escape("$($DeckEdition.Product) $ver") + ", build \d{8}-[0-9a-f]{7}'"))
+
+  # D2: a cloud pane off the screen is closed after 15 minutes, as Electron's (48-cloud.js CLOUD_IDLE_DROP_MS), not 2: a rebuild
+  # loses a half-typed prompt. The tile read as a cloud tile (no web view in a --shot run: the pane is kept all the same)
+  $st = New-Temp 'st'
+  $log = Run 'gaps-cloud' ("click 60 800; wait 1400; faketile kind 'cloud'; faketile account 'claude'; faketile cloudUrl 'https://claude.ai/code/session_gaps'; faketile cloudId 'c-gaps'; faketile title 'cloudone'; wait 400; cloud dump; " +
+    "click 60 800; wait 1400; cloud dump; cloud age title:cloudone 180000; wait 600; cloud dump; cloud age title:cloudone 600000; wait 600; cloud dump; cloud age title:cloudone 180000; wait 600; cloud dump") $st $hm
+  $closed = [regex]::Matches($log, '(?m)^cloud pane closed \(off screen (\d+) s\)')
+  Check 'D2: the run ended cleanly' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO MENU ROW|BAD FAKETILE'))
+  Check 'D2: off screen for 3 and then 13 minutes: the pane is kept (it was closed after 2)' ($closed.Count -le 1 -and ($closed.Count -eq 0 -or [int]$closed[0].Groups[1].Value -ge 900))
+  Check 'D2: past 15 minutes it is closed' ($closed.Count -eq 1 -and [int]$closed[0].Groups[1].Value -ge 900) "($($closed.Count) closes)"
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- the keyboard through a panel (parity row A9; ui.hpp KeyFocus):
+# Tab / Shift+Tab from control to control, Space on a tick box or a button, the arrows on a closed list, Alt+Down opens it;
+# the ring only after a key. Settings (one that scrolls), Send to several, the special-prompt form. (Move every session
+# cannot open in a test deck: the Claude launch is off there.)
+if (Want 'keynav') {
+  '== keynav: Settings, Send to several and the special-prompt form by keyboard'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $kn = { param($l) [regex]::Matches($l, "(?m)^keynav panel '(\w*)' focus (.+?) ring (\d) pending (-?\d+) edit (.*)$") }
+  $log = Run 'keynav' ("click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll edit set:set-away; wait 200; " +
+    "ozone edit set:set-away; wait 50; dump keynav; key tab; wait 50; shot shell-keynav-a; dump keynav; key tab; wait 50; dump keynav; " +
+    "key tab; wait 50; dump keynav; dump ozones; key space; wait 50; dump ozones; shot shell-keynav-b; " +
+    "key shift+tab; key shift+tab; key shift+tab; key shift+tab; wait 50; dump keynav; dump ozones; key down; wait 50; dump ozones; " +
+    "key alt+down; wait 100; shot shell-keynav-c; dump ozones; key esc; wait 50; dump keynav; text x; wait 50; dump ozones") $st $hm
+  $k = & $kn $log
+  Check 'the run ended cleanly, every zone found' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO ZONE|NO SETTING'))
+  Check 'a click in "Away after": that box has the keys, no ring (a click is not :focus-visible)' ($k.Count -ge 1 -and $k[0].Groups[1].Value -eq 'settings' -and $k[0].Groups[2].Value -eq 'edit set:set-away' -and $k[0].Groups[3].Value -eq '0')
+  Check 'Tab: the next box (Preview lines, normal), its text selected, the ring on' ($k.Count -ge 2 -and $k[1].Groups[2].Value -eq 'edit set:set-msg-normal' -and $k[1].Groups[3].Value -eq '1' -and $k[1].Groups[5].Value -eq "'3' sel 0-1")
+  Check 'Tab: the box beside it (wide), then the tick box under them' ($k.Count -ge 4 -and $k[2].Groups[2].Value -eq 'edit set:set-msg-wide' -and $k[3].Groups[2].Value -eq 'set-check set-state-line' -and $k[3].Groups[5].Value -eq '-')
+  $i1 = $log.IndexOf('n-shell-keynav-b.png')
+  Check 'Space ticks it (and Tab typed nothing into a box)' ($i1 -gt 0 -and $log.Substring(0, $i1) -match '(?m)^  check set-state-line 0' -and $log.Substring($i1) -match '(?m)^  check set-state-line 1' -and $log -match "(?m)^  edit set-msg-wide '10'")
+  Check 'Shift+Tab four times: back over the two boxes and Away after to "Size is driven by"' ($k.Count -ge 5 -and $k[4].Groups[2].Value -eq 'set-select set-driver')
+  $i2 = $log.IndexOf('n-shell-keynav-c.png')
+  Check 'Down on the closed list: the next value, the list never shown' (($log -match '(?m)^  select set-driver auto') -and ($log -match '(?s)keynav set-driver stepped to row \d[^\n]*\n.*?\n  select set-driver (phone|office)'))
+  Check 'Alt+Down opens it, its current value lit' ($i2 -gt 0 -and $log.Substring($i2) -match '(?m)^  [^\r\n]*\[x\] \(lit\)')
+  Check 'Esc shuts the list only: the panel and the focus stay' ($k.Count -ge 6 -and $k[5].Groups[1].Value -eq 'settings' -and $k[5].Groups[2].Value -eq 'set-select set-driver')
+  Check 'a letter on a focused list types nothing anywhere' ($log -notmatch "(?m)^  edit set-\S+ '[^']*x'")
+
+  # Settings scrolls under the walk: forty Tabs from the top; every control once, in order, the panel scrolled, the focus in view
+  $log = Run 'keynav-scroll' ("click 60 800; wait 1400; zone tool settings-btn; wait 700; " + ((1..40 | ForEach-Object { 'key tab; wait 30' }) -join '; ') + "; wait 100; shot shell-keynav-scroll; dump keynav; dump ozones") $st $hm -Size '1400x420'
+  $seq = @([regex]::Matches($log, '(?m)^keynav settings -> (.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
+  $sc = [regex]::Match($log, '(?m)^settings \[([\d.]+),([\d.]+) ([\d.]+)x([\d.]+)\] content [\d.]+ scroll ([\d.]+)')
+  $fo = [regex]::Match($log, '(?m)^  order .* \[(-?\d+),(-?\d+) (\d+)x(\d+)\] \(focus\)')
+  Check 'scroll: forty Tabs, forty controls, none twice' ($seq.Count -eq 40 -and @($seq | Select-Object -Unique).Count -eq 40) "($($seq.Count) steps, $(@($seq | Select-Object -Unique).Count) different)"
+  Check 'scroll: the panel scrolled down to them' ($sc.Success -and [double]$sc.Groups[5].Value -gt 0)
+  Check 'scroll: the focused control is in the panel''s view' ($sc.Success -and $fo.Success -and [double]$fo.Groups[2].Value -ge ([double]$sc.Groups[2].Value + 39) -and ([double]$fo.Groups[2].Value + [double]$fo.Groups[4].Value) -le ([double]$sc.Groups[2].Value + [double]$sc.Groups[4].Value + 1))
+
+  # Send to several (a tile read as a Claude session, so the list has a row): Tab goes through the panel's controls in its
+  # order, round to the first; Down / Alt+Down / Esc on the action list; Space on a row ticks it, on None unticks all
+  $log = Run 'keynav-sm' ("click 60 800; wait 1400; faketile kind 'claude'; faketile account 'claude'; faketile status 'idle'; wait 300; zone tool sendmany-btn; wait 400; dump keynav; " +
+    ((1..9 | ForEach-Object { 'key tab; wait 30; dump keynav' }) -join '; ') + "; " +
+    "keyfocus sm-select action; key down; wait 50; dump ozones; key alt+down; wait 100; shot shell-keynav-sm; dump ozones; key esc; wait 50; dump keynav; " +
+    "keyfocus sm-pick sel; key space; wait 50; dump ozones; key space; wait 50; dump ozones; keyfocus sm-quick none; key space; wait 50; dump ozones") $st $hm
+  $k = & $kn $log
+  $ord = @([regex]::Matches(($log.Substring(0, [Math]::Max(0, $log.IndexOf('keynav sendmany ->')))), '(?m)^  order (.+?) (?:edit|check|select|button) \[') | ForEach-Object { $_.Groups[1].Value.Trim() })
+  $went = @([regex]::Matches($log, '(?m)^keynav sendmany -> (.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() } | Select-Object -First 9)
+  $want = @(for ($i = 0; $i -lt 9; $i++) { if ($ord.Count) { $ord[$i % $ord.Count] } })
+  Check 'sendmany: the run ended cleanly, every control found' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO KEYFOCUS|BAD FAKETILE'))
+  Check 'sendmany: Tab walks the panel''s controls in reading order (quick picks, the row, the two lists), round to the first' ($ord.Count -ge 5 -and (($went -join ',') -eq ($want -join ',')) -and @($ord -match '^sm-pick ').Count -eq 1 -and ($ord -contains 'sm-select action')) "(order: $($ord -join ', ') | went: $($went -join ', '))"
+  $smLines = @([regex]::Matches($log, '(?m)^sendmany \[[^\]]*\] action (\S+) sub \S* ticked (\d+) ') | ForEach-Object { [pscustomobject]@{ Action = $_.Groups[1].Value; Ticked = [int]$_.Groups[2].Value } })
+  Check 'sendmany: Down steps the action (Prepare for compaction -> End session)' ($smLines.Count -ge 1 -and $smLines[0].Action -eq 'end')
+  Check 'sendmany: Alt+Down opens the list, End session lit' ($log -match '(?m)^  End session \[x\] \(lit\)')
+  Check 'sendmany: Esc shuts the list, the focus stays on it' ($k.Count -ge 1 -and $k[$k.Count - 1].Groups[2].Value -eq 'sm-select action')
+  $n = $smLines.Count
+  Check 'sendmany: Space on the row unticks it and ticks it again; Space on None unticks all' ($n -ge 4 -and $smLines[$n - 4].Ticked -eq 1 -and $smLines[$n - 3].Ticked -eq 0 -and $smLines[$n - 2].Ticked -eq 1 -and $smLines[$n - 1].Ticked -eq 0)
+
+  # the special-prompt form: from its text box to add / cancel, round to the kinds; Space picks a kind
+  $log = Run 'keynav-hold' ("click 60 800; wait 1400; faketile kind 'claude'; faketile account 'claude'; faketile status 'idle'; wait 200; rzone tile sel; menu Special prompt; wait 200; dump keynav; " +
+    "key tab; wait 30; dump keynav; key tab; wait 30; dump keynav; key tab; wait 30; dump keynav; key tab; wait 30; shot shell-keynav-hold-kinds; dump keynav; key space; wait 50; dump ozones; key shift+tab; wait 30; dump keynav") $st $hm
+  $k = & $kn $log
+  Check 'hold: the run ended cleanly, the form open with its text box focused' (($log -match '(?m)^exit 0') -and $k.Count -ge 1 -and $k[0].Groups[1].Value -eq 'hold' -and $k[0].Groups[5].Value -eq "'' sel 0-0")
+  Check 'hold: Tab leaves the text box (no tab typed) for add, then cancel' ($k.Count -ge 3 -and $k[1].Groups[2].Value -match '^hold \S+ \(add\)$' -and $k[2].Groups[2].Value -match '^hold \S+ \(cancel\)$' -and $k[1].Groups[5].Value -eq '-')
+  Check 'hold: round to the first kind (Next turn), then As if typed' ($k.Count -ge 5 -and $k[3].Groups[2].Value -match '^hold \S+ \(kind:next\)$' -and $k[4].Groups[2].Value -match '^hold \S+ \(kind:typed\)$')
+  Check 'hold: Space picks the kind' ($log -match '(?m)hold form typed ')
+  Check 'hold: Shift+Tab goes back' ($k.Count -ge 6 -and $k[5].Groups[2].Value -match '^hold \S+ \(kind:next\)$')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- undo / redo in the text boxes (parity row A11; edit.hpp):
+# Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z in the search box (every box is the same EditBox): typing undone a word at a time, a run of
+# Backspace as one step, a paste as one, a typed-over selection as one; nothing to undo = the key is still the box's
+if (Want 'editundo') {
+  '== editundo: Ctrl+Z / Ctrl+Y in a text box'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $log = Run 'editundo' ("click 60 800; wait 1400; zone tool search-btn; wait 200; text hello world; dump state; key ctrl+z; dump state; key ctrl+z; dump state; key ctrl+z; dump state; " +
+    "key ctrl+y; dump state; key ctrl+shift+z; dump state; key back; key back; key back; dump state; key ctrl+z; dump state; clip PASTED; key ctrl+v; dump state; key ctrl+z; dump state; " +
+    "key ctrl+a; text new; dump state; key ctrl+z; dump state; key ctrl+y; dump state") $st $hm
+  $v = @([regex]::Matches($log, "(?m)^renaming \S* +search '([^']*)' open") | ForEach-Object { $_.Groups[1].Value })
+  $want = @('hello world', 'hello ', '', '', 'hello ', 'hello world', 'hello wo', 'hello world', 'hello worldPASTED', 'hello world', 'new', 'hello world', 'new')
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'typing is undone a word at a time, redone with Ctrl+Y and Ctrl+Shift+Z; three Backspaces are one step; a paste is one; a typed-over selection is one' (($v -join '|') -eq ($want -join '|')) "(got: $($v -join '|'))"
+  Check 'Ctrl+Z with nothing to undo sends nothing to the session' ($log -notmatch '(?m)^input \S+ \\x1a')
+}
+
+# ---------------------------------------------------------------- selecting the text of a panel (parity row A15; textsel.hpp):
+# a drag over plain text selects (across wrapped lines and across texts), two presses a word, three the whole text, Ctrl+C
+# and the right-click menu's Copy copy it, no copy on select, a press elsewhere clears it; a press on a control's text
+# stays a click unless the pointer moves; the selection lasts while the panel scrolls; a tile's text is not selectable.
+# The run's clipboard is its own (edit.hpp testClipboard): the real one is never read or written, so nothing to put back.
+if (Want 'paneltext') {
+  '== paneltext: selecting and copying the text of Settings and the other panels'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $hint = 'One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar'
+  $label = "A line under each tile's name: where its conversation stands"
+  $do = "click 60 800; wait 1400; clip BEFORE; zone tool settings-btn; wait 700; dump texts; " +
+    "textdrag 0|One row per account|120; wait 50; dump textsel; dump clipboard; shot shell-paneltext-a; key ctrl+c; wait 50; dump clipboard; " +
+    "wheel 300 400 -240; wait 100; dump textsel; shot shell-paneltext-scrolled; wheel 300 400 240; wait 100; " +
+    "textclick 2|53|One row per account; wait 50; dump textsel; textclick 3|10|One row per account; wait 50; dump textsel; " +
+    "textrclick 10|One row per account; wait 100; dump ozones; menu Copy; wait 50; dump clipboard; " +
+    "click 300 15; wait 50; dump textsel; " +
+    "sscroll set-check set-state-line; wait 200; dump ozones; textdrag 2|A line under each|10; wait 50; dump textsel; dump ozones; " +
+    "textclick 1|5|A line under each; wait 50; dump ozones; " +
+    "sscroll edit set:set-away; wait 200; textdrag 0|Away after|7|minutes with no input; wait 50; dump textsel; " +
+    "key esc; wait 300; textdrag 0|cmd|2; wait 50; dump textsel"
+  $log = Run 'paneltext' $do $st $hm
+  $sel = @([regex]::Matches($log, "(?m)^textsel panel '(\w*)' active (\d) '(.*)'$") | ForEach-Object { [pscustomobject]@{ Panel = $_.Groups[1].Value; Active = $_.Groups[2].Value; Text = $_.Groups[3].Value } })
+  $clip = @([regex]::Matches($log, "(?m)^clipboard '(.*)'$") | ForEach-Object { $_.Groups[1].Value })
+  $checks = @([regex]::Matches($log, '(?m)^  check set-state-line (\d)') | ForEach-Object { $_.Groups[1].Value })
+  Check 'the run ended cleanly, every text found' (($log -match '(?m)^exit 0') -and ($log -notmatch 'NO TEXT: (?!0\|cmd)|BAD TEXT STEP|NO SETTING'))
+  Check 'the panel''s texts are recorded as a reader gets them: panel, name, text, rectangle' ($log -match "(?m)^text settings \[\d+,\d+ \d+x\d+\] name '' 'One row per account of every provider")
+  Check 'a drag over a wrapped hint selects across its lines, exactly the characters dragged over' ($sel.Count -ge 1 -and $sel[0].Panel -eq 'settings' -and $sel[0].Text -eq $hint.Substring(0, 120)) "got '$($sel[0].Text)'"
+  Check 'no copy on select in a panel: the clipboard is as it was' ($clip.Count -ge 1 -and $clip[0] -eq 'BEFORE')
+  Check 'Ctrl+C copies the selection' ($clip.Count -ge 2 -and $clip[1] -eq $hint.Substring(0, 120))
+  Check 'the selection lasts while the panel scrolls' ($sel.Count -ge 2 -and $sel[1].Text -eq $hint.Substring(0, 120))
+  Check 'two presses: the word under the pointer' ($sel.Count -ge 3 -and $sel[2].Text -eq 'keyword') "got '$($sel[2].Text)'"
+  Check 'three presses: the whole text' ($sel.Count -ge 4 -and $sel[3].Text.StartsWith($hint) -and $sel[3].Text.Length -gt 200)
+  Check 'a right click on it offers Copy, and Copy copies' (($log -match '(?m)^  Copy ') -and $clip.Count -ge 3 -and $clip[2].StartsWith($hint))
+  Check 'a press elsewhere clears it' ($sel.Count -ge 5 -and $sel[4].Active -eq '0')
+  Check 'a press on a tick box''s label that moves selects its text, and does not tick it' ($sel.Count -ge 6 -and $sel[5].Text -eq $label.Substring(2, 8) -and $checks.Count -ge 3 -and $checks[-3] -eq $checks[-2] -and ($log -match 'text: a press on a control moved: a selection, not a click'))
+  Check 'a press there that does not move is the click it always was (ticked)' ($checks.Count -ge 3 -and $checks[-1] -ne $checks[-2])
+  Check 'a drag from one text to the next on its row: both, a space between' ($sel.Count -ge 7 -and $sel[6].Text -eq 'Away after minutes') "got '$($sel[6].Text)'"
+  Check 'a tile''s text is not selectable (as in the Electron deck)' ($log -match 'NO TEXT: 0\|cmd\|2' -and $sel.Count -ge 8 -and $sel[7].Active -eq '0')
   Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 

@@ -1,5 +1,5 @@
 'use strict';
-/* global Terminal, FitAddon */
+/* global Terminal, FitAddon, Unicode11Addon */
 // The phone view. One WebSocket to the deck's main process carries everything: `meta` on the same
 // 2 s tick the desktop renderer gets, terminal bytes, and every action as a named call.
 //
@@ -227,8 +227,63 @@ const agyAccountLabel = t => {
   const a = (state.agyAccounts || []).find(x => x.id === (t.agyAccount || 'default'));
   return (a && a.label) || t.agyAccount || state.agyLabel || 'gm';
 };
-const tileBusy = t => !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy');   // codexState: a native deck's Codex tile (2026-12-16)
-const tileWaiting = t => !!t && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting');
+// (copied word for word from renderer/js/30-tiles.js: parity-unit.js compares them)
+// A Codex or a Grok tile's label: its square's words (meta codexLabel, grokLabel; "cx" / "gk" when the deck sends none,
+// as windows/src/sidebar.cpp codexLabel / grokLabel). One sign-in each, so one label for every tile of the kind.
+const agentLabel = kind => (kind === 'codex' ? state.codexLabel || 'cx' : kind === 'grok' ? state.grokLabel || 'gk' : '');
+// ...and since a native deck keeps more than one of each (meta codexAccounts / grokAccounts, 2026-12-17): the tile's
+// account's label (30-tiles.js agentAccountLabel); a deck that lists none: the square's
+function agentAccountLabel(t) {
+  const list = t.kind === 'codex' ? state.codexAccounts : t.kind === 'grok' ? state.grokAccounts : null, id = t.kind === 'codex' ? t.codexAccount : t.grokAccount;
+  if (!Array.isArray(list)) return agentLabel(t.kind);
+  const a = list.find(x => x.id === id);
+  return (a && a.label) || id || agentLabel(t.kind);
+}
+// A Codex tile's effort: its meta `effort` when the deck sends one, else the last word of codexModel ("gpt-6.3-astra low");
+// a Grok tile's: the meta's alone (windows/src/sidebar.cpp). Every other kind: its meta `effort`.
+function effortOf(t) {
+  if (t.effort) return t.effort;
+  if (t.kind !== 'codex') return '';
+  const m = String(t.codexModel || ''), sp = m.lastIndexOf(' ');
+  return sp >= 0 && sp + 1 < m.length ? m.slice(sp + 1) : '';
+}
+// the tile kinds that wear an effort, a last answer and their provider's colours (2026-12-17: Codex and Grok too)
+const agentTile = t => !!t && (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok');
+// "its turn is busy" for what a refresh would lose (windows/src/sidebar.cpp: a Codex tile's turn is codexState, a Grok
+// tile's grokState; their status is "shell" while they run)
+const turnBusy = t => !!t && (t.status === 'busy' || (t.kind === 'codex' && t.codexState === 'busy') || (t.kind === 'grok' && t.grokState === 'busy'));
+// THE LOOK OF EACH EFFORT LEVEL (2026-12-17: "can we move more granular display of effort levels to user
+// settings?"): settings.effortLook, an entry per level - low, medium, high, xhigh, max, ultracode; any other word a program
+// reports takes high's - each { show: '' | 'tag' | 'color' | 'both' | 'none', color: '' | '#rrggbb', motion: true | false }.
+// '' = as effortStyle (the one setting, still every level's default) / the built-in colour; motion (max's drift,
+// ultracode's pulse) is on unless false. No object, no entry, or a word or colour this does not know = the look before.
+// An ultracode tile takes ultracode's entry. A tile with no level: effortStyle alone, no colour of its own.
+// A colour of one's own replaces the tag's text colour (its border a darker mix of it) and the edge's colour, the max
+// rainbow and the ultracode purple included (style.css: --e-own, --e-own-dark over the built-in values).
+const EFFORT_LOOK_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
+const EFFORT_LOOK_SHOWS = ['tag', 'color', 'both', 'none'];
+const effortDark = hex => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.5).toString(16).padStart(2, '0')).join('');
+function effortLookOf(level, ultra, settings) {
+  const s = settings || {};
+  const style = s.effortStyle === 'color' || s.effortStyle === 'none' ? s.effortStyle : 'tag';
+  const key = ultra ? 'ultracode' : !level ? '' : EFFORT_LOOK_LEVELS.includes(level) ? level : 'high';
+  const all = s.effortLook && typeof s.effortLook === 'object' ? s.effortLook : {};
+  const look = key && Object.prototype.hasOwnProperty.call(all, key) && all[key] && typeof all[key] === 'object' ? all[key] : {};
+  const how = EFFORT_LOOK_SHOWS.includes(look.show) ? look.show : style;
+  const own = typeof look.color === 'string' && /^#[0-9a-f]{6}$/i.test(look.color) ? look.color.toLowerCase() : '';
+  return { tag: how === 'tag' || how === 'both', color: how === 'color' || how === 'both', own, ownDark: own ? effortDark(own) : '', still: look.motion === false };
+}
+// a tile's look on its element: the classes e-tag (its tag shows), e-color (its edge), e-own (a colour of its own, in
+// --e-own / --e-own-dark), e-still (no drift, no pulse)
+function applyEffortLook(el, t) {
+  const ultra = !!t.ultracode, look = effortLookOf(agentTile(t) || ultra ? String(effortOf(t) || '').toLowerCase() : '', ultra, state.settings);
+  el.classList.toggle('e-tag', look.tag); el.classList.toggle('e-color', look.color);
+  el.classList.toggle('e-own', !!look.own); el.classList.toggle('e-still', look.still);
+  if (look.own) { el.style.setProperty('--e-own', look.own); el.style.setProperty('--e-own-dark', look.ownDark); }
+  else if (el.style.getPropertyValue('--e-own')) { el.style.removeProperty('--e-own'); el.style.removeProperty('--e-own-dark'); }
+}
+const tileBusy = t => !!t && (t.status === 'busy' || t.agyState === 'busy' || t.codexState === 'busy' || t.grokState === 'busy');   // codexState / grokState: a native deck's Codex or Grok tile
+const tileWaiting = t => !!t && (t.status === 'waiting' || t.agyState === 'waiting' || t.codexState === 'waiting' || t.grokState === 'waiting');
 // TERMINAL REPLIES (2026-11-19, item 14b: exactly one answerer per session - never two, a second answer is junk
 // in Claude's prompt; never none, a stall). xterm answers a program's queries by itself (device attributes, cursor
 // position, status, colours) and raises them as NOT user input (CoreService.triggerDataEvent(data, false)). The phone
@@ -268,7 +323,10 @@ const BARS_HTML = `
   </div>`;
 function applyBars(bars, accountId, opts = {}) {
   const u = opts.usage !== undefined ? opts.usage : state.usage[accountId];   // opts.usage: a Gemini tile's quota (t.agyUsage / state.agyUsage)
-  const ok = !!(u && u.session && u.week);
+  // seen: a week read off the program's own screen (a Grok tile's footer, 2026-12-17): the week bar alone, its label the
+  // time it was seen
+  const seen = !!(u && u.seen && u.week);
+  const ok = !!(u && u.session && u.week) || seen;
   bars.classList.toggle('unavailable', !ok);
   const labels = state.settings.barLabels || { time: true, day: true };
   const countdown = state.settings.barLabelMode === 'countdown';
@@ -285,12 +343,13 @@ function applyBars(bars, accountId, opts = {}) {
       const used = Math.max(0, Math.min(100, seg.used));
       if (l) l.textContent = fmt(seg.resetsAt);
       fill.style.width = `${used}%`;
-      const cx = key === 'context' && opts.codexContext;   // a Codex tile's context has three levels of its own (30-tiles.js)
+      const cx = key === 'context' && (opts.codexContext || opts.grokContext);   // a Codex or Grok tile's context has three levels of its own (30-tiles.js)
       fill.style.background = cx ? ({ red: '#ef4444', yellow: '#fbbf24' }[cx.level] || '#22c55e') : rampColor(cfg, used);
     } else { if (l) l.textContent = (avail && seg && seg.resetsAt) ? fmt(seg.resetsAt) : '—'; fill.style.width = '0%'; }   // no usage yet: the reset time still shows when the window has one
   };
   setBar('session', '.s-lbl', '.s-fill', u && u.session, countdown ? fmtUntilHours : fmtResetTime);
-  setBar('week', '.w-lbl', '.w-fill', u && u.week, countdown ? fmtUntilDays : fmtResetDay);
+  setBar('week', '.w-lbl', '.w-fill', u && u.week, seen ? (() => new Date(u.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : countdown ? fmtUntilDays : fmtResetDay);
+  if (seen) { bars.querySelector('.s-fill').parentElement.hidden = true; bars.querySelector('.s-lbl').hidden = true; }
   const fable = opts.fable && u && Array.isArray(u.scoped) ? u.scoped.find(x => /fable/i.test(x.model)) : null;
   setBar('fable', null, '.f-fill', fable, null);
   setBar('context', null, '.c-fill', opts.context == null ? null : { used: opts.context }, null, true);
@@ -304,30 +363,39 @@ function tileEl(t) {
   const agy = isAgy(t);
   const busy = tileBusy(t);   // a Gemini tile: agy's statusLine (agyState) too
   if (t.pinned) e.classList.add('pinned');
-  if (agy) e.classList.add('agy');
-  if ((t.kind === 'claude' || agy) && t.effort) e.classList.add('effort-' + String(t.effort).toLowerCase());
+  // its agent's colours (style.css: the one table): a Claude, Gemini, Codex or Grok tile (2026-12-17; a shell stays grey)
+  if (agentTile(t)) e.classList.add(t.kind);
+  if (agentTile(t) && effortOf(t)) e.classList.add('effort-' + String(effortOf(t)).toLowerCase());
   if (t.ultracode) e.classList.add('ultracode');
+  applyEffortLook(e, t);   // how its level is shown: settings.effortLook over effortStyle (30-tiles.js)
 
   const top = el('div', 't-top');
   if (agy) top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agyAccountLabel(t)));   // the Gemini account's own label
+  else if (t.kind === 'codex' || t.kind === 'grok') top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agentAccountLabel(t)));   // a Codex or Grok tile: its square's label
   else if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); }
-  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : t.kind === 'codex' ? 'Codex' : 'New session'));
+  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'New session'));
   if (!t.title && t.kind !== 'shell') title.classList.add('untitled');
   top.appendChild(title);
-  if ((t.kind === 'claude' || agy) && t.effort) { const ef = el('span', 't-effort', t.effort); if (agy && t.agyModel) ef.title = t.agyModel; top.appendChild(ef); }
+  if (agentTile(t) && effortOf(t)) { const ef = el('span', 't-effort', effortOf(t)); const mdl = agy ? t.agyModel : t.kind === 'codex' ? t.codexModel : t.kind === 'grok' ? t.grokModel : ''; if (mdl) ef.title = mdl; top.appendChild(ef); }
   { const n = (t.held || []).filter(h => h.state === 'held' || h.state === 'due' || h.state === 'sending').length; if (n) { const c = el('span', 't-held', `\u23f0 ${n}`); c.title = 'prompts held for this session'; top.appendChild(c); } }
   top.appendChild(el('span', 't-age', fmtAge(state.now - (t.lastAt || state.now))));
   e.appendChild(top);
 
   let statusText = '';
   if (t.exited) statusText = t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
+  else if (t.moving) statusText = `moving to ${t.moving}…`;   // a move to another account is out (meta moving, 2026-12-17)
+  // a Grok tile: what it waits for; then a Codex or Grok tile's first-run screen (30-tiles.js, windows/src/sidebar.cpp's order)
+  else if (t.kind === 'grok' && t.grokState === 'waiting' && t.grokWaitingFor) statusText = ({ permission: 'waits for a yes or no', question: 'asked you something', plan: 'a plan to review', limit: 'usage limit reached' })[t.grokWaitingFor] || 'waiting for you';
   else if (tileWaiting(t)) statusText = 'waiting for you';
   else if (t.status === 'starting') statusText = 'starting';
+  else if (t.kind === 'codex' && t.codexState === 'setup') statusText = 'Codex is setting up its sandbox';
+  else if (t.kind === 'grok' && t.grokState === 'setup') statusText = "Grok's first-run screen is up (sign-in, folder trust or a notice): nothing is typed into it";
   // a Gemini tile at its prompt with a background task it started still open: a restart would end it
   else if (agy && t.agyState !== 'busy' && Array.isArray(t.agyTasks) && t.agyTasks.length) statusText = t.agyTasks.length === 1 ? '1 background task' : `${t.agyTasks.length} background tasks`;
   // a Codex tile: it asked its person something and works on; or its turn is over and a command of its still runs
   else if (t.kind === 'codex' && busy && typeof t.codexQuestion === 'string') statusText = 'asked you something';
   else if (t.kind === 'codex' && !busy && Array.isArray(t.codexTasks) && t.codexTasks.length) statusText = t.codexTasks.length === 1 ? '1 job still running' : `${t.codexTasks.length} jobs still running`;
+  else if (t.kind === 'grok' && !busy && Array.isArray(t.grokTasks) && t.grokTasks.length) statusText = t.grokTasks.length === 1 ? '1 job still running' : `${t.grokTasks.length} jobs still running`;
   const showName = t.kind === 'claude' && !(a && a.abbr);
   const pausedWords = pauseWords(t);   // "‖ paused", "resuming"...: as the desktop's tile words it (30-tiles.js pauseWords)
   if (showName || statusText || pausedWords || t.diverged) {
@@ -366,8 +434,33 @@ function tileEl(t) {
     e.appendChild(bars);
     applyBars(bars, null, { usage: t.codexUsage || null, context: t.context, codexContext: t.codexContext });
   }
-  if ((t.kind === 'claude' || agy) && t.lastText && !busy) {
+  if (t.kind === 'grok' && (t.grokUsage || t.context != null)) {   // a Grok tile: the week its footer said (grokUsage, 2026-12-17) and its context
+    const bars = el('div', 't-bars');
+    bars.innerHTML = BARS_HTML;
+    e.appendChild(bars);
+    applyBars(bars, null, { usage: t.grokUsage || null, context: t.context, grokContext: t.grokContext });
+  }
+  if (agentTile(t) && t.lastText && !busy) {   // a Codex or Grok tile's last answer too (2026-12-17)
     { const m = el('div', 't-msg'); m.appendChild(el('div', 'in', t.lastText.replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'))); e.appendChild(m); }
+  }
+  // a question Codex asked while it works on, its options as buttons (the desk's renderCodexAsk, 30-tiles.js codexAskView;
+  // 2026-12-17): a tap types that option as your answer, through the deck's held path (codexAnswer), the same as typing
+  { const v = codexAskView(t);
+    if (v) {
+      const box = el('div', 't-cxask');
+      const q = el('div', 'cx-q', `Codex asks: ${v.text}`); q.title = v.full; box.appendChild(q);
+      if (v.options.length) {
+        const row = el('div', 'cx-opts');
+        for (const o of v.options) {
+          const b = el('button', o.chosen ? 'chosen' : '', o.label); b.title = `Answer: ${o.full}`;
+          b.addEventListener('click', ev => { ev.stopPropagation(); call('codexAnswer', t.id, o.i).then(() => toast('Answer sent to Codex: it goes in at its prompt'), err => toast(String(err && err.message || err))); });
+          row.appendChild(b);
+        }
+        box.appendChild(row);
+      }
+      if (v.queued) box.appendChild(el('div', 'cx-note', v.queued));
+      e.appendChild(box);
+    }
   }
 
   // Tap opens the terminal, press-and-hold opens the tile's actions. Click is what actually opens
@@ -387,11 +480,24 @@ function tileEl(t) {
   return e;
 }
 
+// What a Codex tile shows of the question it asked (30-tiles.js codexAskView, the same rule; meta codexQuestion /
+// codexOptions / codexAnswer). PURE.
+function codexAskView(t) {
+  if (!t || t.kind !== 'codex' || typeof t.codexQuestion !== 'string' || !t.codexQuestion) return null;
+  const q = t.codexQuestion.replace(/\s+/g, ' ').trim();
+  const options = Array.isArray(t.codexOptions) ? t.codexOptions.map((o, i) => ({ o, i })).filter(x => typeof x.o === 'string' && x.o.trim()) : [];   // (each keeps its index: the deck's)
+  const a = t.codexAnswer && typeof t.codexAnswer.text === 'string' ? t.codexAnswer : null;
+  return {
+    text: q.length > 160 ? q.slice(0, 159).trimEnd() + '…' : q, full: t.codexQuestion,
+    options: options.map(({ o, i }) => ({ i, label: o.length > 40 ? o.slice(0, 39).trimEnd() + '…' : o, full: o, chosen: !!a && a.text === o })),
+    queued: a ? (t.codexState === 'busy' ? 'Your answer goes in when Codex is idle' : a.note ? `Your answer waits: ${a.note}` : 'Your answer is going in') : '',
+  };
+}
 function renderList() {
   const box = $('#list');
   const grouped = localStorage.getItem('deck.grouped') === '1' && state.groups.length;
   box.textContent = '';
-  if (askCfgP().showTile !== false) box.appendChild(asksTileEl());     // the asks tile tops the list (2026-11-10)
+  if (askCfgP().showTile !== false && !asksUnusedP()) box.appendChild(asksTileEl());     // the asks tile tops the list (2026-11-10)
   if (!state.tiles.length) { box.appendChild(el('div', 'empty', 'No sessions open on the PC.')); return; }
   if (!grouped) {
     for (const t of state.tiles) box.appendChild(tileEl(t));
@@ -430,7 +536,11 @@ const askCfgP = () => Object.assign({ showTile: true }, (state.settings && state
 // The id a tile's ask pages carry (the desk's 49-asks.js askIdOf; 2026-12-09): a Claude tile's session id, a Gemini
 // tile's agy conversation id (its ask.py gives the page that id). Compared in lower case.
 const askLc = v => String(v || '').toLowerCase();
-const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : '');
+// ...and a Codex or Grok tile its session id (codexSession, grokSession; 2026-12-17)
+const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : t.kind === 'codex' ? askLc(t.codexSession) : t.kind === 'grok' ? askLc(t.grokSession) : '');
+// No session kind here can make an ask page (meta claudeFound false, and neither Gemini nor Codex found) and none is
+// listed: no asks tile (the desk's 49-asks.js asksUnused). A deck that sends no claudeFound: never.
+const asksUnusedP = () => state.claudeFound === false && !state.agyFound && !state.codexFound && !state.grokFound && !asksOf().length && !askLogOf().length;
 const askOf = sid => (sid ? asksOf().find(s => askLc(s.sessionId) === askLc(sid)) : null) || null;
 const tileOfSession = sid => (sid ? state.tiles.find(t => askIdOf(t) && askIdOf(t) === askLc(sid)) : null) || null;
 const askOpenN = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.answered), 0);
@@ -660,8 +770,9 @@ function applyMeta() {
   const name = (state.edition && state.edition.name) || 'Flight Deck';
   { const n = state.tiles.filter(t => !t.exited).length; const bt = document.querySelector('#s-list .bar-title'); if (bt) bt.textContent = name + ' [' + n + ']'; }
   if (state.edition && state.edition.name && document.title !== name) document.title = name;
-  // ... and with { moveAll: false } the move-every-session tab is not shown
-  { const mv = document.querySelector('[data-go="s-move"]'); if (mv) mv.style.display = state.edition && state.edition.moveAll === false ? 'none' : ''; }
+  // ... and with { moveAll: false } the move-every-session tab is not shown; nor on a computer with no Claude (meta
+  // claudeFound false, 2026-12-17: moves are between Claude accounts; a deck that sends no such key looks as before)
+  { const mv = document.querySelector('[data-go="s-move"]'); if (mv) mv.style.display = (state.edition && state.edition.moveAll === false) || state.claudeFound === false ? 'none' : ''; }
   applyFonts();
   reassertSizeIfDrifted();
   const effortStyle = state.settings.effortStyle || 'tag';
@@ -934,9 +1045,14 @@ function ensureTerm() {
     // the phone keyboard runs autocorrect and swipe-typing through xterm's hidden textarea;
     // both turn terminal input into nonsense
     screenReaderMode: false,
+    allowProposedApi: true,   // (term.unicode: the Unicode 11 widths below)
   });
   fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
+  // a wide character (an emoji) takes two cells, as Claude Code and the console count it: Unicode 11 widths (the user,
+  // 2026-12-08: "sometimes while scrolling this happens" - a line that opened with one left stray letters; native core/vt
+  // unicode_v11). A server that does not serve the addon leaves it out: the old widths, nothing else lost.
+  try { if (typeof Unicode11Addon !== 'undefined') { term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11'; } } catch (e) { console.error('unicode11:', e); }
   term.open($('#term'));
   const ta = $('#term').querySelector('textarea');
   if (ta) {
@@ -3024,10 +3140,63 @@ function geminiEndSessionSpecs(busy) {
   const typed = busy ? promptText('gemini.end-busy', '') : '';
   return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
 }
-const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)));
-const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()));
+// ---- a Codex or a Grok tile (2026-12-17): copied word for word from renderer/js/35-groups.js (parity-unit.js compares them);
+// their tables are window.CodexPrompts and window.GrokPrompts (/codexprompts.js, /grokprompts.js: the deck's own files)
+const AGENT_LIST_RE = /\{(stop|note|restore)List\}/g;
+const agentStr = v => (typeof v === 'string' ? v : '');
+function agentFillLists(template, lists) {
+  const s = agentStr(template), of = k => agentStr(lists && typeof lists === 'object' && Object.prototype.hasOwnProperty.call(lists, k) ? lists[k] : '');
+  if (s.search(AGENT_LIST_RE) < 0) return s;
+  return s.split('\n').filter(line => ![...line.matchAll(AGENT_LIST_RE)].some(m => !of(m[1])))
+    .map(line => line.replace(AGENT_LIST_RE, (m, name) => of(name))).join('\n');
+}
+const agentTable = provider => {
+  const T = provider === 'codex' ? (typeof CodexPrompts !== 'undefined' ? CodexPrompts : null) : provider === 'grok' ? (typeof GrokPrompts !== 'undefined' ? GrokPrompts : null) : null;
+  return T && typeof T === 'object' ? T : null;
+};
+// the BUILT-IN text of a codex.* or grok.* id ('' = no such prompt); prep-busy and end-busy have none
+function agentBuiltin(id) {
+  const m = /^(codex|grok)\.(pause|resume|prep|compact|carry-on|end)(?:\.([a-z]+))?$/.exec(String(id));
+  const T = m ? agentTable(m[1]) : null;
+  if (!T) return '';
+  const own = (tab, k) => (tab && typeof tab === 'object' && Object.prototype.hasOwnProperty.call(tab, k) ? tab[k] : '');
+  const src = m[2] === 'pause' ? own(T.PAUSE, m[3]) : m[2] === 'resume' ? own(T.RESUME, m[3]) : m[2] === 'prep' ? own(T.PREP, m[3])
+    : m[3] ? '' : m[2] === 'compact' ? T.COMPACT : m[2] === 'carry-on' ? T.CARRY_ON : T.END;
+  return agentFillLists(src, T.LISTS);
+}
+const agentText = id => (state.prompts ? promptText(id, agentBuiltin(id)) : '');
+const isAgentKind = k => k === 'codex' || k === 'grok';
+// its series (windows/src/app.cpp prepCompactSpecs): the prep text, the bare /compact, the carry-on (not for park), each
+// held for its NEXT turn (a user's prep-busy file alone makes a busy tile get the first `typed`), and the series waits
+// for the checkpoint: the first carries checkpoint "ask", the ones behind it "need" (core/deck/held.hpp), so the deck
+// sends them only after an answer that ends with CHECKPOINT READY
+function agentPrepCompactSpecs(provider, variant, busy) {
+  const first = agentText(`${provider}.prep.${variant}`);
+  if (!first) return [];
+  const typed = busy ? promptText(`${provider}.prep-busy.${variant}`, '') : '';
+  const out = [typed ? { kind: 'typed', text: typed } : { kind: 'next', text: first }];
+  const line = agentText(`${provider}.compact`);
+  if (line) out.push({ kind: 'next', text: line });
+  const carryOn = variant === 'park' ? '' : agentText(`${provider}.carry-on`);
+  if (carryOn) out.push({ kind: 'next', text: carryOn });
+  return out.map((s, i) => Object.assign(s, { checkpoint: i ? 'need' : 'ask' }));
+}
+function agentEndSessionSpecs(provider, busy) {
+  const text = agentText(`${provider}.end`);
+  if (!text) return [];
+  const typed = busy ? promptText(`${provider}.end-busy`, '') : '';
+  return [typed ? { kind: 'typed', text: typed } : { kind: 'next', text }];
+}
+// Pause / Resume (the deck types those itself; a row only asks): a Claude or Gemini tile always has its texts; a Codex or
+// Grok tile where its text for that reason is not blank (windows/src/app.cpp hasPausePrompt; why '' = any reason)
+const tileHasPause = (t, name, why) => !!t && (t.kind === 'claude' || t.kind === 'agy'
+  || (isAgentKind(t.kind) && ['deck', 'pc', 'account', 'wifi'].some(k => (!why || why === k) && !!agentText(`${t.kind}.${name}.${k}`))));
+const tileHasPrep = (t, variant) => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiPrepText(variant)) || (isAgentKind(t.kind) && !!agentText(`${t.kind}.prep.${variant}`)));
+const tileHasEnd = t => !!t && (t.kind === 'claude' || (t.kind === 'agy' && !!geminiEndText()) || (isAgentKind(t.kind) && !!agentText(`${t.kind}.end`)));
 const NO_SUCH_PROMPT = 'no such prompt for this session';
 const END_SESSION_TITLE = 'The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile';
+// a tile that is not Claude's: the same in neutral words (it is sent its own words, not the end-session skill; 35-groups.js)
+const END_SESSION_TITLE_ANY = 'The fast close: one pass to land what would otherwise be lost, then a short reply so you can close the tile';
 function endSessionBusyText() {
   return 'Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.';
 }
@@ -3081,7 +3250,7 @@ function pauseTipOf(t) {
   return `${p.by === 'prompt' ? 'a PAUSE prompt was sent to this session' : `paused by the deck for ${why}`}; the mark goes with the next prompt it gets (RESUME or any other)`;
 }
 
-const canPrompt = t => !!t && (t.kind === 'claude' || t.kind === 'agy') && !t.exited;
+const canPrompt = t => !!t && (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !t.exited;   // a Codex or Grok tile too (2026-12-17)
 // the tile's rows, each only where its text is not blank (35-groups.js openTileMenu: prepCompactItems, tileHasEnd)
 const prepVariantsOf = t => (canPrompt(t) ? PREP_COMPACT_VARIANTS.filter(([, variant]) => tileHasPrep(t, variant)) : []);
 const hasEndMenu = t => canPrompt(t) && tileHasEnd(t);
@@ -3091,12 +3260,12 @@ const holdQueue = (id, specs) => (specs.length ? specs.reduce((p, spec) => p.the
 // busy = the tile's status AT THE TAP, not when the sheet was built (35-groups.js reads it the same way)
 const busyNow = id => { const c = tileById(id); return !!c && c.status === 'busy'; };
 function prepCompactQueue(id, variant) {
-  const busy = busyNow(id);
-  return holdQueue(id, isAgy(tileById(id)) ? geminiPrepCompactSpecs(variant, busy) : prepCompactSpecs(variant, busy));
+  const busy = busyNow(id), t = tileById(id);
+  return holdQueue(id, t && isAgentKind(t.kind) ? agentPrepCompactSpecs(t.kind, variant, busy) : isAgy(t) ? geminiPrepCompactSpecs(variant, busy) : prepCompactSpecs(variant, busy));
 }
 function endSessionQueue(id) {
-  const busy = busyNow(id);
-  return holdQueue(id, isAgy(tileById(id)) ? geminiEndSessionSpecs(busy) : endSessionSpecs(busy));
+  const busy = busyNow(id), t = tileById(id);
+  return holdQueue(id, t && isAgentKind(t.kind) ? agentEndSessionSpecs(t.kind, busy) : isAgy(t) ? geminiEndSessionSpecs(busy) : endSessionSpecs(busy));
 }
 // the words for a held prompt's state; a standing one (recurring, triggered) that waits reads "on", not "held"
 function heldStateWord(i) {
@@ -3109,9 +3278,9 @@ function pauseChoices(t) {
   if (!canPrompt(t)) return { pause: false, resume: false, paused: false };
   const p = t.pause;
   const paused = !!(p && (p.state === 'pausing' || p.state === 'paused') && p.by !== 'resume');
-  return {
-    pause: t.status !== 'asleep' && t.status !== 'off' && (!p || p.state === 'resuming'),
-    resume: !(p && (p.state === 'resuming' || p.want)),
+  return {   // (a Codex or Grok tile: only where it has a text for some reason, as 30-tiles.js pauseItems)
+    pause: t.status !== 'asleep' && t.status !== 'off' && (!p || p.state === 'resuming') && tileHasPause(t, 'pause'),
+    resume: !(p && (p.state === 'resuming' || p.want)) && tileHasPause(t, 'resume'),
     paused,
   };
 }
@@ -3122,7 +3291,7 @@ function subSheet(id, title, fill) {
   const t = tileById(id);
   if (!t) return;
   const sheet = $('#sheet'), box = $('#sheet-actions');
-  $('#sheet-title').textContent = `${title} · ${t.title || (isAgy(t) ? 'Gemini' : 'session')}`;
+  $('#sheet-title').textContent = `${title} · ${t.title || (isAgy(t) ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'session')}`;
   box.textContent = '';
   if (sheet.hidden) showSheet();
   const h = {
@@ -3148,7 +3317,7 @@ function subSheet(id, title, fill) {
       h.add(label, 'g2', () => {
         const v = inp.value.trim();
         if (!v && !allowEmpty) { err.textContent = 'type something first'; return; }
-        hideSheet(); Promise.resolve().then(() => run(v)).then(() => { if (done) toast(done); }).catch(e => toast(String(e.message || e)));
+        hideSheet(); Promise.resolve().then(() => run(v)).then(r => { const d = typeof done === 'function' ? done(r) : done; if (d) toast(d); }).catch(e => toast(String(e.message || e)));
       });
       h.add('Cancel', '', () => subSheet(id, title, fill));
     },
@@ -3170,7 +3339,7 @@ function openHoldSheet(id) {
       typed: 'Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.',
       timed: 'Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.',
       recurring: 'While the deck is running and the time of day is in the window, sent every N minutes.',
-      triggered: 'Sent when the named trigger goes true \u2014 a Claude session can raise it with the deck-triggers skill.',
+      triggered: 'Sent when the named trigger goes true \u2014 a session with the deck-triggers skill can raise it.',
     };
     let kind = 'next';
     const tabs = el('div', 'sp-kinds'), panes = {};
@@ -3217,7 +3386,7 @@ function openHoldSheet(id) {
     const known = el('div', 'pick trig-picks');
     for (const tr of (state.triggers || [])) { if (!tr || !tr.name) continue; const b = el('button', 'trig-pick', tr.name); b.addEventListener('click', () => { trig.value = tr.name; for (const o of known.children) o.classList.toggle('now', o === b); }); known.appendChild(b); }
     if (known.children.length) trigPane.appendChild(known);
-    trigPane.appendChild(el('div', 'note sp-hint', 'Sent when this trigger turns on. Adding the prompt does not turn it on: a Claude session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).'));
+    trigPane.appendChild(el('div', 'note sp-hint', 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).'));
     box.append(timedPane, recPane, trigPane);
     const err = h.note('', 'err');
     const add = h.add('Add', 'g2', () => {
@@ -3279,7 +3448,7 @@ function prepCompactSheet(id) {
 }
 function endSessionSheet(id) {
   subSheet(id, 'End session', (h, t) => {
-    h.confirm(END_SESSION_TITLE, 'End session', () => endSessionQueue(id), 'queued: End session');
+    h.confirm(t && t.kind !== 'claude' ? END_SESSION_TITLE_ANY : END_SESSION_TITLE, 'End session', () => endSessionQueue(id), 'queued: End session');
   });
 }
 
@@ -3289,15 +3458,19 @@ function promptsSheet(id) {
     const ch = pauseChoices(t), p = t.pause;
     const pw = pauseWords(t);
     if (pw) h.note(pw);
+    // each reason only where the tile has a text for it (a Codex or Grok tile; 30-tiles.js pauseItems); a Grok tile gets no
+    // Esc: the deck types its PAUSE only while it is idle, and says so when it is not
+    const how = t.kind === 'grok' ? 'the PAUSE prompt, typed only while it is idle' : 'Esc, then the PAUSE prompt';
+    const kinds = PAUSE_KINDS.filter(k => tileHasPause(t, 'pause', k.kind)), restarts = PAUSE_RESTARTS.filter(k => tileHasPause(t, 'pause', k.kind));
     if (ch.pause) {
-      h.head('Pause: Esc, then the PAUSE prompt');
-      for (const k of PAUSE_KINDS) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}: Esc, then the PAUSE prompt.`, `Pause (${k.label})`, () => call('pauseTile', id, { kind: k.kind }), `pausing for ${k.for}`));
-      h.head('Pause until restart: resumed by itself at the next deck start');
-      for (const k of PAUSE_RESTARTS) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}; resumed by itself at the next deck start.`, `Pause until restart (${k.label})`, () => call('pauseTile', id, { untilRestart: true, kind: k.kind }), `pausing until ${k.for}`));
+      h.head(`Pause: ${how}`);
+      for (const k of kinds) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}: ${how}.`, `Pause (${k.label})`, () => call('pauseTile', id, { kind: k.kind }), `pausing for ${k.for}`));
+      if (restarts.length) h.head('Pause until restart: resumed by itself at the next deck start');
+      for (const k of restarts) h.add(k.label, 'g2', () => h.confirm(`Pause for ${k.for}; resumed by itself at the next deck start.`, `Pause until restart (${k.label})`, () => call('pauseTile', id, { untilRestart: true, kind: k.kind }), `pausing until ${k.for}`));
     }
     if (ch.resume) {
       h.head(ch.paused ? 'Resume: when its turn ends' : 'Resume: not paused, the RESUME prompt when its turn ends');
-      for (const k of PAUSE_KINDS) {
+      for (const k of PAUSE_KINDS.filter(x => tileHasPause(t, 'resume', x.kind))) {
         const on = ch.paused && pauseKindOf(p.kind).kind === k.kind;   // the tick = what it was paused for
         h.add(on ? `\u2713 ${k.resume}` : k.resume, 'g2', () => h.confirm(ch.paused ? `Resume ${k.after}, when its turn ends.` : `Not paused: the RESUME prompt for ${k.for} goes when its turn ends.`, `Resume (${k.resume})`, () => call('resumeTile', id, { kind: k.kind }), 'resume queued'));
       }
@@ -3330,7 +3503,8 @@ function plainSheet(title, fill, back) {
 }
 const restartInfoP = () => (state.restart && typeof state.restart === 'object' ? state.restart : null);
 const restartWantedP = r => !!(r && (r.update || (r.code && r.code.changed)));
-const awakeP = t => (t.kind === 'claude' || t.kind === 'agy') && !t.exited && t.status !== 'asleep' && t.status !== 'off';
+// (a Codex or Grok tile counts where it has the text: pauseAll / resumeAll reach it too; windows/src/app.cpp)
+const awakeP = (t, name) => (t.kind === 'claude' || t.kind === 'agy' || ((t.kind === 'codex' || t.kind === 'grok') && tileHasPause(t, name || 'pause'))) && !t.exited && t.status !== 'asleep' && t.status !== 'off';
 function openDeckSheet() {
   plainSheet('Deck', h => {
     // Pause / Resume every session (88-palette.js)
@@ -3340,7 +3514,7 @@ function openDeckSheet() {
     }
     const paused = state.tiles.filter(t => t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && !t.pause.want).length;
     if (paused) h.add(`Resume every paused session (${paused})`, 'g2', () => h.confirm('Each paused session gets its RESUME when its turn ends, for what it was paused for.', 'Resume every paused session', () => call('resumeAll', {}), 'resume queued for every paused session'));
-    if (state.tiles.some(t => awakeP(t) && !(t.pause && (t.pause.state === 'resuming' || t.pause.want)))) {
+    if (state.tiles.some(t => awakeP(t, 'resume') && !(t.pause && (t.pause.state === 'resuming' || t.pause.want)))) {
       for (const k of PAUSE_KINDS) h.add(`Resume every session: ${k.after}`, 'g2', () => h.confirm(`Each running session, paused or not, gets its RESUME ${k.after} when its turn ends.`, `Resume every session (${k.resume})`, () => call('resumeAll', { all: true, kind: k.kind }), 'resume queued'));
     }
     h.add('Send to several sessions\u2026', 'g1', () => { hideSheet(); setTimeout(() => openSend(), 0); });
@@ -3386,14 +3560,18 @@ function smWhat() {
 }
 // can this tile take the chosen action? The same conditions as its own sheet; '' = yes, else the reason
 function smWhy(t) {
-  if (sm.action === 'prompt') {
-    if (t.kind !== 'claude' && t.kind !== 'agy') return 'not a Claude or Gemini session';
+  if (sm.action === 'prompt') {   // a Codex or Grok tile takes a prompt of one's own too (2026-12-17; windows/src/app.cpp smWhy)
+    if (t.kind !== 'claude' && t.kind !== 'agy' && t.kind !== 'codex' && t.kind !== 'grok') return 'not a Claude, Gemini, Codex or Grok session';
     return t.exited ? 'the session has exited' : '';
   }
   const pauseAct = sm.action === 'pause' || sm.action === 'pauseRestart' || sm.action === 'resume';
-  // a Gemini tile takes Prepare for compaction and End session where it has a text for the row (61-sendmany.js smWhy)
-  const gemAct = pauseAct || (sm.action === 'compact' ? tileHasPrep({ kind: 'agy' }, smSub()) : sm.action === 'end' && tileHasEnd({ kind: 'agy' }));
-  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy')) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
+  // a Gemini tile takes Prepare for compaction and End session where it has a text for the row (61-sendmany.js smWhy);
+  // a Codex or Grok tile each action where its own text for the chosen sub-choice is not blank
+  const lifeAct = sm.action === 'compact' || sm.action === 'end';
+  const has = kind => (sm.action === 'compact' ? tileHasPrep({ kind }, smSub()) : sm.action === 'end' && tileHasEnd({ kind }));
+  const gemAct = pauseAct || (lifeAct && has('agy'));
+  const agentAct = kind => (pauseAct ? tileHasPause({ kind }, sm.action === 'resume' ? 'resume' : 'pause', smSub()) : lifeAct && has(kind));
+  if (t.kind !== 'claude' && !(gemAct && t.kind === 'agy') && !((t.kind === 'codex' || t.kind === 'grok') && agentAct(t.kind))) return gemAct ? 'not a Claude or Gemini session' : 'not a Claude session';
   if (t.exited) return 'the session has exited';
   if (sm.action === 'compact' || sm.action === 'end') return '';
   const ch = pauseChoices(t);
@@ -3405,10 +3583,10 @@ function smBusy(id) {
   const rows = ((restartInfoP() || {}).blockers || []).filter(b => b.id === id);
   return rows.length ? rows[0].reason + (rows.length > 1 ? `  +${rows.length - 1} more` : '') : '';
 }
-const smName = t => `${isAgy(t) ? (agyAccountLabel(t) || 'Gemini') : acctLabel(t.account)}  ${t.title || 'New session'}`;
+const smName = t => `${isAgy(t) ? (agyAccountLabel(t) || 'Gemini') : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) : acctLabel(t.account)}  ${t.title || 'New session'}`;
 const smPaused = t => !!(t.pause && (t.pause.state === 'pausing' || t.pause.state === 'paused') && t.pause.by !== 'resume');
 const smHidden = t => Array.isArray(t.hiddenFeatures) && t.hiddenFeatures.includes('send');
-const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy') && !smHidden(t));
+const smTiles = () => state.tiles.filter(t => (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !smHidden(t));   // a Codex or Grok tile too (2026-12-17)
 const smTicked = () => smTiles().filter(t => sm.want.has(t.id) && !smWhy(t));
 function openSend(pre) {
   sm.want = new Set(smTiles().filter(t => !t.exited).map(t => t.id));
@@ -3451,6 +3629,11 @@ function renderSend() {
   if (smTiles().some(smPaused)) qb('Paused', () => { sm.action = 'resume'; sm.want = new Set(smTiles().filter(t => smPaused(t) && !smWhy(t)).map(t => t.id)); }, 'sm-paused');
   for (const a of [...new Set(smTiles().filter(t => t.kind === 'claude').map(t => t.account))]) qb(acctLabel(a), () => { sm.want = new Set(smTiles().filter(t => t.kind === 'claude' && t.account === a && !smWhy(t)).map(t => t.id)); }, 'sm-acct');
   for (const g of [...new Set(smTiles().filter(t => isAgy(t)).map(t => t.agyAccount || ''))]) qb(agyAccountLabel({ agyAccount: g }) || 'Gemini', () => { sm.want = new Set(smTiles().filter(t => isAgy(t) && (t.agyAccount || '') === g && !smWhy(t)).map(t => t.id)); }, 'sm-acct sm-gem');
+  // (one quick pick per Codex or Grok account, 2026-12-17)
+  for (const k of ['codex', 'grok']) {
+    const accts = [...new Set(smTiles().filter(t => t.kind === k).map(t => (k === 'codex' ? t.codexAccount : t.grokAccount) || ''))];
+    for (const id of accts) qb(agentAccountLabel({ kind: k, [`${k}Account`]: id }), () => { sm.want = new Set(smTiles().filter(t => t.kind === k && ((k === 'codex' ? t.codexAccount : t.grokAccount) || '') === id && !smWhy(t)).map(t => t.id)); }, `sm-acct sm-${k}`);
+  }
   // what to send
   box.appendChild(el('h3', '', 'What'));
   const f1 = el('label', 'field'); f1.appendChild(el('span', '', 'Action'));
@@ -3548,6 +3731,29 @@ function agyModelSheet(id) {
     h.add(other ? `\u2713 Other: ${t.modelPin} (this tile)\u2026` : 'Other\u2026', 'g2', () => h.prompt('An id as `agy models` prints it, for a model this list does not have yet.', other ? t.modelPin : '', 'model id (agy models)', 'Set the model', v => { const mid = String(v || '').trim(); if (!mid) return Promise.reject(new Error('type a model id')); return call('setTileModel', id, { model: mid }); }, 'model set for this tile'));
   });
 }
+// A Gemini, Codex or Grok tile's own EFFORT, a Codex or Grok tile's own MODEL (release 41; the desktop's
+// agentModelMenuItems, 35-groups.js, and windows/src/app.cpp): the program's own levels, a model typed as it takes -m
+const AGENT_EFFORTS = { agy: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], grok: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] };
+const agentProg = t => (t.kind === 'agy' ? 'agy' : t.kind === 'codex' ? 'Codex' : 'Grok');
+const AGENT_NOTE = 'restarts this tile at its next idle, its session resumed';
+function agentModelSheet(id) {
+  subSheet(id, 'Model', (h, t) => {
+    const note = noteOf(t, AGENT_NOTE), prog = agentProg(t);
+    h.note(`This tile's own ${prog} model: ${note}`);
+    h.add(!t.modelPin ? `\u2713 ${prog}'s default` : `${prog}'s default`, 'g2', () => h.confirm(`${prog}'s default: ${note}`, 'Set the model', () => call('setTileModel', id, { model: null }), 'model set for this tile'));
+    const ask = t.kind === 'grok' ? 'model id (as grok -m takes it)' : 'model (as codex -m takes it)';
+    h.add(t.modelPin ? `\u2713 ${t.modelPin} (this tile)\u2026` : 'Other\u2026', 'g2', () => h.prompt(`A model name as ${prog} takes it with -m.`, t.modelPin || '', ask, 'Set the model', v => { const s = String(v || '').trim(); if (!s) return Promise.reject(new Error('type a model name')); return call('setTileModel', id, { model: s }); }, 'model set for this tile'));
+  });
+}
+function agentEffortSheet(id) {
+  subSheet(id, 'Effort', (h, t) => {
+    const note = noteOf(t, AGENT_NOTE), prog = agentProg(t);
+    h.note(`This tile's own effort: ${note}${t.kind === 'grok' ? ' (a model takes only the levels its own menu lists)' : ''}`);
+    const row = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${v === null ? `${prog}'s default` : label}: ${note}`, 'Set the effort', () => call('setTileModel', id, { effort: v }), 'effort set for this tile'));
+    row(`${prog}'s default`, !t.effortPin, null);
+    for (const e of AGENT_EFFORTS[t.kind] || []) row(t.effortPin === e ? `${e} (this tile)` : e, t.effortPin === e, e);
+  });
+}
 function remoteSheet(id) {
   subSheet(id, 'Remote control', (h, t) => {
     const note = noteOf(t, AGY_REMOTE_NOTE);
@@ -3563,7 +3769,7 @@ function remoteSheet(id) {
 
 // ---------------------------------------------------------------- Connect with, auditors (30-tiles.js linkItems / auditorItems)
 const linkName = x => (x && (x.title || (x.sessionId ? x.sessionId.slice(0, 8) : ''))) || 'a session';
-const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
+const linkKind = x => !!x && ((x.kind === 'claude' && x.sessionId) || x.kind === 'agy' || x.kind === 'codex' || x.kind === 'grok') && !x.exited && !(Array.isArray(x.hiddenFeatures) && x.hiddenFeatures.includes('links'));
 function connectCandidates(t) {
   if (!linkKind(t) || !Array.isArray(t.links)) return [];
   const linked = new Set(t.links.map(l => l.other));
@@ -3596,17 +3802,20 @@ function nextAuditorString() {
 }
 // the auditor rows of the Prompts sheet
 function auditorRows(h, t, id) {
-  if (!canPrompt(t)) return;
+  if (!canPrompt(t)) return;   // a Claude, Gemini, Codex or Grok tile (30-tiles.js auditorItems; windows/src/app.cpp; release 41)
+  if ((t.kind === 'codex' || t.kind === 'grok') && !Array.isArray(t.links)) return;   // only where the deck audits them (its `links` say release 41)
+  // the deck's answer may carry a `note` for the person (a Grok auditor asks before each file it writes): said with the toast
+  const madeMsg = (r, what) => (r && typeof r.note === 'string' && r.note ? `${what}. ${r.note}` : what);
   if (t.auditor) {
     const n = (t.auditor.children || []).length;
     h.head('Auditor');
-    h.add('Rename auditor\u2026', 'g3', () => h.prompt('Its children are renamed with it.', t.auditor.string, 'auditor name', 'Rename', v => call('makeAuditor', id, v), 'auditor renamed'));
+    h.add('Rename auditor\u2026', 'g3', () => h.prompt('Its children are renamed with it.', t.auditor.string, 'auditor name', 'Rename', v => call('makeAuditor', id, v), r => madeMsg(r, 'auditor renamed')));
     h.add(`Un-make auditor (${n} ${n === 1 ? 'child' : 'children'})`, 'g3', () => h.confirm('Its children end with it.', 'Un-make auditor', () => call('unmakeAuditor', id), 'auditor ended'));
     return;
   }
   const auds = state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited);
   h.head('Auditors');
-  if (!t.child) h.add('Make auditor\u2026', 'g3', () => h.prompt('The deck types the AUDITOR prompt into it.', nextAuditorString(), 'auditor name', 'Make auditor', v => call('makeAuditor', id, v), 'auditor made'));
+  if (!t.child) h.add('Make auditor\u2026', 'g3', () => h.prompt('The deck types the AUDITOR prompt into it.', nextAuditorString(), 'auditor name', 'Make auditor', v => call('makeAuditor', id, v), r => madeMsg(r, 'auditor made')));
   if (auds.length) h.add('Set as child of\u2026', 'g3', () => subSheet(id, 'Set as child of', h2 => {
     h2.note('The deck tells the auditor; nothing is typed here.');
     for (const a of auds) { const on = !!(t.child && t.child.parent === a.id); h2.add(on ? `\u2713 ${a.auditor.string}` : a.auditor.string, 'g2', () => { hideSheet(); call('setAuditorChild', id, a.id).then(() => toast(`child of ${a.auditor.string}`)).catch(e => toast(String(e.message || e))); }); }
@@ -3647,7 +3856,7 @@ function openSheet(id, mode) {
   const t = tileById(id);
   if (!t) return;
   const sheet = $('#sheet'), box = $('#sheet-actions');
-  $('#sheet-title').textContent = `${t.kind === 'claude' ? acctLabel(t.account) + ' · ' : isAgy(t) ? agyAccountLabel(t) + ' · ' : ''}${t.title || (isAgy(t) ? 'Gemini' : 'session')}`;
+  $('#sheet-title').textContent = `${t.kind === 'claude' ? acctLabel(t.account) + ' · ' : isAgy(t) ? agyAccountLabel(t) + ' · ' : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) + ' · ' : ''}${t.title || (isAgy(t) ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'session')}`;
   box.textContent = '';
   showSheet();
   const add = (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', fn); box.appendChild(b); return b; };
@@ -3812,7 +4021,9 @@ function openSheet(id, mode) {
   if (canPrompt(t) && !inTerm) { const n = heldCount(t); add(n ? `Special prompt… (${n} held)` : 'Special prompt…', 'g2', () => openHoldSheet(id)); }
   if (prepVariantsOf(t).length) add('Prepare for compaction…', '', () => prepCompactSheet(id));
   if (hasEndMenu(t)) add('End session', '', () => endSessionSheet(id));
-  if (canPrompt(t)) add('Prompts…', '', () => promptsSheet(id));
+  // Prompts: Pause / Resume and the auditors; a Codex or Grok tile only where it has a Pause or Resume text (it has no
+  // auditors), as the shell's menu leaves an empty Prompts out
+  if (canPrompt(t) && (t.kind === 'claude' || t.kind === 'agy' || tileHasPause(t, 'pause') || tileHasPause(t, 'resume'))) add('Prompts…', '', () => promptsSheet(id));
   if (linkKind(t) && Array.isArray(t.links)) add(t.links.length ? `Connect… (${t.links.length})` : 'Connect…', '', () => connectSheet(id));
   // this tile's own pins (only when the deck takes them: meta modelOption); the footer sheet's /model and /effort type into the session instead
   if (t.kind === 'claude' && state.modelOption) {
@@ -3820,9 +4031,12 @@ function openSheet(id, mode) {
     add(t.effortPin ? `Effort: ${t.effortPin}…` : 'Effort…', '', () => effortSheet(id));
   }
   if (isAgy(t) && !t.exited && state.modelOption) add(t.modelPin ? `Model: ${agyPinName(t)}…` : 'Model…', '', () => agyModelSheet(id));
+  // a Codex or Grok tile's own model; a Gemini or Grok tile's own effort (Codex takes none from the deck)
+  if ((t.kind === 'codex' || t.kind === 'grok') && !t.exited && state.modelOption) add(t.modelPin ? `Model: ${t.modelPin}…` : 'Model…', '', () => agentModelSheet(id));
+  if ((isAgy(t) || t.kind === 'grok') && !t.exited && state.modelOption) add(t.effortPin ? `Effort: ${t.effortPin}…` : 'Effort…', '', () => agentEffortSheet(id));
   if (isAgy(t) && !t.exited) { const own = t.agyRemoteOwn === true || t.agyRemoteOwn === false; add(`Remote control: ${t.agyRemote ? 'on' : 'off'}${own ? ' (this tile)' : ''}…`, '', () => remoteSheet(id)); }
   // from the list's sheet only (ruled 2026-09-03: the session's own menu has no Group…); New group… is made from here too
-  if ((t.kind === 'claude' || isAgy(t)) && !inTerm) add('Group…', '', () => groupSheet(id));
+  if ((t.kind === 'claude' || isAgy(t) || t.kind === 'codex' || t.kind === 'grok') && !inTerm) add('Group…', '', () => groupSheet(id));   // a Codex or Grok tile too (2026-12-17)
   if (t.kind === 'claude' && !t.exited) {
     for (const a of state.accounts.filter(a => a.id !== t.account)) {
       add(`open ${a.label}`, '', () => openSheet(id, {
@@ -3852,6 +4066,18 @@ function openSheet(id, mode) {
       }));
     }
   }
+  // a Codex or Grok session to another account of its provider (meta codexAccounts / grokAccounts, 2026-12-17): its files
+  // are copied there and it resumes there (the deck refuses while it works, is open elsewhere, or has diverged there)
+  if ((t.kind === 'codex' || t.kind === 'grok') && !t.moving) {
+    const list = t.kind === 'codex' ? state.codexAccounts : state.grokAccounts, mine = t.kind === 'codex' ? t.codexAccount : t.grokAccount, name = t.kind === 'codex' ? 'Codex' : 'Grok';
+    if (Array.isArray(list)) for (const a of list.filter(x => x.id !== mine)) {
+      add(`open ${a.label}`, '', () => openSheet(id, {
+        confirm: true, label: `Move to ${a.label}`, done: `moving to ${a.label}`,
+        text: `Move this ${name} session to ${a.label}? It stops; its session files are copied to that account (nothing is deleted here) and it resumes there.`,
+        run: () => call('moveTile', id, a.id),
+      }));
+    }
+  }
   if (inTerm) claudeApp();
   if (t.exited) add('resume', '', () => run(call('restartTile', id)));
   // an exited session that runs in another window: end it there and resume it here (Elsewhere's flow; 30-tiles.js bringHere)
@@ -3861,15 +4087,31 @@ function openSheet(id, mode) {
     if (t.status === 'asleep') add('wake', '', () => run(call('wakeTile', id)));
     else if (t.sessionId) add('sleep', '', () => run(call('sleepTile', id)));
   }
+  // a Gemini, Codex or Grok tile sleeps too (release 41): `sleepable` from the deck; a refusal says why (its sleepBlocker)
+  if ((t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok') && !t.exited) {
+    if (t.status === 'asleep') add('wake', '', () => run(call('wakeTile', id)));
+    else if (t.sleepable) add('sleep', '', () => { close(); call('sleepTile', id).then(ok => { if (!ok) toast(`not put to sleep${t.sleepBlocker ? `: ${t.sleepBlocker}` : ''}`); }).catch(e => toast(String(e.message || e))); });
+  }
   if (!t.exited) {
     add(inTerm ? 'refresh session' : 'refresh', '', () => {
       if (t.fresh) return run(call('refreshTile', id));
-      openSheet(id, { confirm: true, label: 'Refresh', text: t.status === 'busy' ? 'Refresh this session? It is busy, so the turn in progress is lost.' : 'Refresh this session? The process restarts and resumes where it was.', run: () => call('refreshTile', id) });
+      openSheet(id, { confirm: true, label: 'Refresh', text: turnBusy(t) ? 'Refresh this session? It is busy, so the turn in progress is lost.' : 'Refresh this session? The process restarts and resumes where it was.', run: () => call('refreshTile', id) });
     });
   }
   // Claude in Chrome: the same refresh with the browser switched on, or off when the session already has
   // it. t.browser is true / false / null (null = the account's default); a PC too old to take the choice
   // sends no key, and then the item is left out rather than doing a plain refresh.
+  // remote control (meta remote: { can, next }, 2026-12-17): the refresh with it, or without it, where that differs
+  if (!t.exited && t.remote && Array.isArray(t.remote.can)) {
+    for (const on of [true, false]) {
+      if (!t.remote.can.includes(on ? 'on' : 'off') || t.remote.next === on) continue;
+      const what = on ? 'with remote control' : 'without remote control', go = () => call('refreshTile', id, { remoteControl: on });
+      add(inTerm ? `refresh session ${what}` : `refresh ${what}`, '', () => {
+        if (t.fresh) return run(go());
+        openSheet(id, { confirm: true, label: `Refresh ${what}`, text: t.status === 'busy' ? `Refresh this session ${what}? It is busy, so the turn in progress is lost.` : `Refresh this session ${what}? The process restarts and resumes where it was.`, run: go });
+      });
+    }
+  }
   if (!t.exited && t.kind === 'claude' && 'browser' in t) {
     const on = t.browser === true, what = on ? 'without browser' : 'with browser';
     const go = () => call('refreshTile', id, { browser: !on });
@@ -4015,7 +4257,9 @@ function newTileOnce(btn, args) {
   newTileBusy = true;
   document.body.classList.add('new-starting');
   const label = btn && btn.querySelector('span');
-  const was = label ? label.textContent : null;
+  // what the label held, NODES and all: a row of Elsewhere or Past has its second line (.sub) inside it, which a copy of
+  // its text would flatten into the first (2026-12-17: "old codexcx · 2h ago" after a start that failed)
+  const was = label ? [...label.childNodes] : null;
   if (label) label.textContent = 'starting…';
   call('newTile', args)
     .then(id => { if (id) openTerm(id); })
@@ -4023,14 +4267,24 @@ function newTileOnce(btn, args) {
     .finally(() => {
       newTileBusy = false;
       document.body.classList.remove('new-starting');
-      if (label) label.textContent = was;
+      if (label) label.replaceChildren(...was);
     });
+}
+// what the deck found here and what not, on a computer with no Claude (the desk's 40-new-tile.js foundLine)
+function foundLineP() {
+  if (state.claudeFound !== false) return '';
+  const all = [['Claude Code', false], ['Gemini (agy)', !!state.agyFound], ['Codex', !!state.codexFound], ['Grok', !!state.grokFound]];
+  const yes = all.filter(x => x[1]).map(x => x[0]), no = all.filter(x => !x[1]).map(x => x[0]);
+  return (yes.length ? `Found here: ${yes.join(', ')}. ` : 'No coding agent was found here. ') + `Not found: ${no.join(', ')}.`;
 }
 function renderNew() {
   $('#new-cwd').textContent = state.settings.cwd || state.home || '';
   const box = $('#new-accts');
   box.textContent = '';
-  for (const a of state.accounts) {
+  // a computer with no Claude (meta claudeFound false): no Claude rows, and a line saying what was found
+  const claudeAccts = state.claudeFound === false ? [] : state.accounts;
+  { const found = foundLineP(); if (found) box.appendChild(el('div', 'hint new-found', found)); }
+  for (const a of claudeAccts) {
     const b = el('button', 'row');
     b.appendChild(el('span', '', `New ${a.label} session`));
     b.appendChild(el('span', 'chev', '›'));
@@ -4039,7 +4293,7 @@ function renderNew() {
   }
   // Claude in Chrome on from the start (meta browserOption; 40-new-tile.js): one more row per account, after the plain ones
   if (state.browserOption) {
-    for (const a of state.accounts) {
+    for (const a of claudeAccts) {
       const b = el('button', 'row');
       b.appendChild(el('span', '', `New ${a.label} session with the browser`));
       b.appendChild(el('span', 'chev', '›'));
@@ -4058,7 +4312,41 @@ function renderNew() {
       box.appendChild(b);
     }
   }
+  // a Codex and a Grok session, when the deck offers them (meta codexOption, grokOption; 2026-12-17)
+  // ...one row per account of each (meta codexAccounts / grokAccounts, 2026-12-17; a deck that lists none: its one)
+  for (const [k, words] of [['codex', 'New Codex session'], ['grok', 'New Grok session']]) {
+    if (!(k === 'codex' ? state.codexOption : state.grokOption)) continue;
+    const accts = Array.isArray(k === 'codex' ? state.codexAccounts : state.grokAccounts) ? (k === 'codex' ? state.codexAccounts : state.grokAccounts) : [{ id: '', label: agentLabel(k) }];
+    for (const a of accts) {
+      const b = el('button', `row ag-${k}`);
+      b.appendChild(el('span', '', accts.length > 1 ? `${words} · ${a.label}` : words));
+      b.appendChild(el('span', 'chev', '›'));
+      b.addEventListener('click', () => newTileOnce(b, a.id ? { kind: k, [`${k}Account`]: a.id } : { kind: k }));
+      box.appendChild(b);
+    }
+  }
+  // remote control from the start, where that differs from the account's own (meta accountRemote, 2026-12-17): one row per
+  // account and choice, after the plain ones - as "with the browser" is offered
+  if (state.accountRemote && typeof state.accountRemote === 'object') {
+    const rows = [];
+    for (const a of claudeAccts) rows.push(['claude', a.id, a.label, { kind: 'claude', account: a.id }]);
+    if (state.agyOption) for (const a of (state.agyAccounts || [])) rows.push(['gemini', a.id, a.label, { kind: 'agy', agyAccount: a.id }]);
+    if (state.grokOption) for (const a of (state.grokAccounts || [])) rows.push(['grok', a.id, a.label, { kind: 'grok', grokAccount: a.id }]);
+    for (const [p, id, label, spec] of rows) {
+      const v = state.accountRemote[`${p}:${id}`] || '';
+      for (const on of [true, false]) {
+        if ((on && (p === 'grok' || v === 'on')) || (!on && v === 'off')) continue;
+        const b = el('button', 'row');
+        b.appendChild(el('span', '', `New ${label} session ${on ? 'with' : 'without'} remote control`));
+        b.appendChild(el('span', 'chev', '›'));
+        b.addEventListener('click', () => newTileOnce(b, Object.assign({}, spec, { remoteControl: on })));
+        box.appendChild(b);
+      }
+    }
+  }
 }
+// the colour class of a row of Elsewhere or Past: its agent's (style.css: the one table; the desk's 45-elsewhere.js pullTone)
+const pullToneP = s => { const k = !s || !s.kind || s.kind === 'cloud' || s.cloud ? 'claude' : s.kind; return k === 'claude' || k === 'agy' || k === 'codex' || k === 'grok' ? ` ag-${k}` : ''; };
 $('#new-shell').addEventListener('click', e => newTileOnce(e.currentTarget, { kind: 'shell' }));
 $('#go-elsewhere').addEventListener('click', () => show('s-elsewhere'));
 $('#go-past').addEventListener('click', () => show('s-past'));
@@ -4225,10 +4513,10 @@ function renderElsewhere() {
     const rows = el('div', 'rows');
     if (!list.length) rows.appendChild(el('div', 'empty', 'nothing running elsewhere'));
     for (const s of list) {
-      const r = el('button', 'row');
+      const r = el('button', 'row pull-row' + pullToneP(s));   // in its agent's colours (2026-12-17)
       const label = el('span', '');
       label.appendChild(document.createTextNode(s.title || s.name || s.sessionId.slice(0, 8)));
-      label.appendChild(el('span', 'sub', `${s.label} · pid ${s.pid} · ${s.status}`));
+      { const sub = el('span', 'sub'); sub.append(el('span', 'pr-abbr' + (s.status === 'busy' ? ' busy' : ''), s.label), document.createTextNode(` · pid ${s.pid} · ${s.status}`)); label.appendChild(sub); }
       r.appendChild(label); r.appendChild(el('span', 'chev', '›'));
       r.addEventListener('click', () => {
         if (!confirm(`Bring this session in? The copy running elsewhere (pid ${s.pid}) is killed first.`)) return;
@@ -4247,10 +4535,10 @@ function renderPast() {
     const rows = el('div', 'rows');
     if (!list.length) rows.appendChild(el('div', 'empty', 'nothing on disk'));
     for (const s of list) {
-      const r = el('button', 'row');
+      const r = el('button', 'row pull-row' + pullToneP(s));   // in its agent's colours
       const label = el('span', '');
       label.appendChild(document.createTextNode(s.title || s.sessionId.slice(0, 8)));
-      label.appendChild(el('span', 'sub', `${s.label} · ${fmtAge(Date.now() - s.mtime)} ago`));
+      { const sub = el('span', 'sub'); sub.append(el('span', 'pr-abbr', s.label), document.createTextNode(` · ${fmtAge(Date.now() - s.mtime)} ago`)); label.appendChild(sub); }
       r.appendChild(label); r.appendChild(el('span', 'chev', '›'));
       r.addEventListener('click', () => newTileOnce(r, { kind: s.kind || 'claude', account: s.account, sessionId: s.sessionId, cwd: s.cwd }));
       rows.appendChild(r);

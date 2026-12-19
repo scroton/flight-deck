@@ -24,6 +24,9 @@ const Opts& optsOf(const Settings& m, const std::string& key) {
   static const Opts driverClaim = { { "auto", L"auto: whoever is looking (a phone, else a remote desk, else the office deck)" }, { "office", L"the office deck (the deck's own windows)" },
     { "phone", L"the phone" }, { "remote", L"the remote desk (for the sessions it shows)" } };
   if (key == "set-driver" && m.newDriver) return driverClaim;
+  // Tiles > each effort level's row (core/deck/rules.hpp effortLook): how that level is shown
+  static const Opts effShow = { { "", L"as above" }, { "tag", L"tag" }, { "color", L"colour" }, { "both", L"tag and colour" }, { "none", L"nothing" } };
+  if (key.rfind("eff-show:", 0) == 0) return effShow;
   static Opts fonts;
   if (key == "set-fontsel") { fonts.clear(); for (auto& n : m.fontNames) fonts.push_back({ n == "Cascadia Mono (default)" ? std::string() : n, W(n) }); return fonts; }
   static const Opts none;
@@ -130,6 +133,9 @@ void settingsFill(Settings& m, const json& s) {
   // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
   // 2026-12-07). A deck of an earlier build sends only its Claude rows (accountRows, below).
   m.providersSent = O(s, "providers").is_array();
+  m.claudeFound = O(s, "claudeFound") != json(false);
+  m.programs = O(s, "programs"); m.programsSent = m.programs.is_object();
+  for (const char* k : { "claude", "agy", "codex", "grok" }) m.edits[std::string("set-prog-") + k].set(W(S(O(m.programs, k), "typed")));
   if (O(s, "allAccountRows").is_array()) for (auto& r : O(s, "allAccountRows")) {
     std::unique_ptr<SettingsAcct> a(new SettingsAcct());
     a->provider = S(r, "provider").empty() ? std::string("claude") : S(r, "provider");
@@ -177,8 +183,15 @@ void settingsFill(Settings& m, const json& s) {
   for (auto& n : m.fontNames) if (lower(n) == lower(cur)) inList = true;
   m.selects["set-fontsel"] = inList ? cur : ""; E("set-fontfamily", W(cur)); m.fontSource = inList ? "select" : "box";
   auto Sel = [&](const char* k, const std::string& v, const char* d) { m.selects[k] = v.empty() ? d : v; };
-  Sel("set-effort", S(s, "effortStyle"), "tag"); Sel("set-side", S(s, "sidebarSide"), "left"); Sel("set-pinside", S(s, "pinSide"), "edge"); Sel("set-driver", m.newDriver ? driverMode(S(s, "driver")) : S(s, "driver"), "auto");
+  Sel("set-effort", S(s, "effortStyle"), "tag");
+  // each effort level's own look (rules.hpp effortLook): its row's three controls; blank / "as above" / on = the built-in look
+  for (const char* lv : ::deck::core::kEffortLevels) {
+    const json& e = O(O(s, "effortLook"), lv); const std::string k = lv;
+    const std::string sh = S(e, "show"); m.selects["eff-show:" + k] = (sh == "tag" || sh == "color" || sh == "both" || sh == "none") ? sh : "";
+    m.colors["eff:" + k] = S(e, "color"); m.checks["eff-motion:" + k] = boolOr(e, "motion", true);
+  } Sel("set-side", S(s, "sidebarSide"), "left"); Sel("set-pinside", S(s, "pinSide"), "edge"); Sel("set-driver", m.newDriver ? driverMode(S(s, "driver")) : S(s, "driver"), "auto");
   E("set-msg-normal", numStr(O(O(s, "msgLines"), "normal"), L"3")); E("set-msg-wide", numStr(O(O(s, "msgLines"), "wide"), L"10"));
+  E("set-away", numStr(O(s, "awayMinutes"), L"30"));   // 50-settings.js: s.awayMinutes ?? 30 (core/deck/presence.cpp: what the sessions read as "away")
   // paintTileButtons(s.tileButtons): the deck's (cleaned) setting; a deck that sends none, or some, gets the core's
   // defaults for the rest (all on but sleep and special, every custom label blank: no placeholder either)
   { const json tb = ::deck::core::cleanTileButtons(O(s, "tileButtons"));
@@ -230,12 +243,31 @@ void settingsFill(Settings& m, const json& s) {
   // Codex tiles (OpenAI's Codex CLI; 2026-12-16), only while the deck found Codex (getSettings codexFound): whether it is
   // offered, its session folder, its profile (codex -p <name>) and the variables kept out of its sessions
   m.codexFound = truthy(s, "codexFound");
+  m.codexRows = O(s, "codexAccounts").is_array(); m.grokRows = O(s, "grokAccounts").is_array();   // (2026-12-17: their accounts are rows)
+  m.remoteSent = O(s, "accountRemote").is_object();   // each account's remote control (2026-12-17)
+  for (auto& a : m.accts) if (!a->id.empty()) { const std::string v = S(O(s, "accountRemote"), (a->provider + ":" + a->id).c_str()); a->remote = v == "on" || v == "off" ? v : std::string(); }
   if (m.codexFound) {
     const json& c = O(s, "codex");
     m.checks["set-codex-on"] = boolOr(c, "enabled", true);
     E("set-codex-cwd", W(S(c, "cwd"))); E("set-codex-profile", W(S(c, "profile")));
     std::string strip; if (O(c, "stripEnv").is_array()) for (auto& n : O(c, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += ", "; strip += n.get<std::string>(); }
     E("set-codex-strip", W(strip));
+  }
+  // Grok tiles (xAI's Grok Build CLI; 2026-12-17), only while the deck found Grok (getSettings grokFound): whether it is
+  // offered, its session folder, its model (grok -m <name>) and the variables kept out of its sessions
+  m.grokFound = truthy(s, "grokFound");
+  if (m.grokFound) {
+    const json& g = O(s, "grok");
+    m.checks["set-grok-on"] = boolOr(g, "enabled", true);
+    E("set-grok-cwd", W(S(g, "cwd"))); E("set-grok-model", W(S(g, "model")));
+    std::string strip; if (O(g, "stripEnv").is_array()) for (auto& n : O(g, "stripEnv")) if (n.is_string()) { if (!strip.empty()) strip += ", "; strip += n.get<std::string>(); }
+    E("set-grok-strip", W(strip));
+  }
+  // the new-line keys of each kind of AI (core/input/newline.hpp; settings.newlineKeys, a missing key = on)
+  for (const char* k : { "claude", "agy", "codex", "grok" }) {
+    const json& e = O(O(s, "newlineKeys"), k);
+    m.checks[std::string("set-nl-shift:") + k] = O(e, "shiftEnter") != json(false);
+    m.checks[std::string("set-nl-bs:") + k] = O(e, "backslashEnter") != json(false);
   }
   // Settings > Providers: the variables kept out of Claude sessions (settings.claude.stripEnv; none by default)
   { std::string strip; const json& cs = O(O(s, "claude"), "stripEnv"); if (cs.is_array()) for (auto& n : cs) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
@@ -271,7 +303,11 @@ json settingsPayload(const Settings& m) {
   json out = {
     { "aliasesExplicit", true }, { "fontSize", V("set-font") }, { "zoomFontSize", V("set-zoomfont") }, { "fontFamily", m.fontSource == "select" ? L("set-fontsel") : V("set-fontfamily") },
     { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") },
-    { "effortStyle", L("set-effort") }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "driver", L("set-driver") }, { "bars", bars },
+    { "effortStyle", L("set-effort") }, { "effortLook", [&] {
+      json o = json::object();
+      for (const char* lv : ::deck::core::kEffortLevels) { const std::string k = lv; auto c = m.colors.find("eff:" + k);
+        o[k] = { { "show", L(("eff-show:" + k).c_str()) }, { "color", c == m.colors.end() ? std::string() : c->second }, { "motion", C(("eff-motion:" + k).c_str()) } }; }
+      return o; }() }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "driver", L("set-driver") }, { "bars", bars },
     { "barLabels", { { "time", C("set-lbl-time") }, { "day", C("set-lbl-day") } } }, { "barLabelMode", L("set-lbl-mode") },
     { "grid", { { "rows", V("set-grid-rows") }, { "cols", V("set-grid-cols") } } }, { "oneWindow", C("set-one-window") }, { "stepEscape", C("set-step-esc") }, { "shiftTapZoom", C("set-shift-zoom") },
     { "asks", { { "deckThreshold", th.empty() ? json() : json(th) }, { "picker", L("set-ask-picker") }, { "usePages", C("set-ask-pages") }, { "background", C("set-ask-background") },
@@ -279,6 +315,7 @@ json settingsPayload(const Settings& m) {
     { "hibernate", { { "enabled", C("set-hib-enabled") }, { "idleMinutes", V("set-hib-idle") }, { "keepPinned", C("set-hib-pinned") } } },
     { "notify", { { "waiting", C("set-notify-waiting") }, { "done", C("set-notify-done") }, { "asks", C("set-notify-asks") }, { "minTurnSec", V("set-notify-min") }, { "sound", C("set-notify-sound") } } },
     { "msgLines", { { "normal", V("set-msg-normal") }, { "wide", V("set-msg-wide") } } },
+    { "awayMinutes", V("set-away") },   // (as typed; the deck keeps 0..1440 and ignores a blank box)
     { "phone", { { "enabled", C("set-phone-on") }, { "port", V("set-phone-port") }, { "bind", L("set-phone-bind") } } },
     { "pages", pages },
   };
@@ -293,7 +330,7 @@ json settingsPayload(const Settings& m) {
   // the built-in row's label and the other rows as accounts.
   json rows = json::array(); bool legacy = false;
   for (auto& a : m.accts) { if (a->fixed) legacy = true; rows.push_back({ { "provider", a->provider }, { "id", a->id.empty() ? json() : json(a->id) }, { "command", narrow(a->kw.text) }, { "dir", narrow(a->dir.text) }, { "label", narrow(a->label.text) } }); }
-  const json split = deck::core::providers::splitRows(rows, m.agyFound);
+  const json split = deck::core::providers::splitRows(rows, m.agyFound, m.codexFound && m.codexRows, m.grokFound && m.grokRows);
   if (m.agyFound) {
     out["agy"] = { { "enabled", C("set-agy-on") }, { "remoteControl", C("set-agy-rc") }, { "fullScreen", C("set-agy-full") }, { "cwd", V("set-agy-cwd") } };
     if (!m.rulesSent) out["agy"]["stripEnv"] = V("set-agy-strip");   // (a deck with the rules table: its rows say it)
@@ -307,8 +344,27 @@ json settingsPayload(const Settings& m) {
     } else if (split["gemini"].is_object()) { out["agy"]["accounts"] = split["gemini"]["accounts"]; out["agy"]["listed"] = true; }
   }
   // Codex's block of Settings > Providers, only while it is shown (the deck cleans the values: the variables split on
-  // blanks and commas). Codex has no accounts table and no rows in the rules table: its list is always sent as typed.
+  // blanks and commas). Its list is always sent as typed; its accounts (2026-12-17) are rows of the table (below).
   if (m.codexFound) out["codex"] = { { "enabled", C("set-codex-on") }, { "cwd", V("set-codex-cwd") }, { "profile", V("set-codex-profile") }, { "stripEnv", V("set-codex-strip") } };
+  // ...and Grok's, likewise (no accounts table, no rows in the rules table)
+  // the new-line keys of each kind whose block is shown (a program found here); the deck keeps another kind's as it was
+  { json nk = json::object();
+    const std::pair<const char*, bool> kinds[] = { { "claude", m.claudeFound }, { "agy", m.agyFound }, { "codex", m.codexFound }, { "grok", m.grokFound } };
+    for (const auto& k : kinds) {
+      if (!k.second) continue;
+      json e = { { "shiftEnter", C((std::string("set-nl-shift:") + k.first).c_str()) } };
+      if (::deck::input::backslashBoxShown(k.first)) e["backslashEnter"] = C((std::string("set-nl-bs:") + k.first).c_str());
+      nk[k.first] = e;
+    }
+    if (!nk.empty()) out["newlineKeys"] = nk; }
+  if (m.grokFound) out["grok"] = { { "enabled", C("set-grok-on") }, { "cwd", V("set-grok-cwd") }, { "model", V("set-grok-model") }, { "stripEnv", V("set-grok-strip") } };
+  // each account's remote control (2026-12-17; settings.accountRemote): the saved rows' values, "" left out
+  if (m.remoteSent) { json rc = json::object(); for (auto& a : m.accts) if (!a->id.empty() && !a->remote.empty()) rc[a->provider + ":" + a->id] = a->remote; out["accountRemote"] = rc; }
+  // Codex's and Grok's accounts (2026-12-17): rows of the table, to a deck that keeps them as rows (it sent the lists)
+  if (m.codexFound && m.codexRows && split["codex"].is_array()) out["codexAccounts"] = split["codex"];
+  if (m.grokFound && m.grokRows && split["grok"].is_array()) out["grokAccounts"] = split["grok"];
+  // the programs' paths as typed (Settings > Providers; the deck trims them, "" = its own search)
+  if (m.programsSent) out["programs"] = { { "claude", V("set-prog-claude") }, { "agy", V("set-prog-agy") }, { "codex", V("set-prog-codex") }, { "grok", V("set-prog-grok") } };
   // the rows' places, for the squares and the table (the deck keeps them as settings.accountOrder)
   out["accountOrder"] = split["order"];
   // claudeSettingsToSave: Claude's strip list, when the deck showed Settings > Providers
@@ -353,8 +409,11 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     if (b > a) oz(m.tips, "tip", "", RectF(bx, a, bw, b - a), text);
   };
   // ---- the browser's own controls
+  // where each control is in the panel's content (the measuring pass), for a test's `sscroll` (a field below the fold)
+  auto where = [&](const char* kind, const std::string& id, float ry) { if (!draw) m.where[std::string(kind) + " " + id] = ry; };
   auto checkbox = [&](const std::string& key, float cx, float cy, bool disabled = false) {
     const RectF r = p.snap(RectF(cx, cy, 13, 13));
+    where("set-check", key, cy);
     if (!vis(r)) return;
     const bool on = m.checks[key];
     if (on) { g.fillRound(r, 2, Rgba::hex(0x0075ff)); SidebarPainter::Xf xf(p, r.x, r.y, 13.f / 24); p.strokeD("M5 12.5l4.5 4.5L19 7.5", 3, Rgba::hex(0xffffff)); }
@@ -365,6 +424,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   // a default <select>: white, 1px #767676, 13.33px text, a chevron; `dark` = the styled font select
   auto selW = [&](const std::string& key) { float w = 0; for (auto& o : optsOf(m, key)) w = std::max(w, p.tw(o.second, p.F(13.333f))); return std::ceil(w) + 4 + 14 + 2; };
   auto select = [&](const std::string& key, const RectF& r, bool dark = false, bool disabled = false) {
+    where("set-select", key, r.y);
     if (!vis(r)) return;
     const std::wstring label = optLabel(m, key);
     if (dark) { p.fill(r, Rgba::hex(0x0f0f0f)); p.border(r, Rgba::hex(0x333333)); p.tIn(label, RectF(r.x + 9, r.y, r.w - 30, r.h), ff, kFg, Align::Left, true); }
@@ -373,6 +433,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     if (!disabled) zoneIn("set-select", key, r, key == "set-fontsel" ? L"Bundled fonts and ones you have used before" : L"");
   };
   auto input = [&](const std::string& key, EditBox& e, const RectF& r, const wchar_t* ph = L"", bool dim = false) {
+    where("edit", "set:" + key, r.y);
     if (!vis(r)) return;
     const bool foc = st.focusEdit == &e;
     if (dim) p.pushOpacity(RectF(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 0.45f);
@@ -382,10 +443,12 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     e.draw(g, RectF(r.x + 7, r.y + 1, r.w - 14, r.h - 2), ff, kFg, Rgba::hex(0x757575), foc, st.blinkOn);
     if (dim) p.popOpacity();
     // index.html: the two "Preview lines" boxes carry a title each (title="normal", title="sidebar wider than 400px")
-    zoneIn("edit", "set:" + key, r, key == "set-msg-normal" ? L"normal" : key == "set-msg-wide" ? L"sidebar wider than 400px" : L"");
+    zoneIn("edit", "set:" + key, r, key == "set-msg-normal" ? L"normal" : key == "set-msg-wide" ? L"sidebar wider than 400px"
+      : key == "set-away" ? L"The sessions the deck hosts can read where you are (deck-state.json): the office PC, a remote desk, or the phone - wherever you typed last. After this long with no input anywhere it says 'away'." : L"");
   };
   auto smallBtn = [&](const char* id, const std::wstring& label, float rx, float cy, bool danger, bool alignRight, float bh = 19) {
     const float w = p.tw(label, p.F(11)) + (danger ? 10 : 14) + 2; const RectF r(alignRight ? rx - w : rx, cy, w, bh);
+    where("set-btn", id, cy);
     if (vis(r)) { obtn(p, r, label, p.F(11), st.hoverPart == "set-btn" && st.hover == id, danger); zoneIn("set-btn", id, r); }
     return w;
   };
@@ -506,33 +569,45 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   auto body = [&] {
     first = true;
     h3(L"Accounts");
-    hint(L"One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after.");
+    hint(L"One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Codex and Grok: one row per sign-in, each its own folder (Codex's CODEX_HOME, Grok's GROK_HOME; blank = ~/.codex or ~/.grok). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after.");
     { // #alias-rows: one grid for every row, so the columns line up. provider | command | folder | label | who | remove
       gap();
       float whoW = 60;
       for (auto& a : m.accts) {
-        const bool gem = a->provider == "gemini";
+        const bool gem = a->provider != "claude";   // (every provider but Claude signs in)
         whoW = std::max(whoW, a->email.empty() ? (a->id.empty() ? p.tw(gem ? L"save, then sign in" : L"save, then log in", p.F(11)) : p.tw(gem ? L"sign in" : L"log in", p.F(11)) + 16) : p.tw(W(a->email), p.F(11)));
       }
       whoW = std::ceil(whoW);
       const float pw = 62;
-      const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24 - 54), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
+      const float rcW = m.remoteSent ? 64.f : 0.f;   // remote control: "rc auto" / "rc on" / "rc off" (2026-12-17)
+      const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24 - 54 - (rcW > 0 ? rcW + 6 : 0)), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
       auto cellText = [&](const std::wstring& t, float cx, float w, Align al) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), kDim, al, true); };
       for (size_t i = 0; i < m.accts.size(); i++) {
         SettingsAcct& a = *m.accts[i]; const std::string n = std::to_string(i);
-        const bool gem = a.provider == "gemini";
+        const bool gem = a.provider != "claude";   // (every provider but Claude signs in)
+        const bool agent = a.provider == "codex" || a.provider == "grok";   // one program for every account: no command (2026-12-17)
         float cx = bx;
         // a saved row keeps its provider; a new row picks one (only when the deck has more than one to offer)
-        if (a.id.empty() && m.agyFound) smallBtn(("acct-prov:" + n).c_str(), gem ? L"Gemini \x25BE" : L"Claude \x25BE", cx, y + (inH - 19) / 2, false, false);
-        else cellText(gem ? L"Gemini" : L"Claude", cx, pw, Align::Left);
+        if (a.id.empty() && acctProviders(m).size() > 1) smallBtn(("acct-prov:" + n).c_str(), std::wstring(providerName(a.provider)) + L" \x25BE", cx, y + (inH - 19) / 2, false, false);
+        else cellText(providerName(a.provider), cx, pw, Align::Left);
         keepBox("acct-prov", n + ":" + a.provider + (a.fixed ? ":fixed" : ""), RectF(cx, y, pw, inH));
         cx += pw + 6;
         if (a.fixed) { cellText(L"the one the deck found", cx, c1, Align::Left); cx += c1 + 6; cellText(L"your home folder", cx, c2, Align::Left); cx += c2 + 6; }
+        else if (agent) {
+          cellText(L"the one found", cx, c1, Align::Left); cx += c1 + 6;   // (one program for every account)
+          input("acct:" + n + ":dir", a.dir, RectF(cx, y, c2, inH), a.provider == "codex" ? L"its CODEX_HOME (blank = ~\\.codex)" : L"its GROK_HOME (blank = ~\\.grok)"); cx += c2 + 6;
+        }
         else {
           input("acct:" + n + ":kw", a.kw, RectF(cx, y, c1, inH), gem ? L"its agy (blank = the one found)" : L"keyword(s)"); cx += c1 + 6;
           input("acct:" + n + ":dir", a.dir, RectF(cx, y, c2, inH), gem ? L"its home folder" : L"~\\.claude-name"); cx += c2 + 6;
         }
         input("acct:" + n + ":label", a.label, RectF(cx, y, 44, inH), L"label"); cx += 44 + 6;
+        if (rcW > 0) {   // its remote control at every start (a saved row; Codex: a service for the whole computer, no choice)
+          if (a.id.empty()) cellText(L"", cx, rcW, Align::Left);
+          else if (remoteChoices(a.provider).empty()) cellText(L"rc: computer", cx, rcW, Align::Left);
+          else smallBtn(("acct-rc:" + n).c_str(), a.remote == "on" ? L"rc on" : a.remote == "off" ? L"rc off" : L"rc auto", cx, y + (inH - 19) / 2, false, false);
+          cx += rcW + 6;
+        }
         // sign in: a new session on that account - the program's own sign-in runs in the tile
         if (!a.email.empty()) cellText(W(a.email), cx, whoW, Align::Right);
         else if (!a.id.empty()) smallBtn(("acct-login:" + n).c_str(), gem ? L"sign in" : L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
@@ -555,7 +630,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       subhead(L"What each account sees");
       hint(L"Everything is shared unless a rule hides it. A rule hides a thing FROM the accounts it names, or keeps it TO them (every other account loses it); a hide always wins. Who: provider gemini, label test, account vv, or all; several with commas. Labels are your own words for an account; its provider is always one of them.");
       auto cellText = [&](const std::wstring& t, float cx, float w, const Rgba& c) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), c, Align::Left, true); };
-      auto acctName = [&](const SettingsAcct& a) { std::wstring l = a.label.text; if (l.empty()) l = W(a.id); return std::wstring(a.provider == "gemini" ? L"Gemini " : L"Claude ") + l; };
+      auto acctName = [&](const SettingsAcct& a) { std::wstring l = a.label.text; if (l.empty()) l = W(a.id); return std::wstring(providerName(a.provider)) + L" " + l; };
       gap();
       float nameW = 60; for (auto& a : m.accts) if (!a->id.empty()) nameW = std::max(nameW, p.tw(acctName(*a), p.F(11)) + 6);
       nameW = std::min(std::ceil(nameW), bw * 0.4f);
@@ -613,21 +688,64 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     // where it is (meta `promptsDir`; a deck of an earlier build sends none: no line). Only the hint - the files are
     // edited outside the deck, and it looks at the folder again by itself.
     const std::string promptsDir = S(meta, "promptsDir");
-    if (m.providersSent || m.agyFound || m.codexFound || !promptsDir.empty()) {
+    // release 41, "any AI": each of the four programs - where the deck found it, or where it looked - and a path of your
+    // own (getSettings `programs`; a deck of an earlier build sends none: no such lines)
+    auto program = [&](const char* kind, const wchar_t* name) {
+      if (!m.programsSent) return;
+      const json& pr = O(m.programs, kind);
+      if (truthy(pr, "found")) hint(std::wstring(name) + L" found: " + W(S(pr, "path")));
+      else {
+        std::wstring where; for (const json& l : O(pr, "looked")) if (l.is_string()) { if (!where.empty()) where += L"; "; where += W(l.get<std::string>()); }
+        hint(std::wstring(name) + L" not found on this computer. Looked in: " + (where.empty() ? std::wstring(L"nowhere") : where) + L".", Rgba::hex(0xb4b4b4));
+      }
+      if (truthy(pr, "typedMissing")) hint(L"The path below is not a program: the deck looked in its usual places instead.", Rgba::hex(0xd08a5a));
+      textField(L"Program", (std::string("set-prog-") + kind).c_str(), L"blank = found by the deck (its install place, then the PATH)");
+    };
+    // the new-line keys of one kind of AI (2026-12-17; core/input/newline.hpp): Shift+Enter, and "\ then Enter" where
+    // the deck makes it (Codex) or can stop it (Grok); where it can do neither, one sentence (Claude Code, agy)
+    auto newlineBoxes = [&](const char* kind, const wchar_t* name) {
+      checkField(L"Shift+Enter makes a new line (off: Shift+Enter sends the prompt, as Enter does)", (std::string("set-nl-shift:") + kind).c_str());
+      const std::string k = kind;
+      if (k == "codex") checkField(L"\\ then Enter makes a new line (Codex does not do this itself: the deck takes the \\ away and makes the new line)", "set-nl-bs:codex");
+      else if (k == "grok") checkField(L"\\ then Enter makes a new line (Grok's own; off: the deck puts a blank between them, so Enter sends the prompt)", "set-nl-bs:grok");
+      else hint(std::wstring(L"\\ then Enter makes a new line in ") + name + L" itself; the deck cannot turn that off.");
+    };
+    if (m.providersSent || m.agyFound || m.codexFound || m.grokFound || m.programsSent || !promptsDir.empty()) {
       h3(L"Providers");
       if (!promptsDir.empty()) hint(L"Your own prompts (Pause, Resume, Prepare for compaction, End session): one file per prompt in " + W(promptsDir) + L" (copy one from its defaults folder and edit it; delete it to go back). README.txt there lists them.");
-      if (m.providersSent) {
+      if (m.providersSent || m.programsSent) {
         subhead(L"Claude");
-        // a deck with the rules table: what is kept out of a provider's sessions is rows of that table now
-        if (m.rulesSent) hint(L"What is kept out of Claude sessions is in Accounts, under \"What each account sees\": a rule \"hidden from provider claude\". None by default: Claude's own tools often need your variables.");
-        else {
-          textField(L"Kept out of Claude sessions (removed from their environment)", "set-claude-strip", L"none");
-          hint(L"Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.");
+        program("claude", L"Claude Code");
+        // Claude's own settings, only where Claude Code is on this computer (release 41: a person with only Codex never
+        // sees "your Claude sessions" knobs)
+        if (m.claudeFound) {
+          // a deck with the rules table: what is kept out of a provider's sessions is rows of that table now
+          if (!m.providersSent) {}
+          else if (m.rulesSent) hint(L"What is kept out of Claude sessions is in Accounts, under \"What each account sees\": a rule \"hidden from provider claude\". None by default: Claude's own tools often need your variables.");
+          else {
+            textField(L"Kept out of Claude sessions (removed from their environment)", "set-claude-strip", L"none");
+            hint(L"Variable names, separated by blanks. The deck starts every Claude session without them. None by default: Claude's own tools often need your variables.");
+          }
+          newlineBoxes("claude", L"Claude Code");
+          textField(L"Folder for new Claude sessions", "set-cwd");
+          checkField(L"Answer the home-folder trust prompt automatically", "set-autotrust");
+          hint(L"Claude Code never remembers trust for a session rooted at your home folder, so it asks on every launch. With this on, the deck picks \"Yes, I trust this folder\" for you.");
+          selectField(L"Large-session resume prompt", "set-resume");
+          hint(L"Claude Code asks this whenever a big session is resumed, which the deck does on every restart, refresh and account move; the prompt itself costs nothing. Full keeps every detail (the first message afterwards re-reads the history once); summary shrinks the context so later turns cost less. Only \"don't ask again\" is remembered by Claude Code, per session.");
+          if (deck::edition::kPublic) {
+            checkField(L"Live usage bars", "set-usage-live");
+            hint(L"Reads your Claude Code sign-in to fetch your usage from Anthropic; not an official API. Off (the default): the deck reads none of it and the usage bars stay empty.");
+            checkField(L"Cloud session list", "set-cloud-live");
+            hint(L"Reads your Claude Code sign-in to list your cloud sessions; not an official API. Off (the default): the deck reads none of it, lists no cloud session under Elsewhere and shows no cloud tile's status.");
+          }
         }
       }
+      if (m.programsSent && !m.agyFound) { subhead(L"Gemini (agy)"); program("agy", L"agy"); }
       if (m.agyFound) {
         subhead(L"Gemini (agy)");
+        program("agy", L"agy");
         checkField(L"Offer Gemini sessions (their squares beside the accounts, and the palette)", "set-agy-on");
+        newlineBoxes("agy", L"agy");
         checkField(L"Remote control: each Gemini session can also be reached from antigravity.google.com, a backup when the deck cannot be (agy --remote-control; off unless ticked: Google allows about ten such links on an account; from the next start or refresh)", "set-agy-rc");
         checkField(L"Full screen: the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude pane does (agy's rendering mode, for the deck's tiles only; from the next start or refresh)", "set-agy-full");
         textField(L"Gemini session folder", "set-agy-cwd", L"blank = ~/gemini if it exists, else your home folder");
@@ -637,17 +755,36 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
           hint(L"Variable names, separated by blanks. The deck starts agy without them, so a Gemini session never sees those values.");
         }
         hint(L"Gemini accounts are rows of the Accounts table, one per Google account's own agy install (its home folder, and its own agy if it has one; both blank = the agy the deck found, in your own home). A Gemini tile shows a move button for each other account; a move copies its conversation to that install and resumes it there. Built, not yet tried against a real second install.");
-        hint(L"A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh or a deck restart resumes it (agy --conversation). It never sleeps. Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs.");
+        hint(L"A Gemini tile runs Google's terminal agent, agy, and keeps its conversation from its first prompt on: a refresh, a deck restart or its wake from sleep resumes it (agy --conversation). Its bars show agy's own quota (the Gemini models' 5-hour and weekly limits), read every 5 minutes while a Gemini tile runs.");
       }
       // Codex (OpenAI's Codex CLI; 2026-12-16): only while the deck found it. One install, no accounts table.
+      if (m.programsSent && !m.codexFound) { subhead(L"Codex"); program("codex", L"Codex"); }
       if (m.codexFound) {
         subhead(L"Codex");
+        program("codex", L"Codex");
         checkField(L"Offer Codex sessions (its square beside the accounts, and the palette)", "set-codex-on");
+        newlineBoxes("codex", L"Codex");
         textField(L"Codex session folder", "set-codex-cwd", L"blank = ~/codex if it exists, else your home folder");
-        textField(L"Codex profile", "set-codex-profile", L"blank = none; a name starts Codex with ~/.codex/<name>.config.toml (codex -p <name>)");
+        textField(L"Codex profile", "set-codex-profile", L"blank = none; a name starts Codex with <its account's CODEX_HOME>/<name>.config.toml (codex -p <name>): each account's folder needs the file");
         textField(L"Kept out of Codex sessions (removed from their environment)", "set-codex-strip");
         hint(L"Variable names, separated by blanks or commas. The deck starts Codex without them, so a Codex session never sees those values.");
-        hint(L"A Codex tile runs OpenAI's Codex CLI in its session folder, with the profile named here: the profile's file says what Codex may write and whether its commands reach the network. The deck keeps its session once Codex has made it: a refresh or a deck restart resumes it (codex resume). It never sleeps. Its bars show Codex's own limits (5 hours and the week), as its session file last said them.");
+        // its own remote control (2026-12-17): said, never switched on by the deck
+        hint(L"Remote control of its own (OpenAI's app or website steering Codex sessions on this computer; the deck does not need it): run codex remote-control start, then codex remote-control pair for the pairing code (marked experimental by Codex). The deck never turns it on.", Rgba::hex(0x7a7a7a));
+        hint(L"A Codex tile runs OpenAI's Codex CLI in its session folder, with the profile named here: the profile's file says what Codex may write and whether its commands reach the network. The deck keeps its session once Codex has made it: a refresh, a deck restart or its wake from sleep resumes it (codex resume). Its bars show Codex's own limits (5 hours and the week), as its session file last said them.");
+      }
+      // Grok (xAI's Grok Build CLI; 2026-12-17): only while the deck found it. One install, no accounts table.
+      if (m.programsSent && !m.grokFound) { subhead(L"Grok"); program("grok", L"Grok"); }
+      if (m.grokFound) {
+        subhead(L"Grok");
+        program("grok", L"Grok");
+        checkField(L"Offer Grok sessions (its square beside the accounts, and the palette)", "set-grok-on");
+        newlineBoxes("grok", L"Grok");
+        textField(L"Grok session folder", "set-grok-cwd", L"blank = ~/grok (made when missing); never your home folder");
+        textField(L"Grok model", "set-grok-model", L"blank = Grok's own; else the name it takes with -m");
+        textField(L"Kept out of Grok sessions (removed from their environment)", "set-grok-strip");
+        hint(L"Variable names, separated by blanks or commas. The deck starts Grok without them, so a Grok session never sees those values.");
+        hint(L"Remote control of its own (xAI's app or website steering a Grok session on this computer; the deck does not need it): type /remote in a session. The deck never turns it on; an account's rc set to off starts its sessions with it off (Grok Build 2.0 and later).", Rgba::hex(0x7a7a7a));
+        hint(L"A Grok tile runs xAI's Grok Build CLI in its session folder in ask mode (it asks before each command or edit; the deck types nothing while it asks). On Windows Grok's sandbox does nothing: ask mode and the folder are the only fence. While ~/.claude/settings.json exists, the deck starts no Grok tile until the account's config.toml says imported = true under [claude_compat] (Grok would otherwise apply Claude's permission rules and environment); an account with a folder of its own also needs skills, rules, agents, mcps, hooks and sessions = false under [compat.claude]. The deck never writes Grok's configuration.");
       }
       // Deck skills (2026-12-16; 50-settings.js paintDeckSkills): the skills the deck's menus and prompts ask a session
       // to run, shipped with it for each kind of session. The lines and the answer are the deck's own words
@@ -662,6 +799,47 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     }
     h3(L"Tiles");
     selectField(L"Effort level shown as", "set-effort");
+    { // each level's own look (2026-12-17: "can we move more granular display of effort levels to user settings?";
+      // core/deck/rules.hpp effortLook): one compact row each - the level, shown as, its colour, its motion (max and
+      // ultracode), and a button back to the built-in look
+      static const struct { const char* id; const wchar_t* name; uint32_t builtin; } rows[6] = {
+        { "low", L"low", 0x7a7a7a }, { "medium", L"medium", 0xa8a8a8 }, { "high", L"high", 0xd8d4cc }, { "xhigh", L"xhigh", 0xffffff }, { "max", L"max", 0xb388ff }, { "ultracode", L"ultracode", 0xd8b4fe } };
+      const Font rf = p.F(12); float nameW = 0; for (const auto& r : rows) nameW = std::max(nameW, p.tw(r.name, rf));
+      nameW = std::ceil(nameW) + 10;
+      const float showW = selW("eff-show:low"), rh = 21;
+      for (const auto& r : rows) {
+        gap();
+        const std::string k = r.id;
+        const float cy = y + (rh - 19) / 2;
+        if (vis(RectF(bx, y, bw, rh))) p.tb(r.name, bx + 4, y + (rh - p.LN(12)) / 2 + p.baseIn(p.LN(12), 12), nameW, rf, kFg, Align::Left, false);
+        float cx = bx + 4 + nameW;
+        select("eff-show:" + k, RectF(cx, cy, std::min(showW, bw - nameW - 150), 19));
+        cx += std::min(showW, bw - nameW - 150) + 8;
+        // the colour box: the person's colour, else the built-in one shown faint (a click picks one; Esc puts it back)
+        const RectF cr = p.snap(RectF(cx, y + (rh - 20) / 2, 34, 20));
+        where("set-color", "eff:" + k, cr.y);
+        if (vis(cr)) {
+          const std::string hx = m.colors["eff:" + k]; const bool ownC = hx.size() == 7;
+          const unsigned rgb = ownC ? (unsigned)strtoul(hx.c_str() + 1, nullptr, 16) : r.builtin;
+          p.fill(cr, Rgba::hex(0x0f0f0f)); p.border(cr, Rgba::hex(0x333333));
+          const RectF in(cr.x + 3, cr.y + 4, cr.w - 6, cr.h - 8);
+          if (!ownC) p.pushOpacity(in, 0.35f);
+          p.fill(in, Rgba::hex(rgb)); p.border(in, Rgba::hex(0x777777));
+          if (!ownC) p.popOpacity();
+          zoneIn("set-color", "eff:" + k, cr, ownC ? std::wstring(L"this level's colour: the tag's text and the edge") : std::wstring(L"the built-in colour; click to pick one of your own"));
+        }
+        cx += 34 + 10;
+        if (k == "max" || k == "ultracode") {
+          checkbox("eff-motion:" + k, cx, y + (rh - 13) / 2);
+          if (vis(RectF(cx, y, 60, rh))) p.tb(L"motion", cx + 13 + 5, y + (rh - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), 60, hf, hintC, Align::Left, false);
+          if (draw) zoneIn("set-check", "eff-motion:" + k, RectF(cx + 13, y, 50, rh));
+        }
+        smallBtn(("eff-reset:" + k).c_str(), L"built-in", bx + bw, cy, false, true);
+        keepBox("eff-row", k, RectF(bx, y, bw, rh));
+        y += rh;
+      }
+      hint(L"Each level: shown as the setting above says, or as a tag, a colour, both or nothing; its colour (the faint box is the built-in one) is the tag's text and the tile's edge, in place of max's rainbow and ultracode's purple too; motion is max's drift and ultracode's pulse. \"built-in\" puts the row back. A level a program names otherwise looks as high does.");
+    }
     selectField(L"Sidebar on the", "set-side");
     { // Narrow sidebar: the order in which the bottom icons hide (2026-12-08, his pick of the mockup). A folding
       // section as Tile buttons is; one row per icon: its turn, its picture, its name, up and down. This PC's own
@@ -671,6 +849,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       const std::wstring sum = std::wstring(open ? L"\x25BE" : L"\x25B8") + L" Narrow sidebar: order in which the bottom icons hide";
       const float sh = lhF + 4;
       if (vis(RectF(bx, y, bw, sh))) p.tb(sum, bx, y + 2 + p.baseIn(lhF, 12.5f), bw, ff, kFg, Align::Left, false);
+      where("set-fold", "set-toolhide", y);
       if (draw) zoneIn("set-fold", "set-toolhide", RectF(bx, y, bw, sh));
       keepBox("label", "set-toolhide", RectF(bx, y + 2, p.tw(sum, ff), lhF));
       y += sh;
@@ -717,6 +896,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     }
     selectField(L"Pin sits on the", "set-pinside");
     selectField(L"Size is driven by", "set-driver");
+    numField(L"Away after", { { "set-away", L"minutes with no input on any screen (0 = never); what sessions read as \"away\"", nullptr } });
     numField(L"Preview lines", { { "set-msg-normal", L"normal", nullptr }, { "set-msg-wide", L"wide", nullptr } });
     checkField(L"A line under each tile's name: where its conversation stands", "set-state-line");
     { // <details id="set-tb" class="set-fold"><summary>Tile buttons</summary> (css .set-fold: margin 6px 0 4px; the summary
@@ -727,6 +907,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       const std::wstring sum = std::wstring(open ? L"\x25BE" : L"\x25B8") + L" Tile buttons";
       const float sh = lhF + 4;
       if (vis(RectF(bx, y, bw, sh))) p.tb(sum, bx, y + 2 + p.baseIn(lhF, 12.5f), bw, ff, kFg, Align::Left, false);
+      where("set-fold", "set-tb", y);
       if (draw) zoneIn("set-fold", "set-tb", RectF(bx, y, bw, sh));
       keepBox("label", "set-tb", RectF(bx, y + 2, p.tw(sum, ff), lhF));
       y += sh;
@@ -774,6 +955,15 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       y += 4;   // .set-fold { margin-bottom: 4px }
     }
     hint(L"The question a session asks you (its DECIDE, and the tile turns orange), else what it is waiting on, else Claude Code's recap, else the last paragraph of its last answer. The name is written from the first message and never changes; this line follows the conversation.");
+    // "Copy a selection even when the program does not" (2026-12-17; app.cpp ProgramDrag): this PC's own (config.json
+    // copyWhenProgramDoesNot), one box per kind of AI, set when the panel opens and kept by Save; not in the deck's payload.
+    // Last in Tiles: the rows above keep their places
+    gap();
+    hint(L"Copy a selection even when the program does not. In a tile whose program takes the mouse (its full-screen view), a drag is the program's to select and copy. Ticked, the deck copies what you dragged across when the program did not: never over a copy it made, never when the screen moved under the drag, never a key. This PC's own.");
+    checkField(L"Claude Code tiles (its own copy can take a second to land)", "set-copyany-claude");
+    checkField(L"Gemini tiles", "set-copyany-agy");
+    checkField(L"Codex tiles", "set-copyany-codex");
+    checkField(L"Grok tiles", "set-copyany-grok");
     h3(L"Layout");
     hint(L"The terminal area is a grid of up to 4\x00D7" L"4. Place a session with the number keys (hold the cells you want, in reading order \x2014 1\x00A0" L"2\x00A0" L"3 top row, 4\x00A0" L"5\x00A0" L"6 next \x2014 and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.");
     numField(L"Grid", { { "set-grid-rows", L"rows", nullptr }, { "set-grid-cols", L"cols", nullptr } }, L"\x00D7");
@@ -783,25 +973,34 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"Stepping with F11 / F12 (or Up / Down) is a preview until you click or type; the first Esc undoes the walk and reaches no session.");
     checkField(L"A tap of Shift alone zooms, as the zoom key does", "set-shift-zoom");
     hint(L"Press and let go of Shift by itself, within a third of a second. It does nothing while you type capitals, hold Shift with another key or the mouse, or are in a text box. It can still act on a Shift you press and release for nothing, and when another program takes a Shift shortcut for itself.");
+    // the ask pages, only where a kind of session that can use them is on this computer (Claude, Gemini, Codex; release 41)
+    if (m.claudeFound || m.agyFound || m.codexFound) {
     h3(L"Asks");
-    hint(L"Claude sessions can put their questions for you on an ask page (the ask-page skill) instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.");
+    hint(L"Sessions (Claude, Gemini and Codex, with the deck's ask-page skill) can put their questions for you on an ask page instead of in their terminal: one card per question, answered with a click or a note. The asks tile at the top of the sidebar lists every session's, sessions outside the deck included: click it to answer them (F6 or F7 closes); F7 on a session shows just its own. Done types your answers into the session.");
     subhead(L"How sessions in the deck ask you");
     { const float t0 = y; checkField(L"Use ask pages", "set-ask-pages"); title(L"On: sessions use ask pages, by the rules below.\r\nOff: sessions in the deck never make a page; every question is asked in their terminal, Claude Code's own picker included. Nothing new shows in the asks tile (the recently answered stay).", t0 + (first ? 0 : 0)); }
     { const float t0 = y; numField(L"A page when a session has more than", { { "set-ask-threshold", L"questions", L"3" } }, nullptr, true); title(L"A session puts its questions on a page when it has MORE than this many at once; at or under it, it asks in its terminal.\r\nBlank = the skill's own number (3). 0 = always the page, never the terminal. A big number (99) = practically never a page by itself.", t0 + (first ? 0 : 0)); }
     { const float t0 = y; checkField(L"Also list terminal questions in the asks tile", "set-ask-background", true); title(L"On: a question asked in the terminal (at or under the number above, or in Claude Code's own picker) also gets a page in the asks tile. Answer it in either place; answered from the tile, Done types your answers into the session and it carries on.\r\nOff: terminal questions stay in the terminal only.", t0 + (first ? 0 : 0)); }
-    { const float t0 = y; selectField(L"Claude Code's own question picker", "set-ask-picker", true); title(L"Claude Code's own question picker (the numbered options in the terminal).\r\nShown: it appears as usual, with the same questions on a page beside it (F7); answer either one.\r\nNot shown: the session puts its questions on a page instead, and waits for your Done.", t0 + (first ? 0 : 0)); }
-    { const float t0 = y; hint(L"\x24D8 Questions in the terminal, answers from the asks tile too: hover here for the settings that do it.", kAsk); title(L"Every question in the terminal, every one answerable from the asks tile:\r\n1. Use ask pages: on\r\n2. A page when more than: 99 (no page on its own)\r\n3. Also list terminal questions in the asks tile: on\r\n4. Claude Code's own question picker: shown\r\nEach question then appears in its session's terminal AND in the asks tile. Answer in the terminal as usual, or in the tile: Done saves your answers to a file and tells the session where it is in one line; it reads them and carries on.", t0 + (first ? 0 : 0)); }
+    if (m.claudeFound) { const float t0 = y; selectField(L"Claude Code's own question picker", "set-ask-picker", true); title(L"Claude Code's own question picker (the numbered options in the terminal).\r\nShown: it appears as usual, with the same questions on a page beside it (F7); answer either one.\r\nNot shown: the session puts its questions on a page instead, and waits for your Done.", t0 + (first ? 0 : 0)); }
+    { const float t0 = y; hint(L"\x24D8 Questions in the terminal, answers from the asks tile too: hover here for the settings that do it.", kAsk); title(L"Every question in the terminal, every one answerable from the asks tile:\r\n1. Use ask pages: on\r\n2. A page when more than: 99 (no page on its own)\r\n3. Also list terminal questions in the asks tile: on\r\n4. Claude Code's own question picker (a Claude session): shown\r\nEach question then appears in its session's terminal AND in the asks tile. Answer in the terminal as usual, or in the tile: Done saves your answers to a file and tells the session where it is in one line; it reads them and carries on.", t0 + (first ? 0 : 0)); }
     subhead(L"What the deck shows");
     { const float t0 = y; checkField(L"The asks tile at the top of the sidebar", "set-ask-tile"); title(L"The asks tile at the top of the sidebar: every session's waiting questions and the recently answered ones. Off hides it; F7 on a session and the palette still open the asks.", t0 + (first ? 0 : 0)); }
     { const float t0 = y; checkField(L"Ask marks on session tiles and panes", "set-ask-marks"); title(L"A small ? mark with the number of questions on a session's tile and on its pane name: hollow = waiting, filled = answers in progress, a tick = sent and not yet read. Off hides the marks (the asks tile keeps its own).", t0 + (first ? 0 : 0)); }
     subhead(L"After Done");
     { const float t0 = y; checkField(L"Close the ask (F7 shows your answers again, read-only)", "set-ask-close"); title(L"On: Done closes a session's ask. F7 on that session shows what you sent, read-only, until it asks again. In the every-session view (F6 on the asks tile) it closes only when no other session is waiting.\r\nOff: it stays open, showing your answers read-only.", t0 + (first ? 0 : 0)); }
     hint(L"Sessions in the deck read the first four at their next question (the deck writes them to deck.json in the skill's state folder). Sessions outside the deck keep the skill's own settings.");
-    h3(L"Sleep");
-    hint(L"A session nobody is looking at has its process killed and comes back with --resume the moment it is wanted \x2014 on screen, typed into, or holding a prompt that is due. The conversation is untouched and resuming costs no tokens; a Claude process is about 244\x00A0MB, so this is where the deck\x2019s memory goes. A session that is busy, waiting on you, or holding a prompt never sleeps.");
-    checkField(L"Sleep idle sessions", "set-hib-enabled");
-    numField(L"After", { { "set-hib-idle", L"minutes idle", nullptr } });
-    checkField(L"Keep pinned sessions awake", "set-hib-pinned");
+    }
+    // (the new-session folder, the trust prompt, the resume prompt and the public build's two Claude sign-in
+    // opt-ins are Claude's own: Settings > Providers > Claude, only where Claude Code is found; release 41. Sleep is every
+    // kind's since release 41 (feat/agent-links): its own section, below)
+    // (shown while any of the four is found: with none there is no session to put to sleep)
+    if (m.claudeFound || m.agyFound || m.codexFound || m.grokFound) {
+      h3(L"Sleep");
+      hint(L"A session nobody is looking at has its process killed and comes back with --resume the moment it is wanted \x2014 on screen, typed into, or holding a prompt that is due. The conversation is untouched and resuming costs no tokens; a Claude process is about 244\x00A0MB, so this is where the deck\x2019s memory goes. A session that is busy, waiting on you, or holding a prompt never sleeps. Gemini, Codex and Grok sessions sleep the same way (agy --conversation, codex resume, grok --resume), once their session is on disk, and never with a job of theirs running or text typed into their prompt and not sent.");
+      checkField(L"Sleep idle sessions", "set-hib-enabled");
+      numField(L"After", { { "set-hib-idle", L"minutes idle", nullptr } });
+      checkField(L"Keep pinned sessions awake", "set-hib-pinned");
+    }
     h3(L"Notifications");
     hint(L"Windows toasts while the deck is not the focused window. Clicking a toast brings the session up.");
     checksField(L"Toast when", { { "set-notify-waiting", L"a session waits for you" }, { "set-notify-done", L"a turn finishes" }, { "set-notify-asks", L"a session asks you on a page" } });
@@ -848,12 +1047,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     // that folder is not there the hint says what to do, instead of promising fonts that will not show)
     if (m.bundledFonts) hint(L"Bundled with the deck (no install needed): Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata, Ubuntu Mono. Any font installed on this machine works too. Blank = Cascadia Mono. Licenses: assets/fonts/LICENSES.md.");
     else hint(L"The deck's bundled fonts (Reddit Mono, JetBrains Mono, Fira Code, Source Code Pro, IBM Plex Mono, Inconsolata, Ubuntu Mono) are files: copy the deck's assets\\fonts folder next to " DECK_EDITION_EXE L" (as assets\\fonts) and they need no install. It is not there now, so only fonts installed on this machine work. Blank = Cascadia Mono.");
-    textField(L"New session folder", "set-cwd");
-    checkField(L"Answer the home-folder trust prompt automatically", "set-autotrust");
-    selectField(L"Large-session resume prompt", "set-resume");
-    hint(L"Claude Code asks this whenever a big session is resumed, which the deck does on every restart, refresh and account move; the prompt itself costs nothing. Full keeps every detail (the first message afterwards re-reads the history once); summary shrinks the context so later turns cost less. Only \"don't ask again\" is remembered by Claude Code, per session.");
     checkField(L"Animations (rainbow drift for max, purple pulse for ultracode)", "set-anim");
-    hint(L"Claude Code never remembers trust for a session rooted at your home folder, so it asks on every launch. With this on, the deck picks \"Yes, I trust this folder\" for you.");
     checkField(L"Type each file an auditor writes into its child without asking (off: each waits on the child's tile for Send)", "set-auditor-autosend");
     if (!deck::edition::kPublic) hint(L"An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n; the deck types that file into the child as your own message once the child is idle, and moves it to sent. A to-<n>.now.md file is typed at once, interrupting the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.");
     else hint(L"An auditor session (tile menu: Prompts, Make auditor) writes to-<n>.md in its inbox for its child n. You delegate that writing to it: each file waits on the child's tile until you press Send (or, with this box ticked, is typed in for you once the child is idle), then moves to sent. A to-<n>.now.md file interrupts the child's turn (Esc). The inbox's log.md has one line per delivery or refusal.");
@@ -861,13 +1055,6 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.");
     checkField(L"Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect");
     hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");
-    if (deck::edition::kPublic) {
-      h3(L"Usage");
-      checkField(L"Live usage bars", "set-usage-live");
-      hint(L"Reads your Claude Code sign-in to fetch your usage from Anthropic; not an official API. Off (the default): the deck reads none of it and the usage bars stay empty.");
-      checkField(L"Cloud session list", "set-cloud-live");
-      hint(L"Reads your Claude Code sign-in to list your cloud sessions; not an official API. Off (the default): the deck reads none of it, lists no cloud session under Elsewhere and shows no cloud tile's status.");
-    }
     h3(L"Phone");
     hint(L"Serves this deck as a phone-sized page: the same tiles, usage bars and account moves, plus the terminals themselves. It listens on the Tailscale interface only \x2014 not the house LAN, never the internet \x2014 and the token in the link guards it anyway. The sessions stay on this PC; the phone is a second view of them.");
     checkField(L"Serve the phone view", "set-phone-on");
@@ -880,6 +1067,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     { gap(); fieldLabel(L"Pages on the phone", lhF, bw); y += lhF; }
     textarea("set-phone-pages", 3, L"Report = C:\\Users\\you\\report.html");
     hint(L"One per line, Label = full path of an .html file. Each becomes a button in the phone's top bar that opens the file as it is on this PC now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.");
+    if (!m.about.empty()) hint(m.about);                 // index.html #set-about: the number and the build (release 41)
     y += 14;
   };
   // measure, then paint from where the panel's own height puts it
@@ -903,7 +1091,9 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     if (!m.status.empty()) { const float stw = std::min(260.f, cancel.x - 8 - (X + 14 + 70)); p.tb(m.status, cancel.x - 8 - stw, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), stw, hf, hintC, Align::Right, true); }
   }
   g.pushClip(view);
+  if (st.texts) st.texts->begin("settings", view, m.scroll);   // the panel's text is selectable (textsel.hpp, A15)
   y = view.y - m.scroll; draw = true; body();
+  if (st.texts) st.texts->end();
   g.popClip();
   m.box = box;
 }

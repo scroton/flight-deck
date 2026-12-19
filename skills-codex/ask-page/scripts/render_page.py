@@ -1,8 +1,14 @@
-"""Build a local ask-page artifact from a fresh round of the host's JSON spec."""
+"""Build a local ask-page artifact from a fresh round of the host's JSON spec.
+
+In a Flight Deck tile (CLAUDE_DECK_ASKS and CLAUDE_DECK_TILE set by the deck) the page and its state go into the
+tile's own ask folder, CLAUDE_DECK_ASKS (<the session's start folder>/.flight-deck/asks), and the deck lists it in its
+asks tile, marks the tile and types one line when the user presses Done. Outside a tile: the folder given, as before.
+"""
 import argparse
 import hashlib
 import html
 import json
+import os
 import re
 import secrets
 from datetime import datetime
@@ -127,26 +133,65 @@ def render(spec, sid, name, rnd):
     return page, page_id, digest
 
 
+def deck_state(folder, sid, name, rnd, page_path, page_id, digest, title, items, tile, kind):
+    """The tile's ask folder's state file (<sid>.json), the shape the deck's ask feed reads: this round added, an
+    earlier open round of this session marked as replaced by it. Written whole through a temporary file."""
+    path = folder / (sid + ".json")
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if not isinstance(state, dict) or state.get("deck_tile") != tile:
+        state = {}
+    rounds = [r for r in state.get("rounds", []) if isinstance(r, dict)]
+    for r in rounds:
+        if r.get("status") in ("open", "partial") and not r.get("superseded_by"):
+            r["superseded_by"] = page_id
+    rounds.append(dict(round=rnd, id=page_id, page=str(page_path), created=datetime.now().astimezone().isoformat(timespec="seconds"),
+                       title=title, items_hash=digest, items=items, status="open", source="page"))
+    out = dict(session_id=sid, session_name=name, account=kind, deck_tile=tile, rounds=rounds, answers=state.get("answers", {}))
+    tmp = folder / (sid + ".json.tmp")
+    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec", type=Path)
-    parser.add_argument("folder", type=Path, help="Existing approved output directory")
+    parser.add_argument("folder", type=Path, nargs="?", help="Existing approved output directory (outside a deck tile)")
     parser.add_argument("--session-id", default=None)
     parser.add_argument("--session-name", default="local")
     parser.add_argument("--round", type=int, default=1)
     args = parser.parse_args()
+    deck_dir, tile = os.environ.get("CLAUDE_DECK_ASKS", ""), os.environ.get("CLAUDE_DECK_TILE", "")
+    in_deck = bool(deck_dir and tile)
     sid = args.session_id or secrets.token_hex(16)
+    name = re.sub(r"[^A-Za-z0-9-]", "-", args.session_name) if in_deck else args.session_name
     try:
         require(re.fullmatch(r"[A-Za-z0-9_-]{8,128}", sid), "Invalid session identifier")
-        require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.session_name), "Invalid session label")
-        require(args.round > 0 and args.folder.is_dir(), "Check round and output directory")
+        require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name), "Invalid session label")
+        if in_deck:   # the deck's page id wants 8 lowercase hex characters first in the session identifier
+            require(re.fullmatch(r"[0-9a-f]{8}[A-Za-z0-9_-]*", sid), "In a deck tile the session identifier starts with 8 lowercase hex characters")
+        folder = Path(deck_dir) if in_deck else args.folder
+        require(folder is not None, "Give an output directory")
+        if in_deck:
+            folder.mkdir(parents=True, exist_ok=True)
+        require(args.round > 0 and folder.is_dir(), "Check round and output directory")
         spec = json.loads(args.spec.read_text(encoding="utf-8-sig"))
-        page, page_id, digest = render(spec, sid, args.session_name, args.round)
-        dest = args.folder / (page_id + ".html")
+        page, page_id, digest = render(spec, sid, name, args.round)
+        dest = folder / (page_id + ".html")
         with dest.open("x", encoding="utf-8", newline="") as f:
             f.write(page)
-        print(json.dumps(dict(page=str(dest.resolve()), id=page_id, session_id=sid,
-                              round=args.round, items_hash=digest)))
+        result = dict(page=str(dest.resolve()), id=page_id, session_id=sid, round=args.round, items_hash=digest)
+        if in_deck:
+            # the cards' own qids and keys (card(): Q1 / r<round>-Q1, ...), which the answers are keyed by
+            items = [dict(key=f"r{args.round}-Q{i}", qid=f"Q{i}", title=text(s.get("title")), question=text(s.get("question")))
+                     for i, s in enumerate(spec["items"], 1)]
+            state = deck_state(folder, sid, name, args.round, dest.resolve(), page_id, digest,
+                               text(spec.get("title") or "Questions and decisions"), items, tile, os.environ.get("CLAUDE_DECK_KIND", "codex"))
+            result.update(deck=True, state=str(state))
+        print(json.dumps(result))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.error(str(exc))
 

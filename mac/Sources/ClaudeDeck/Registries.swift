@@ -557,21 +557,48 @@ enum BuiltinFace {
     return th + 1
   }
   /// line 2 (.t-sub): the account's name, the status words, which window holds it (R5)
+  /// sidebar.cpp tile() statusText for a Claude, cloud or shell tile, in its order (audit B8): open elsewhere / in the other deck
+  /// (the same-session guard), an account no longer in Settings (meta accountGone), exited with its code, no cloud session
+  /// made, asleep, waiting for you, starting / making the cloud session, archived
+  static func statusWords(_ t: Tile) -> String {
+    let cloud = t.kind == "cloud"
+    if t.exited && !t.str("elsewhere").isEmpty { return t.str("elsewhere") == "deck" ? "open in the other deck" : "open elsewhere" }
+    if t.exited, let gone = t.raw["accountGone"] as? JSONObject { return "account \(gone.str("id")) is not in Settings" }
+    if t.exited {
+      if cloud && t.str("cloudId").isEmpty { return "no cloud session made" }
+      return (t.exitCode ?? 0) == 0 ? "exited" : "exited (\(t.exitCode ?? 0))"
+    }
+    if t.asleep { return "asleep" }
+    if t.waiting || t.status == "waiting" { return "waiting for you" }
+    if t.status == "starting" { return cloud ? "making the cloud session" : "starting" }
+    if t.status == "archived" { return "archived" }
+    return ""
+  }
   static func line2(_ c: TileFaceContext) -> CGFloat {
     let t = c.tile, l = c.list
     var sub = t.isShell ? "terminal" : (c.meta.account(t.account)?.label ?? t.account)
     let pw = Pause.words(t)                                    // Pause / Resume (Pause.swift; 30-tiles.js): the deck's word first
     if !pw.isEmpty { sub += " · " + pw }
-    if t.asleep { sub += " · asleep" } else if t.exited { sub += " · exited" } else if t.waiting { sub += " · waiting" }
+    let words = statusWords(t)                                 // release 41 (audit B8): sidebar.cpp statusText's words
+    if !words.isEmpty { sub += " · " + words }
     if let w = t.inWindow, w != l.windowIndex { sub += " · in window \(w + 1)" }
     NSAttributedString(string: sub, attributes: [.font: Theme.subFont, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: c.inner.minX, y: c.y - 1))
     return 12
   }
   /// line 3 (.t-state): where the conversation stands
+  /// ui.hpp stateLineTip (parity A4, release 41): resting on the state line says it whole, with what it is
+  static func stateLineTip(_ t: Tile) -> String {
+    if t.state.isEmpty { return "" }
+    let working = (t.busy || t.status == "busy") && t.stateFrom == "latest"
+    return (t.stateNeedsYou ? "Needs you" : t.stateFrom == "waiting" ? "Waiting on" : t.stateFrom == "recap" ? "Recap" : working ? "Working on" : "Last message") + ": " + t.state
+  }
   static func state(_ c: TileFaceContext) -> CGFloat {
     guard let s = c.list.stateAttr(c.tile) else { return 0 }
     let sh = c.list.stateHeight(s, c.inner.width)
-    s.draw(with: CGRect(x: c.inner.minX, y: c.y + 2, width: c.inner.width, height: sh), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    let r = CGRect(x: c.inner.minX, y: c.y + 2, width: c.inner.width, height: sh)
+    s.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    let tip = stateLineTip(c.tile)
+    if !tip.isEmpty { TileHits.add(c.list, c.tile.id, "state", r, tip) }   // (a tile-tip zone: `dump zones` says it)
     return 1 + 1 + sh + 2
   }
   /// .t-bars: session and week (lib/usage.js: used 0-100)

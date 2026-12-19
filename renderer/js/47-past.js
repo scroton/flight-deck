@@ -1,13 +1,13 @@
 'use strict';
 /* global deck */
-// "past": every session on disk across the accounts (Claude; Gemini and Codex where the deck lists them) that is not open here and not running elsewhere,
+// "past": every session on disk across the accounts (Claude; Gemini, Codex and Grok where the deck lists them) that is not open here and not running elsewhere,
 // newest first, with a filter box. Picking one confirms in place, then opens it in a new tile under its
 // account. Shares the upward-opening menu container (and confirmRow) with "elsewhere".
 const pastBtn = document.getElementById('past-btn');
 let pastList = [];
 
 function pastRow(s) {
-  const row = document.createElement('div'); row.className = 'pull-row';
+  const row = document.createElement('div'); row.className = 'pull-row' + pullTone(s);   // in its agent's colours (45-elsewhere.js)
   const abbr = document.createElement('span'); abbr.className = 'pr-abbr'; abbr.textContent = s.label;
   const title = document.createElement('span'); title.className = 'pr-title'; title.textContent = s.title || s.sessionId.slice(0, 8);
   const age = document.createElement('span'); age.className = 'pr-status'; age.textContent = fmtAge(Date.now() - s.mtime);

@@ -118,7 +118,10 @@ inline std::string hintText(const std::string& email, const std::string& label) 
   return "Sign in as " + email + (!label.empty() && label != email ? " (" + label + ")" : "") + ". Once is enough: every cloud pane of this account shares the login.";
 }
 
-constexpr unsigned CLOUD_OFFSCREEN_CLOSE_MS = 2 * 60000;  // a page off screen this long is closed (a web view is a process); built again, and its page loaded again, when shown
+// A page off screen this long is closed (a web view is a process); built again, and its page loaded again, when shown.
+// 15 minutes, as 48-cloud.js CLOUD_IDLE_DROP_MS (parity row D2, 2026-12-17; 2 minutes before): a rebuild loses a prompt
+// half typed into the page, so a pane looked away from for a while keeps it
+constexpr unsigned CLOUD_OFFSCREEN_CLOSE_MS = 15 * 60000;
 
 struct Deps {
   std::function<void(const std::string& tileId, bool byUser)> focused;   // the page took the keyboard (byUser: a click in it, not our own hand-off)

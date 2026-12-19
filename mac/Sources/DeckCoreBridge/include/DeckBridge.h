@@ -120,6 +120,13 @@ typedef struct DBOptions {
   int desk_open_inbox;          /* -1 = on */
   int remote_desk_is_a_window;  /* -1 = the core's default (off: the remote-desk rule) */
   int driver_claim;             /* -1 = the core's default (off: a proposal) */
+  /* (release 41) the command agy runs as a deck Gemini tile's statusLine: this app's own program in its status mode,
+   * "<a path with no blank> --agy-status" (agy splits a statusLine command on blanks and knows no quotes); NULL / "" = none:
+   * a Gemini tile has a status only where the person's own bridge writes one (core/deck/agybridge.hpp) */
+  const char* agy_status_command;
+  /* (release 41) the shell's build, "<date>-<commit>" (the app's DeckBuildTag): getSettings `deckBuild` beside `deckVersion`
+   * (Settings' last line, the pages' Settings); NULL / "" = none */
+  const char* build;
 } DBOptions;
 void db_options_init(DBOptions* o);    /* every string NULL, every switch 0, every tri-state -1 */
 
@@ -242,6 +249,10 @@ int db_term_take_bell(DBTerm* term);
 const char* db_term_title(DBTerm* term);
 /* bytes the terminal answers with (DSR, DA …). LOCAL mode writes them to the tile as input; a REMOTE drops them (R8) */
 const char* db_term_take_replies(DBTerm* term, size_t* n);
+/* A program's own copy (OSC 52 "52 ; c ; <base64>"; core/vt takeClipboardWrites): the oldest write not yet taken, as
+ * UTF-8 text of *n bytes (valid until the next call on this terminal); *n = 0 when there is none. A read ("?") is never
+ * answered and never comes here. The shell decides whether the text reaches the pasteboard (ProgramCopy.swift). */
+const char* db_term_take_clipboard(DBTerm* term, size_t* n);
 /* One line's cells. `abs_line`: 0 = the oldest scrollback line, `scrollback` = the viewport's top row.
  * Returns the cells written (min(cols, cap)), 0 when the line does not exist. `wrapped`: it continues the line above. */
 int db_term_read_line(const DBTerm* term, int abs_line, DBCell* out, int cap, int* wrapped);
@@ -346,6 +357,9 @@ int db_shifttap_settle_ms(void);    /* 30: act after this quiet moment; a key or
 /* The bytes for a key that is not text. Returns their count, or -1 = this table does not answer it (let the text
  * system type it). `out` needs 16 bytes. */
 int db_key_bytes(int key, int mods, int app_cursor_keys, char* out, int cap);
+/* The same for a key into a tile of `kind` (release 41, core/input/newline.hpp tileKeyBytes): Shift+Enter as that kind's box
+ * in Settings says (settings_json: the meta's settings, or {"newlineKeys": ...}; NULL / "" = every box on). */
+int db_tile_key_bytes(int key, int mods, int app_cursor_keys, const char* kind, const char* settings_json, char* out, int cap);
 /* Text typed with Option held, Option acting as Meta (xterm's macOptionIsMeta): ESC + the text. Count or -1. */
 int db_meta_text(const char* utf8, size_t n, char* out, int cap);
 /* What a paste sends: line ends -> CR, bracketed when the app asked (a paste cannot end its own bracket) */
@@ -359,6 +373,24 @@ const char* db_quote_path(const char* utf8, int windows);
 const char* db_key_action(const char* os, const char* key, const char* code, int mods);
 const char* db_key_help_json(const char* os);           /* platform.keyHelp */
 const char* db_default_font_stack(const char* os);      /* platform.defaultFontStack */
+/* The deck's own text of a prompt id (core/deck/prompts.hpp builtin: "<provider>.<name>[.<variant>]", e.g.
+ * "codex.prep.continue", "grok.pause.deck", "gemini.end"): what a view sends when the meta's `prompts` has no text of the
+ * user's for it. "" = no such prompt for that provider (or an id that is not known; NULL too). NUL-terminated; valid
+ * until the next call on this thread. The Windows shell reads the same table straight from the header. */
+const char* db_prompt_builtin(const char* id);
+/* A tile's kind -> the provider its prompt ids name (prompts::providerOf): claude / cloud -> "claude", agy -> "gemini",
+ * codex -> "codex", grok -> "grok", anything else "". Same lifetime as above. */
+const char* db_prompt_provider(const char* kind);
+/* (release 41) the efforts a Gemini, Codex or Grok tile takes (core/deck/agentmodel.hpp efforts), as a JSON array in the
+ * program's own order; "[]" = none (Codex, any other kind). Same lifetime as above. */
+const char* db_agent_efforts_json(const char* kind);
+/* (release 41) the Gemini status bridge's pure half (core/deck/agybridge.hpp), for the app's `--agy-status` mode:
+ * agy's statusLine payload (JSON text) -> the status file's object (JSON text); where it goes in `dir` ("" = nowhere);
+ * the tile's own file there ("" = none); a command split as agy splits it (JSON array). `sep` is '/' on a Mac. */
+const char* db_agy_bridge_status(const char* payload_json, const char* tile_id, const char* now_iso);
+const char* db_agy_bridge_file(const char* dir, const char* status_json);
+const char* db_agy_bridge_tile_file(const char* dir, const char* tile_id);
+const char* db_agy_split_command_json(const char* command);
 
 /* ------------------------------------------------------------------ mouse (LOCAL mode only: R8) */
 /* windows/src/mouse.hpp (a port of xterm's CoreMouseService, checked against it), the same file. */

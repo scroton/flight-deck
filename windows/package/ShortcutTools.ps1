@@ -11,7 +11,7 @@
 $script:DeckAppId = $DeckEdition.AppId                        # notify.hpp kAppId
 $script:DeckShortcutName = $DeckEdition.Shortcut + '.lnk'     # notify.hpp kShortcutName
 $script:DeckExeName = $DeckEdition.Exe
-$script:DeckDescription = $DeckEdition.Description + ': all Claude Code sessions in one window'
+$script:DeckDescription = $DeckEdition.Description + ': your AI coding agents'' sessions in one window'
 $script:DeckProgramsDir = $DeckEdition.ProgramsDir            # %LOCALAPPDATA%\Programs\<this>
 $script:DeckStateDir = $DeckEdition.StateDir                  # %APPDATA%\<this>
 # what the exe, the shortcut and the folder were called before 2026-12-09 ('' = this edition never had another name; an

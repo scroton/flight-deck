@@ -40,11 +40,15 @@ const askCfg = () => Object.assign({}, ASK_DEFAULTS, (state.settings && state.se
 // conversation id, which its ask.py gives the page as its session id (C:\Users\demo\gemini\bin\ask.py). '' = none
 // (a shell, a cloud tile, a Gemini tile before its first prompt). Ids are compared in lower case: a page's is as typed.
 const askLc = v => String(v || '').toLowerCase();
-const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : '');
+// A Codex or Grok tile (2026-12-17): its session id (codexSession, grokSession), the id its ask-page skill would give the page.
+const askIdOf = t => (!t ? '' : t.kind === 'claude' ? askLc(t.sessionId) : t.kind === 'agy' ? askLc(t.conversationId) : t.kind === 'codex' ? askLc(t.codexSession) : t.kind === 'grok' ? askLc(t.grokSession) : '');
+// No session kind here can make an ask page (a computer with no Claude, no Gemini and no Codex: meta claudeFound false and
+// neither found), and none is listed: the asks tile is not shown (inventory 1.6). A deck that sends no claudeFound: never.
+const asksUnused = () => state.claudeFound === false && !state.agyFound && !state.codexFound && !state.grokFound && !state.asks.length && !state.askLog.length;
 const askSession = sid => (sid ? state.asks.find(s => askLc(s.sessionId) === askLc(sid)) : null) || null;
 const askTileOf = sid => (sid ? state.tiles.find(t => askIdOf(t) && askIdOf(t) === askLc(sid)) : null) || null;
-const askTileAbbr = t => { if (!t) return ''; if (t.kind === 'agy') return (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || ''; const a = acct(t.account); return a && a.abbr ? a.abbr : ''; };
-const askTileBusy = t => !!t && (t.status === 'busy' || t.status === 'waiting' || t.status === 'asleep' || t.status === 'starting' || t.agyState === 'busy' || t.agyState === 'waiting' || t.agyState === 'starting');
+const askTileAbbr = t => { if (!t) return ''; if (t.kind === 'agy') return (typeof agyAccountLabel === 'function' && agyAccountLabel(t)) || ''; if (t.kind === 'codex' || t.kind === 'grok') return (typeof agentLabel === 'function' && agentLabel(t.kind)) || ''; const a = acct(t.account); return a && a.abbr ? a.abbr : ''; };
+const askTileBusy = t => !!t && (t.status === 'busy' || t.status === 'waiting' || t.status === 'asleep' || t.status === 'starting' || t.agyState === 'busy' || t.agyState === 'waiting' || t.agyState === 'starting' || t.codexState === 'busy' || t.codexState === 'waiting' || t.grokState === 'busy' || t.grokState === 'waiting');
 const askOpenCount = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.answered), 0);
 const askFrameProg = id => { const f = askFrames.get(id); return f && f.prog ? f.prog : null; };
 const askDrafted = s => s.rounds.reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
@@ -86,7 +90,7 @@ sidebar.insertBefore(asksTile, tilesEl);
 let asksTileSig = '';
 function paintAsksTile() {
   const cfg = askCfg();
-  asksTile.hidden = cfg.showTile === false;
+  asksTile.hidden = cfg.showTile === false || asksUnused();
   document.body.classList.toggle('no-ask-marks', cfg.showMarks === false);
   if (asksTile.hidden && asksFocused) asksBlur();
   const rows = asksTile.querySelector('.at-rows');
@@ -100,7 +104,7 @@ function paintAsksTile() {
   if (sig === asksTileSig) return;
   asksTileSig = sig;
   asksTile.querySelector('.at-count').textContent = n ? `${n} waiting` : 'nothing waiting';
-  asksTile.title = `Questions from Claude sessions on ask pages. Click to answer them (a row: that session first); ${askKh().zoom || 'F6'} or ${askKh().asks || 'F7'} closes. ${askKh().asks || 'F7'} on a session shows just its own.`;
+  asksTile.title = `Questions from sessions on ask pages. Click to answer them (a row: that session first); ${askKh().zoom || 'F6'} or ${askKh().asks || 'F7'} closes. ${askKh().asks || 'F7'} on a session shows just its own.`;
   rows.textContent = '';
   for (const s of state.asks) {
     const row = document.createElement('div'); row.className = 'at-row' + (asksFocused && asksPick === s.sessionId ? ' picked' : ''); row.dataset.sid = s.sessionId;

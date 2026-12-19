@@ -153,6 +153,8 @@ bool WinFiles::readPieces(const std::string& path, uint64_t offset, uint64_t pie
   return true;
 }
 core::FileStat WinFiles::stat(const std::string& path) {
+  // (labelled since 2026-12-17: 24 of the office deck's 86 stalls of 12-14 to 12-17 sat in this call with no path named)
+  stall::Scope doing("file stat", path);
   core::FileStat st;
   WIN32_FILE_ATTRIBUTE_DATA d;
   if (!GetFileAttributesExW(W(path).c_str(), GetFileExInfoStandard, &d)) return st;

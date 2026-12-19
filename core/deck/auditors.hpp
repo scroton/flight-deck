@@ -58,6 +58,22 @@ inline std::string auditorPromptTextAgy() {
     "4. A file for a number that is not your child goes to {refusedDir} with a note line at its top; each delivery and refusal is one line in {logFile}. The deck renames your children {child1}, {child2}, ...\n"
     "Answer with one line: AUDITOR {auditorName} ready - {inbox}. Then wait for the CHILD lines.";
 }
+// The same for a Codex or Grok auditor (release 41, row 3.6; lib/auditors.js auditorPromptAgent, word for word in this
+// edition: the same sha256 is pinned on both sides): its own file tool, whatever its name,
+// and that a prompt's text cannot grant a Codex or Grok child (account codex / grok in its CHILD line) permissions.
+// A Grok auditor asks its person before each file it writes (ask mode): it says so to them once. By edition as above.
+inline std::string auditorPromptTextAgent(const std::string& kind) {
+  const std::string who = edition::kPublic ? "the user" : "the user";
+  const std::string made = edition::kPublic ? std::string("AUDITOR: the user made this session an auditor in " DECK_EDITION_PRODUCT) : std::string("AUDITOR: the user made this session an auditor in the Claude Deck");
+  const std::string asks = edition::kPublic ? "whatever permissions it needs for its run" : "the overnight-ask permission blocks whenever it needs them";
+  const std::string grok = kind == "grok" ? " Grok asks " + who + " before each file you write: tell them so in one line now, and that each child's prompt waits for their yes." : std::string();
+  return made + ", named \"{auditorName}\". They will make other sessions its children; the deck announces each one here in one line: CHILD <n>: session <id>, tile \"<title>\", account <account>, folder <folder>, browser <on|off|default>. Nothing reaches a child unless you write it.\n"
+    "1. To give child n a prompt, write the whole prompt to {toFile} with your own file tool (the deck lets this session write that folder): one file = one prompt, written in one go (the deck takes the file once it has stood still for two seconds) and never appended to." + grok + "\n"
+    "2. When child n is idle at its prompt, the deck types that file into it as " + who + "'s own message - the child cannot tell it from " + who + " typing it - and moves the file to {sentDir}. So write only what " + who + " would send, plainly: the task (for a Claude child, " + asks + "; for a Gemini, Codex or Grok child - account gemini, codex or grok in its CHILD line - a prompt's text cannot grant it permissions: it asks its person). Never start a prompt with `/` (it runs a slash command).\n"
+    "3. Name the file {nowFile} instead and the deck interrupts child n at once (Esc, mid-turn) and types it then - a Grok child only at its idle prompt. Use that only when the child must change course before it does more work on something wrong; everything else waits for its turn as {toFile}.\n"
+    "4. A file for a number that is not your child goes to {refusedDir} with a note line at its top; each delivery and refusal is one line in {logFile}. The deck renames your children {child1}, {child2}, ...\n"
+    "Answer with one line: AUDITOR {auditorName} ready - {inbox}. Then wait for the CHILD lines.";
+}
 // "auditor 1" + 2 -> "auditor 1.2"; "Build Bot MVP S" + 2 -> "Build Bot MVP S2"
 inline std::string auditorChildName(const std::string& s, int n) {
   return (!s.empty() && std::isdigit((unsigned char)s.back()) ? s + "." : s) + std::to_string(n);
@@ -73,7 +89,7 @@ inline std::string auditorFill(std::string text, const std::vector<std::pair<std
 inline std::string auditorPrompt(const std::string& tmpl, const std::string& string, const std::string& inbox, const std::string& sep, const std::string& kind = std::string()) {
   std::string base = inbox; while (!base.empty() && (base.back() == '\\' || base.back() == '/')) base.pop_back();
   const std::string s = sep.empty() ? "/" : sep;
-  return auditorFill(!tmpl.empty() ? tmpl : kind == "agy" ? auditorPromptTextAgy() : std::string(auditorPromptText()), { { "auditorName", string }, { "inbox", inbox }, { "toFile", base + s + "to-<n>.md" }, { "nowFile", base + s + "to-<n>.now.md" },
+  return auditorFill(!tmpl.empty() ? tmpl : kind == "agy" ? auditorPromptTextAgy() : kind == "codex" || kind == "grok" ? auditorPromptTextAgent(kind) : std::string(auditorPromptText()), { { "auditorName", string }, { "inbox", inbox }, { "toFile", base + s + "to-<n>.md" }, { "nowFile", base + s + "to-<n>.now.md" },
     { "sentDir", base + s + "sent" + s }, { "refusedDir", base + s + "refused" + s }, { "logFile", base + s + "log.md" }, { "child1", auditorChildName(string, 1) }, { "child2", auditorChildName(string, 2) } });
 }
 // the CHILD line: CHILD 2: session <id>, tile "<title>", account <account>, folder <cwd>, browser on|off|default
@@ -279,7 +295,8 @@ struct Auditors {
 // or AUDITOR_SETTLE_MAX_MS passed. kind "auditor" | "line" | "file" (a file is read at the moment it is typed).
 struct Deliveries {
   // about: the child a CHILD line is about; urgent: a to-<n>.now.md file; esc: set by step() when it is typed into a running turn
-  struct Item { std::string id, state, kind, target, text, from, fromName, name, file, firstLine, about; int n = 0; double at = 0, sentAt = 0; bool urgent = false, esc = false; };
+  // noQueue: Codex's own queue refused it once (a connection's message for a busy Codex tile, release 41): typed at idle
+  struct Item { std::string id, state, kind, target, text, from, fromName, name, file, firstLine, about; int n = 0; double at = 0, sentAt = 0; bool urgent = false, esc = false, noQueue = false; };
   // ready: idle after its own start; live: up after its own start, idle or not (what an urgent item needs)
   struct View { std::string id; bool running = false, ready = false, live = false, asleep = false, paused = false; double statusAt = 0; };
   std::vector<Item> items; uint64_t seqNo = 0; std::map<std::string, double> last;

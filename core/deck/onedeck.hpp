@@ -112,6 +112,10 @@ class Sharer {
   Sharer(Files& files, std::string deck, std::string stateDir, std::string dir, std::function<json()> read, std::function<double()> now, std::function<void(const std::string&)> log);
   void noteReal(const std::string& what);
   bool publish(bool force = false);
+  // The same with the file reads done by the caller (beside the main thread: deck.cpp publishShared): `shared` = what
+  // readJson gave for file(), `own` = what read() gives. The decision and the writes are this call's, on the deck's thread.
+  bool publishWith(const json& shared, const json& own, bool force = false);
+  const std::string& file() const { return file_; }
   bool behind() const { return behind_; }
   const json& sync() const { return sync_; }
   bool hasPending() const { return !pending_.is_null(); }

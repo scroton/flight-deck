@@ -7,7 +7,7 @@
 # NOT tested (not built, see the notes): Connect to another deck…, Use this PC, Connect to the remembered deck.
 
 M16_ACCTS="fakeset accounts [{'id':'a1','label':'A1','abbr':'a1','email':'a1@example.com'},{'id':'a2','label':'A2','abbr':'a2'}]"
-M16_GEM="fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]"
+M16_GEM="fakeset allAccounts [{'provider':'claude','id':'a1','label':'A1','title':'New Claude session in a1'},{'provider':'gemini','id':'default','label':'gm','title':'New Gemini session (agy)'},{'provider':'gemini','id':'g2','label':'G2','title':'New Gemini session (agy) in G2'}]; fakeset providers [{'id':'claude','offered':true},{'id':'gemini','offered':true},{'id':'codex','offered':true},{'id':'grok','offered':true}]; fakeset agyFound true"
 M16_TWO="addtile {'id':'s1','kind':'claude','title':'foo bar','account':'a1','status':'idle','effort':'high'}; addtile {'id':'s2','kind':'claude','title':'baz','account':'a1','status':'idle','lastText':'the quick fox'}"
 
 m16_report() { # <ok 0|1> <line>

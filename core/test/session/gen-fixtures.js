@@ -423,7 +423,7 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
   const src = [
     constSrc('DEFAULT_SETTINGS'), constSrc('DESK_ATTENTION_MS'),
     constSrc('winEntries'), constSrc('deskEntries'), constSrc('allEntries'), constSrc('acctById'), constSrc('publicAccounts'),
-    fnSrc('windowHolding'), fnSrc('cleanOsc'), fnSrc('winVisible'), fnSrc('shownBy'), fnSrc('lastActivityAt'), fnSrc('hibernateView'),
+    fnSrc('windowHolding'), fnSrc('cleanOsc'), fnSrc('winVisible'), fnSrc('shownBy'), fnSrc('lastActivityAt'), fnSrc('hibernateView'), constSrc('beingMoved'), fnSrc('agentFacts'), fnSrc('agentSleepView'),
     fnSrc('backgroundOf'), fnSrc('deskAttention'), fnSrc('quietViews'), fnSrc('quietState'), fnSrc('restartView'), fnSrc('collectMeta'), fnSrc('cloudMeta'),
     fnSrc('baseEnv'), fnSrc('envFor'), fnSrc('browserSpec'), fnSrc('newTileSpec'),
     'api = { collectMeta, cleanOsc, baseEnv, envFor, newTileSpec, DEFAULT_SETTINGS };',
@@ -446,6 +446,8 @@ const digest = s => ({ utf8Bytes: Buffer.byteLength(s, 'utf8'), fnv: fnv(s), ...
     // null: collectMeta sends no agy keys, a kind 'agy' is refused). The deck's agy side is core/test/deck's "agy".
     Agy, AGY_EXE: null, agyLive: () => null, agyOn: () => false, agyUsage: null,
     TileButtons, Providers,
+    // release 41: a Gemini, Codex or Grok tile's sleep fields (lib/agentlinks.js); no case here has one
+    AgentLinks: require(path.join(ROOT, 'lib', 'agentlinks.js')),
   };
   vm.runInNewContext(src, box);
   const A = box.api;

@@ -289,6 +289,8 @@ final class TestDriver {
     case "anim": animStep(s)                                              // M06
     case "feed":
       if !win.testFeed(Array(unescape(s.rest).utf8)) { fail("NO PANE: feed (nothing selected, or its pane is not on screen)") }
+    case "refeed":                                                   // as `feed`, but as a REPLAY of old output (0.9.2, ProgramCopy)
+      if !win.testFeed(Array(unescape(s.rest).utf8), replay: true) { fail("NO PANE: refeed (nothing selected, or its pane is not on screen)") }
     case "faketile", "fakeset":                                     // faketile <field> <json> (selected tile) | fakeset <key|section.key> <json>
       guard let key = s.args.first, let sp = s.rest.firstIndex(of: " "),
             let v = JSON.parse(String(s.rest[s.rest.index(after: sp)...]).replacingOccurrences(of: "'", with: "\"")) else { fail("BAD \(s.cmd.uppercased()): \(s.rest)"); return 120 }
@@ -347,6 +349,7 @@ final class TestDriver {
       if esc {
         switch c {
         case "e": out.append("\u{1b}")
+        case "a": out.append("\u{07}")
         case "r": out.append("\r")
         case "n": out.append("\n")
         case "s": out.append(";")
@@ -809,6 +812,19 @@ extension TestDriver {
       var i = DBSelection()
       db_term_selection_info(p.term, &i)
       log("selection \(id) active=\(i.active) empty=\(i.empty) a=\(i.ax),\(i.ay) b=\(i.bx),\(i.by) dragging=\(i.dragging) kept=\(i.kept) held=\(i.held) text=[\(TestHooks.escaped(Array(p.selectedText.utf8)))]")
+    case "atlas":
+      // (0.9.2) the glyph atlas this window draws with, and the rule that windows of another scale or font size get
+      // their OWN: asked for scale 1 and 2 and another size, three more atlases, each sized for itself, none of them this one
+      guard let r = w.testArea.renderer else { fail("NO RENDERER: dump atlas"); return true }
+      let mine = r.atlas
+      log("atlas mine font='\(mine.fontName)' size=\(mine.fontSize) scale=\(mine.scale) cell=\(mine.cellW)x\(mine.cellH)")
+      if let a1 = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 1), let a2 = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 2),
+         let a3 = TerminalRenderer.atlas(family: mine.fontName, size: 21, scale: 1), let again = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 2) {
+        let distinct = a1 !== a2 && a1 !== a3 && a2 !== a3, same = again === a2
+        let doubled = abs(a2.cellW - 2 * a1.cellW) <= 1 && abs(a2.cellH - 2 * a1.cellH) <= 2
+        let untouched = r.atlas === mine && mine.cellW == r.atlas.cellW
+        log("atlas rule: scale1=\(a1.cellW)x\(a1.cellH) scale2=\(a2.cellW)x\(a2.cellH) size21=\(a3.cellW)x\(a3.cellH) distinct=\(distinct) sameKeySameAtlas=\(same) scale2IsTwiceScale1=\(doubled) thisWindowUntouched=\(untouched) live=\(TerminalRenderer.liveAtlases)")
+      } else { log("atlas rule: NO DEVICE") }
     case "clipboard":
       log("clipboard [\(TestHooks.escaped(Array((TerminalSelection.pasteboard.string(forType: .string) ?? "").utf8)))]")
     case "cell":

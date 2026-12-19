@@ -1,0 +1,849 @@
+# Flight Deck — user guide
+
+**The name (2026-12-03, taken further 2026-12-09):** the deck is called **Flight Deck**: on screen (the window, the
+phone page, the dialogs, the notifications) and, since 2026-12-09, in the files too - the native Windows deck is
+`FlightDeck.exe` with a "Flight Deck" Start-menu shortcut (a new install goes to `%LOCALAPPDATA%\Programs\FlightDeck`; a deck
+installed earlier stays in its folder and renames its exe and shortcuts itself at its first start), and the packaged
+Electron deck is `eFlightDeck.exe` (launcher `eflightdeck.cmd`). What keeps the old name, on purpose: the repo, the
+state folders (`%APPDATA%\claude-deck`, `claude-deck-native`, `claude-deck-shared`), the env vars (`CLAUDE_DECK_*`),
+`TERM_PROGRAM=claude-deck`, the settings keys and the releases repo. This document still says Claude Deck in places.
+
+Flight Deck is one window for every AI coding session on your computer: Claude Code, Gemini (Google's `agy`), Codex
+(OpenAI's) and Grok Build (xAI's), any of them or all four; you need none in particular (release 41, "any AI"). A
+sidebar lists the sessions as tiles (account, live state, usage bars, the last thing the session said); the selected
+session's terminal fills the rest of the window. A phone view of the same deck is served over
+Tailscale, so the sessions on your PC are reachable from your phone.
+
+The sessions never leave your machine. The deck reads the files the programs already write and, for Claude, talks to
+Anthropic for one thing only: the usage numbers behind the bars, once every three minutes per account. Nothing is
+wrapped, hooked or proxied.
+
+This guide is the "how do I use it" document. `INSTALL.md` beside it is the setup; the README in
+the repo root is the full behaviour spec; `mobile.md` is the phone view's design log.
+
+---
+
+## 1. What you need
+
+| Requirement | Notes |
+|---|---|
+| Windows 11 (Windows 10 works but is untested) | The deck hosts each session in a ConPTY. |
+| Node.js 20 or newer | Developed and tested on Node 24. Needed to install and run the deck. |
+| At least one AI coding agent | Claude Code, Google's `agy`, OpenAI's Codex CLI or xAI's Grok Build, installed and signed in. The deck finds each in its own install place or on the PATH, or at a path you give it in Settings → Providers; one it does not find is simply not offered (§3.2). |
+| Git for Windows | Git Bash runs the account-move script (`userswitch`). The deck finds it in the usual install locations. |
+| Tailscale | Only for the phone view. Free personal plan is enough. |
+
+The deck's own dependencies (Electron, xterm.js, node-pty, ws) come from `npm install`. Nothing
+else is installed on the machine: no service, no driver, no registry entries beyond a Start Menu
+shortcut the deck creates for itself on first run.
+
+**macOS:** a port exists on the `mac` branch and is merged into `main` behind a platform layer. It
+is written, reviewed, and exercised under a simulated macOS platform on Windows, but it has **not
+yet run on a real Mac** because nobody on the team has had one available. Expect the Keychain
+credential read and the packaging to need a first-run fix. The README's "macOS" section says
+exactly what was done and what to check.
+
+---
+
+## 2. Accounts — set these up first
+
+The deck is built around running **several Claude accounts on one machine**, each in its own
+config folder, so that when one account hits its usage limit you move the session to another and
+carry on. Everything else (the tiles, the bars, the `open <account>` buttons, the phone) assumes
+the accounts are named.
+
+### 2.1 How accounts work
+
+Claude Code keeps everything for a login (credentials, settings, session transcripts) in one
+folder, `~/.claude` by default. Setting the environment variable `CLAUDE_CONFIG_DIR` before
+running `claude` makes it use a different folder, and therefore a different login. An "account"
+in the deck is exactly that: a folder plus a keyword that starts Claude in it.
+
+The keyword is what you type in a terminal. **You are strongly encouraged to set these up**, short
+and memorable, one per account: `claudev` for the work account, `claudem` for a personal one,
+`claudets` for a second company, and so on. The deck shows the keyword on every tile, the move
+buttons are named after them, and `userswitch` takes them as arguments. A long keyword is typed
+many times a day.
+
+### 2.2 Register the accounts in the deck
+
+Open the deck → the gear (bottom of the sidebar) → **Accounts**. One row per account, of every
+provider the deck runs (2026-12-07; `docs/PROVIDERS.md`). A Claude row:
+
+| Column | Example |
+|---|---|
+| Provider | Claude (a new row picks its provider when the deck has more than one) |
+| Keywords | `claudev` (several are allowed: `claudev claudevv`) |
+| Config folder | `~\.claude-vv` |
+| Label | `vv` — the two or three letters shown on the tile |
+
+A Gemini row, when Google's `agy` is installed: the first one is the agy the deck found (only its
+label can be changed). Add a row for another Google account's own agy install: its agy if it has
+its own (blank = the one found), its home folder (agy keeps its sign-in and conversations there),
+and its label. Every account of every provider gets its own new-session square. **Sign in** on a
+row opens a session on that account, where the program's own sign-in runs.
+
+Save. The deck writes `~/.claude-code-account-aliases` in the form the move script parses
+(a dated backup is kept beside it), creates any missing folder, and re-reads the accounts. A row
+whose folder has never been logged in shows **log in**: click it, a Claude session opens in that
+folder, sign in, and the row shows the email afterwards.
+
+The file it writes looks like this, and you can edit it by hand:
+
+```
+alias claudev='CLAUDE_CONFIG_DIR="$HOME/.claude-vv" claude'
+alias claudem='CLAUDE_CONFIG_DIR="$HOME/.claude-demo" claude'
+alias claudets='CLAUDE_CONFIG_DIR="$HOME/.claude-thirdacct" claude'
+```
+
+Keywords may contain letters, digits and underscores only (`claude-ts` will not parse; use
+`claudets`). The bare `claude` keyword is the default `~/.claude` account and needs no line. Note
+that **the deck hides the default account as soon as named accounts exist**: everything goes
+through the named ones, so give your main login a name too rather than leaving it as the default.
+
+### 2.3 Make the keywords work in your own terminal
+
+The alias file is in shell syntax; on Windows it is read by the deck and by `userswitch` under Git
+Bash, not by PowerShell. To type `claudev` in PowerShell, add one function per account to your
+profile (`notepad $PROFILE`):
+
+```powershell
+function claudev  { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-vv";        claude @args }
+function claudem  { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-demo";      claude @args }
+function claudets { $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-thirdacct"; claude @args }
+```
+
+Keep the two in step: **adding an account means both the alias file (or the Accounts panel) and
+the profile.** In Git Bash, `source ~/.claude-code-account-aliases` from `~/.bashrc` gives the
+same keywords there. On a Mac the deck also reads `~/.zshrc`, so existing aliases are picked up
+without a second file.
+
+### 2.4 Share one brain across the accounts (symlinks)
+
+Each account folder has its own `CLAUDE.md`, memory, skills and plugins. If you want every account
+to see the same instructions and remember the same things, make one folder the source of truth and
+link the others to it. On Windows, from an **elevated** PowerShell (symbolic links need it; directory
+junctions do not):
+
+```powershell
+$src = "$HOME\.claude"                          # the folder that holds the real files
+foreach ($acct in '.claude-vv', '.claude-demo', '.claude-thirdacct') {
+  $dir = "$HOME\$acct"
+  # directories: junctions, no admin needed, behave like the real folder
+  foreach ($d in 'context', 'skills', 'plugins') {
+    if (Test-Path "$dir\$d") { Rename-Item "$dir\$d" "$d.before-link" }
+    cmd /c mklink /J "$dir\$d" "$src\$d" | Out-Null
+  }
+  # memory is per project slug; link the slug you work in
+  New-Item -ItemType Directory -Force "$dir\projects\C--Users-you" | Out-Null
+  cmd /c mklink /J "$dir\projects\C--Users-you\memory" "$src\projects\C--Users-you\memory" | Out-Null
+}
+```
+
+For `CLAUDE.md` itself do **not** use a file symlink: Claude Code saves that file by writing a
+temporary copy and renaming it over the original, which silently turns the link back into a plain
+file, and the accounts drift apart without anyone noticing. Use an import line instead. Each
+account's `CLAUDE.md` holds one line pointing at the shared file:
+
+```
+@C:/Users/you/.claude/CLAUDE.md
+```
+
+Claude Code reads the shared file through it, and a save from any account edits the shared file.
+Two things cannot be shared: the login (that is the point of separate folders) and the session
+transcripts, which is what `userswitch` and the deck's move buttons are for. `settings.json` is
+saved the same way as `CLAUDE.md`, so treat it as per account and copy it by hand when you want
+them identical.
+
+Check the links after any tool "sets up" an account for you:
+
+```
+cmd /c dir /AL $HOME\.claude-vv
+```
+
+A folder listed as `<JUNCTION>` is linked; one missing from the list is a copy.
+
+---
+
+## 3. The window
+
+### 3.1 A tile
+
+```
+ ◉ vv  Fall jobs market uptick                     1m     account label (green busy, grey idle), title, age
+       · waiting for you / exited (2)                     only when there is something to say
+ 10:10p ▮▮▮▯▯▯▯▯▯▯▯▯▯▯▯▯                                  five-hour usage window, green → red
+        ▮▮▮▮▮▯▯▯▯▯▯▯▯▯▯▯                                  Fable weekly window (Fable sessions only)
+    9.6 ▮▮▮▮▮▮▯▯▯▯▯▯▯▯▯▯                                  seven-day window; labels = reset time, reset day
+ ┌ the last thing Claude said, three lines ┐             hidden while busy
+ [open ms] [open ts] [refresh] [close]                    selected tile only
+```
+
+- **Title**: Claude Code's own session title; right-click to give it a deck-only name.
+- **Age**: time since the live state last changed. **Effort tag** beside it: the effort level the
+  last answer ran at, read from the transcript.
+- **Pin**: the dot on the top-left corner. Pinned tiles stay on top in the order you drag them;
+  the rest sort by the last time Claude finished a turn, newest first.
+- **Bars**: session (5 h), week, Fable week (when the session's last reply came from a Fable
+  model), and context fill. Colours, names and which bars show are settings.
+- **open `<account>`**: confirm, and the session is copied into that account and resumed there in
+  the same tile, in the folder it was born in. The old account keeps a backup; nothing is deleted.
+  If the target already holds a newer copy the move is refused and the message shows in the
+  terminal.
+- **refresh**: restart the same session in place. **close**: kill it and drop the tile. Neither
+  asks on a tile where nothing has happened yet.
+
+**Connecting two sessions** (2026-12-03; by clicking, 2026-12-07; Gemini 2026-12-08; Codex and Grok, release 41): right-click a
+Claude, Gemini, Codex or Grok tile ->
+**Connect with... (click a tile)**. The tiles it can connect with light up green and the pointer
+becomes a crosshair over them; the tile you started from, the ones it is already connected to,
+shells and ended sessions are dimmed. A line at the top of the terminal area says "Click a tile to
+connect it with <name> - Esc cancels". Click a lit tile: a small box asks "what for?" (optional;
+Enter alone sends none) and the deck connects the two. That click does not select the tile. Esc,
+a click on empty space, on a dimmed tile, a right click, or opening any other menu cancels.
+**From a list...** (the same menu) is the old list of sessions: use it when the other session is in
+the deck's other window. Both decks (Electron and the native one) behave the same.
+What the deck carries is typed into the other session at its next idle prompt, starting with the link's tag and who
+sent it; another session's message is never your word. A Codex or Grok tile (release 41, the native deck): the deck
+types only at its idle prompt (never at a Codex approval or a question of its own; into Grok one line, one Enter). The
+session sends with `deck-link`: Codex has the deck's `deck-link` skill; Grok has none (the deck writes nothing under
+`~/.grok`), so its CONNECTED message names the whole command, `node "<your home>\.local\bin\deck-link" send <id>
+"message"` (and `list`, `connect`, `close`), and Grok asks you before it runs it, as it asks before any command. Their
+requests are written in their own start folder, `.flight-deck\links` (with a `.gitignore`), the one place a sandboxed
+Codex may always write. Codex and Grok keep any variable whose name holds KEY, SECRET or TOKEN out of the commands they
+run, so the deck gives their sessions the tile's key a second time, as `CLAUDE_DECK_TILE_PROOF`; a Codex or Grok
+configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`shell_environment_policy`) stops
+`deck-link` there (it says so). A connection of a Gemini, Codex or Grok tile is kept through a restart of the deck.
+
+### 3.2 The bottom of the sidebar
+
+- **New terminal** tile: click for a PowerShell; the account squares on it start a fresh session
+  in that account: one square per account of every provider, each in its provider's colour
+  (orange-brown for Claude, blue for Gemini, white letters). Only what the deck found is offered: with no Claude Code
+  on the computer there is no Claude square, no "New Claude session" in the palette and no "move every session", and
+  the deck writes nothing of Claude's (no keyword file, no `~/.claude`) until Claude is installed or you add an account;
+  a Claude installed later shows within a minute, or at once when Settings opens. When one of the four is missing, the
+  tile's first line says so, quietly: "Found: Gemini, Codex. Not found: Claude, Grok" (with none: what to do); a click
+  on it opens Settings, where Providers says where the deck looked. Its two halves: **Elsewhere [n]** lists sessions running in
+  other windows and pulls one into the deck (that window's process is ended); **Past [n]** lists
+  every session on disk that is not open anywhere, newest first, with a filter box. Both list Claude, Gemini, Codex and
+  Grok sessions; Past takes the newest 80 of each. In its box, `gemini`, `codex`, `grok` or an account's label shows only those.
+- **gm** (Gemini): shown only when Google's terminal agent `agy` (the Antigravity CLI) is installed
+  (`%LOCALAPPDATA%\agy\bin\agy.exe`; on a Mac `~/.local/bin/agy`). Each further Gemini account
+  (Settings → Accounts) has its own square beside it. It opens a Gemini tile: agy
+  in `~/gemini` if that folder exists, else your home folder. It runs in agy's **full-screen** rendering
+  (the entry stays at the bottom of the pane and Gemini scrolls its own conversation, as a Claude
+  pane does; Settings → Providers → "Full screen" turns it off; a tile that is open needs a refresh).
+  With Settings → Providers → "Remote control" ticked it starts with `--remote-control`, so the same
+  session can also be reached from antigravity.google.com when the deck cannot be. That is off unless
+  ticked: Google allows about ten such links on an account, and refuses the next ones.
+  **A program's own remote control** (Gemini's above, Codex's and Grok's): each company's own app or website can then
+  steer that program's sessions on this computer. The deck does not need it - its phone page is its own way in - and
+  it never switches one on. Settings → Providers says how, per program: Codex `codex remote-control start`, then
+  `codex remote-control pair` for the pairing code (Codex marks it experimental); Grok `/remote` typed in a session.
+  agy's own error output goes to a file (`agy-stderr/<tile id>.log` in the deck's state folder), never
+  onto the pane; if agy ends with an error, the file's last lines are shown in the pane.
+  The tile keeps its conversation (agy makes it at the start with remote control, else at the
+  first prompt), so a refresh, a deck restart or its wake from sleep resumes it (`agy --conversation <id>`).
+  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is its first prompt and its message box the last answer (agy's transcript); its
+  bars are agy's own quota (the Gemini models' 5-hour and weekly limits). **Its status** (release 41): the deck gives
+  each Gemini tile its own status line for that session only (`agy --settings`, never written into agy's settings):
+  the deck's own program in its status mode (`FlightDeck.exe --agy-status`: no window, no Node.js), which writes the
+  status file the tile reads, so every Gemini tile shows busy and idle, toasts when a turn ends, and shows its effort
+  and context. A status line of your own in agy's `settings.json` goes on working: the deck runs it after its own and
+  shows what it prints. NOT yet seen with a real agy session (docs/work/active/2026-12-17-feat-any-ai-parity.md says
+  what to try). When agy asks
+  permission (a command, a file outside its workspace, a URL, a tool, the sandbox) the tile says
+  "waiting for you" and toasts; a key typed into it ends that.
+  **Special prompts and auditors** (2026-12-03) work on a Gemini tile where that status file is
+  written: a special prompt (next turn, at a time, recurring, on a trigger) is typed once agy is
+  idle at its prompt and no permission question is up; without the status file it waits and says
+  "Gemini reports no status". A Gemini tile can be an auditor's child (its CHILD line says `account
+  gemini`: a prompt's text cannot grant it permissions) and an auditor (the deck starts its agy
+  again once, with its inbox in `--add-dir`, because agy cannot write outside its workspace
+  unattended).
+  **Its own model** (2026-12-06): right-click a Gemini tile -> Model. The rows are agy's own models
+  as `agy models` lists them ("Gemini 4 Neon (High)", ...). "Other..." takes any id `agy models` prints (agy's list
+  changes with its versions); "agy's default" clears it. **Effort** (release 41): agy's own levels, `--effort` none,
+  low, medium, high, xhigh, max. The deck restarts the tile with `--model <id>` / `--effort <level>`, its
+  conversation resumed, at its next idle and never mid-turn; agy's own settings are not touched.
+  **Codex and Grok tiles** (release 41) have the same: right-click -> Model, a name typed as the program takes it with
+  `-m` (no list: `grok models` needs Grok's leader and a sign-in, and Codex has no such command), and for Grok ->
+  Effort (`--reasoning-effort`: none, minimal, low, medium, high, xhigh, max; a model takes only the levels its own
+  menu lists). Codex has no Effort: it takes one only through `-c`, which its help calls deprecated. Built against
+  each program's `--help`; not yet seen in a real session.
+  Built on the Gemini side's notes and a stand-in agy: not yet seen with a real agy session.
+  Settings -> Gemini (agy): on/off, remote control, the label, the folder, and the variables agy
+  never gets. Without agy, none of this exists: no button, no section, nothing running. The native
+  Windows deck has it too (signed release native-20261203-43f0ae7 on).
+  **Other Gemini accounts** (built 2026-12-03, NOT yet tried against a real second install): each
+  Google account gets its own agy install, listed in Settings -> Gemini (agy) -> "Other Gemini
+  accounts", one a line: `label | its home folder | its agy` (the agy path is optional). agy then
+  runs with that folder as its home, so its sign-in and conversations stay there. A Gemini tile
+  shows a `↪ label` button for each other account: the move stops its agy, copies the conversation
+  (and what agy keeps beside it) into that install, and resumes it there. A copy already there is
+  renamed `.before-move-<time>`, never overwritten. The quota bars read the default install only.
+- The **bottom bar**: collapse chevron with the clock, search, groups, the message-preview toggle,
+  the bars toggle, the **drive** icon (phone view; see §5), **send to several sessions** (the paper
+  plane), **move every session** (the swap arrows), and the **settings** gear.
+- **cx** (Codex; the native deck only, 2026-12-16): shown only when OpenAI's terminal agent, the
+  Codex CLI, is installed (the npm install: `%APPDATA%\npm\node_modules\@openai\codex`). It opens a
+  Codex tile: `codex` in its session folder (Settings -> Providers -> Codex: blank = `~/codex` if it
+  exists, else your home folder), with the profile named there (`codex -p <name>`, the file
+  `~/.codex/<name>.config.toml`). What a Codex session may write and whether its commands reach the
+  network is that profile's business; the deck never starts Codex with a flag that lifts its sandbox
+  or its approvals, and it starts it without the variables listed under "Kept out of Codex sessions".
+  The tile keeps its session from its first prompt on: a refresh, a restart of the tile or of the
+  deck, or its wake from sleep, resumes it (`codex resume`); it sleeps as a Claude tile does (**Sleep** below). Its
+  title is the session's own name (Codex names
+  it a few seconds after the first prompt), until you rename the tile. The tile shows busy while a
+  turn runs, the last answer when it ends, and two bars: Codex's own 5-hour and weekly limits, as
+  Codex last wrote them into the session (they move only when a Codex tile works). Its context bar shows
+  what is USED, as on a Claude tile, of the window the session itself reports: green; yellow from 70 %
+  (or 400,000 tokens, whichever comes first) = prepare for compaction; red above 85 % (or 500,000) =
+  compact at the next safe moment. While Codex shows
+  its own sandbox setup screen (Windows: "Input disabled until setup completes.") the tile says
+  "Codex is setting up its sandbox" and nothing is typed into it.
+  It says **waiting for you** when Codex asks you to approve a command, and when it has asked you a
+  question and its turn is over (while it works on after a question: "asked you something"). An open
+  question is still marked after a restart of the deck; your next prompt clears it. While an approval
+  prompt is up the deck types nothing at all into that tile - no held prompt, no Pause - because y, p,
+  Esc and Enter would answer it for you. **1 job still running** = its turn is over and a command it
+  started still runs; a restart would end it, so it counts in the restart strip. The mouse wheel scrolls
+  Codex's conversation. **Special prompts** work on a Codex
+  tile (right-click -> Special prompt): a "next turn" prompt waits until its turn has ended.
+  **Pause / Resume**, **Prepare for compaction** and **End session** are in the same menu and in
+  **Send to several sessions**, in words written for Codex. A Pause interrupts a running turn first;
+  the other prompts wait for its next turn. Codex may write only inside its own folders, so its pause
+  file is in the tile's start folder, `.flight-deck\pause\<session id>.md`; the deck makes that folder,
+  with a `.gitignore` that keeps it out of a repo. After Prepare for compaction's first prompt the deck
+  compacts only when Codex's answer ends with the line `CHECKPOINT READY`. If it ends any other way
+  (`CHECKPOINT BLOCKED`, with the reason), the compaction and the carry-on are dropped and the tile says
+  why; a prompt you queued yourself stays. Connected sessions work on a Codex tile (release 41; above, under
+  "Connecting two sessions"). **Auditors** (release 41; the owner's build: in the public one each file waits for your
+  Send, as ever): a Codex tile can be an auditor's child (its CHILD line says `account codex`: a prompt's text cannot
+  grant it permissions; a file for it is typed at its idle prompt, an urgent one with Esc into its turn, never at its
+  approval prompt) and an auditor (the deck starts it again, its session resumed, with its inbox as `--add-dir`; a
+  profile whose sandbox is read-only still cannot write there).
+  **Codex's own queue** (release 41, OFF unless you switch it on: `"codex": { "queueWhenBusy": true }` in the deck's
+  `settings.json`): while a Codex tile is in a turn, Prepare for compaction's first prompt, End session's and a connected
+  session's message go to Codex itself, `codex queue --thread <its session> --message <text>`, for its next turn, instead
+  of waiting for its idle prompt; no key is typed, so none can meet its approval prompt. Only for a tile whose session
+  file the deck has found, never at its approval prompt or while a question of its own is open; if Codex refuses it, it
+  is typed at the next idle prompt as ever. Off because Codex's documents do not say whether the message reaches a session
+  open in a tile (started with `--no-daemon`), or when it runs: NOT yet seen with a real Codex session.
+  **Ask pages** (row 3.3): a Codex or Grok session's ask-page skill (`skills-codex`, `skills-grok`) writes its page into
+  the tile's own folder, `.flight-deck/asks` in its start folder (the deck tells it where: `CLAUDE_DECK_ASKS`, and its tile:
+  `CLAUDE_DECK_TILE`). The deck reads that folder while the tile runs and lists the page in the asks tile, marks the tile
+  and opens it with F7, as for a Claude or Gemini tile; Done saves your answers beside the page and types one line into
+  that tile. A page that names no tile of this deck is listed as "no tile" and goes to no session. The deck makes
+  nothing in that folder. A Codex session whose tile you closed is in **Past**, one that runs
+  in a terminal in **Elsewhere**. The phone page and the browser desk show the tile with its state and its
+  terminal, without the menus above. Written from Codex's session files of 2026-12-16 and a stand-in
+  program: the tile itself has not been seen with a real Codex session yet.
+- **gk** (Grok; the native deck only, 2026-12-17): shown only when xAI's terminal agent, Grok Build, is
+  installed (its installer's place: `%USERPROFILE%\.grok\bin\grok.exe`, on a Mac `~/.grok/bin/grok`;
+  `GROK_HOME` moves it) and switched on in Settings -> Providers -> Grok. **No real Grok has been seen in a
+  tile yet: all of it was written from Grok's public source (version 1.0.45).** It opens a Grok tile: `grok`
+  in its session folder (blank = `~/grok`, made when missing; never your home folder, nor a folder that holds
+  it, because Grok reads the CLAUDE.md and AGENTS.md files it finds there), in ask mode: Grok asks before each
+  command and each edit. The deck never starts it with --yolo, always-approve or a mode that edits without
+  asking. **On Windows Grok's sandbox does nothing** (its own source enforces it only on Linux and macOS):
+  ask mode and the folder are the only fence there, so the deck does not pass `--sandbox` on Windows; on a
+  Mac it passes `--sandbox workspace`. The deck also switches off Grok's reading of Claude's, Cursor's and
+  Codex's skills, rules, CLAUDE.md files, MCP servers, hooks and sessions, its telemetry and its upload of
+  session traces, and starts it without the variables listed under "Kept out of Grok sessions".
+  **One line you must add first.** Grok applies Claude's own `~/.claude/settings.json` - its permission
+  rules and the environment it gives every command - and no switch of its environment turns that off. While
+  that file exists the deck starts no Grok tile until Grok's own `~/.grok/config.toml` says so:
+  add `imported = true` under a `[claude_compat]` heading (two lines at the end of the file:
+  `[claude_compat]`, then `imported = true`). The deck never writes Grok's configuration itself; a tile it
+  could not start says why in its pane, and a new one is refused with the same words.
+  The deck names the tile's session at its start (`grok -s <id>`); a refresh, a restart of the tile or of
+  the deck resumes it (`grok --resume <id>`). A `/new` inside the tile moves the tile to the new session.
+  It sleeps as a Claude tile does (**Sleep** below; its process ends with no key typed). Its title is Grok's own name
+  for the session, until you rename the tile. The tile shows
+  busy while a turn runs and the last answer when it ends; one bar, its context (what is USED, with
+  Codex's three levels); no limit bars (Grok writes none). While Grok's first-run screens are up (sign-in,
+  "Do you trust the contents of this directory?", a notice to accept) the tile says so and nothing is typed
+  into it. It says **waits for a yes or no** while Grok asks to run a command or edit a file, **asked you
+  something** while a question of Grok's is open, and **a plan to review** at its plan review: then the deck
+  types nothing at all into it - a digit or Enter would answer for you. **1 job still running** = a
+  background task it started still runs after its turn.
+  **The deck types into a Grok tile only at its idle prompt**, one line at a time (on Windows a prompt's
+  line breaks become spaces), then one Enter - never a second one, because an Enter on Grok's empty
+  prompt during a turn sends its queue and stops the turn. Esc and Ctrl+C are never sent: closing or
+  refreshing a Grok tile ends its process. So **Pause** on a busy Grok tile is refused with the reason
+  (pause it again when its turn is over); Pause every session skips it and says so in the log. Special
+  prompts, Prepare for compaction, End session and Send to several work as on a Codex tile, in words
+  written for Grok; "as if typed" waits for the idle prompt too. Its pause file is in its start folder,
+  `.flight-deck\pause\<session id>.md`, as Codex's; in ask mode Grok asks you before it writes it, so a Pause waits
+  for your yes. A Grok session whose tile you closed is in **Past**;
+  one running in a terminal is in **Elsewhere**. Connected sessions work on a Grok tile (release 41; above, under
+  "Connecting two sessions"). **Auditors** (release 41): a Grok tile can be an auditor's child (`account grok`; every
+  file for it, an urgent one too, waits for its idle prompt: Esc does not stop a Grok turn) and an auditor (started
+  again with its inbox as `--add-dir`). **Grok asks you before each file it writes**, so as an auditor each prompt it
+  writes for a child waits for your yes there; the deck says so when you make it one. Its deck skills (`skills-grok`:
+  ask-page, deck-triggers, deck-link) go into `~/.grok/skills` only when you click Install (Settings → Providers → Deck
+  skills); without deck-link its CONNECTED message names the whole command all the same.
+- **Sleep** (Settings → Sleep; release 41 for Gemini, Codex and Grok tiles): a session nobody looks at, idle for the
+  minutes set there, has its process ended and is resumed the moment it is wanted: shown on screen, typed into, a prompt
+  of yours due, a connected session's message, or its **wake** button. A Gemini, Codex or Grok tile sleeps under the same
+  rules as a Claude tile, and also never while a background job of its own still runs, while text you typed into its
+  prompt is not sent yet (the deck counts it from your keys until your next Enter or Ctrl+C: a Backspace cannot tell it
+  the prompt is empty), or before its session is on disk to resume (a Gemini conversation's transcript, a Codex session
+  file, a Grok session folder). Its **sleep** button (Settings → Tiles → Tile buttons) shows once it may; the time on its
+  title line says why it is awake when you rest the pointer on it. A deck restart brings a sleeping tile back asleep.
+  The phone and the browser desk have the same **sleep** and **wake** (a refusal says why), and connect and audit
+  Gemini, Codex and Grok tiles as the deck does; a tile on its way to another account never sleeps and takes no
+  connected session's message until it is there.
+- **Move every session**: open all sessions of one account as another, optionally typing
+  `continue` into each moved session whose last message was a usage notice. The **advanced**
+  switch lets you tick which ones.
+- **Prepare for compaction** (a Claude tile's right-click menu: Continue / Park / Desk / Quick) queues
+  held prompts for the session's next turns, one after the other, each only when the session is idle:
+  the `/prep-compact <variant>` skill (it lands its state and ends with a CHECKPOINT block), then the
+  `/compact` line, and then, for Continue, Desk and Quick, a third prompt that makes the session carry
+  on by itself ("Carry on: open the Read first file named in the CHECKPOINT block ..., then continue
+  with its Next step"). Park queues only the first two: a parked session stays stopped. A session can
+  start working by itself the moment its compaction ends (a background task that finished meanwhile; a
+  Gemini session always goes on): the third prompt then goes in at once, as if typed, and the session
+  sees it at its next step, where before it waited for that turn to end. The same holds for any
+  "Next turn" prompt you queue while a `/compact` prompt of that session still waits.
+- **End session** (the row below it in the same menu) sends `/end-session`, the fast close: the session
+  makes one pass to land what would otherwise be lost and answers with a short reply, so you can close
+  the tile. One prompt: at the session's next turn when it is idle, in plain words at once when it is
+  busy. The deck does not close the tile for you.
+- **Your own prompts**: the words of every prompt named above (Pause, Resume, Prepare for compaction,
+  End session) can be replaced with a text file of your own, one file per prompt, no restart needed:
+  section 3.6.
+- **A narrow sidebar** (the native deck): when the bottom row of icons does not fit, the clock goes, then
+  icons move into the **…** menu one at a time. The order they leave in is yours: Settings → Tiles →
+  "Narrow sidebar: order in which the bottom icons hide", a list with ▲ ▼ (the top one hides first).
+  Their places in the row do not change. Kept per PC.
+- **Send to several sessions** (the paper-plane icon beside move-every-session, or "Send to several
+  sessions..." in the palette): one panel to send the same *kind* of prompt to the sessions you
+  tick. Pick what to send: **Prepare for compaction** (Continue / Park / Desk / Quick; two or three
+  prompts per session, as above), **End session** (one prompt per session, as above), **Pause** or
+  **Pause until restart** (with the reason), **Resume** (with the reason), or **A prompt of my own**
+  (one text, held for each session's next turn). Gemini tiles and, in the native deck, Codex tiles
+  are in the list too; the deck's own prompts reach them in their own words. Quick picks above the
+  list tick All, None or one account's sessions; every running Claude session starts ticked. A
+  session that cannot take the chosen action (asleep for a Pause, already paused, exited, no such
+  prompt for its kind of session) stays in the list, dimmed and unticked, and its tooltip says why.
+  "Send to N sessions" asks once ("Send ... to N sessions?" Yes / No), then makes the same call each
+  session's own right-click row makes, one session at a time of its own (a Resume therefore names
+  that session's own pause file). A refusal does not stop the others: the panel says "Sent to X of
+  N" and shows the refusals under the sessions' names. It does not make auditors or children (those
+  stay manual), connect, change models or move sessions.
+
+### 3.3 Groups, notifications
+
+- **Groups**: left-click the groups button for grouped view (divider bars: pinned, each group,
+  ungrouped), right-click it to create a group. A tile joins a group from its right-click menu; a
+  group bar's right-click renames or removes it.
+- **Notifications** (Settings → Notifications): a Windows toast while the deck is not the focused
+  window, when a session starts waiting for you or finishes a long turn. Clicking it brings the
+  tile up.
+
+### 3.4 Keys (Windows)
+
+| Key | Action |
+|---|---|
+| F5 | redraw the selected pane (the native deck; the Electron deck reloads the page) |
+| F6 | zoom the selected pane to the whole terminal area, and back (the asks tile selected: answers its sessions) |
+| F7 | the selected session's questions (its ask pages); with the asks tile selected, every session's |
+| F9 or Ctrl+` | hide / show the sidebar |
+| F10 | fullscreen |
+| F11 / F12 | previous / next tile (wraps) |
+| Ctrl+Shift+P | command palette: jump to a session, new session, move, refresh, close, rename, settings, Open the user guide |
+| Up / Down (the sidebar has the keys) | the previous / next tile, as F11 / F12 |
+| 1-9, and the letters of the grid's cells (the sidebar has the keys); Alt+1-9 from anywhere, the terminal too | the cell chord: hold the keys of the cells the selected tile should take, let go to place it |
+| Shift+F10 or the Menu key | the selected tile's menu, as a right-click (its first row lit; Up / Down, Enter, Right / Left for its submenus) |
+| A tap of Shift alone | zoom, as F6 (only with Settings > Tiles "A tap of Shift alone zooms" on; off by default) |
+| Enter or Space | with nothing else focused, put the cursor in the terminal |
+| Shift+Enter | newline inside the Claude prompt |
+| Ctrl+Home / Ctrl+End | top / bottom of the terminal; in a program on the alternate screen, or one that takes the mouse, the program's own keys |
+| Ctrl+V | paste (with an empty clipboard the raw Ctrl+V reaches Claude Code). On a remote desk: pastes the clipboard of the computer you are at; so do Ctrl+Shift+V and Shift+Insert |
+| Ctrl+C | with text selected: copy it (nothing reaches the session); with nothing selected: interrupt. Within 3 seconds of a copy, the first Ctrl+C with nothing selected is not sent (a note in the pane says so): press it again to interrupt |
+| Select with the mouse | in a tile that is not a Claude session (a PowerShell tile), letting go copies the selection and "Copied" shows. The palette's "Copy on select" turns it off. In a Claude tile Claude Code itself copies on release (its own copy, not the deck's). On Windows that copy can take a second or more to land on a busy PC (Claude Code starts a helper program for it), so since 0.9.2 the deck copies what you dragged across itself, 0.4 s after you let go, when Claude Code's copy is not there yet (the switch below, now on for Claude tiles on Windows too). Also since 0.9.2: a program that copies by sending the text to its terminal (a session reached over SSH does) has it put on the clipboard by the deck at once ("Copied" shows), only just after you pressed a key or a mouse button in that tile, and never for a program that asks to READ the clipboard. WHO HAS THE MOUSE is the program's own choice, whatever program it is (release 41): one that turns mouse tracking on (Claude Code, Gemini, Codex and Grok in their full-screen views) gets the drag and selects by itself; Shift+drag is then the deck's own selection. When such a program does not copy what you dragged across, the deck does (**Copy a selection even when the program does not**, Settings → Tiles and the palette, per kind of AI, this PC's own: on for Gemini, Codex and Grok, and since 0.9.2 for Claude on Windows; on a Mac off for Claude): never over a copy the program made, never when the screen moved under the drag, never a key, and the first Ctrl+C after such a drag is held back, as after a copy. The Electron desktop app does the same, its choice kept per window (the palette's row for the selected tile's kind); a browser desk sends the program no mouse, so its own selection copies as ever |
+| Ctrl+Shift+C or Ctrl+Insert | copy the selection |
+| Shift+Insert | paste |
+| Right-click in the terminal | copy the selection if there is one, otherwise paste. On a remote desk it may open the browser's own menu instead: choose Paste there |
+| Right-click a tile | rename, pin, group. A row with a `▸` (Prompts, Model, Connected…) opens its further options beside it when you rest the pointer on it for a moment, or at once when you click it; the list you came from stays, with that row marked, and the options can nest (Prompts ▸ Pause ▸ …). Pick an option and every list closes; so does Esc or a click outside. From the keyboard: Right opens, Left closes the last list |
+| Esc | closes any open panel or menu |
+| Tab / Shift+Tab in a panel (Settings, Move every session, Send to several, the special-prompt form) | the next / previous control; Space ticks a box or presses a button, Up / Down step a list (Alt+Down opens it), Enter presses a button. In the native deck a ring shows which control has the keys once you use them |
+| Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) in a text box | undo / redo what was typed (a word at a time) |
+| Drag over a panel's text (Settings' labels and hints, Move, Send to several, Elsewhere / Past) | select it; double-click a word, triple-click the whole text; Ctrl+C or right-click > Copy copies it. A press on a button or a row that does not move is still its click |
+| Ctrl+Shift+I | DevTools (the Electron deck only) |
+
+**macOS** (it has run on a Mac since 2026-12-17): Cmd+B sidebar, Cmd+Ctrl+F fullscreen, Cmd+Shift+[ / ] previous /
+next tile, Cmd+Shift+P palette, Cmd+, settings, Cmd+R redraw, Cmd+Shift+Enter zoom (with Settings > Layout "A tap of
+Shift alone zooms", off by default, a tap of Shift alone too), Cmd+Shift+A the asks, Option+1-9 the cell chord,
+Cmd+C / Cmd+V copy and paste in the terminal,
+Option as Meta so Option+Enter reaches Claude Code. Cmd+W closes the window and leaves the
+sessions running in the Dock; Cmd+Q quits and asks first.
+
+### 3.5 Settings worth knowing
+
+- **Providers** (under Accounts): each of the four programs - where the deck found it, or where it looked (its install
+  place, then the folders on the PATH; never a program run to find it) - with a **Program** box for a path of your own,
+  looked at first. Claude's own settings are under its heading and only where Claude Code is found: the folder new
+  Claude sessions start in, the trust prompt, the large-session resume prompt and **Sleep** (only Claude sessions
+  sleep). What each provider's sessions get: "Kept out of Claude sessions"
+  and "Kept out of Gemini sessions" are lists of variable names the deck **removes** from a session's
+  environment, so the session never sees their values. Claude's list is empty by default (its tools
+  often need your variables); Gemini's holds six secret-looking names. Gemini's block also has
+  whether its squares are offered, remote control and its session folder.
+- **Deck skills** (in Providers): the skills the deck's menus and prompts ask a session to run
+  (`prep-compact`, `end-session`, `ask-page`, `deck-link`, `deck-tile-model`, `deck-triggers`), shipped with
+  the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck-triggers`). A line
+  for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
+  `skills` folder, `~/.gemini/config/skills`, `~/.codex/skills` and, where Grok is found, `~/.grok/skills` (only on your
+  click), and the two commands they run into `~/.local/bin` - each only where a kind of session that can run it is found
+  (`deck-link`: Claude or Gemini; `deck-tile-model`: Claude).
+  What is there already and is not the deck's own copy is never touched - your own skill of that name, one you
+  changed, anything that is a link - and the answer names it. Nothing is deleted. A deck you installed (not a
+  checkout) brings the ones it put there itself to its own version at the start after an update; a file you
+  added to one, such as `ask-page`'s `settings.json`, stays. It knows them by a small `.flight-deck.json` in
+  each: delete that file and the skill is yours, and the deck leaves it alone. A running session may need a restart
+  to see a new skill. Not on the phone.
+- **Answer the home-folder trust prompt automatically** (Providers → Claude; on by default). Claude Code asks "do you
+  trust this folder" on every launch from your home directory, and never remembers the answer
+  there. The deck answers yes during startup so eighteen sessions do not all wait on you.
+- **Large-session resume prompt** (Providers → Claude): leave it to you, or let the deck answer "full" or "summary".
+- **Effort level shown as** (Tiles): a tag, the tile's border colour by level, or nothing. Sessions in
+  which you typed `ultracode` are marked purple. Under it, **one row per level** (low, medium, high, xhigh, max,
+  ultracode; release 41): how that level is shown (as above, a tag, a colour, both, or nothing), its colour (the faint
+  box is the built-in one; your colour is the tag's text, a darker mix of it round it, and the tile's edge, in place of
+  max's rainbow and ultracode's purple too), max's drift and ultracode's pulse on or off, and **built-in** to put the
+  row back. A level a program names otherwise looks as high does. Stored as `settings.effortLook`.
+- **Font**: seven monospace fonts ship with the deck; any installed font can be typed in.
+- **Folder for new Claude sessions** (Providers → Claude): where a new Claude session starts. Gemini, Codex and Grok
+  have their own in their blocks.
+- **Away after** (Tiles and Graphs): how many minutes with no input on any screen before the state
+  your sessions can read says you are away (section 5.7). 30 by default; 0 = never.
+
+### 3.6 Your own prompts
+
+Every prompt the deck sends a session by itself (Pause, Resume, Prepare for compaction, End session)
+has a name, and you can replace any of them with your own words (2026-12-16). You write a text
+file; nothing is built and the deck is not restarted.
+
+**The folder** is `prompts` in the deck's state folder, the one that holds `tiles.json`:
+
+| Deck | Folder |
+|---|---|
+| The Electron deck (`eFlightDeck.exe`, or run from the checkout) | `%APPDATA%\claude-deck\prompts` |
+| The native Windows deck (`FlightDeck.exe`) | `%APPDATA%\claude-deck-native\local\prompts` |
+| The native deck on a Mac (once it runs there) | `~/Library/Application Support/claude-deck-native/local/prompts` |
+
+Settings names the folder of the deck you are looking at, in a line that starts "Your own prompts".
+Each deck has its own folder: a text you want in both decks goes into both. The files live on the
+computer that runs the deck. The phone page, a browser desk and a remote desk send the texts of
+the deck they are connected to; they have no folder of their own.
+
+**One file per prompt**, named `<id>.txt`, directly in that folder (no subfolders). An id is
+`<provider>.<prompt>[.<variant>]`, in lower case; the provider is `claude`, `gemini`, `codex` or `grok`:
+
+| Id | Variants | What it is |
+|---|---|---|
+| `<provider>.pause.<reason>` | `deck` `pc` `account` `wifi` | the PAUSE prompt, by reason: a deck restart, a PC restart, an account switch, a Wi-Fi drop |
+| `<provider>.resume.<reason>` | the same four | the RESUME prompt, by reason |
+| `<provider>.prep.<variant>` | `continue` `park` `desk` `quick` | Prepare for compaction's first prompt, sent when the session is idle at its prompt |
+| `<provider>.prep-busy.<variant>` | the same four | the words typed in its place into a session that is busy at the click (built in for Claude only) |
+| `<provider>.compact` | | the `/compact ...` line that follows |
+| `<provider>.carry-on` | | the prompt after the compaction (not sent for Park) |
+| `<provider>.end` | | End session's prompt, sent when the session is idle at its prompt |
+| `<provider>.end-busy` | | the words typed in its place into a session that is busy at the click (built in for Claude only) |
+| `<provider>.list.stop` | | a list: what a session may have running, to be stopped (the three lists, below) |
+| `<provider>.list.note` | | a list: what to write down about it |
+| `<provider>.list.restore` | | a list: what to take up again after a resume |
+
+That is 23 names a provider, 92 in all. So the PAUSE prompt a Claude session gets before a deck
+restart is `claude.pause.deck.txt`, and a Gemini tile's End session prompt is `gemini.end.txt`. The
+`codex.` and `grok.` files count in the native deck only, the one that has Codex and Grok tiles.
+
+**What the deck puts there.** At every start it writes `prompts\defaults\<id>.txt`, the built-in
+text of every prompt that has one (with the places of the three lists still open, see below),
+and `prompts\README.txt` (what the folder is, every name, the rules below). Those are reference
+copies: the deck rewrites them at its start and never reads them. It never writes, renames or
+deletes a file directly under `prompts\`: those are yours.
+
+**The rule: your file wins.**
+
+- To change a prompt, copy its file from `defaults\` up one level into `prompts\`, keep the name,
+  and edit your copy.
+- To go back to the built-in text, delete your copy.
+- A provider can have no built-in text for a prompt (there is then no file for it in `defaults\`,
+  and the README's list shows which names have one): a busy Gemini or Codex session has no words
+  of its own, for one. Its menu row is not shown. A file of yours under that name gives the
+  provider that prompt, and the row shows.
+
+**Two placeholders**, filled by the deck in pause and resume texts (with the places of the three lists,
+next, nothing else is filled):
+
+| Placeholder | Becomes |
+|---|---|
+| `{pauseFile}` | the file the session writes its state to when it pauses, and reads back at a resume |
+| `{restartedAt}` | when the deck started again, e.g. `2026-12-16 09:00:00 -05:00` (resume texts) |
+
+**The three lists: what a session may have running.** Every prompt that stops a session has to name
+what it may have running: shell tasks, watchers, loops. That stands in one place for each provider,
+not in every prompt, so you change it once:
+
+| List | Its place in a prompt | What it holds |
+|---|---|---|
+| `<provider>.list.stop` | `{stopList}` | what a session of this provider may have running, to be stopped |
+| `<provider>.list.note` | `{noteList}` | what to write down about it when it pauses |
+| `<provider>.list.restore` | `{restoreList}` | what to take up again when it resumes |
+
+The deck puts the list's words in that place, and the session reads one finished text. A `stop` list is
+part of a sentence (no full stop at its end); Codex's `note` and `restore` are whole sentences on a line
+of their own. A list is never sent by itself, and it has no menu row.
+
+*Example: your Codex sessions watch Slack.* Codex's built-in lists do not name Slack. Copy these
+three files from `prompts\defaults\` up into `prompts\` and add to the end of each:
+
+| File | What to add at its end |
+|---|---|
+| `codex.list.stop.txt` | `, Slack watches` |
+| `codex.list.note.txt` | `For each Slack channel you watch, record the time of the newest message read.` |
+| `codex.list.restore.txt` | `For each Slack channel recorded, read only the messages after that time.` |
+
+Within seconds all four Pause prompts of a Codex tile, Prepare for compaction's Park and End session name
+Slack watches among what to stop, the Pause prompts also say what to write down for each channel, and the
+four Resume prompts say where to read on. You did not touch one of those prompts. (The
+lists only tell a session what to stop, note and take up again; whether Codex can read Slack at all is
+its own configuration.)
+
+- Your list takes the place of the built-in one, so keep the words of it you still want: that is why
+  the example copies Codex's own files first. The built-in lists are in `defaults\` like the prompts
+  (`claude.list.stop.txt`, ...); an empty one has no file there.
+- Claude's and Gemini's built-in `note` and `restore` lists already name Slack.
+- A line of a prompt that holds the place of an empty list is left out.
+- An empty file counts as no file, for a list too: the built-in list comes back. To take something out
+  of a list, write the list without it.
+- A list reaches a prompt only where its place stands. The files in `defaults\` show where that is. In a
+  prompt of your own, write `{stopList}`, `{noteList}` or `{restoreList}` where you want it, or leave it
+  out and write the words yourself. (The Pause prompts for a Wi-Fi drop of Claude and Gemini name network
+  jobs only, so they have no `{stopList}`.)
+
+**What a file may hold.** Plain text, UTF-8. Blank lines and spaces at its start and its end are
+dropped. An empty file counts as no file. A file over 20,000 characters is ignored and the
+built-in text stays (the same when a text is over it once its lists are filled in); the deck's
+log says so (the native deck's is `deck.log` in its state folder; the Electron deck writes it to
+its console output). A file whose name is not exactly one of the ids plus `.txt` is ignored,
+with no error: when your text is not the one sent, check the name's spelling first (the README
+lists all of them).
+
+**No restart.** The deck looks at the folder every 5 seconds: a file you add, change or delete
+counts within seconds, for the next prompt sent. A Prepare for compaction or End session prompt
+that already waits under a tile keeps the words it was queued with.
+
+**Pause and resume texts: keep what the deck reads back.** The deck knows a pause by its words. A
+pause text must start with `PAUSE:` and a resume text with `RESUME:`; the tile turns "paused" when
+the session's answer has a line that starts `PAUSED <name>`, and the resume is done at a line that
+starts `RESUMED <name>`. Start from the copy in `defaults\` and keep those parts, as the built-in
+texts do. One more for Codex and Grok: a `codex.prep.<variant>` or `grok.prep.<variant>` text must ask for an answer
+whose last line is `CHECKPOINT READY`, or the compaction that follows it is dropped. A Grok prompt is typed as one line
+on Windows (its line breaks become spaces), so write a `grok.` text that still reads well that way.
+
+---
+
+## 4. Where things live
+
+| What | Where |
+|---|---|
+| The deck itself | wherever you cloned it, e.g. `%USERPROFILE%\Documents\GitHub\claude-deck` |
+| Open tiles, pins, groups, window bounds | `%APPDATA%\claude-deck\tiles.json` |
+| Settings (labels, fonts, bars, phone, driver) | `%APPDATA%\claude-deck\settings.json` |
+| Cached usage numbers | `%APPDATA%\claude-deck\usage-cache.json` |
+| Files sent from the phone | `%APPDATA%\claude-deck\uploads\` (newest 200 kept, 30 days) |
+| Prompts held for later | `%APPDATA%\claude-deck\held-prompts.json` |
+| Your own prompt texts | `%APPDATA%\claude-deck\prompts\` (the native deck: `%APPDATA%\claude-deck-native\local\prompts\`; section 3.6) |
+| The deck's skills, as shipped | `skills\`, `skills-gemini\`, `skills-codex\`, `skills-grok\` beside the deck; installed into each account's `skills\` (section 3.5) |
+| Account list | `~\.claude-code-account-aliases` |
+| Each account's login, settings, transcripts | its config folder, e.g. `~\.claude-vv` |
+| Live session state Claude Code writes | `<config folder>\sessions\<pid>.json` |
+| Transcripts | `<config folder>\projects\<folder slug>\<session id>.jsonl` |
+| Start Menu entry | created on first run; points at the checkout |
+| The move script | `bin\userswitch` in the repo; a copy in `~\.local\bin` is preferred when present |
+
+Delete `tiles.json` to start with an empty deck. Delete nothing inside an account folder unless
+you mean it: that is where the transcripts are.
+
+---
+
+## 5. The phone view
+
+Settings → **Serve the phone view** turns on a small web server inside the deck. Open the link it
+shows on your phone once (it carries a token; a cookie keeps you signed in). Over Tailscale with
+HTTPS the page installs from Chrome's menu as a standalone app with its own icon; `INSTALL.md`
+walks through that. Tested on a Pixel 6 with Chrome; **not tested on iOS**. Safari's "Add to Home
+Screen" should give a usable bookmark, but the standalone install and the key rows are unverified
+there.
+
+### 5.1 Getting around
+
+The list is home. A tile opens the session full screen; the bottom icons (new, search, groups,
+move, settings) are screens of their own. Press and hold a tile for its actions. The system back
+button or a tap outside closes anything that opened.
+
+### 5.2 Two views of a session
+
+- **Text view** (the default): the conversation as Claude Code's own chat. Your messages as a dim
+  block, Claude's replies with a dot, tool calls folded into a line such as "Ran 6 shell commands"
+  that opens to each call, what it ran and what came back. While a turn runs the view ends in a
+  live strip of the terminal's own rows. When the session asks you to pick something, its options
+  become buttons. Pinch to change the text size.
+- **Terminal view**: the session's real screen, scrolling like a page. Every repaint the session
+  sends is stitched into one local history, up to 10,000 rows, pulled faster the harder you
+  scroll, and it selects like any web page. The prompt box and footer stay pinned at the foot at a
+  fixed typing width (60 columns by default; a setting). Tap a collapsed tool line to expand it.
+  Long-press the footer for the **model / effort / mode** sheet.
+
+The ••• menu on both: copy the last reply or everything, redraw, terminal width, and in the
+terminal view "Expand last / all tool output".
+
+### 5.3 Typing
+
+- **line** mode: a box where a whole line is yours until you press send. Autocorrect never
+  reaches the session, unsent drafts are kept per session, and a message sent while the tunnel is
+  down waits in an outbox and is delivered when the connection returns (up to six hours). A
+  message goes in ONCE: the outbox sends the text again only when the PC never answered for it
+  (the link was down), and then only once. A message the PC answered for at most gets one more
+  Enter, if it still sits in the session's prompt line.
+- **keys** mode: types straight into the session.
+- The **key rows**: a tall **esc** (it reads "cancel" or "stop claude" when that is what it will
+  do), tab, a sticky ctrl, **clr** (clears the prompt), **file**, the arrows, and the line/keys
+  switch. None of them closes the keyboard.
+- **file**: any file, photos and videos, or the camera. The file goes up the tunnel to the uploads
+  folder and its path is pasted into the prompt, so the session reads it like any local file.
+
+### 5.4 Who drives the size
+
+A terminal has one size, and the screens showing it cannot all fit it. There are three kinds of screen:
+**the office deck** (the deck's own windows on its PC), **the phone**, and **a remote desk** (the deck
+opened in a browser on another computer, or the native app). The **driver** says which kind sizes a
+session; the others show it at that size.
+
+- **office**: the office deck sizes every session; the phone and a remote desk only view.
+- **phone**: the phone sizes every session; everything else shows the phone's size, and typing at the
+  office deck is off.
+- **remote**: the remote desk sizes the sessions it is showing; the office deck shows them at that size
+  and cannot type into them. The office deck sizes the rest. A phone only views.
+- **auto**: whoever is looking. A phone that has the session open drives it; else a remote desk
+  showing it; else the office deck. A phone put away, or a hidden browser tab, lets go on its own.
+
+The same button is on every screen: bottom of the sidebar on the office deck and on a remote desk,
+top of the list on the phone. **The icon is who drives** (a monitor = the office deck, a phone, two
+screens = the remote desk, an eye = auto). **The colour is whether that is this screen**: green = this
+screen drives, grey = another screen does. **One click makes this screen the driver**; a click while it
+already is goes back to auto. Hover for the sentence ("Sizes follow: the phone. Click to drive from
+here."). Settings has the same four under *Size is driven by*.
+
+If a screen ever shows one small terminal in the corner with the rest black, or typing does nothing,
+another screen is driving: click the button once and it turns green.
+
+### 5.5 Width
+
+Claude Code draws its diffs and boxes narrower than the terminal, which matters on a phone. Pinch
+the terminal: fingers together for more columns, apart for bigger text, with a badge counting the
+columns. Settings has the same number.
+
+### 5.6 Prompt later
+
+A prompt can be written now and delivered at a time, per session. The use it was built for: an
+account's usage window resets at 06:30, so the next prompt for that session is written tonight and
+typed in then. Hold as many as you like for a session; they go in one at a time, in time order, each
+waiting for the session to be idle again. There is no fan-out: each held prompt belongs to one session
+you opened yourself.
+
+- On the desk: **later** in the selected tile's action row, or **Prompt later…** in its right-click
+  menu. A box for the text, a time, and one-click picks for five minutes after the account's session
+  and week resets (five minutes, so the window is open for certain by then). Held prompts show as a row under the tile with the time, the first line, and a state.
+- On the phone: **Special prompt…** in the session's sheet (press and hold its tile, or ••• in its
+  terminal), then **At a time**. The box is prefilled with whatever is in the message box. The same
+  picks, and the list of what is held for that session, with a cross to forget one. The sheet has
+  the desktop's other kinds too (next turn, as if typed, recurring, triggered).
+
+**Flight Deck on the desktop holds the prompt.** It is kept in the deck process, on disk beside the
+tiles, so the phone can be asleep when the time comes, but the desktop deck must be running. At the
+time, the deck types the text into the session the way you would, bracketed paste then Enter, only
+when the session is idle at its prompt. A session that is busy, still starting, or waiting on a
+question (a menu, a permission, the trust prompt) is never typed into; the prompt waits, the row
+says why, and after six hours past its time it gives up and says so. The send is confirmed by the
+session turning busy; a typed prompt that did not get a reaction is marked "typed?" so you look.
+
+### 5.7 What your sessions know about where you are
+
+When you ask a session for a file, it helps if it knows whether you can open a path on the deck's PC.
+The deck keeps that in one small file, and tells every session it starts where the file is:
+
+- A session started by the deck has two environment variables: `CLAUDE_DECK_TILE` (its tile) and
+  `CLAUDE_DECK_STATE` (the path of `deck-state.json` in the deck's data folder). A session started
+  anywhere else has neither, and should assume you are at that computer.
+- The file says `where` you are: `office` (the deck's own window), `remote` (a remote desk), `phone`,
+  or `away` — wherever your last key press or paste came from, and `away` after 30 minutes without
+  any (Settings → Away after). It also has a ready-made sentence, `deliver`, such as "The user is on
+  a remote desk (laptop, browser), not at this PC: they cannot open files on this PC. To hand
+  something over, send files with SendUserFile, or give a link."
+- It costs a session nothing until it needs it: nothing is added to your prompts. Tell your sessions
+  once, in your global `CLAUDE.md`: *"When you must hand me a file or a link and `CLAUDE_DECK_STATE`
+  is set, read that file once and follow its `deliver` line. If it is not set, I am at this PC."*
+
+---
+
+## 6. Limitations
+
+- **Closing the window ends the sessions** (Windows). On Windows the deck is the sessions' host; there is
+  no tray. (The Mac: Cmd+W keeps the deck and its sessions in the Dock; Cmd+Q quits.) Relaunching resumes every Claude session it was hosting, from the transcript, so
+  nothing is lost, but a turn in progress is interrupted.
+- **A hard kill costs one classic-renderer launch.** Claude Code clears its fullscreen marker only
+  on a clean exit. The deck exits its sessions gently (Ctrl+C three times, then a kill after
+  2.5 s), but pulling a session in from another window has to kill it, and that session's next
+  launch shows the classic renderer once.
+- **The usage endpoint is undocumented.** The bars read Anthropic's OAuth usage endpoint, one
+  request per account every three minutes, cached on disk, backing off for ten minutes on a rate
+  limit. It could change without notice; when it does, the bars go stale rather than the deck
+  breaking.
+- **Transcript shapes are an implicit contract.** Titles, effort, context fill and the phone's
+  text view are read from Claude Code's transcript files. After a Claude Code update,
+  `node tools/transcript-probe.js` checks the fields still resolve.
+- **No account is the main one** (2026-12-08): the account in a provider's standard place is a row like the others,
+  shown and removable (§2.2; docs/PROVIDERS.md).
+- **One driver at a time** for a session's size (§5.4). Two phones on the same session would
+  fight; the second one should set itself to view only.
+- **Phone view: Android Chrome only is tested.** iOS is unverified. The page needs HTTPS for the
+  standalone install; over plain HTTP it works as a bookmark.
+- **Updating.** The Electron deck from a checkout: `git pull` and restart it. The native Windows deck installs from
+  a signed release (`install.ps1`, per user, no admin; an entry in Settings > Apps uninstalls it and keeps your
+  settings) and updates itself from the signed releases; the native Mac app installs with `install.sh` from a signed
+  zip. Neither is code-signed with a paid certificate, so the first start may show the system's warning.
+- **macOS** was first run on a real Mac on 2026-12-17 (§1). **Linux is not supported.**
+- **Sessions do not cross machines.** The deck shows the sessions on the computer it runs on.
+  The phone is a view of those; it cannot start a session on the phone itself.
+
+---
+
+## 7. Updating and restarting
+
+```
+cd <checkout>
+git pull
+npm install        # only when package.json changed
+```
+
+Then close the deck and start it again. On Windows, wait until no `electron` process remains
+before starting the new one; the old one takes a while to wind down its sessions, and a second
+instance started too early exits at once (single-instance lock), leaving no deck at all. The
+phone page tells you when a newer build is being served; if tapping the notice does not take,
+clear the site's data once in Chrome and reopen.
+
+## 8. Tests
+
+`node test/phone/run-all.js` runs the phone view's 21 suites in a headless Chromium against a
+fake session. Playwright is not a dependency of the repo: `npx playwright install chromium-headless-shell`
+once, and `test/phone/where.js` finds it. The suites are the fastest way to check the phone view
+after a change without picking up a phone.

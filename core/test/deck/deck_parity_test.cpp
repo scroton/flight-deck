@@ -228,8 +228,7 @@ void testViewerWiring(const std::string& fx) {
     check(name + ": content type, cache policy, cookie, CSP, referrer policy, nosniff", hdr("content-type") == e["type"] && hdr("cache-control") == e["cache"] && hdr("set-cookie") == e["cookie"]
       && hdr("content-security-policy") == e["csp"] && hdr("referrer-policy") == e["referrer"] && hdr("x-content-type-options") == e["nosniff"],
       json{ hdr("content-type"), hdr("cache-control"), hdr("set-cookie"), hdr("content-security-policy"), hdr("referrer-policy"), hdr("x-content-type-options") }.dump());
-    const auto eb = editionBody(e);
-    check(name + ": the body, byte for byte", got.body.size() == eb.first && hexOf(sha256(got.body)) == eb.second, got.body.substr(0, 300));
+    check(name + ": the body, byte for byte (line ends as this checkout has them)", sameBody(got.body, e), got.body.substr(0, 300));
   }
   // Settings -> Phone -> "Pages on the phone": labels and viewer ids only, never a path
   r.call(w, "saveSettings", { { { "pages", { { { "label", "Report" }, { "file", f["page"] } } } } } });

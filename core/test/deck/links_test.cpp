@@ -50,6 +50,26 @@ void testLinksRules(const std::string& fixtures) {
   }
   { int i = 0; for (const json& c : f["describe"]) { const std::string got = linkDescribe(c["p"]); check("links describe #" + std::to_string(i++), json(got) == c["out"], got); } }
   { int i = 0; for (const json& c : f["header"]) { const std::string got = linkHeader(c["l"], c["from"]); check("links header #" + std::to_string(i++), json(got) == c["out"], got); } }
+  // the id a side is named by is fixed when the link opens (0.9.2; Alex 2026-12-18: "its sender ID doesn't match the one
+  // the deck gave when the link opened"; lib/links.js `name`, test/links-unit.js "link ids": the same cases)
+  { Links ls; SeqRandom rnd; rnd.hexes.push_back("abc123");
+    const json claude = { { "id", "tile-claude" }, { "kind", "claude" }, { "sessionId", "11111111-1111-4111-8111-111111111111" }, { "title", "Asker" } };
+    json gem = { { "id", "tile-gemini" }, { "kind", "agy" }, { "sessionId", nullptr }, { "title", "VV Gemini" } };   // no conversation yet
+    const json r = ls.open("tile-claude", "tile-gemini", "deck", "user", json(""), 1, rnd);
+    const std::string id = r["link"]["id"].get<std::string>();
+    ls.name(id, "tile-claude", linkWho(json::object(), claude)); ls.name(id, "tile-gemini", linkWho(json::object(), gem));
+    const json l = *ls.get(id);
+    const std::string promised = linkConnectText(l, claude, gem, json());
+    gem["sessionId"] = "conv-9999";                                                                                 // its conversation exists now
+    const std::string head = linkHeader(l, gem);
+    check("links ids: the CONNECTED message promises the id the tile has when the link opens", promised.find("start with exactly: " + linkTag(id) + " from Gemini session tile-gemini.") != std::string::npos, promised.substr(0, 300));
+    check("links ids: a later message carries that same id, though the tile has a conversation id by then", head == linkTag(id) + " from Gemini session tile-gemini (\"VV Gemini\")", head);
+    check("links ids: the Claude side keeps its session id", linkHeader(l, claude).find(" from Claude session 11111111-1111-4111-8111-111111111111 ") != std::string::npos, linkHeader(l, claude));
+    check("links ids: kept with the link through a save and a load", linkWho(*Links(ls.toJSON()).get(id), gem) == "tile-gemini" && linkWho(*Links(ls.toJSON()).get(id), claude) == "11111111-1111-4111-8111-111111111111");
+    check("links ids: a link from before this (no ids kept) reads the id as it is now", linkWho(json{ { "id", "abc123" } }, gem) == "conv-9999");
+    const json junk = Links(json::array({ json{ { "id", id }, { "a", "x" }, { "b", "y" }, { "named", json{ { "x", "kept" }, { "z", "not a side" }, { "y", 5 } } } } })).toJSON();
+    check("links ids: loaded for the two sides only, texts only", junk.size() == 1 && junk[0]["named"].dump() == "{\"x\":\"kept\"}", junk.dump());
+  }
   { int i = 0; for (const json& c : f["connect"]) { const std::string got = linkConnectText(c["l"], c["me"], c["other"], c["opener"]); check("links connectText #" + std::to_string(i++), json(got) == c["out"], got + "\n  want " + c["out"].get<std::string>()); } }
   { int i = 0; for (const json& c : f["message"]) { const std::string got = linkMessageText(c["l"], c["from"], c["body"]); check("links messageText #" + std::to_string(i++), json(got) == c["out"], got); } }
   { int i = 0; for (const json& c : f["closed"]) { const std::string got = linkClosedText(c["l"], c["other"], c["why"].get<std::string>()); check("links closedText #" + std::to_string(i++), json(got) == c["out"], got); } }

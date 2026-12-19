@@ -4,7 +4,8 @@
 // pane (46-search.js), the palette (88-palette.js), the context menu's inline prompt (35-groups.js
 // promptInline), the Past filter (47-past.js), the special-prompt form (30-tiles.js renderHoldForm) and the
 // settings fields (50-settings.js). This is what stands in for all of them: a caret, a selection, the
-// clipboard, Home / End, word steps, double-click a word, drag to select. `multiline` is the textarea.
+// clipboard, Home / End, word steps, double-click a word, drag to select, Ctrl+Z / Ctrl+Y (undo, redo: parity row A11).
+// `multiline` is the textarea.
 // Typed characters arrive as WM_CHAR, which covers every keyboard layout; an input method composes in Windows' own
 // composition window, which the app places at the caret (App::placeIme), and its committed text is WM_CHAR too.
 //
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <cwctype>
 #include <string>
+#include <vector>
 
 namespace deck {
 
@@ -43,17 +45,21 @@ inline std::wstring clipboardGet(HWND hwnd) {
   }
   CloseClipboard(); return out;
 }
-inline void clipboardSet(HWND hwnd, const std::wstring& s) {
-  if (testClipboard()) { *testClipboard() = s; return; }
+// (true = the text is on the clipboard; false = it could not be put there: another program held the clipboard
+// through every try, or no memory)
+inline bool clipboardSet(HWND hwnd, const std::wstring& s) {
+  if (testClipboard()) { *testClipboard() = s; return true; }
   HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t));
-  if (!g) return;
+  if (!g) return false;
   void* mem = GlobalLock(g);
-  if (!mem) { GlobalFree(g); return; }
+  if (!mem) { GlobalFree(g); return false; }
   memcpy(mem, s.c_str(), (s.size() + 1) * sizeof(wchar_t)); GlobalUnlock(g);
-  if (!clipboardOpen(hwnd)) { GlobalFree(g); return; }
+  if (!clipboardOpen(hwnd)) { GlobalFree(g); return false; }
   EmptyClipboard();
-  if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);   // taken: the system owns the block now; refused: it is still ours
+  const bool ok = SetClipboardData(CF_UNICODETEXT, g) != nullptr;
+  if (!ok) GlobalFree(g);   // taken: the system owns the block now; refused: it is still ours
   CloseClipboard();
+  return ok;
 }
 
 struct EditBox {
@@ -66,6 +72,13 @@ struct EditBox {
   bool readOnly = false;                // selectable and copyable, never changed (the phone link)
   int maxLen = 0;                       // an <input maxlength>: at most this many UTF-16 units (0 = no limit); what does not fit is not typed
   std::string owner;                    // who answers Enter / Escape / a change (the app's editKey)
+  // Undo / redo (Chromium's text fields): what the box held before each change, the caret with it. A run of typing is one
+  // step until a word ends (a letter after a space starts the next), and so is a run of Backspace or of Delete; a paste,
+  // a cut, a typed-over selection, a new line are steps of their own; moving the caret ends a run. set() (the app fills
+  // the box) forgets the history. 200 steps at most.
+  struct Snap { std::wstring text; int caret = 0, anchor = 0; };
+  std::vector<Snap> undoSteps, redoSteps;
+  std::string runKind; int runCaret = -1;   // the run being typed (type | back | del) and where its caret is
   std::function<void()> onChange;
   // where it was last drawn: the mouse functions and the caret's scroll answer from these
   RectF rect; Font font; Gfx* g = nullptr;
@@ -73,14 +86,34 @@ struct EditBox {
   bool hasSel() const { return caret != anchor; }
   int selA() const { return std::min(caret, anchor); }
   int selB() const { return std::max(caret, anchor); }
-  void set(const std::wstring& s) { text = s; caret = anchor = (int)s.size(); scrollX = scrollY = 0; }
+  void set(const std::wstring& s) { text = s; caret = anchor = (int)s.size(); scrollX = scrollY = 0; undoSteps.clear(); redoSteps.clear(); runKind.clear(); runCaret = -1; }
   void selectAll() { anchor = 0; caret = (int)text.size(); }
   std::wstring selected() const { return text.substr(selA(), selB() - selA()); }
   void changed() { if (onChange) onChange(); }
+  // before a change of `kind`: the state it changes is kept, unless the change goes on the run before it
+  void record(const char* kind, bool wordStart = false) {
+    const bool run = (std::string(kind) == "type" || std::string(kind) == "back" || std::string(kind) == "del") && runKind == kind && runCaret == caret && !hasSel() && !wordStart;
+    if (!run) { undoSteps.push_back({ text, caret, anchor }); if (undoSteps.size() > 200) undoSteps.erase(undoSteps.begin()); }
+    redoSteps.clear(); runKind = kind;
+  }
+  void ranTo() { runCaret = caret; }       // after the change: where the run's caret is now
+  bool undo() {
+    if (readOnly || undoSteps.empty()) return false;
+    redoSteps.push_back({ text, caret, anchor }); const Snap s = undoSteps.back(); undoSteps.pop_back();
+    text = s.text; caret = s.caret; anchor = s.anchor; runKind.clear(); runCaret = -1; changed(); return true;
+  }
+  bool redo() {
+    if (readOnly || redoSteps.empty()) return false;
+    undoSteps.push_back({ text, caret, anchor }); const Snap s = redoSteps.back(); redoSteps.pop_back();
+    text = s.text; caret = s.caret; anchor = s.anchor; runKind.clear(); runCaret = -1; changed(); return true;
+  }
 
   bool eraseSel() { if (!hasSel()) return false; int a = selA(); text.erase(a, selB() - a); caret = anchor = a; return true; }
-  void insert(const std::wstring& s0) {
+  void insert(const std::wstring& s0, const char* kind = "paste") {
     if (readOnly) return;
+    { const bool space = !s0.empty() && iswspace(s0[0]); const bool afterSpace = caret > 0 && caret <= (int)text.size() && iswspace(text[(size_t)caret - 1]);
+      record(kind, std::string(kind) == "type" && (space ? false : afterSpace));
+      if (std::string(kind) == "over") runKind = "type"; }   // typing on after a typed-over selection is the same run
     std::wstring s;
     for (wchar_t c : s0) { if (c == L'\r') continue; if (c == L'\n' && !multiline) { s.push_back(L' '); continue; } if (c == L'\t') { s.push_back(L' '); continue; } if (c < 0x20 && c != L'\n') continue; s.push_back(c); }
     eraseSel();
@@ -89,7 +122,7 @@ struct EditBox {
       if ((int)s.size() > room) { int n = room; if (n > 0 && s[(size_t)n - 1] >= 0xD800 && s[(size_t)n - 1] <= 0xDBFF) n--; s.resize((size_t)n); }
     }
     text.insert(caret, s); caret += (int)s.size(); anchor = caret;
-    changed();
+    ranTo(); changed();
   }
   static bool wordCh(wchar_t c) { return iswalnum(c) || c == L'_' || c > 0x7f; }
   int wordLeft(int i) const { while (i > 0 && !wordCh(text[i - 1])) i--; while (i > 0 && wordCh(text[i - 1])) i--; return i; }
@@ -152,7 +185,7 @@ struct EditBox {
 
   // A key press. true = taken (the caller drops its WM_CHAR); false = the owner's (Enter, Escape, Tab, F-keys).
   bool key(UINT vk, const Mods& m, HWND hwnd) {
-    auto move = [&](int to) { caret = std::max(0, std::min((int)text.size(), to)); if (!m.shift) anchor = caret; keepCaretVisible(); };
+    auto move = [&](int to) { caret = std::max(0, std::min((int)text.size(), to)); if (!m.shift) anchor = caret; keepCaretVisible(); runKind.clear(); };
     switch (vk) {
       case VK_LEFT: if (!m.shift && hasSel() && !m.ctrl) move(selA()); else move(m.ctrl ? wordLeft(caret) : stepLeft(caret)); return true;
       case VK_RIGHT: if (!m.shift && hasSel() && !m.ctrl) move(selB()); else move(m.ctrl ? wordRight(caret) : stepRight(caret)); return true;
@@ -180,16 +213,20 @@ struct EditBox {
       }
       case VK_BACK:
         if (readOnly) return true;
+        if (!hasSel() && caret == 0) return true;
+        record(hasSel() || m.ctrl ? "cut" : "back");
         if (!eraseSel() && caret > 0) { int a = m.ctrl ? wordLeft(caret) : stepLeft(caret); text.erase(a, caret - a); caret = anchor = a; }
-        keepCaretVisible(); changed(); return true;
+        ranTo(); keepCaretVisible(); changed(); return true;
       case VK_DELETE:
         if (readOnly) return true;
+        if (!hasSel() && caret >= (int)text.size()) return true;
+        record(hasSel() || m.ctrl ? "cut" : "del");
         if (m.shift && hasSel()) { clipboardSet(hwnd, selected()); eraseSel(); }
         else if (!eraseSel() && caret < (int)text.size()) { int b = m.ctrl ? wordRight(caret) : stepRight(caret); text.erase(caret, b - caret); }
-        keepCaretVisible(); changed(); return true;
+        ranTo(); keepCaretVisible(); changed(); return true;
       case VK_RETURN:
         if (!multiline || m.ctrl) return false;
-        insert(L"\n"); keepCaretVisible(); return true;
+        insert(L"\n", "line"); keepCaretVisible(); return true;
       case VK_INSERT:
         if (m.ctrl && hasSel()) { clipboardSet(hwnd, selected()); return true; }
         if (m.shift) { insert(clipboardGet(hwnd)); keepCaretVisible(); return true; }
@@ -197,9 +234,11 @@ struct EditBox {
       default: break;
     }
     if (m.ctrl && !m.alt) {
-      if (vk == 'A') { selectAll(); return true; }
+      if (vk == 'A') { selectAll(); runKind.clear(); return true; }
+      if (vk == 'Z' && !m.shift) { undo(); keepCaretVisible(); return true; }   // nothing to undo: still the box's key (never the terminal's)
+      if (vk == 'Y' || (vk == 'Z' && m.shift)) { redo(); keepCaretVisible(); return true; }
       if (vk == 'C') { if (hasSel()) clipboardSet(hwnd, selected()); return true; }
-      if (vk == 'X') { if (hasSel()) { clipboardSet(hwnd, selected()); if (!readOnly) { eraseSel(); changed(); } } keepCaretVisible(); return true; }
+      if (vk == 'X') { if (hasSel()) { clipboardSet(hwnd, selected()); if (!readOnly) { record("cut"); eraseSel(); ranTo(); changed(); } } keepCaretVisible(); return true; }
       if (vk == 'V') { insert(clipboardGet(hwnd)); keepCaretVisible(); return true; }
     }
     return false;
@@ -207,7 +246,7 @@ struct EditBox {
   // typed text (WM_CHAR); control characters are the keys above
   void ch(wchar_t c) {
     if (c < 0x20 || c == 0x7f) return;
-    insert(std::wstring(1, c)); keepCaretVisible();
+    insert(std::wstring(1, c), hasSel() ? "over" : "type"); keepCaretVisible();
   }
   // clicks: 1 = place the caret (Shift extends), 2 = the word, 3 = everything
   void mouseDown(float x, float y, bool shift, int clicks) {
@@ -215,6 +254,7 @@ struct EditBox {
     if (clicks >= 3) { selectAll(); return; }
     if (clicks == 2) { int a = p, b = p; while (a > 0 && wordCh(text[a - 1])) a--; while (b < (int)text.size() && wordCh(text[b])) b++; anchor = a; caret = b; return; }
     caret = p; if (!shift) anchor = p;
+    runKind.clear();
   }
   void mouseDrag(float x, float y) { caret = posAt(x, y); keepCaretVisible(); }
 

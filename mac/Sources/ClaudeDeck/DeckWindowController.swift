@@ -116,6 +116,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func connection(_ c: DeckConnection, data id: String, bytes: UnsafePointer<CChar>, count: Int, replay: Bool) {
     guard let pane = panes[id] else { return }
     let replies = pane.feed(bytes, count: count)
+    ProgramCopy.took(self, pane, replay: replay)               // 0.9.2: the program's own copy (OSC 52) reaches the pasteboard at once
     // the terminal's own answers (cursor position, device attributes): the deck's window writes them back; a
     // remote desk never does (R8) — the deck's own window, if one shows the tile, answers
     if conn.isLocal, !replay, !replies.isEmpty, LocalExtras.replyAllowed(meta.tile(id)) { c.input(id, replies) }   // M18: not for a sleeping tile
@@ -199,8 +200,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       // only a visible pane this window drives pushes its size (20-terminals.js fitOne)
       if t.mirror == nil, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
-      let acct = meta.account(t.account)
-      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: t.isShell ? "" : (acct?.abbr ?? ""), busy: t.busy, attention: t.attention))
+      // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
+      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention))
     }
     for id in attached.subtracting(ids) { conn.detach(id); attached.remove(id); lastSize[id] = nil }   // attach only what is on screen
     conn.shown(ids, hidden: hidden)
@@ -296,6 +297,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func areaSend(_ id: String, _ bytes: [UInt8], realKey: Bool) {
     guard let t = meta.tile(id) else { return }
     if realKey && askPane.isOpen { return }                    // nothing typed (or pasted) reaches a terminal behind the ask pane
+    if realKey { panes[id]?.personAt = ProcessInfo.processInfo.systemUptime }   // (0.9.2, ProgramCopy: a key of its person's)
     // R8: a remote sends real keystrokes and nothing else. The view only calls this with realKey false for the
     // terminal's own reports in LOCAL mode; this is the second lock, and the codec's `synthesised` the third.
     if !conn.isLocal {
@@ -343,7 +345,13 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     alert.beginSheetModal(for: window) { [weak self] r in
       guard r == .alertFirstButtonReturn, let self = self else { return }
       let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !v.isEmpty { self.conn.call("makeAuditor", [tileId, v]) { [weak self] in self?.report($0) } }
+      // the deck's note on what the person must know (a Grok auditor asks before each file it writes; app.cpp auditorItems `made`)
+      if !v.isEmpty { self.conn.call("makeAuditor", [tileId, v]) { [weak self] r in
+        if case .success(let x) = r, let note = (x as? JSONObject)?.str("note"), !note.isEmpty {
+          self?.note(note, seconds: 6); if TestHooks.active { TestHooks.note("auditor note: " + note) }
+        }
+        self?.report(r)
+      } }
     }
     field.selectText(nil)
   }
@@ -458,10 +466,11 @@ extension DeckWindowController {
     return z.filter { $0.frame.minX.isFinite && $0.frame.minY.isFinite && $0.frame.width.isFinite && $0.frame.height.isFinite }
   }
   /// bytes into the selected pane's terminal as if its program had written them
-  func testFeed(_ bytes: [UInt8]) -> Bool {
+  func testFeed(_ bytes: [UInt8], replay: Bool = false) -> Bool {
     guard let id = selected, let pane = panes[id] else { return false }
     if bytes.isEmpty { return true }
     let replies = bytes.withUnsafeBufferPointer { b in b.withMemoryRebound(to: CChar.self) { pane.feed($0.baseAddress!, count: b.count) } }
+    ProgramCopy.took(self, pane, replay: replay)
     if conn.isLocal, !replies.isEmpty { conn.input(id, replies) }
     area.paneChanged(id)
     return true

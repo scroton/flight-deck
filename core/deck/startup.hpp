@@ -45,5 +45,36 @@ std::string trustMarkerLine(const std::string& text);   // "yes" | "no" | "" —
 // One look of the stream cycle (lib/trustprompt.js streamStep): "enter" | "down" | "answered" | "quiet" | "wait".
 // A look without text is never "answered" (2026-12-07: a repaint later than the cycle's 800 ms ended the watch).
 std::string trustStreamStep(const std::string& text, bool entered);
+// The SCREEN's reading (lib/trustprompt.js screenTrust): the lines of a terminal's CURRENT screen (never its scrollback:
+// an old frame's marker there must not outvote the one on screen) -> the prompt is up, and where its marker is: "yes" |
+// "no" | "" (the last marker line on screen decides). The core's own screen of a tile is trustscreen.hpp.
+// standing (the native deck's own, 2026-12-17): the marked option with nothing below it on the screen but the dialog's
+// other options, its footer ("Enter to confirm ...") and at most a box's bottom edge: the dialog stands where Claude Code
+// draws it, at the end of what is on screen. The dialog's words in a conversation (a resumed session's history, a file
+// shown) have the conversation and the input box below them: never standing, and no key is ever sent for them.
+// composer: the program's own input box is on the screen (composerSeen): the session has opened.
+// 2026-12-18 (Claude Code 2.1.352 drew the footer in lower case and a "Folder: <path>" row under it; the deck of release
+// 41 knew neither, never pressed a key and gave up): the footer in either case, and label rows ("Folder: ...", a wrapped
+// value's rows) are the dialog's own. odd: the first row below the marked option that is not (empty when standing).
+struct ScreenTrust { bool prompt = false; std::string marker; bool standing = false; bool composer = false; std::string odd; };
+ScreenTrust screenTrust(const std::vector<std::string>& lines);
+// Claude Code's input box on a screen: a ">" / U+276F row (not one of a dialog's options) with a rule right above it
+// and another within the 12 rows below it (the box's edges, or the two rules of 2.x), or its "? for shortcuts" footer.
+bool composerSeen(const std::vector<std::string>& lines);
+// What one look at that screen does (lib/trustprompt.js probeStep, for a screen that is always there - the core's own is
+// fed as the output arrives): "enter" (the marker on Yes) | "down" (on No) | "answered" (the prompt gone after the
+// deck's Enter) | "opened" (the program's input box on the screen: the session has opened, never a key) | "wait" (no
+// prompt yet before any Enter, the prompt without its marker yet, or its words not STANDING where the dialog is drawn)
+// tolerant: the caller has seen trustOddLook say yes in this answering - the marker decides, standing or not.
+std::string trustScreenStep(const ScreenTrust& screen, bool entered, bool tolerant = false);
+// A DIALOG THE DECK DOES NOT KNOW IN FULL (2026-12-18, the user: "is there any other way to make the check more robust"):
+// the prompt and its marker on the screen, no input box, and a row under the marked option that is none of the dialog's
+// rows the deck knows - a later Claude Code's new row. One look of that is "wait" (a conversation showing the dialog's
+// words is painted with its input box, and that says "opened"); the SAME screen for TRUST_ODD_LOOKS looks in a row (about
+// 3 s: nothing is being painted, no session has opened under it) is the dialog: the caller turns `tolerant` on for the
+// rest of the answering and says so in the log, with the row. (lib/trustprompt.js oddLook, the same rule.)
+struct OddLooks { std::string sig; int n = 0; };
+const int TRUST_ODD_LOOKS = 5;
+bool trustOddLook(OddLooks& o, const ScreenTrust& screen, const std::vector<std::string>& lines);
 
 }}  // namespace deck::core

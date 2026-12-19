@@ -247,7 +247,7 @@ the browser's own, no wire.
 | `resize(id, cols, rows)` | message `resize` | |
 | `nudge(id, cols, rows)` | fire `nudge` | a redraw's resize-and-back; honours the driver (with the claim: dropped unless this kind of client drives the tile) |
 | `screenProbeReply(r)` | fire `screenProbeReply` | |
-| `externalSessions()` `pastSessions()` `adoptSession(s)` `moveAll(from, to, continueIfUsage, onlyIds)` | call | sessions; a row with `kind` "agy" / "codex" is a Gemini / Codex session: opened with `newTile({ kind, account, sessionId, cwd })` |
+| `externalSessions()` `pastSessions()` `adoptSession(s)` `moveAll(from, to, continueIfUsage, onlyIds)` | call | sessions; a row with `kind` "agy" / "codex" / "grok" is a Gemini / Codex / Grok session: opened with `newTile({ kind, account, sessionId, cwd })` |
 | `holdAdd(id, item)` `holdRemove(qid)` `triggersList()` `triggerDeclare(name)` `triggerSet(name, value)` `triggerRemove(name)` | call | special prompts / triggers |
 | `getSettings()` `saveSettings(s)` `setDriver(mode)` `saveAccounts(rows)` `refreshUsage()` | call | a desk's `getSettings` answers the desktop shape (alias file, phone status and link); `saveSettings` from any remote never changes the phone block |
 | `deckSkills()` `installDeckSkills()` | call | Settings > Providers > "Deck skills" (2026-12-16, below); a window's and a remote desk's, refused for a phone |
@@ -310,11 +310,34 @@ checkpoint:** a view marks the prompts of a Prepare for compaction it queues on 
 that could not be delivered. A prompt without the field (every one a person queues) is never held or dropped by this,
 and on any other kind of tile the field is left out. Connections, auditors and ask pages are not for this kind yet.
 
+**Grok tiles (2026-12-17; the core's `grok.{hpp,cpp}` and `deck_grok.cpp`; built from Grok's public source, no real Grok
+seen; NOT in main.js).** `newTile({ kind: 'grok', cwd?, sessionId? })` starts xAI's Grok Build CLI in ask mode; it is
+refused with "Grok is not installed on this machine", "Grok tiles are switched off in Settings", "starting sessions is
+switched off in the native local deck (allowClaude)", or THE FENCE's words (Claude's `~/.claude/settings.json` exists and
+`~/.grok/config.toml` does not say `[claude_compat]` `imported = true`: Grok would apply Claude's permission rules and
+environment; the words name the file and the line to add). `getSettings()` answers `grokFound` and `settings.grok`
+`{ enabled, label, cwd, model, stripEnv }`; `saveSettings({ grok })` takes the same (a model is a name's worth of
+characters; the home folder is never taken as its folder). **meta**, only while grok is found: `grokFound: true`,
+`grokOption` (the gk square and the palette entry), `grokLabel` ("gk"); no limits key. **meta.tiles[]** of kind `grok`:
+`status` 'shell' while it runs (never sleeps), `grokSession` (the session the deck named at its start, or the one it
+follows after a /new inside the tile), `grokState` ('starting' / 'setup' = a first-run screen of Grok's is up, or its
+session is not open yet / 'busy' / 'waiting' / 'idle', null when it does not run), `grokWaitingFor` ('permission' /
+'question' / 'plan', null = none), `grokTasks` (its background tasks still running after its turn: `["<task id>"]`),
+`grokModel`, `effort`, `context` with `grokContext` (`{ used, tokens, window, level }`, Codex's levels), `title` (its
+own from summary.json, else its first prompt's first line, else "Grok") and `lastText`. It takes held prompts, Prepare for
+compaction (`grok.prep.<variant>` with `checkpoint` "ask" / "need" as Codex's; its `/compact` is bare), End session and
+Send to several; `pauseTile` / `resumeTile` take it ONLY at its idle prompt (busy, waiting, setup or starting = refused
+with the reason: nothing is ever typed into a Grok turn). Nothing is typed into it while it waits or shows a first-run
+screen, a held prompt of kind `typed` waits for its idle prompt as `next` does, and the deck sends it ONE Enter per
+prompt, never a second, never Esc or Ctrl+C. Its pause file is `<start folder>/.flight-deck/pause/<its session>.md`.
+Past and Elsewhere rows may have `kind` "grok" (Elsewhere: a session `~/.grok/active_sessions.json` names with the pid of
+a running grok this deck did not start). Connections, auditors, ask pages and the model menu are not for this kind.
+
 **The user's own prompts (2026-12-16; main.js with `lib/prompts.js`; the core's `prompts.{hpp,cpp}`).** Every prompt the
 deck or a view sends by itself has an id, `<provider>.<name>[.<variant>]`, lower case: provider `claude` | `gemini` |
-`codex`; name `pause.<kind>` / `resume.<kind>` (kind `deck` | `pc` | `account` | `wifi`), `prep.<variant>` /
+`codex` | `grok`; name `pause.<kind>` / `resume.<kind>` (kind `deck` | `pc` | `account` | `wifi`), `prep.<variant>` /
 `prep-busy.<variant>` (variant `continue` | `park` | `desk` | `quick`), `compact`, `carry-on`, `end`, `end-busy`, and
-the three lists `list.stop` / `list.note` / `list.restore`: 23 ids a provider, 69 in all. The text of an id is the
+the three lists `list.stop` / `list.note` / `list.restore`: 23 ids a provider, 92 in all. The text of an id is the
 user's file `<state folder>/prompts/<id>.txt` when there is one in force (UTF-8, trimmed, not empty, at most 20,000
 UTF-16 units), else the deck's built-in; the deck looks at the folder at most every 5 s, on its meta pass. A text may
 hold `{stopList}`, `{noteList}`, `{restoreList}`: the deck fills in its provider's three lists (each the user's file,

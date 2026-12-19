@@ -98,14 +98,19 @@ final class DeckHost {
     }
     // cb.fingerprint_json stays nil: the update offer compares main-process files, which a signed .app does not have.
 
+    let agyStatus = AgyStatusMode.command(stateDir: state)                // "" = none (a path with a blank and no link)
     var err = [CChar](repeating: 0, count: 512)
     // The C strings must outlive the call only: withCString nests keep them alive for db_deck_create.
     let made: OpaquePointer? = state.withCString { cState in
       assets.withCString { cAssets in
         resources.withCString { cRes in
           options.home.withCString { cHome in
-            o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes; o.home = cHome
-            return db_deck_create(&o, host, &cb, &err, err.count)
+            agyStatus.withCString { cAgy in                                  // release 41: the Gemini status bridge's command (AgyStatusMode)
+              AppVersion.buildTag.withCString { cBuild in                    // release 41: the app's build, getSettings deckBuild
+                o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes; o.home = cHome; o.agy_status_command = cAgy; o.build = cBuild
+                return db_deck_create(&o, host, &cb, &err, err.count)
+              }
+            }
           }
         }
       }

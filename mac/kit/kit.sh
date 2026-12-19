@@ -6,7 +6,7 @@
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"; cd "$KIT" || exit 2
 HANDBACK_TO=""; HANDBACK_NAME="the sender"; KIT_ID="dev"; REPO="scroton/flight-deck"; COMMIT=""; PRIVATE_COMMIT=""
-XTERM="xterm-6.0.0 addon-fit-0.11.0"
+XTERM="xterm-6.0.0 addon-fit-0.11.0 addon-unicode11-0.9.0"
 [ -f "$KIT/kit.conf" ] && . "$KIT/kit.conf"
 SRC="$KIT/src"; RES="$KIT/results"; ST="$RES/state"; LOGS="$RES/logs"; SHOTS="$RES/shots"; PRIV="$RES/private-shots"; BIN="$KIT/bin"
 mkdir -p "$ST" "$LOGS" "$SHOTS" "$PRIV" "$BIN"

@@ -8,6 +8,10 @@
 // renderPastList / pullAsk / pullYes / refreshBadges (2873-2956), overlays.hpp drawPullMenu (78), ui.hpp PullRow / PullMenu.
 // Test driver: steps `m12fake` `m12pick` `m12yes` `m12no` `m12filter` `m12badges`, dump `m12`; zones pull-row / pull-yes / pull-no /
 // edit past-filter / panel elsewhere|past. The test deck lists nothing real: `m12fake` puts a list where the deck's answer would be.
+// 2026-12-17 (release 41): each row looks as its agent's tile does in the sidebar (the user: "can they get the same colors as the tiles in
+// the left panel"; windows/src/overlays.hpp drawPullMenu): background = the tile colour, label = the label colour, hover = the
+// selected colour with the selected border at 45 %, 2 px between rows in both lists; a busy label stays green. The colours are
+// AgentTone's (AgentTiles.swift). `dump m12` adds an `m12 tone` line per row. UNBUILT on a Mac.
 import AppKit
 
 enum PullPanels {
@@ -36,6 +40,7 @@ enum PullPanels {
   struct Item {
     let label: String, title: String, status: String
     let busy: Bool, cloud: Bool
+    var kind = ""                                               // the row's agent ("" / claude, agy, codex, grok): its colours (AgentTone)
   }
   /// 45-elsewhere.js openPullMenu: the account's short name, the title (else the name, else the id's first 8), the status
   /// ("busy" / "waiting" / how long ago it changed)
@@ -44,23 +49,30 @@ enum PullPanels {
     let title = !s.str("title").isEmpty ? s.str("title") : !s.str("name").isEmpty ? s.str("name") : String(sid.prefix(8))
     let at = s.num("statusUpdatedAt") ?? now
     return Item(label: s.str("label"), title: title, status: st == "busy" ? "busy" : (st == "waiting" ? "waiting" : Format.age(ms: now - at)),
-                busy: st == "busy", cloud: s.bool("cloud"))
+                busy: st == "busy", cloud: s.bool("cloud"), kind: s.str("kind"))
   }
   /// 47-past.js pastRow: the account, the title (else the id's first 8), how long since the file changed
   static func pastItem(_ s: JSONObject, now: Double) -> Item {
     let title = !s.str("title").isEmpty ? s.str("title") : String(s.str("sessionId").prefix(8))
-    return Item(label: s.str("label"), title: title, status: Format.age(ms: now - (s.num("mtime") ?? now)), busy: false, cloud: false)
+    return Item(label: s.str("label"), title: title, status: Format.age(ms: now - (s.num("mtime") ?? now)), busy: false, cloud: false, kind: s.str("kind"))
   }
   /// 47-past.js renderPastList: every word of the filter must be in "label title account"; at most 60 rows. Indexes into `list`.
   static func pastShown(_ list: [JSONObject], filter: String) -> [Int] {
     let words = filter.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
     var out: [Int] = []
     for (i, s) in list.enumerated() where out.count < maxPast {
-      let kind = s.str("kind") == "agy" ? "gemini" : s.str("kind") == "codex" ? "codex" : "claude"
+      let kind = s.str("kind") == "agy" ? "gemini" : s.str("kind") == "codex" ? "codex" : s.str("kind") == "grok" ? "grok" : "claude"
       let hay = "\(s.str("label")) \(s.str("title")) \(s.str("account")) \(kind)".lowercased()
       if words.allSatisfy({ hay.contains($0) }) { out.append(i) }
     }
     return out
+  }
+  /// the row's colours (overlays.hpp drawPullMenu): its fill at rest / hovered / asking, the hover's border (the selected border at
+  /// 45 %), the label's colour (green while busy)
+  static func rowColours(_ it: Item, hover: Bool, asking: Bool) -> (fill: NSColor, border: NSColor?, label: NSColor) {
+    let k = AgentTone.of(it.kind)
+    let lit = hover && !asking
+    return (Theme.rgb(lit ? k.sel : k.rest), lit ? Theme.rgb(k.selBorder, alpha: 0.45) : nil, it.busy ? Theme.green : Theme.rgb(k.label))
   }
   /// pullAsk: the question and the yes button of a picked row
   static func question(past: Bool, _ s: JSONObject, item: Item) -> (text: String, yes: String) {
@@ -237,10 +249,12 @@ private final class PullRowView: NSView {
     let w = bounds.width, ask = asking != nil
     let inset: CGFloat = ask ? 1 : 0, rw = w - 2 * inset, rh = rowHeight(rw)
     let row = CGRect(x: inset, y: inset, width: rw, height: rh)
-    if hover { (ask ? NSColor(white: 0.086, alpha: 1) : NSColor(white: 0.165, alpha: 1)).setFill(); row.fill() }     // #161616 / #2a2a2a
+    let tone = PullPanels.rowColours(item, hover: hover, asking: ask)           // its agent's tile colours (AgentTone)
+    tone.fill.setFill(); row.fill()
+    if let b = tone.border { b.setStroke(); NSBezierPath(rect: row.insetBy(dx: 0.5, dy: 0.5)).stroke() }
     let rf = PullRowView.rf, mid = row.minY + (rh - lh) / 2
     var x = row.minX + 6
-    let abbrColor = item.busy ? Theme.green : Theme.fgDim
+    let abbrColor = tone.label
     (item.label as NSString).draw(at: CGPoint(x: x, y: mid), withAttributes: [.font: PullRowView.af, .foregroundColor: abbrColor])
     if item.cloud {                                           // cloud-mark: the glyph, as the Windows shell draws a path
       ("\u{2601}\u{FE0E}" as NSString).draw(at: CGPoint(x: x + PullRowView.textW(item.label, PullRowView.af) + 3, y: mid), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: item.busy ? Theme.green : Theme.cloud])
@@ -342,7 +356,7 @@ final class PullPanel: NSObject, DeckPanel, NSTextFieldDelegate {
       let h = rv.height(w)
       rv.frame = CGRect(x: 5, y: y, width: w, height: h)
       doc.addSubview(rv); rowViews.append(rv)
-      y += h + (isPast ? 0 : 2)                                // .pull-row gap 2 (Elsewhere); Past rows touch
+      y += h + 2                                               // 2 px between rows in both lists: each row is its agent's colour (overlays.hpp)
     }
     if items.isEmpty && !empty.isEmpty {
       let l = NSTextField(labelWithString: empty); l.font = Theme.subFont; l.textColor = Theme.fgFaint
@@ -461,6 +475,10 @@ final class PullPanel: NSObject, DeckPanel, NSTextFieldDelegate {
   func testDump() -> [String] {
     var out = ["m12 panel=\(isPast ? "past" : "elsewhere") rows=\(items.count) total=\(list.count) confirm=\(confirm) note=\(isPast ? note : "") empty=\(empty)"]
     for (i, it) in items.enumerated() { out.append("m12 row \(i) \(it.label) | \(it.title) | \(it.status)\(it.busy ? " busy" : "")\(it.cloud ? " cloud" : "")") }
+    for (i, it) in items.enumerated() {                         // release 41: each row in its agent's colours (rest, hovered, the label)
+      let rest = PullPanels.rowColours(it, hover: false, asking: false), lit = PullPanels.rowColours(it, hover: true, asking: false)
+      out.append("m12 tone \(i) kind=\(it.kind.isEmpty ? "claude" : it.kind) fill=\(Providers.hexText(rest.fill)) hover=\(Providers.hexText(lit.fill)) hoverBorder=\(lit.border.map { Providers.hexText($0) } ?? "-") label=\(Providers.hexText(rest.label))")
+    }
     if confirm >= 0, confirm < items.count { let q = PullPanels.question(past: isPast, list[shown[confirm]], item: items[confirm]); out.append("m12 ask \(confirm) question=\(q.text) yes=\(q.yes)") }
     return out
   }

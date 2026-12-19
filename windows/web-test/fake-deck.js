@@ -101,7 +101,7 @@ const server = new PhoneServer({
     }
     if (fn === 'askClear') { delete drafts[id]; server.sendMeta(meta()); return true; }
     // a picture pasted on the remote (main.js savePastedImage): its path, as if it were saved
-    if (fn === 'pasteImage') { const n = Buffer.from(String(args[1] || ''), 'base64').length; const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }[args[2]]; if (!n || !ext) throw new Error('not a picture this can take (png, jpeg, gif, webp)'); return 'C:\\fake\\paste\\pasted-' + n + ext; }
+    if (fn === 'pasteImage') { const n = Buffer.from(String(args[1] || ''), 'base64').length; const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }[args[2]]; if (!n || !ext) throw new Error('not a picture this can take (png, jpeg, gif, webp)'); if (n === 4242) throw new Error('the disk is full (a test: a picture of 4242 bytes is refused)'); return 'C:\\fake\\paste\\pasted-' + n + ext; }
     if (fn === 'askDone') {
       const sid = id, pages = Array.isArray(args[1]) ? args[1] : [];
       const ours = pages.filter(p => p && ID_RE.test(String(p.id || '')) && p.answers && p.answers.id === p.id && rounds[p.id] && rounds[p.id].sid === sid);

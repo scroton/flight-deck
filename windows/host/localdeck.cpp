@@ -151,11 +151,18 @@ core::HostOptions toHostOptions(const LocalDeckOptions& opt) {
   h.servePort = opt.servePort; h.assetRoot = opt.assetRoot;
   wchar_t exe[32768]; const DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
   h.exeDir = dirName(narrow(std::wstring(exe, n)));
+  // the Gemini status bridge (core/deck/agybridge.hpp): this exe in its status mode. agy starts a statusLine command
+  // without a shell, split on blanks, so the path must have none: its short (8.3) form where it has; none at all where
+  // even that has one (that volume keeps no short names) - Gemini tiles then have a status only from a bridge of the
+  // person's own, as before
+  { std::wstring self(exe, n);
+    if (self.find(L' ') != std::wstring::npos) { wchar_t sh[32768]; const DWORD k = GetShortPathNameW(self.c_str(), sh, 32768); if (k && k < 32768) self.assign(sh, k); }
+    if (self.find(L' ') == std::wstring::npos) h.agyStatusCommand = narrow(self) + " --agy-status"; }
   h.usagePolling = opt.usagePolling;
   h.asks = opt.asks; h.askStateDir = opt.askStateDir; h.askDownloads = opt.askDownloads;
   h.deskOpenInbox = opt.deskOpenInbox;
   h.cloudPolling = opt.cloudPolling; h.allowCloudCreate = opt.allowCloudCreate;
-  h.version = opt.version; h.labelFallback = opt.labelFallback;
+  h.version = opt.version; h.build = opt.build; h.labelFallback = opt.labelFallback;
   h.remoteDeskIsAWindow = opt.remoteDeskIsAWindow; h.driverClaim = opt.driverClaim;
   h.oneDeck = opt.oneDeck;
   return h;

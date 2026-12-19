@@ -44,9 +44,31 @@ jobs:
         run: git config --global core.autocrlf true
       - uses: actions/checkout@v4
       - name: the two @xterm packages the routes serve (package-lock.json's versions, nothing else)
-        run: npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0
+        run: npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0 @xterm/addon-unicode11@0.9.0
       - name: toolchain
         run: clang++ --version; swift --version; sw_vers
+      # The Mac's shell scripts under the Mac's OWN shell (Alex, 2026-12-18: the first-run setup of 0.9.1 stopped on his
+      # Mac with a syntax error; /bin/bash there is 3.2, which cannot parse a line break inside ${X%...} in double quotes,
+      # nor an apostrophe inside "$( ... )"). Parsed, then previewed twice: every default, and every branch that has a
+      # question of its own (all four agents, accounts named, remote control on). No dialog, nothing installed.
+      - name: the shipped scripts under /bin/bash 3.2 (parse, then the first-run setup as a preview)
+        id: stockshell
+        continue-on-error: true
+        run: |
+          /bin/bash --version | head -1
+          rc=0
+          for f in mac/tools/*.sh; do
+            if /bin/bash -n "$f" 2> /tmp/err.txt; then echo "ok    $f"; else echo "FAIL  $f"; sed 's/^/      /' /tmp/err.txt; rc=1; fi
+          done
+          if /bin/sh -n install.sh 2> /tmp/err.txt; then echo "ok    install.sh (sh)"; else echo "FAIL  install.sh (sh)"; sed 's/^/      /' /tmp/err.txt; rc=1; fi
+          preview() { # <name> [VAR=value ...]: the setup's preview under /bin/bash, its last lines, "setup: done" required
+            n="$1"; shift; mkdir -p "$RUNNER_TEMP/setup-$n"
+            if env STATE_DIR="$RUNNER_TEMP/setup-$n" "$@" /bin/bash mac/tools/open-setup-session.sh --dry-run --unattended > "$RUNNER_TEMP/setup-$n.txt" 2>&1 && grep -q '^setup: done' "$RUNNER_TEMP/setup-$n.txt"; then echo "ok    setup preview: $n"
+            else echo "FAIL  setup preview: $n"; tail -15 "$RUNNER_TEMP/setup-$n.txt" | sed 's/^/      /'; rc=1; fi
+          }
+          preview defaults
+          preview everything SETUP_AGENTS=claude,gemini,codex,grok SETUP_GROK_CONFIG=yes SETUP_REMOTE_CONTROL=yes SETUP_REMOTE_CONTROL_GEMINI=yes "SETUP_ACCOUNTS=a@example.com|aa;b@example.com|bb" SETUP_CHROME=yes SETUP_ASK_MODE=as-you-go SETUP_SESSION=paste
+          exit $rc
       - name: core model (core/test/run.cpp)
         id: model
         if: ${{ !inputs.app_only }}
@@ -72,7 +94,7 @@ jobs:
         if: ${{ !inputs.app_only }}
         continue-on-error: true
         run: |
-          clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck
+          clang++ -std=c++17 -O1 -Wall -Wextra core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp core/test/deck/*.cpp -o /tmp/deck-deck
           /tmp/deck-deck core/test/fixtures/deck "$PWD" > /tmp/deck-win.txt || true
           /tmp/deck-deck core/test/fixtures/deck "$PWD" --posix > /tmp/deck-posix.txt || true
           grep -E "^FAIL|passed" /tmp/deck-win.txt | head -200
@@ -89,10 +111,12 @@ jobs:
         id: bridge
         if: ${{ !inputs.app_only }}
         continue-on-error: true
+        # (-iquote .: the repo root for the quoted "core/..." includes only; as -I it lets <version> find the VERSION file on a
+        # case-blind disk)
         run: |
-          clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
+          clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams \
             core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp \
-            mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge | tail -5
+            mac/Sources/DeckCoreBridge/DeckBridge.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Tests/bridge_test.cpp -o /tmp/deck-bridge && /tmp/deck-bridge | tail -5
       - name: swift build (mac/)
         id: swift
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.swift }}
@@ -123,10 +147,10 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p mac/test-out
-          clang++ -std=c++17 -O1 -Wall -I . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
+          clang++ -std=c++17 -O1 -Wall -iquote . -I mac/Sources/DeckCoreBridge/include -I mac/Sources/DeckMacSeams -I mac/Sources/DeckMacSeams/include \
             core/deck/*.cpp core/session/*.cpp core/vt/*.cpp core/model/layout.cpp mac/Sources/DeckCoreBridge/DeckBridge.cpp \
             mac/Sources/DeckMacSeams/PosixSeams.cpp mac/Sources/DeckMacSeams/MacPty.cpp mac/Sources/DeckMacSeams/MacListener.cpp \
-            mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
+            mac/Sources/DeckMacSeams/MacCredentials.cpp mac/Sources/DeckMacSeams/MacHost.cpp mac/Sources/DeckMacSeams/MacWorker.cpp mac/Sources/DeckMacSeams/MacRunLog.cpp \
             -x objective-c++ -fobjc-arc mac/Sources/DeckMacSeams/MacHttp.mm -x c++ mac/Tests/seams_smoke.cpp \
             -framework Foundation -framework CoreFoundation -o /tmp/deck-seams > mac/test-out/seams-build.txt 2>&1 || { tail -60 mac/test-out/seams-build.txt; exit 1; }
           rc=0; perl -e 'alarm 120; exec @ARGV' /tmp/deck-seams > mac/test-out/seams.txt 2>&1 || rc=$?
@@ -209,7 +233,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: the two @xterm packages the served pages load (package-lock.json's versions)
-        run: npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0
+        run: npm install --no-save --no-package-lock --ignore-scripts @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0 @xterm/addon-unicode11@0.9.0
       - name: toolchain
         run: swift --version; sw_vers
       - name: build the app and zip it
@@ -221,6 +245,10 @@ jobs:
           APP="$(find "$RUNNER_TEMP/unpacked" -maxdepth 1 -name '*.app' | head -1)"; echo "APP=$APP" >> "$GITHUB_ENV"
           codesign --verify --deep --strict --verbose=2 "$APP"
           /usr/libexec/PlistBuddy -c Print "$APP/Contents/Info.plist"
+          # (0.9.2, Alex's findings) the guides are in the bundle, and the bundle's own first-run setup runs under the Mac's bash 3.2
+          test -f "$APP/Contents/Resources/docs/USER-GUIDE.md"; test -f "$APP/Contents/Resources/docs/setup-guide.html"
+          /bin/bash -n "$APP/Contents/Resources/setup/open-setup-session.sh"
+          mkdir -p "$RUNNER_TEMP/setup-bundle"; STATE_DIR="$RUNNER_TEMP/setup-bundle" /bin/bash "$APP/Contents/Resources/setup/open-setup-session.sh" --dry-run --unattended | tail -3
           try() { # <name> <command ...>: alive after 12 s on an empty state folder
             n="$1"; shift; ST="$RUNNER_TEMP/state-$n"; mkdir -p "$ST"
             "$@" --test --state-dir "$ST" > "mac/test-out/$n.txt" 2>&1 & P=$!
@@ -234,6 +262,41 @@ jobs:
           rc=0; CI_RUNS_ONLY=m04,m05,m06,m10,m15,m18 bash mac/tools/ci-run.sh "$APP/Contents/MacOS/ClaudeDeck" > mac/test-out/driven.txt 2>&1 || rc=$?
           grep -E "^FAIL|summary" mac/test-out/driven.txt || true
           exit $rc
+      # (2026-12-19) the installer as a person gets it: its pages and its postinstall are in, it installs "for me only"
+      # (no password) into the home folder's Applications, what it installed is the signed app, and that copy starts.
+      # `installer` is a command-line install: the postinstall starts no setup dialog then (COMMAND_LINE_INSTALL).
+      - name: the .pkg installs for this user, and the installed app starts; the .dmg mounts with the app in it
+        run: |
+          PKG="$(ls "$RUNNER_TEMP"/release/*.pkg | head -1)"; DMG="$(ls "$RUNNER_TEMP"/release/*.dmg | head -1)"
+          NAME="$(basename "$APP")"
+          pkgutil --check-signature "$PKG" || true
+          pkgutil --expand "$PKG" "$RUNNER_TEMP/pkgx"
+          find "$RUNNER_TEMP/pkgx" -name postinstall -print | grep -q postinstall && echo "postinstall is in"
+          grep -q 'enable_currentUserHome="true"' "$RUNNER_TEMP/pkgx/Distribution" && echo "for me only is offered"
+          rm -rf "$HOME/Applications/$NAME"
+          installer -pkg "$PKG" -target CurrentUserHomeDirectory
+          INST="$HOME/Applications/$NAME"; test -d "$INST"
+          codesign --verify --deep --strict --verbose=2 "$INST"
+          test -x "$INST/Contents/Resources/setup/open-setup-session.sh"; test -f "$INST/Contents/Resources/docs/USER-GUIDE.md"
+          ST="$RUNNER_TEMP/state-pkg"; mkdir -p "$ST"
+          "$INST/Contents/MacOS/ClaudeDeck" --test --state-dir "$ST" > mac/test-out/pkg-installed.txt 2>&1 & P=$!
+          sleep 12
+          if kill -0 $P 2>/dev/null; then echo "installed from the .pkg: runs"; kill $P; else echo "installed from the .pkg: ended early"; tail -40 mac/test-out/pkg-installed.txt; exit 1; fi
+          MNT="$RUNNER_TEMP/dmg-mount"; mkdir -p "$MNT"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT" > /dev/null
+          test -d "$MNT/$NAME"; test -L "$MNT/Applications"; codesign --verify --deep --strict "$MNT/$NAME" && echo "the .dmg holds the signed app and the Applications link"
+          hdiutil detach "$MNT" > /dev/null
+          ls -l "$RUNNER_TEMP"/release
+      - name: the installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-installers
+          path: |
+            ${{ runner.temp }}/release/*.pkg
+            ${{ runner.temp }}/release/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
       - name: the zip
         uses: actions/upload-artifact@v4
         with:

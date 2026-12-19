@@ -9,6 +9,7 @@
 #include <memory>
 #include <regex>
 #include "ui.hpp"
+#include "textsel.hpp"                         // what a panel draws, selectable (parity row A15)
 #include "../../core/deck/rules.hpp"                  // the tile-buttons setting's rules (cleanTileButtons): Settings -> Tiles -> Tile buttons
 #include "../../core/deck/providers.hpp"              // Settings -> Accounts: the one table's way back to what each provider stores (splitRows)
 #include <dwrite_1.h>
@@ -461,6 +462,7 @@ struct SidebarPainter {
     IDWriteTextLayout* lay = it->second.lay.p; const float bl = it->second.baseline;
     ID2D1Brush* br = brush ? brush : (ID2D1Brush*)g.b(c);
     g.rt->DrawTextLayout(D2D1::Point2F(x, rnd(base) - bl), lay, br, (D2D1_DRAW_TEXT_OPTIONS)(D2D1_DRAW_TEXT_OPTIONS_CLIP | 4 /*ENABLE_COLOR_FONT*/));
+    if (st.texts && st.texts->on && !onlyOn) st.texts->add(s, lay, x, rnd(base) - bl);   // a panel's text: selectable (textsel.hpp)
   }
   // one line centred vertically in a box (a button's label)
   void tIn(const std::wstring& s, const RectF& r, const Font& f, const Rgba& c, Align al = Align::Center, bool ell = false, bool tnum = false) {
@@ -499,6 +501,7 @@ struct SidebarPainter {
     if (maxLines <= 0 || (int)lines <= maxLines) {
       if (linesOut) *linesOut = (int)lines;
       if (draw) { g.pushClip(RectF(x, y, w, lineH * lines + 0.5f)); g.rt->DrawTextLayout(D2D1::Point2F(x, rnd(y)), e.all.p, g.b(c), (D2D1_DRAW_TEXT_OPTIONS)4); g.popClip(); }
+      if (draw && st.texts && st.texts->on && !onlyOn) st.texts->add(s, e.all.p, x, rnd(y));   // a panel's text: selectable (textsel.hpp)
       return lineH * lines;
     }
     if (linesOut) *linesOut = maxLines;
@@ -522,6 +525,13 @@ struct SidebarPainter {
       const float yy = rnd(y);
       if (e.head) { g.pushClip(RectF(x, y, w, lineH * (maxLines - 1) + 0.5f)); g.rt->DrawTextLayout(D2D1::Point2F(x, yy), e.head.p, g.b(c), (D2D1_DRAW_TEXT_OPTIONS)4); g.popClip(); }
       if (e.last) g.rt->DrawTextLayout(D2D1::Point2F(x, yy + lineH * (maxLines - 1)), e.last.p, g.b(c), (D2D1_DRAW_TEXT_OPTIONS)(D2D1_DRAW_TEXT_OPTIONS_CLIP | 4));
+      if (st.texts && st.texts->on && !onlyOn) {         // (a clamped block: what shows of it, the head and the cut line)
+        UINT32 hl = 0;
+        std::vector<DWRITE_LINE_METRICS> lm(lines); UINT32 got = 0; e.all->GetLineMetrics(lm.data(), lines, &got);
+        for (int i = 0; i < maxLines - 1 && i < (int)got; i++) hl += lm[i].length;
+        if (e.head && hl) st.texts->add(s.substr(0, hl), e.head.p, x, yy);
+        if (e.last) { std::wstring rest = s.substr(hl); const size_t nl = rest.find(L'\n'); if (nl != std::wstring::npos) rest = rest.substr(0, nl); st.texts->add(rest, e.last.p, x, yy + lineH * (maxLines - 1)); }
+      }
     }
     return lineH * maxLines;
   }
@@ -683,11 +693,13 @@ struct SidebarPainter {
   std::string tileTitle(const json& t) const {
     std::string title = S(t, "title"); if (!title.empty()) return title;
     std::string k = S(t, "kind");
-    return k == "shell" ? shell : k == "cloud" ? "New cloud session" : k == "agy" ? "Gemini" : k == "codex" ? "Codex" : "New session";
+    return k == "shell" ? shell : k == "cloud" ? "New cloud session" : k == "agy" ? "Gemini" : k == "codex" ? "Codex" : k == "grok" ? "Grok" : "New session";
   }
   const json* tileOfSession(const std::string& sid) const {
     const json& ts = O(meta, "tiles");
-    if (ts.is_array()) for (auto& t : ts) if (S(t, "kind") == "claude" && S(t, "sessionId") == sid) return &t;
+    // (any kind whose pages the deck files: a Claude tile by its session, Gemini by its conversation, Codex and Grok by
+    // their sessions - askIdOfTile, compared in lower case as a page's id is as typed; row 3.3)
+    if (ts.is_array()) for (auto& t : ts) { const std::string id = askIdOfTile(t); if (!id.empty() && id == lower(sid)) return &t; }
     return nullptr;
   }
   BarCfg barCfg(const char* key) const {
@@ -702,7 +714,7 @@ struct SidebarPainter {
   bool matches(const json& t, const std::vector<std::string>& words) const {
     if (words.empty()) return true;
     std::string hay = lower(S(t, "title") + " " + S(t, "lastText") + " " + acctLabel(S(t, "account")) + " " + S(t, "effort") + " " +
-      (S(t, "kind") == "shell" ? "shell terminal " + shell : S(t, "kind") == "agy" ? std::string("gemini agy") : S(t, "kind") == "codex" ? std::string("codex openai") : std::string("claude")));
+      (S(t, "kind") == "shell" ? "shell terminal " + shell : S(t, "kind") == "agy" ? std::string("gemini agy") : S(t, "kind") == "codex" ? std::string("codex openai") : S(t, "kind") == "grok" ? std::string("grok xai") : std::string("claude")));
     for (auto& w : words) if (hay.find(w) == std::string::npos) return false;
     return true;
   }
@@ -770,10 +782,14 @@ struct SidebarPainter {
   // =============================================================================================
   // bars (30-tiles.js applyBars + BARS_HTML; css .t-bars / .bars-lbls / .bars-rows / .bar / .fill)
   // usageOver: a Gemini (agy) tile's quota (30-tiles.js `t.agyUsage || state.agyUsage`, an { error } as state error)
-  float bars(const json& t, float x, float y, float w, bool draw, bool dim, const std::string& tileId, const json* usageOver = nullptr) {
+  // ctxOnly: the context bar alone, no limits rows and no reset labels (a Grok tile, 2026-12-17: Grok writes no limits on disk)
+  float bars(const json& t, float x, float y, float w, bool draw, bool dim, const std::string& tileId, const json* usageOver = nullptr, bool ctxOnly = false) {
     const std::string accountId = S(t, "account");
     const json& u = usageOver ? *usageOver : O(O(meta, "usage"), accountId);
-    const bool ok = truthy(u, "session") && truthy(u, "week");
+    // seen: a week read off the program's own screen (a Grok tile's footer, "Weekly limit left: 5%"; 2026-12-17): the week
+    // bar alone, its label the time it was seen (Grok says no reset time there)
+    const bool seen = !ctxOnly && truthy(u, "seen") && truthy(u, "week");
+    const bool ok = ctxOnly || seen || (truthy(u, "session") && truthy(u, "week"));
     const json& lbl = O(settings, "barLabels");
     const bool lTime = lbl.is_object() ? truthy(lbl, "time") : true, lDay = lbl.is_object() ? truthy(lbl, "day") : true;
     const bool countdown = S(settings, "barLabelMode") == "countdown";
@@ -783,13 +799,14 @@ struct SidebarPainter {
       if (truthy(O(u, "session"), "resetsAt") && truthy(O(u, "week"), "resetsAt") && parseTime(O(O(u, "session"), "resetsAt"), a) && parseTime(O(O(u, "week"), "resetsAt"), b))
         sameReset = std::fabs(a - b) < 60000;
     }
-    const bool sLbl = lTime, wLbl = lDay && !sameReset, lblCol = lTime || lDay;
+    const bool sLbl = lTime && !ctxOnly && !seen, wLbl = (lDay || seen) && !sameReset && !ctxOnly, lblCol = (lTime || lDay || seen) && !ctxOnly;
     // the Fable-scoped weekly window, only on a tile whose model is Fable
     const json* fable = nullptr;
     if (lower(S(t, "model")).find("fable") != std::string::npos && O(u, "scoped").is_array())
       for (auto& x2 : O(u, "scoped")) if (lower(S(x2, "model")).find("fable") != std::string::npos) { fable = &x2; break; }
     const json& ctx = O(t, "context");
-    const json& cxCtx = O(t, "codexContext"); const std::string cxLevel = S(cxCtx, "level");   // a Codex tile only (core/deck/codex.hpp contextOf)
+    // a Codex tile only (core/deck/codex.hpp contextOf); a Grok tile's grokContext has the same three levels (2026-12-17)
+    const json& cxCtx = S(t, "kind") == "grok" ? O(t, "grokContext") : O(t, "codexContext"); const std::string cxLevel = S(cxCtx, "level");
     struct Row { const char* key; const json* seg; double used; bool has; bool avail; };
     std::vector<Row> rows;
     auto add = [&](const char* key, const json* seg, bool avail, bool isCtx) {
@@ -803,9 +820,11 @@ struct SidebarPainter {
       rows.push_back(r);
     };
     const json& sess = O(u, "session"); const json& week = O(u, "week");
-    add("session", truthy(sess) ? &sess : nullptr, ok, false);
-    add("week", truthy(week) ? &week : nullptr, ok, false);
-    add("fable", fable, ok, false);
+    if (!ctxOnly) {
+      if (!seen) add("session", truthy(sess) ? &sess : nullptr, ok, false);
+      add("week", truthy(week) ? &week : nullptr, ok, false);
+      add("fable", fable, ok, false);
+    }
     add("context", nullptr, true, true);
 
     const float lblsH = (sLbl ? 9.f : 0) + (wLbl ? 9.f : 0);
@@ -829,6 +848,7 @@ struct SidebarPainter {
       Font lf = F(9);
       auto labelText = [&](const json& seg, bool session) -> std::wstring {
         if (!(ok && truthy(seg) && isNum(seg, "used"))) return kDash;
+        if (seen && !session) return fmtClock(N(u, "at"));   // when it was seen
         const json& iso = O(seg, "resetsAt");
         if (session) return countdown ? fmtUntilHours(iso, now) : fmtResetTime(iso);
         return countdown ? fmtUntilDays(iso, now) : fmtResetDay(iso);
@@ -850,12 +870,13 @@ struct SidebarPainter {
         RectF q = snap(bar); float fw = q.w * (float)(usedNow / 100.0);
         double tt = usedNow / 100.0;
         Rgba c1 = rampAt(cfg.from, cfg.to, std::max(0.0, tt - 0.12)), c2 = rampAt(cfg.from, cfg.to, tt);
-        if (!strcmp(r.key, "context") && !cxLevel.empty()) c1 = c2 = cxLevel == "red" ? Rgba::hex(0xef4444) : cxLevel == "yellow" ? Rgba::hex(0xfbbf24) : Rgba::hex(0x22c55e);   // a Codex tile's own three levels
+        if (!strcmp(r.key, "context") && !cxLevel.empty()) c1 = c2 = cxLevel == "red" ? Rgba::hex(0xef4444) : cxLevel == "yellow" ? Rgba::hex(0xfbbf24) : Rgba::hex(0x22c55e);   // a Codex (or Grok) tile's own three levels
         const RectF fr = snap(RectF(q.x, q.y, fw, q.h));
         if (fr.w > 0) g.fillGradientH(fr, { { 0, c1 }, { 1, c2 } }, q.x, q.x + fw);
       }
       if (!ok) popOpacity();
       std::wstring cxTip; if (!strcmp(r.key, "context") && !cxLevel.empty()) cxTip = fmt(L" used (%dk of %dk tokens)", (int)(N(cxCtx, "tokens") / 1000 + 0.5), (int)(N(cxCtx, "window") / 1000 + 0.5)) + (cxLevel == "red" ? L": compact at the next safe moment" : cxLevel == "yellow" ? L": prepare for compaction" : L"");
+      if (seen && !strcmp(r.key, "week")) cxTip = fmt(L" (its screen said: Weekly limit left: %d%%, at the time on the left)", (int)std::floor(N(O(u, "week"), "left") + 0.5));
       zone("tile", tileId, bar, (r.has ? W(cfg.name) + fmt(L": %d%%", (int)std::floor(r.used + 0.5)) : W(cfg.name)) + cxTip);
       ry += 7;
     }
@@ -893,6 +914,15 @@ struct SidebarPainter {
   }
   // a Codex tile's label, and its square's words (meta codexLabel; "cx" when the deck sends none)
   std::string codexLabel() const { return S(meta, "codexLabel").empty() ? std::string("cx") : S(meta, "codexLabel"); }
+  // a Grok tile's label, and its square's words (meta grokLabel; "gk" when the deck sends none; 2026-12-17)
+  std::string grokLabel() const { return S(meta, "grokLabel").empty() ? std::string("gk") : S(meta, "grokLabel"); }
+  // a Codex or Grok account's label (meta codexAccounts / grokAccounts, 2026-12-17; app.cpp agentAccountLabel says the same):
+  // a deck of an earlier build has one account and sends no list - its square's label
+  std::string agentAccountLabel(const std::string& provider, const std::string& id) const {
+    const json& as = O(meta, (provider + "Accounts").c_str());
+    if (as.is_array()) { for (auto& a : as) if (S(a, "id") == id && !S(a, "label").empty()) return S(a, "label"); if (!id.empty()) return id; }
+    return provider == "codex" ? codexLabel() : grokLabel();
+  }
   std::vector<Btn> actionButtons(const json& t) const {
     std::vector<Btn> out;
     const std::string kind = S(t, "kind"), status = S(t, "status");
@@ -927,9 +957,15 @@ struct SidebarPainter {
       if (!exited && !asleep && tbShows("refresh")) out.push_back({ tbWords("refresh", L"refresh"), "tile-action", "refresh", hasBrowser ? L"right-click: refresh " + phrase : L"" });
     } else {
       if (exited && tbShows("restart")) out.push_back({ tbWords("restart", L"restart"), "tile-action", "restart", L"" });
+      // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41): wake while asleep; sleep once the deck says
+      // its session is on disk to resume (meta sleepable)
+      if ((kind == "agy" || kind == "codex" || kind == "grok") && !exited) {
+        if (asleep) { if (tbShows("wake")) out.push_back({ tbWords("wake", L"wake"), "tile-action", "wake", L"" }); }
+        else if (truthy(t, "sleepable") && tbShows("sleep")) out.push_back(iconOr("sleep", "tile-action", "sleep", L"Sleep: its process ends, its session is resumed when you open it"));
+      }
       // a Gemini tile takes special prompts too (2026-12-03): the same button, where Settings shows it
-      // ...and a Codex tile (2026-12-16): the same button
-      if ((kind == "agy" || kind == "codex") && !exited && tbShows("special")) out.push_back({ tbWords("special", L"special"), "tile-action", "special", L"Special prompt: next turn, at a time, recurring or on a trigger" });
+      // ...and a Codex tile (2026-12-16), and a Grok tile (2026-12-17): the same button
+      if ((kind == "agy" || kind == "codex" || kind == "grok") && !exited && tbShows("special")) out.push_back({ tbWords("special", L"special"), "tile-action", "special", L"Special prompt: next turn, at a time, recurring or on a trigger" });
       // a Gemini tile: "\x21AA <label>" for each other Gemini account (another agy install, Settings > Gemini; meta agyAccounts):
       // its conversation moves there (2026-12-03; built, not run against a real second install)
       if (kind == "agy" && tbShows("move") && O(meta, "agyAccounts").is_array()) {
@@ -938,6 +974,16 @@ struct SidebarPainter {
           if (S(a, "id") == mine) continue;
           const std::wstring lab = W(S(a, "label"));
           out.push_back({ tbWords("move", L"\x21AA") + L" " + lab, "tile-action", "open:" + S(a, "id"), L"Move this Gemini conversation to " + lab + L" (another agy install)" });
+        }
+      }
+      // a Codex or Grok tile: "\x21AA <label>" for each other account of its provider (meta codexAccounts / grokAccounts,
+      // 2026-12-17): its session is copied there and resumed (refused while it works, open elsewhere, or diverged there)
+      if ((kind == "codex" || kind == "grok") && tbShows("move") && O(meta, (kind + "Accounts").c_str()).is_array()) {
+        const std::string mine = S(t, (kind + "Account").c_str());
+        for (auto& a : O(meta, (kind + "Accounts").c_str())) {
+          if (S(a, "id") == mine) continue;
+          const std::wstring lab = W(S(a, "label"));
+          out.push_back({ tbWords("move", L"\x21AA") + L" " + lab, "tile-action", "open:" + S(a, "id"), std::wstring(L"Move this ") + (kind == "codex" ? L"Codex" : L"Grok") + L" session to " + lab + L" (its files are copied there)" });
         }
       }
       if (!exited && !asleep && tbShows("refresh")) out.push_back({ tbWords("refresh", L"refresh"), "tile-action", "refresh", L"" });
@@ -971,18 +1017,23 @@ struct SidebarPainter {
     std::vector<Btn> bs; std::wstring question;
     const bool confirming = c && (c->kind == "move" || c->kind == "refresh" || c->kind == "close");
     if (confirming) {
-      const std::wstring bw = c->browser == 1 ? L" with the browser on" : c->browser == 0 ? L" with the browser off" : L"";
+      const std::wstring bw = std::wstring(c->browser == 1 ? L" with the browser on" : c->browser == 0 ? L" with the browser off" : L"")
+        + (c->remote == 1 ? L" with remote control on" : c->remote == 0 ? L" with remote control off" : L"");   // (2026-12-17)
       const bool exited = truthy(t, "exited");
       if (c->kind == "move" && kind == "agy") {   // a Gemini conversation to another Gemini account (another agy install)
         const std::wstring lab = W(agyAccountLabel(c->account));
         question = L"Move this Gemini conversation to " + lab + L"? Its agy stops; the conversation is copied to that install and resumed there.";
+        bs.push_back({ L"Move to " + lab, "confirm-yes", "", L"", true });
+      } else if (c->kind == "move" && (kind == "codex" || kind == "grok")) {   // a Codex or Grok session to another account of its provider (2026-12-17)
+        const std::wstring lab = W(agentAccountLabel(kind, c->account));
+        question = L"Move this " + std::wstring(kind == "codex" ? L"Codex" : L"Grok") + L" session to " + lab + L"? It stops; its session files are copied to that account (nothing is deleted here) and it resumes there.";
         bs.push_back({ L"Move to " + lab, "confirm-yes", "", L"", true });
       } else if (c->kind == "move") {
         const std::wstring lab = W(acctLabel(c->account));
         question = L"Move this session to " + lab + bw + L"? This window closes and reopens there.";
         bs.push_back({ L"Move to " + lab, "confirm-yes", "", L"", true });
       } else if (c->kind == "refresh") {
-        question = (S(t, "status") == "busy" || (kind == "codex" && S(t, "codexState") == "busy")) ? L"Refresh this session" + bw + L"? It is busy, so the turn in progress is lost."   // (a Codex tile's turn: codexState)
+        question = (S(t, "status") == "busy" || (kind == "codex" && S(t, "codexState") == "busy") || (kind == "grok" && S(t, "grokState") == "busy")) ? L"Refresh this session" + bw + L"? It is busy, so the turn in progress is lost."   // (a Codex tile's turn: codexState; a Grok tile's: grokState)
           : L"Refresh this session" + bw + L"? The process restarts and resumes where it was.";
         bs.push_back({ L"Refresh", "confirm-yes", "", L"", true });
       } else {
@@ -1075,31 +1126,88 @@ struct SidebarPainter {
     return h;
   }
   float holdForm(const json& t, float cx, float y, float cw, bool draw);
+  // A question Codex asked while it works on (request_user_input_async; 2026-12-17: it was text in its transcript, not a
+  // picker, and could not be clicked; meta codexQuestion / codexOptions / codexAnswer): "Codex asks: ..." in two lines at
+  // most, then its options as small buttons in ONE row that wraps (the tile's own strip buttons' look: no box around them),
+  // and, while an answer waits, a line that says so. A click: zone "cx-answer", arg = the option's index (app.cpp: the
+  // deck's codexAnswer). Several questions in one call: the deck sends no options, so the text alone. 30-tiles.js
+  // renderCodexAsk is the same block on the pages.
+  float codexAsk(const json& t, float cx, float y, float cw, bool draw) {
+    const std::string id = S(t, "id");
+    std::wstring q = W(S(t, "codexQuestion"));
+    for (wchar_t& c : q) if (c == L'\r' || c == L'\n' || c == L'\t') c = L' ';
+    if (q.size() > 160) q = q.substr(0, 159) + L"\x2026";
+    const json& opts = O(t, "codexOptions");
+    const json& ans = O(t, "codexAnswer");
+    const std::string chosen = ans.is_object() ? S(ans, "text") : std::string();
+    const Font f = F(10); const float lh = 13.f, bh = 16, gap = 4;
+    float h = 0;
+    h += wrap(L"Codex asks: " + q, cx, y + h, cw, f, Rgba::hex(0xc9c9c9), lh, 2, true, draw);
+    if (opts.is_array() && !opts.empty()) {
+      h += 2;
+      float bx = cx; int i = 0;
+      for (const json& o : opts) {
+        const int idx = i++;
+        if (!o.is_string()) continue;
+        std::wstring full = W(o.get<std::string>()), label = full;
+        if (label.size() > 40) label = label.substr(0, 39) + L"\x2026";
+        const float bw = std::min(tw(label, f) + 12 + 2, cw);
+        if (bx > cx && bx + bw > cx + cw) { bx = cx; h += bh + gap; }   // the row wraps
+        if (draw) {
+          const RectF br(bx, y + h, bw, bh);
+          const bool hot = st.hover == id && st.hoverPart == "cx-answer" && st.hoverArg == std::to_string(idx);
+          const bool on = !chosen.empty() && chosen == o.get<std::string>();
+          fill(br, hot ? Rgba::hex(0x303030) : on ? Rgba::hex(0x24212b) : kBtn); border(br, on ? Rgba::hex(0xc0b7d1) : Rgba::hex(0x5a5a5a));
+          g.pushClip(br); tIn(label, br, f, kFg, Align::Center, true); g.popClip();
+          zone("cx-answer", id, br, L"Answer: " + full, std::to_string(idx));
+        }
+        bx += bw + gap;
+      }
+      h += bh;
+    }
+    if (ans.is_object()) {
+      h += 2;
+      const std::string note = S(ans, "note");
+      const std::wstring line = S(t, "codexState") == "busy" ? std::wstring(L"Your answer goes in when Codex is idle") : !note.empty() ? L"Your answer waits: " + W(note) : std::wstring(L"Your answer is going in");
+      h += wrap(line, cx, y + h, cw, f, kDim, lh, 2, true, draw);
+    }
+    return h;
+  }
 
   float tile(const json& t, float x, float y, float w, bool draw, float knownH) {
     const std::string id = S(t, "id"), kind = S(t, "kind"), status = S(t, "status");
     const bool isActive = !id.empty() && id == st.selected;
     const bool hasA = kind == "claude" || kind == "cloud", isCloud = kind == "cloud", isAgy = kind == "agy";
     // a Codex tile (kind "codex", 2026-12-16): OpenAI's Codex CLI in a tile, at the level of the first Gemini tile. It wears
-    // its button's label (meta codexLabel) in a soft purple (2026-12-16: square #824CDC, tile accent #80699F, label #B39ACF, busy the usual green); its turn is the deck's reading of its session file (codexState:
+    // its button's label (meta codexLabel) in a soft purple (ui.hpp toneOf, busy the usual green); its turn is the deck's reading of its session file (codexState:
     // busy | idle | starting | setup), and its bars are its own limits (codexUsage, else the deck's meta codexUsage)
     const bool isCodex = kind == "codex";
+    // a Grok tile (kind "grok", 2026-12-17): xAI's Grok Build CLI, as a Codex tile but in teal, its own choice (ui.hpp toneOf: square #0F6E6A, label
+    // #9DCFC8, selected border #A9CFC8); its turn is grokState, and its only bar is its context (no limits on disk)
+    const bool isGrok = kind == "grok";
     const json* a = hasA ? acct(S(t, "account")) : nullptr;
     // a Gemini (agy) tile wears its button's label (meta agyLabel) in Gemini blue, and its turn is agy's statusLine's (agyState)
-    const std::string abbr = isAgy ? agyAccountLabel(S(t, "agyAccount")) : isCodex ? codexLabel() : a ? S(*a, "abbr") : "";   // a Gemini tile: its Gemini account's label
-    const std::string agyState = isAgy ? S(t, "agyState") : isCodex ? S(t, "codexState") : std::string();   // (a Codex tile's turn rides the same checks)
+    const std::string abbr = isAgy ? agyAccountLabel(S(t, "agyAccount")) : isCodex ? agentAccountLabel("codex", S(t, "codexAccount")) : isGrok ? agentAccountLabel("grok", S(t, "grokAccount")) : a ? S(*a, "abbr") : "";   // a Gemini, Codex or Grok tile: its account's label
+    const std::string agyState = isAgy ? S(t, "agyState") : isCodex ? S(t, "codexState") : isGrok ? S(t, "grokState") : std::string();   // (a Codex or Grok tile's turn rides the same checks)
     const bool busy = status == "busy" || agyState == "busy", exited = truthy(t, "exited"), asleep = status == "asleep", pinned = truthy(t, "pinned");
     const bool ultra = kind == "claude" && truthy(t, "ultracode"), ultraCls = truthy(t, "ultracode");
     // a Codex tile's effort: its meta `effort` when the deck sends one, else the last word of codexModel ("gpt-6.3-astra low")
-    const std::string codexModel = isCodex ? S(t, "codexModel") : std::string();
+    const std::string codexModel = isCodex ? S(t, "codexModel") : isGrok ? S(t, "grokModel") : std::string();   // (a Grok tile's: grokModel; its effort is the meta's alone)
     std::string effort = S(t, "effort");
     if (isCodex && effort.empty()) { const size_t sp = codexModel.find_last_of(' '); if (sp != std::string::npos && sp + 1 < codexModel.size()) effort = codexModel.substr(sp + 1); }
-    const std::string level = (kind == "claude" || isAgy || isCodex) ? lower(effort) : "";
+    const std::string level = (kind == "claude" || isAgy || isCodex || isGrok) ? lower(effort) : "";
+    // this level's own look (Settings > Tiles, each level's row; core/deck/rules.hpp effortLookFor): shown as a tag, a
+    // colour, both or neither, in the person's colour where one is set, with or without max's drift and ultracode's
+    // pulse. These two hide the sidebar's words of the same name: with no row set they are exactly settings.effortStyle.
+    const ::deck::core::EffortLook el = ::deck::core::effortLookFor(settings, level, ultraCls);
+    const bool effortTag = el.tag, effortColor = el.color;
+    Rgba own; const bool hasOwn = cssHex(el.colour, own);
     // its quota bars: from its own statusLine when the bridge runs, else the deck's `agy usage --json` poll
     json agyU = isAgy ? (O(t, "agyUsage").is_object() ? O(t, "agyUsage") : O(meta, "agyUsage"))
-      : isCodex ? (O(t, "codexUsage").is_object() ? O(t, "codexUsage") : O(meta, "codexUsage")) : json();
+      : isCodex ? (O(t, "codexUsage").is_object() ? O(t, "codexUsage") : O(meta, "codexUsage"))
+      : isGrok ? O(t, "grokUsage") : json();   // (a Grok tile: the week its footer said, 2026-12-17; none = its context alone)
     if (agyU.is_object() && agyU.contains("error")) agyU = { { "state", "error" }, { "error", agyU["error"] } };
-    const bool ownBars = isAgy || isCodex;                   // its bars are its provider's own quota, not a Claude account's
+    const bool ownBars = isAgy || isCodex || isGrok;         // its bars are its provider's own quota, not a Claude account's (a Grok tile: none, its context alone)
     const bool hovered = st.hover == id && !id.empty() && (st.hoverPart.rfind("tile", 0) == 0 || st.hoverPart == "held-x");
 
     // where a placed session sits (.t-quad). The layout is this WINDOW's (25-layout.js state.layout), which `meta`
@@ -1119,10 +1227,10 @@ struct SidebarPainter {
     const Font abbrF = F(13, 600), ageF = F(12);
     const std::wstring abbrW = W(abbr), ageText = fmtAge(now - (isNum(t, "lastAt") ? N(t, "lastAt") : now));
     const bool cloudTop = isCloud && !abbr.empty(), cloudSub = isCloud && abbr.empty();
-    AskMark mark; if ((kind == "claude" || isAgy) && !(O(O(settings, "asks"), "showMarks").is_boolean() && !O(O(settings, "asks"), "showMarks").get<bool>())) mark = askMark(askIdOfTile(t));   // a Gemini tile's pages too
-    const bool modelPending = (kind == "claude" || isAgy) && t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();   // a model / effort change waits for the next idle
+    AskMark mark; if ((kind == "claude" || isAgy || isCodex || isGrok) && !(O(O(settings, "asks"), "showMarks").is_boolean() && !O(O(settings, "asks"), "showMarks").get<bool>())) mark = askMark(askIdOfTile(t));   // a Gemini tile's pages too
+    const bool modelPending = (kind == "claude" || isAgy || isCodex || isGrok) && t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();   // a model / effort change waits for the next idle
     const std::wstring effortText = modelPending ? L"restart pending" : ultra ? L"ultracode" : W(effort);
-    const bool showEffort = effortTag && (kind == "claude" || isAgy || isCodex) && !effortText.empty();
+    const bool showEffort = effortTag && (kind == "claude" || isAgy || isCodex || isGrok) && !effortText.empty();
     const bool maxLvl = level == "max";
     const Font effF = F(10, maxLvl ? 700 : 600);
     const float abbrWd = abbr.empty() ? 0 : tw(abbrW, abbrF), ageWd = tw(ageText, ageF, true);
@@ -1174,13 +1282,22 @@ struct SidebarPainter {
     if (exited && !S(t, "elsewhere").empty()) statusText = S(t, "elsewhere") == "deck" ? L"open in the other deck" : L"open elsewhere";   // the same-session guard
     // its account is not in Settings (meta accountGone, 2026-12-08): it stays here, not started; the move buttons take it to one that is
     else if (exited && O(t, "accountGone").is_object()) statusText = L"account " + W(S(O(t, "accountGone"), "id")) + L" is not in Settings";
+    // a move to another account is out (meta moving: its label, 2026-12-17): its files are being compared and copied
+    else if (!S(t, "moving").empty()) statusText = L"moving to " + W(S(t, "moving")) + L"\x2026";
     else if (exited) statusText = isCloud && !truthy(t, "cloudId") ? L"no cloud session made" : (O(t, "exitCode").is_null() || N(t, "exitCode") == 0) ? L"exited" : fmt(L"exited (%d)", (int)N(t, "exitCode"));
     else if (asleep) statusText = L"asleep";
+    // a Grok tile says what it waits for (meta grokWaitingFor: permission / question / plan / limit)
+    else if (isGrok && agyState == "waiting" && S(t, "grokWaitingFor") == "limit") statusText = L"usage limit reached";
+    else if (isGrok && agyState == "waiting" && S(t, "grokWaitingFor") == "permission") statusText = L"waits for a yes or no";
+    else if (isGrok && agyState == "waiting" && S(t, "grokWaitingFor") == "question") statusText = L"asked you something";
+    else if (isGrok && agyState == "waiting" && S(t, "grokWaitingFor") == "plan") statusText = L"a plan to review";
     else if (status == "waiting" || agyState == "waiting") statusText = L"waiting for you";   // a Gemini tile: its permission prompt
     else if (status == "starting") statusText = isCloud ? L"making the cloud session" : L"starting";
     else if (status == "archived") statusText = L"archived";
     // a Codex tile on Codex's own sandbox setup screen ("Input disabled until setup completes."): nothing typed reaches it yet
     else if (isCodex && agyState == "setup") statusText = L"Codex is setting up its sandbox";
+    // a Grok tile on one of Grok's first-run screens (sign-in, folder trust, a notice): nothing is typed into it
+    else if (isGrok && agyState == "setup") statusText = L"Grok's first-run screen is up (sign-in, folder trust or a notice): nothing is typed into it";
     // a Gemini tile at its prompt with a background task it started still open (meta agyTasks, 2026-12-08): a restart would end it
     else if (isAgy && agyState != "busy" && O(t, "agyTasks").is_array() && !O(t, "agyTasks").empty())
       statusText = O(t, "agyTasks").size() == 1 ? std::wstring(L"1 background task") : std::to_wstring(O(t, "agyTasks").size()) + L" background tasks";
@@ -1188,6 +1305,9 @@ struct SidebarPainter {
     else if (isCodex && busy && O(t, "codexQuestion").is_string()) statusText = L"asked you something";
     else if (isCodex && !busy && O(t, "codexTasks").is_array() && !O(t, "codexTasks").empty())
       statusText = O(t, "codexTasks").size() == 1 ? std::wstring(L"1 job still running") : std::to_wstring(O(t, "codexTasks").size()) + L" jobs still running";
+    // a Grok tile whose turn is over with a background task still running (meta grokTasks)
+    else if (isGrok && !busy && O(t, "grokTasks").is_array() && !O(t, "grokTasks").empty())
+      statusText = O(t, "grokTasks").size() == 1 ? std::wstring(L"1 job still running") : std::to_wstring(O(t, "grokTasks").size()) + L" jobs still running";
     // Pause / Resume (lib/pause.js view; 30-tiles.js pauseWords, ui.hpp): the deck's word goes first, with its glyph
     const std::string pauseW = pauseWords(t);
     if (!pauseW.empty()) { const std::wstring w = widen(pauseW); statusText = statusText.empty() ? w : w + L" \x00b7 " + statusText; }
@@ -1205,9 +1325,9 @@ struct SidebarPainter {
     if (!statusText.empty() && showName) statusText = L"· " + statusText;
 
     // ---- the rest of the column
-    const bool showBars = (hasA || agyU.is_object()) && st.showBars;
+    const bool showBars = (hasA || agyU.is_object() || (isGrok && O(t, "context").is_number())) && st.showBars;
     const std::string lastText = S(t, "lastText");
-    const bool showMsg = (hasA || isAgy || isCodex) && !lastText.empty() && !busy && st.showMsgs;
+    const bool showMsg = (hasA || isAgy || isCodex || isGrok) && !lastText.empty() && !busy && st.showMsgs;
     std::wstring msg;
     if (showMsg) {   // lastText without \r, each line right-trimmed, blank lines dropped
       std::wstring wsrc = W(lastText), line; std::vector<std::wstring> lines;
@@ -1248,8 +1368,11 @@ struct SidebarPainter {
     float subY = 0, stateY = 0, stateH = 0, barsY = 0, msgY = 0, msgH = 0, heldY = 0, dvY = 0, actY = 0;
     if (showSub) { yy += 1 - 2; subY = yy; yy += 12; }                 // gap 1, margin-top -2, 12px line
     if (showState) { yy += 1 + 1; stateY = yy; stateH = wrap(stateStr, cx, yy, cw, stateF, kDim, 13, 2, true, false); yy += stateH + 2; }   // gap 1, margin 1px 0 2px, two lines at most
-    if (showBars) { yy += 1 + 2; barsY = yy; yy += bars(t, cx, yy, cw, false, false, id, ownBars ? &agyU : nullptr) + 1; }   // margin 2px 0 1px
+    if (showBars) { yy += 1 + 2; barsY = yy; yy += bars(t, cx, yy, cw, false, false, id, ownBars ? &agyU : nullptr, isGrok && !agyU.is_object()) + 1; }   // margin 2px 0 1px
     if (showMsg) { yy += 1; msgY = yy; msgH = wrap(msg, cx, yy, cw, msgF, kFg, 13, clampN, true, false) + 2; yy += msgH; }
+    const bool hasCx = isCodex && O(t, "codexQuestion").is_string() && !S(t, "codexQuestion").empty();   // a question Codex asked: its options as buttons
+    float cxY = 0;
+    if (hasCx) { yy += 1 + 1; cxY = yy; yy += codexAsk(t, cx, yy, cw, false); }
     if (heldN) { yy += 1 + 1; heldY = yy; yy += 13.f * heldN + (heldN - 1); }
     if (hasDv) { yy += 1 + 1; dvY = yy; yy += divergedStrip(t, cx, yy, cw, false); }
     const State::Confirm* cf = nullptr; { auto ci = st.confirm.find(id); if (ci != st.confirm.end()) cf = &ci->second; }
@@ -1269,46 +1392,51 @@ struct SidebarPainter {
     const bool litActive = isActive && !st.asksFocus;
     // the provider's tint (css .tile.agy / .tile.claude; 2026-12-09: "very slight and hint, not be overpowering"):
     // a Gemini tile sits a touch cool, a Claude tile (cloud too) a touch warm, a shell tile stays the neutral grey
-    // (a Codex tile, 2026-12-16: a touch purple, as slight as the other two; its selected border is the accent #80699F)
-    const Rgba tRest = isAgy ? Rgba::hex(0x15181e) : isCodex ? Rgba::hex(0x18161c) : hasA ? Rgba::hex(0x191715) : kTile;                   // --tile
-    const Rgba tHover = isAgy ? Rgba::hex(0x191d25) : isCodex ? Rgba::hex(0x1c1a21) : hasA ? Rgba::hex(0x1d1a18) : Rgba::hex(0x1b1b1b);    // --tile-hover
-    const Rgba tSel = isAgy ? Rgba::hex(0x1e232d) : isCodex ? Rgba::hex(0x231f2a) : hasA ? Rgba::hex(0x25211e) : Rgba::hex(0x222222);      // --tile-sel
-    const Rgba tSelB = isAgy ? Rgba::hex(0xaebbd2) : isCodex ? Rgba::hex(0x80699f) : hasA ? Rgba::hex(0xcfbfb3) : Rgba::hex(0xbdbdbd);     // --tile-sel-border
+    // (a Codex tile, 2026-12-16: a touch purple, as slight as the other two; the values: ui.hpp toneOf;
+    // a Grok tile, 2026-12-17: a touch teal)
+    const bool toned = isAgy || isCodex || isGrok || hasA;
+    const Tone tone = toneOf(isAgy ? "agy" : isCodex ? "codex" : isGrok ? "grok" : "claude");          // (ui.hpp: the one table)
+    const Rgba tRest = toned ? Rgba::hex(tone.rest) : kTile;                        // --tile
+    const Rgba tHover = Rgba::hex(toned ? tone.hover : 0x1b1b1b);                   // --tile-hover
+    const Rgba tSel = Rgba::hex(toned ? tone.sel : 0x222222);                       // --tile-sel
+    const Rgba tSelB = Rgba::hex(toned ? tone.selBorder : 0xbdbdbd);                // --tile-sel-border
     fill(box, litActive ? tSel : hovered && !isActive ? tHover : tRest);
     Rgba bAll = litActive ? tSelB : kNone;
     if (truthy(t, "attention")) bAll = kAmber;                          // .tile.desk-attn
     bool rainbowBorder = false;
     Rgba bEdge = kNone;                                                 // the outer edge only (effort colour, unselected)
     if (effortColor) {
-      Rgba lv = level == "low" ? Rgba::hex(0x4a4a4a) : level == "medium" ? Rgba::hex(0x8a8a8a) : level == "xhigh" ? Rgba::hex(0xffffff) : kNone;
+      // (the person's colour for this level, where set, in place of the built-in one: max's rainbow and ultracode's purple too)
+      Rgba lv = hasOwn ? own : level == "low" ? Rgba::hex(0x4a4a4a) : level == "medium" ? Rgba::hex(0x8a8a8a) : level == "xhigh" ? Rgba::hex(0xffffff) : kNone;
       if (litActive) {                                                  // (the ring is the SELECTED look: not while the asks tile is the selection)
         if (lv.a > 0) bAll = lv;
-        if (maxLvl) { bAll = kNone; rainbowBorder = true; }
-        if (ultraCls) { bAll = Rgba::hex(0xa855f7); rainbowBorder = false; }
+        if (maxLvl && !hasOwn) { bAll = kNone; rainbowBorder = true; }
+        if (ultraCls && !hasOwn) { bAll = Rgba::hex(0xa855f7); rainbowBorder = false; }
       } else bEdge = lv;
     }
     // body.anim-on: the selected ultracode tile's border pulses (ultra-pulse-border); a desk the on-call opened pulses
     // amber with a ring round it (ask-pulse); the max rainbow drifts (rainbow-hue); the ultracode strip breathes
     const bool an = st.animOn, attnT = truthy(t, "attention");
+    const bool anE = an && el.motion && !hasOwn;                        // max's drift, ultracode's pulse: this level's motion (a colour of one's own stands still)
     const RectF box0(x, y, w, h);
     float attnP = -1;
     if (an) {
-      if (effortColor && litActive && ultraCls) bAll = Rgba::mix(Rgba::hex(0x6d28d9), Rgba::hex(0xd8b4fe), pulse(2400));
+      if (effortColor && litActive && ultraCls && anE) bAll = Rgba::mix(Rgba::hex(0x6d28d9), Rgba::hex(0xd8b4fe), pulse(2400));
       else if (attnT) { attnP = pulse(1600); bAll = Rgba::mix(Rgba::hex(0x8a6a1c), kAmber, attnP); }
       // (the ring of ask-pulse reaches 2px out of the box; everything else that moves is inside it)
       if (attnP >= 0) { const RectF sb0 = snap(box0); animRegion(RectF(sb0.x - 2, sb0.y - 2, sb0.w + 4, sb0.h + 4)); }
-      else if (attnT || ((ultraCls || maxLvl) && (effortColor || showEffort))) animRegion(box0);
+      else if (attnT || (anE && (ultraCls || maxLvl) && (effortColor || showEffort))) animRegion(box0);
     }
-    const float hue = an ? hueDeg(4500) : 0, breath = an ? 0.45f + 0.55f * pulse(2400) : 1.f;   // rainbow-hue; ultra-pulse (opacity)
+    const float hue = anE ? hueDeg(4500) : 0, breath = anE ? 0.45f + 0.55f * pulse(2400) : 1.f;   // rainbow-hue; ultra-pulse (opacity)
     border(box, bAll);
     if (attnP >= 0) pulseRing(box, attnP);
     const RectF sbox = snap(box);
     if (bEdge.a > 0) fill(RectF(sbRight ? sbox.r() - 1 : sbox.x, sbox.y, 1, sbox.h), bEdge);
-    if (effortColor && sbRight && isActive && (level == "low" || level == "medium" || level == "xhigh")) {
+    if (effortColor && sbRight && isActive && (hasOwn || level == "low" || level == "medium" || level == "xhigh")) {
       // body.sb-right.effort-color .tile.effort-<level> comes later in the sheet with the same weight as the selected
       // rules, so on a right-hand sidebar it wins for the two side borders even on the selected tile: the inner
       // (left) one transparent, the outer (right) one the level's colour
-      const Rgba lv = level == "low" ? Rgba::hex(0x4a4a4a) : level == "medium" ? Rgba::hex(0x8a8a8a) : Rgba::hex(0xffffff);
+      const Rgba lv = hasOwn ? own : level == "low" ? Rgba::hex(0x4a4a4a) : level == "medium" ? Rgba::hex(0x8a8a8a) : Rgba::hex(0xffffff);
       fill(RectF(sbox.x, sbox.y + 1, 1, sbox.h - 2), tSel);
       fill(RectF(sbox.r() - 1, sbox.y + 1, 1, sbox.h - 2), lv);
     }
@@ -1316,7 +1444,7 @@ struct SidebarPainter {
       Com<ID2D1LinearGradientBrush> br = lin(hueStops(rainbow(), hue), sbox.x, sbox.y, sbox.r(), sbox.b());
       if (br) g.rt->DrawRectangle(Gfx::d(sbox.inset(0.5f)), br.p, 1);
     }
-    if (effortColor && !isActive && (maxLvl || ultraCls)) {
+    if (effortColor && !isActive && (maxLvl || ultraCls) && !hasOwn) {
       // ::before strip on the outer edge: 2px (the border pixel plus one inward); ultracode at max 3px = 2 purple + 1 rainbow
       if (ultraCls && maxLvl) {
         float px = sbRight ? sbox.r() - 2 : sbox.x, rx = sbRight ? sbox.r() - 3 : sbox.x + 2;
@@ -1326,7 +1454,7 @@ struct SidebarPainter {
         fillGrad(RectF(sbRight ? sbox.r() - 2 : sbox.x, sbox.y, 2, sbox.h), ultraCls ? alphaStops(purple(), breath) : hueStops(rainbow(), hue), 0, sbox.y, 0, sbox.b());
       }
     }
-    if (effortColor && isActive && maxLvl && ultraCls)                  // selected ultracode at max: a rainbow line just inside the purple edge
+    if (effortColor && isActive && maxLvl && ultraCls && !hasOwn)       // selected ultracode at max: a rainbow line just inside the purple edge
       fillGrad(RectF(sbRight ? sbox.r() - 3 : sbox.x + 1, sbox.y + 1, 2, sbox.h - 2), alphaStops(rainbow(), breath), 0, sbox.y, 0, sbox.b());
     zone("tile", id, box);
 
@@ -1334,10 +1462,11 @@ struct SidebarPainter {
     float px = cx;
     if (showAbbr) {
       if (asleep) pushOpacity(RectF(px - 1, top - 2, abbrWd + 2, topH + 4), 0.45f);
-      tb(abbrW, px, base, abbrWd + 2, abbrF, busy ? kGreen : isAgy ? Rgba::hex(0x8ab4f8) : isCodex ? Rgba::hex(0xb39acf) : hasA ? Rgba::hex(0xc39a86) : kDim, Align::Left, false);   // .tile.agy .t-abbr / .tile.claude .t-abbr
+      tb(abbrW, px, base, abbrWd + 2, abbrF, busy ? kGreen : toned ? Rgba::hex(tone.label) : kDim, Align::Left, false);   // .tile.agy .t-abbr / .tile.claude .t-abbr
       if (asleep) popOpacity();
       if (isAgy) zone("tile", id, RectF(px, top, abbrWd, topH), L"Gemini (agy)");
       else if (isCodex) zone("tile", id, RectF(px, top, abbrWd, topH), L"Codex");
+      else if (isGrok) zone("tile", id, RectF(px, top, abbrWd, topH), L"Grok");
       else zone("tile-acct", id, RectF(px, top, abbrWd, topH));
       px += abbrWd + 6;
     }
@@ -1373,15 +1502,16 @@ struct SidebarPainter {
       else if (level == "xhigh") { ec = Rgba::hex(0xffffff); eb = Rgba::hex(0x8a8a8a); ebg = Rgba::hex(0x2a2a2a); }
       else if (maxLvl) { eb = Rgba::hex(0x7a7a7a); ebg = kNone; }      // the background is clipped to the text
       if (ultraCls) { ec = Rgba::hex(0xd8b4fe); eb = Rgba::hex(0x7c3aed); ebg = Rgba::hex(0x1d1530); }
-      if (an && ultraCls) { const float up = pulse(2400); ec = Rgba::mix(Rgba::hex(0xa78bfa), Rgba::hex(0xf3e8ff), up); eb = Rgba::mix(Rgba::hex(0x5b21b6), Rgba::hex(0xc084fc), up); }   // ultra-pulse-text
+      if (anE && ultraCls) { const float up = pulse(2400); ec = Rgba::mix(Rgba::hex(0xa78bfa), Rgba::hex(0xf3e8ff), up); eb = Rgba::mix(Rgba::hex(0x5b21b6), Rgba::hex(0xc084fc), up); }   // ultra-pulse-text
+      if (hasOwn) { ec = own; eb = Rgba::mix(own, Rgba::hex(0x000000), 0.45f); ebg = Rgba::hex(0x1f1f1f); }   // the person's colour: the text, a darker mix of it round it
       fill(er, ebg);
-      if (maxLvl && ultraCls) {   // .tile.effort-max.ultracode .t-effort: the ultracode text in a rainbow frame
+      if (maxLvl && ultraCls && !hasOwn) {   // .tile.effort-max.ultracode .t-effort: the ultracode text in a rainbow frame
         Com<ID2D1LinearGradientBrush> br = lin(rainbow(), es.x, 0, es.r(), 0);
         if (br) g.rt->DrawRectangle(Gfx::d(es.inset(0.5f)), br.p, 1);
       } else border(er, eb);
       const float tx = es.x + 1 + 4, tbase = es.y + effAsc;
       tracking = 0.2f;
-      if (maxLvl && !ultraCls) {
+      if (maxLvl && !ultraCls && !hasOwn) {
         // max: the text is a window onto linear-gradient(90deg, 5 colours + the first again) three boxes wide
         float gw = (es.w - 2) * 3;
         // (body.anim-on: the whole tag turns through the hues, rainbow-hue; its grey border is the same at every angle)
@@ -1390,7 +1520,7 @@ struct SidebarPainter {
         tb(effortText, tx, tbase, effWd, effF, ec, Align::Left, false, br ? (ID2D1Brush*)br.p : nullptr);
       } else tb(effortText, tx, tbase, effWd, effF, ec, Align::Left, false);
       tracking = 0;
-      zone("tile", id, er, isAgy ? (S(t, "agyModel").empty() ? std::wstring(L"effort") : W(S(t, "agyModel"))) : isCodex ? (codexModel.empty() ? std::wstring(L"effort") : W(codexModel)) : modelPending ? std::wstring(L"a model / effort change takes effect when this tile next goes idle; the first answer after it re-reads its context") : ultra ? L"ultracode on · effort " + (effort.empty() ? std::wstring(L"?") : W(effort)) : std::wstring(L"effort level of the last answer"));
+      zone("tile", id, er, isAgy ? (S(t, "agyModel").empty() ? std::wstring(L"effort") : W(S(t, "agyModel"))) : (isCodex || isGrok) ? (codexModel.empty() ? std::wstring(L"effort") : W(codexModel)) : modelPending ? std::wstring(L"a model / effort change takes effect when this tile next goes idle; the first answer after it re-reads its context") : ultra ? L"ultracode on · effort " + (effort.empty() ? std::wstring(L"?") : W(effort)) : std::wstring(L"effort level of the last answer"));
       px += effWd + 6;
     }
     if (quad) {
@@ -1414,10 +1544,18 @@ struct SidebarPainter {
         else if (!S(t, "sleepBlocker").empty()) tip = L"awake: " + W(S(t, "sleepBlocker"));
         else tip = L"awake: may sleep at the next check";
       } else if (isCloud) tip = !S(t, "cloudError").empty() ? L"cloud session; its status could not be read: " + W(S(t, "cloudError")) : std::wstring(L"cloud session: runs on claude.ai, never sleeps");
-      else if (isAgy) tip = !S(t, "conversationId").empty() ? L"Gemini (agy), conversation " + W(S(t, "conversationId")) + L": never sleeps; a refresh or restart resumes it"
-        : std::wstring(L"Gemini (agy): its conversation is kept from its first prompt on; never sleeps");
-      else if (isCodex) tip = !S(t, "codexSession").empty() ? L"Codex, session " + W(S(t, "codexSession")) + L": never sleeps; a refresh or restart resumes it"
-        : std::wstring(L"Codex: its session is kept once Codex has made it; never sleeps");
+      else if (isAgy) tip = !S(t, "conversationId").empty() ? L"Gemini (agy), conversation " + W(S(t, "conversationId")) + L": a refresh, a restart or its wake resumes it"
+        : std::wstring(L"Gemini (agy): its conversation is kept from its first prompt on");
+      else if (isCodex) tip = !S(t, "codexSession").empty() ? L"Codex, session " + W(S(t, "codexSession")) + L": a refresh, a restart or its wake resumes it"
+        : std::wstring(L"Codex: its session is kept once Codex has made it");
+      else if (isGrok) tip = !S(t, "grokSession").empty() ? L"Grok, session " + W(S(t, "grokSession")) + L": a refresh, a restart or its wake resumes it"
+        : std::wstring(L"Grok: its session is kept from its start");
+      // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41): the same two words on its age
+      if (isAgy || isCodex || isGrok) {
+        if (asleep) tip = L"asleep since " + (isNum(t, "sleptAt") && N(t, "sleptAt") ? fmtLocaleTime(N(t, "sleptAt")) : std::wstring(L"?")) + L": " + tip;
+        else if (!S(t, "sleepBlocker").empty()) tip += L"\nawake: " + W(S(t, "sleepBlocker"));
+        else tip += L"\nawake: may sleep at the next check";
+      }
       if (!tip.empty()) zone("tile", id, RectF(px, top, ageWd, topH), tip);
     }
 
@@ -1441,6 +1579,8 @@ struct SidebarPainter {
         // css order: paused, exited, asleep, waiting - later wins (.t-status.paused: soft blue, a PAUSE prompt went in)
         const Rgba sc = waiting ? kAmber : asleep ? Rgba::hex(0x6f7fa0) : exited ? kDanger : !pauseW.empty() ? Rgba::hex(0x8fb0d8) : kFaint;
         tb(statusText, sx, sbase, cx + cw - sx, F(11.5f, waiting ? 600 : 400), sc, Align::Left, true);
+        // .t-status's title while the tile carries the pause mark (30-tiles.js pauseTipOf): what the deck did
+        if (!pauseW.empty()) zone("tile", id, RectF(sx, subY, std::min(tw(statusText, F(11.5f, waiting ? 600 : 400)), cx + cw - sx), 12), W(pauseTip(t)));
       }
     }
     if (showState) {
@@ -1448,8 +1588,9 @@ struct SidebarPainter {
       if (op < 1) pushOpacity(RectF(cx - 1, stateY - 1, cw + 2, stateH + 2), op);
       wrap(stateStr, cx, stateY, cw, stateF, stDecide ? Rgba::hex(0xf5a524) : kDim, 13, 2, true, true);
       if (op < 1) popOpacity();
+      zone("tile", id, RectF(cx, stateY, cw, stateH), W(stateLineTip(stj, busy)));   // .t-state's title: the line in full, and what it is
     }
-    if (showBars) bars(t, cx, barsY, cw, true, asleep, id, ownBars ? &agyU : nullptr);
+    if (showBars) bars(t, cx, barsY, cw, true, asleep, id, ownBars ? &agyU : nullptr, isGrok && !agyU.is_object());
     if (showMsg) {
       // .t-msg: the box bleeds 2px into the tile padding so its TEXT starts where every other text starts
       if (asleep) pushOpacity(RectF(cx - 3, msgY - 1, cw + 6, msgH + 2), 0.45f);
@@ -1457,6 +1598,7 @@ struct SidebarPainter {
       wrap(msg, cx, msgY + 1, cw, msgF, Rgba::hex(0xd0d0d0), 13, clampN, true, true);
       if (asleep) popOpacity();
     }
+    if (hasCx) codexAsk(t, cx, cxY, cw, true);
     if (heldN) {
       // .t-held rows: when · first line of the text · state · ×
       float hy = heldY; const Font hf = F(10);
@@ -1627,7 +1769,7 @@ struct SidebarPainter {
     // meta.askFeed.state 'guest' (the native core): another deck is serving the ask pages; here they are read-only
     const bool guest = S(O(meta, "askFeed"), "state") == "guest";
     zone("asks", "", box, guest ? L"Another deck is serving the ask pages: they show here read-only. Answer on that deck, or in the session's terminal."
-                                : L"Questions from Claude sessions on ask pages. Click to answer them (a row: that session first); F6 or F7 closes. F7 on a session shows just its own.");
+                                : L"Questions from sessions on ask pages. Click to answer them (a row: that session first); F6 or F7 closes. F7 on a session shows just its own.");
     const float cx = x + 1 + kPadX, cw = w - 2 - 2 * kPadX, top = y + 1 + kPadY, base = top + asc;
     // .at-glyph 15×15, 11px/13px 700
     {
@@ -1697,8 +1839,9 @@ struct SidebarPainter {
   // providers.hpp), each in its provider's colours (the meta's `providers`: a solid darker colour with white letters;
   // 2026-12-07: "can we change these to be darker", then "B, solid colours with white letters"). A deck of an earlier build sends
   // neither key: the same list is made here from what it does send (its Claude accounts, then the one Gemini button).
-  // (codex: the one Codex square, zone "new-codex"; 2026-12-16)
-  struct AcctBtn { std::string id; std::wstring label, tip; float minW; float x, y, w; bool agy = false; bool codex = false; Rgba fillC, hoverC, borderC, textC; };
+  // (codex: a square per Codex account, zone "new-codex" <its id>; grok: likewise, zone "new-grok" <its id>; 2026-12-17. A
+  // deck of an earlier build lists neither: its one square each, from codexOption / grokOption, zone id "codex" / "grok")
+  struct AcctBtn { std::string id; std::wstring label, tip; float minW; float x, y, w; bool agy = false; bool codex = false; bool grok = false; Rgba fillC, hoverC, borderC, textC; };
   static bool cssHex(const std::string& s, Rgba& out) {            // "#rrggbb"
     if (s.size() != 7 || s[0] != '#') return false;
     char* end = nullptr; const unsigned long v = std::strtoul(s.c_str() + 1, &end, 16);
@@ -1707,9 +1850,8 @@ struct SidebarPainter {
   }
   void squareColours(AcctBtn& b, const std::string& provider) {
     // the registry's own values (core/deck/providers.cpp), for a deck that sends no `providers`
-    if (provider == "gemini") { b.fillC = Rgba::hex(0x2b5bb5); b.hoverC = Rgba::hex(0x3a6bc7); b.borderC = Rgba::hex(0x2b5bb5); b.textC = Rgba::hex(0xffffff); }
-    else if (provider == "codex") { b.fillC = Rgba::hex(0x824cdc); b.hoverC = Rgba::hex(0x9462e6); b.borderC = Rgba::hex(0x824cdc); b.textC = Rgba::hex(0xffffff); }
-    else { b.fillC = Rgba::hex(0xb85c3c); b.hoverC = Rgba::hex(0xc96d4c); b.borderC = Rgba::hex(0xb85c3c); b.textC = Rgba::hex(0xffffff); }
+    const Tone tone = toneOf(provider == "gemini" ? "agy" : provider);
+    b.fillC = b.borderC = Rgba::hex(tone.square); b.hoverC = Rgba::hex(tone.squareHover); b.textC = Rgba::hex(0xffffff);
     const json& ps = O(meta, "providers");
     if (ps.is_array()) for (auto& p : ps) if (S(p, "id") == provider) {
       const json& c = O(p, "colour");
@@ -1721,26 +1863,30 @@ struct SidebarPainter {
     const Font bf = F(11, 600);
     const std::wstring offTip = L"Starting a Claude session is switched off in this local deck. Terminal tiles only.";
     auto add = [&](const std::string& provider, const std::string& id, const std::string& label, const std::wstring& tip) {
-      AcctBtn b; b.agy = provider == "gemini"; b.codex = provider == "codex";
-      // a Gemini square's zone id: "agy" for the install the deck found (as before), else that Gemini account's id
-      b.id = b.agy && (id.empty() || id == "default") ? std::string("agy") : b.codex ? std::string("codex") : id;
-      b.label = W(label); b.tip = !b.agy && !b.codex && st.claudeOff ? offTip : tip;
+      AcctBtn b; b.agy = provider == "gemini"; b.codex = provider == "codex"; b.grok = provider == "grok";
+      // a Gemini square's zone id: "agy" for the install the deck found (as before), else that Gemini account's id; a
+      // Codex or Grok square's: its account's id
+      b.id = b.agy && (id.empty() || id == "default") ? std::string("agy") : id;
+      b.label = W(label); b.tip = !b.agy && !b.codex && !b.grok && st.claudeOff ? offTip : tip;
       squareColours(b, provider);
       b.minW = tw(b.label, bf) + 6 + 2; b.x = b.y = b.w = 0; bs.push_back(b);
     };
-    bool codexAdded = false;
+    bool codexAdded = false, grokAdded = false;
     if (all.is_array()) {
       for (auto& a : all) { const std::string pr = S(a, "provider");
         if (pr == "claude" || pr == "gemini") add(pr, S(a, "id"), S(a, "label"), W(S(a, "title")));
-        else if (pr == "codex" && !codexAdded) { add("codex", "codex", S(a, "label").empty() ? codexLabel() : S(a, "label"), L"New Codex session"); codexAdded = true; } }   // (a deck that lists Codex there itself)
+        else if (pr == "codex") { add("codex", S(a, "id"), S(a, "label").empty() ? codexLabel() : S(a, "label"), S(a, "title").empty() ? L"New Codex session" : W(S(a, "title"))); codexAdded = true; }   // one per Codex account (2026-12-17)
+        else if (pr == "grok") { add("grok", S(a, "id"), S(a, "label").empty() ? grokLabel() : S(a, "label"), S(a, "title").empty() ? L"New Grok session" : W(S(a, "title"))); grokAdded = true; } }   // (likewise Grok)
     } else {
-      if (as.is_array()) for (auto& a : as) add("claude", S(a, "id"), S(a, "label"), L"New Claude session in " + W(S(a, "email").empty() ? S(a, "id") : S(a, "email")));
+      if (as.is_array() && O(meta, "claudeFound") != json(false)) for (auto& a : as) add("claude", S(a, "id"), S(a, "label"), L"New Claude session in " + W(S(a, "email").empty() ? S(a, "id") : S(a, "email")));
       // Gemini (agy): one square after the accounts, only when the deck offers it (agy installed here, switched on)
       if (O(meta, "agyOption") == json(true)) add("gemini", "default", S(meta, "agyLabel").empty() ? std::string("gm") : S(meta, "agyLabel"), L"New Gemini session (agy)");
     }
     // Codex: one square after every account and the Gemini square(s), only when the deck offers it (Codex installed here,
     // switched on, and the deck may start sessions: meta codexOption)
-    if (!codexAdded && O(meta, "codexOption") == json(true)) add("codex", "codex", codexLabel(), L"New Codex session");
+    if (!codexAdded && O(meta, "codexOption") == json(true) && !O(meta, "codexAccounts").is_array()) add("codex", "codex", codexLabel(), L"New Codex session");   // (a deck that lists its accounts: none left = no square)
+    // Grok: one square after Codex's, only when the deck offers it (meta grokOption)
+    if (!grokAdded && O(meta, "grokOption") == json(true) && !O(meta, "grokAccounts").is_array()) add("grok", "grok", grokLabel(), L"New Grok session");
     // flex-wrap, gap 5, each `flex: 1 1 0; min-width: max-content`: a line takes buttons while their natural
     // widths fit, then shares the line's width equally, no button under its own text
     float y = y0; size_t i = 0;
@@ -1763,8 +1909,26 @@ struct SidebarPainter {
     hOut = y - y0;
     return bs;
   }
+  // What the deck found of the four programs (release 41, "any AI"): one quiet line under the squares when something is
+  // missing - "Found: Gemini, Codex. Not found: Claude, Grok" - or, with none, what to do. A deck of an earlier build
+  // sends no claudeFound: no line. Found = meta claudeFound / agyFound / codexFound / grokFound (the last three only
+  // sent when found).
+  std::wstring foundLine() const {
+    if (!meta.is_object() || !meta.contains("claudeFound")) return L"";
+    const struct { const wchar_t* name; bool on; } p[4] = { { L"Claude", O(meta, "claudeFound") != json(false) }, { L"Gemini", O(meta, "agyFound") == json(true) },
+      { L"Codex", O(meta, "codexFound") == json(true) }, { L"Grok", O(meta, "grokFound") == json(true) } };
+    std::wstring yes, no;
+    for (const auto& x : p) { std::wstring& s = x.on ? yes : no; if (!s.empty()) s += L", "; s += x.name; }
+    if (no.empty()) return L"";
+    if (yes.empty()) return L"No AI program found (Claude, Gemini, Codex, Grok): install one, or give its path in Settings > Providers";
+    return L"Found: " + yes + L". Not found: " + no;
+  }
   float newTile(float x, float y, float w, bool draw) {
-    const float cx = x + 1 + kPadX, cw = w - 2 - 2 * kPadX, top = y + 1 + kPadY;
+    // the quiet line of what was found (foundLine) is the tile's FIRST line: the tile grows upwards by it, and what was
+    // under it - the title, the squares, Elsewhere and Past - stays where it was
+    const std::wstring found = foundLine();
+    const float foundH = found.empty() ? 0.f : 14.f, foundY = y + 1 + kPadY;   // one 10.5px line, 4 below it
+    const float cx = x + 1 + kPadX, cw = w - 2 - 2 * kPadX, top = y + 1 + kPadY + (found.empty() ? 0.f : foundH + 4);
     // .new-tile .t-title 13px (line-height 1.25); .t-age "+" 16px, line-height 1
     const float tLH = lhMul(1.25f, 13), tAsc = baseIn(tLH, 13), pAsc = baseIn(16, 16);
     const float asc = std::max(tAsc, pAsc), desc = std::max(tLH - tAsc, 16 - pAsc), topH = std::max(17.f, asc + desc);
@@ -1773,7 +1937,7 @@ struct SidebarPainter {
     const float h = (linksY + 16 + kPadY + 1) - y;
     if (!draw) return h;
     const RectF box(x, y, w, h), sbox = snap(box);
-    const bool hot = st.hoverPart == "new-tile" || st.hoverPart == "new-acct" || st.hoverPart == "new-agy" || st.hoverPart == "new-codex" || st.hoverPart == "elsewhere" || st.hoverPart == "past";
+    const bool hot = st.hoverPart == "new-tile" || st.hoverPart == "new-acct" || st.hoverPart == "new-agy" || st.hoverPart == "new-codex" || st.hoverPart == "new-grok" || st.hoverPart == "elsewhere" || st.hoverPart == "past";
     fill(box, hot ? Rgba::hex(0x1b1b1b) : Rgba::hex(0x171d27));
     g.rt->DrawRectangle(Gfx::d(sbox.inset(0.5f)), g.b(hot ? Rgba::hex(0x3a3a3a) : Rgba::hex(0x2f3a4a)), 1, ssDash.p);
     zone("new-tile", "", box, L"New " + W(shell) + L" terminal");
@@ -1785,13 +1949,21 @@ struct SidebarPainter {
     // colour with white letters (2026-12-07; light fills with dark words before)
     for (auto& b : bs) {
       const RectF r(b.x, b.y, b.w, 17);
-      const char* kind = b.agy ? "new-agy" : b.codex ? "new-codex" : "new-acct";
-      const bool dim = st.claudeOff && !b.agy && !b.codex;
+      const char* kind = b.agy ? "new-agy" : b.codex ? "new-codex" : b.grok ? "new-grok" : "new-acct";
+      const bool dim = st.claudeOff && !b.agy && !b.codex && !b.grok;
       if (dim) pushOpacity(RectF(r.x - 1, r.y - 1, r.w + 2, r.h + 2), 0.4f);   // nothing behind it here: the .none look
       const bool h = hov(kind, b.id) && !dim;
       fill(r, h ? b.hoverC : b.fillC); border(r, b.borderC); tIn(b.label, r, F(11, 600), b.textC);
       if (dim) popOpacity();
       zone(kind, b.id, r, b.tip);
+    }
+    // the quiet line of what was found (foundLine): faint, cut with an ellipsis; its tooltip says it whole and where to
+    // look; a click opens Settings (Providers says where the deck looked, and takes a path of your own)
+    if (!found.empty()) {
+      const RectF r(cx, foundY, cw, foundH);
+      const bool lh = st.hoverPart == "programs";
+      tIn(found, r, F(10.5f), lh ? kDim : kFaint, Align::Left, true);
+      zone("programs", "line", r, found + L". Where the deck looked, and a path of your own: Settings > Providers. One installed later shows here by itself.");
     }
     // .new-links: Elsewhere | Past, equal halves, gap 4 (.pull-btn 10.5px, height 16)
     const float half = (cw - 4) / 2;
@@ -1948,7 +2120,8 @@ struct SidebarPainter {
     ts.push_back({ "msgs-btn", 26, L"Show / hide recent messages" });
     ts.push_back({ "bars-btn", 26, L"Show / hide usage bars" });
     ts.push_back({ "sendmany-btn", 26, L"Send a prompt to several sessions" });   // 61-sendmany.js: left of move-all
-    if (!deck::edition::kPublic) ts.push_back({ "moveall-btn", 26, L"Open all sessions of one account as another" });   // the public build has no move-all
+    // the public build has no move-all; nor a deck with no Claude Code on this computer (meta claudeFound false; release 41)
+    if (!deck::edition::kPublic && O(meta, "claudeFound") != json(false)) ts.push_back({ "moveall-btn", 26, L"Open all sessions of one account as another" });
     // A deck that speaks the claim's words (ui.hpp newDriverWords; branch native-remote-server, 80-sidebar.js
     // driveName / driveTitle / paintDrive): the button is this screen's claim. DRIVE_ME is 'remote' for the exe as a
     // remote desk and 'office' for the local deck's own window (which speaks these words only with the core's
@@ -2123,7 +2296,11 @@ struct SidebarPainter {
     // ---- the fixed blocks: the asks tile on top, #sb-bottom at the bottom
     float y = area.y;
     const json& showTile = O(O(settings, "asks"), "showTile");
-    const bool asksOn = !(showTile.is_boolean() && !showTile.get<bool>());
+    // ...and only where a kind of session that can use ask pages is on this computer (Claude, Gemini, Codex: meta
+    // claudeFound / agyFound / codexFound; release 41), or a page is there all the same (a session outside the deck)
+    const bool askKinds = O(meta, "claudeFound") != json(false) || O(meta, "agyFound") == json(true) || O(meta, "codexFound") == json(true) || O(meta, "grokFound") == json(true);
+    const bool anyAsk = (O(meta, "asks").is_array() && !O(meta, "asks").empty()) || (O(meta, "askLog").is_array() && !O(meta, "askLog").empty());
+    const bool asksOn = !(showTile.is_boolean() && !showTile.get<bool>()) && (askKinds || anyAsk);
     float asksH = 0;
     if (asksOn) { asksH = asksTile(inX, y + 8, inW, false); }
 
@@ -2262,7 +2439,7 @@ void drawCtxMenu(Gfx& g, const json& meta, const State& st, CtxMenu& m, float vi
 
 std::string askIdOfTile(const json& t) {
   const std::string k = S(t, "kind");
-  return k == "claude" ? lower(S(t, "sessionId")) : k == "agy" ? lower(S(t, "conversationId")) : std::string();
+  return k == "claude" ? lower(S(t, "sessionId")) : k == "agy" ? lower(S(t, "conversationId")) : k == "codex" ? lower(S(t, "codexSession")) : k == "grok" ? lower(S(t, "grokSession")) : std::string();   // (Codex, Grok: row 3.3)
 }
 float paneAskMark(Gfx& g, const json& meta, const State& st, const std::string& sessionId, float x, float top, bool draw) {
   const json& sm = O(O(O(meta, "settings"), "asks"), "showMarks");

@@ -30,9 +30,13 @@
 #include "../../core/deck/version.hpp"
 #include "../../core/deck/hash.hpp"
 #include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
+#include "../../core/deck/agentmodel.hpp"           // efforts(): a Gemini, Codex or Grok tile's Effort submenu (release 41)
 #include "../../core/deck/prompts.hpp"              // the ONE table of the deck's built-in prompts, every provider's (prompts::builtin); App::promptText puts the user's own files over it
 #include "update.hpp"
+#include "agystatus.hpp"                       // `--agy-status`: the deck's own Gemini status bridge (release 41)
 #include "rename.hpp"                           // an installed deck named the older way is renamed in place at its first start (Flight Deck, 2026-12-09)
+#include "installed.hpp"                        // the guides beside the exe, and its Apps & features entry's version (release 41)
+#include "textsel.hpp"                          // the text the panels draw, selectable and copyable (parity row A15)
 #include "../../core/model/layout.hpp"
 #include "../../core/proto/frames.hpp"
 #include <dwmapi.h>
@@ -63,6 +67,7 @@ static const UINT_PTR TIMER_TIP = 8;
 static const UINT_PTR TIMER_SHIFTTAP = 111;        // a tap of Shift waits out its quiet moment before it acts (shiftTapUp / shiftTapFire)
 static const UINT_PTR TIMER_BOUNDS = 106;           // local mode: the window's place, told to the deck a moment after it stopped changing
 static const UINT_PTR TIMER_ASKWARM = 105;          // the ask pane's web view, made ahead of an open: the pointer has rested on the asks tile (asks.hpp ASK_WARM_HOVER_MS)
+static const UINT_PTR TIMER_COPYCHECK = 112;        // a drag the program took: did it copy? (ProgramDrag; 2026-12-17)
 static const UINT_PTR TIMER_CTXHOVER = 110;         // a menu row with a submenu rests under the pointer: its panel opens (ctxArm / ctxHoverFire)
 static const UINT_PTR TIMER_UPDATE = 109;           // the first update check, a while after the start (update.hpp)
 static const UINT_PTR TIMER_QUIETREDRAW = 108;     // a pane whose size changed takes the replay since the change (queueQuietRedraw)
@@ -374,7 +379,7 @@ class App {
     if (!title.empty()) return title;
     std::string kind = str(t, "kind");
     if (kind == "shell") { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "PowerShell" : s; }
-    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : kind == "codex" ? "Codex" : "New session";
+    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : kind == "codex" ? "Codex" : kind == "grok" ? "Grok" : "New session";
   }
   std::string acctAbbr(const json& t) const {
     std::string kind = str(t, "kind"); if (kind != "claude" && kind != "cloud") return "";
@@ -383,8 +388,8 @@ class App {
     return "";
   }
   // the pane name's account word (20-terminals.js paintPaneNames): a Gemini pane wears its Gemini account's label
-  // (a Codex pane, 2026-12-16: its square's label, meta codexLabel)
-  std::string paneAbbr(const json& t) const { return str(t, "kind") == "agy" ? agyAccountLabel(str(t, "agyAccount")) : str(t, "kind") == "codex" ? codexLabel() : acctAbbr(t); }
+  // (a Codex pane, 2026-12-16: its square's label, meta codexLabel; a Grok pane, 2026-12-17: meta grokLabel)
+  std::string paneAbbr(const json& t) const { return str(t, "kind") == "agy" ? agyAccountLabel(str(t, "agyAccount")) : str(t, "kind") == "codex" ? agentAccountLabel("codex", str(t, "codexAccount")) : str(t, "kind") == "grok" ? agentAccountLabel("grok", str(t, "grokAccount")) : acctAbbr(t); }
   // 20-terminals.js mirrorOf: the size somebody else owns, or none
   bool mirrorOf(const std::string& id, int& cols, int& rows) const {
     const json* t = tile(id); if (!t) return false;
@@ -530,7 +535,9 @@ class App {
   void call(const std::string& fn, json args, std::function<void(bool, const json&)> cb = nullptr) {
     if (testRun()) {
       const bool blocked = blockedHere(fn, args);
-      if (fn != "deskInit") logLine(std::string(blocked ? "BLOCKED " : "call ") + fn + " " + args.dump());
+      // (a new tile's pane size is its own line, "new tile at CxR": the call is logged as before)
+      json shown = args; if (fn == "newTile" && shown.is_array() && !shown.empty() && shown[0].is_object()) { shown[0].erase("cols"); shown[0].erase("rows"); }
+      if (fn != "deskInit") logLine(std::string(blocked ? "BLOCKED " : "call ") + fn + " " + shown.dump());
       if (blocked) return;
     }
     int id = cb ? ++shell().nextRid : 0;
@@ -762,6 +769,18 @@ class App {
     gfx.text(widen(od.text), RectF(16, 8, viewW - 128, 22), f, Rgba::hex(0xf0d9a0));
     gfx.text(widen(od.detail), RectF(16, 31, viewW - 128, 18), fd, Rgba::hex(0xa89a7a));
   }
+  // The deck launched again while this one sits blocked (main.js `second-instance` in blockedMode: "if that one is gone
+  // now, start for real"): the guard is asked again, and when the other deck has no live session left this deck starts
+  // in place. It started and wrote nothing while blocked, so starting now is the start it would have had; still busy =
+  // the strip stays (its words brought up to date) and the window comes forward.
+  void oneDeckRecheck() {
+    if (od.mode != 1) return;
+    if (testRun()) logLine("onedeck: launched again while blocked: the guard looks again");
+    od.mode = 0; od.buttons.clear();
+    startTransport();                                   // blocked again in there when the other deck still has sessions
+    if (od.mode != 1 && testRun()) logLine("onedeck: the other deck has no live session now: this deck starts");
+    updateTitle(); invalidate();
+  }
   // a press on the strip; while it is up every other press is swallowed
   bool oneDeckClick(float x, float y) {
     if (!od.mode) return false;
@@ -799,6 +818,7 @@ class App {
       if (opt.allowClaude >= 0) lo.allowClaude = opt.allowClaude == 1;
       if (opt.driverClaim) lo.driverClaim = true;
       lo.oneDeck = oneDeckOptions();
+      lo.build = DECK_BUILD_ID;                         // the exe's build (version.hpp): getSettings' deckBuild, Settings' last line
       st.connected = false; st.claudeOff = !lo.allowClaude; st.ownLayoutOnly = false; st.officeScreen = true; st.notice.clear(); st.noticeDetail.clear();
       // ONE DECK AT A TIME (2026-11-24): the other deck runs with live sessions = this one is not started at all
       { const core::onedeck::Busy guard = host::oneDeckGuard(lo); if (guard.busy) { oneDeckBlocked(guard); return; } }
@@ -1024,7 +1044,9 @@ class App {
     // a drag on the alt screen (DragSpill): the selection as it stood before this output is what a cut copies
     const bool dragging = selecting && selectingId == did && v.drag.active();
     const std::wstring before = dragging ? v.selectionText() : std::wstring();
+    for (size_t at = d.find("\x1b]52;"); at != std::string::npos; at = d.find("\x1b]52;", at + 5)) v.osc52++;   // (ProgramDrag: a copy of its own)
     v.feed(d.data(), d.size());
+    for (const std::string& w : v.term.takeClipboardWrites()) programCopy(v, w, replay);   // the program's own copy (OSC 52)
     if (dragging) {
       const vt::DragSpill::Result r = v.drag.afterFeed(v.term);
       if (r == vt::DragSpill::Moved) {
@@ -1695,6 +1717,95 @@ class App {
     if (copy) copyOnSelect(v);
     return true;
   }
+  // ---- "Copy a selection even when the program does not" (2026-12-17: in a full-screen Gemini tile some text he
+  // selects is not copied when he lets go, unlike Claude Code). WHO OWNS THE MOUSE is the program's modes, never its name:
+  // a program that turns mouse tracking on gets the press, the drag and the release (Shift = the deck's own selection), and
+  // selects - and copies, or not - by itself. When it does not, the deck copies the dragged range from its own grid, with the
+  // tidying of its own selections: only for a left drag over two or more cells, only when the clipboard did not change
+  // within COPY_CHECK_MS of the release (GetClipboardSequenceNumber before the press) and the pane wrote no OSC 52 meanwhile
+  // (never over a copy that did happen), only when the dragged rows still hold the text they held at the press (no scroll,
+  // no redraw elsewhere). Never a key. LOCAL only: a remote sends no report (R8), so its own selection copies as ever.
+  // Per kind of AI, this PC's own (config.json copyWhenProgramDoesNot { claude, agy, codex, grok }): unset = ON for
+  // all four. Claude was off until 0.9.1 (Claude Code copies by itself). 2026-12-18, an ask page: "On by default
+  // for Claude tiles on Windows, both decks": in a local session on Windows Claude Code reaches the clipboard by
+  // starting PowerShell (Set-Clipboard), a second or more on a busy PC, and a paste before it ends gives the old text
+  // ("it says #### chars copied but I can't paste it"). With this on the deck's copy is there 0.4 s after the release;
+  // Claude Code's own lands on top of it later. A box somebody set by hand keeps its value. Settings > Tiles and the
+  // palette. (The Mac deck leaves Claude off: pbcopy is quick there.)
+  static constexpr UINT COPY_CHECK_MS = 400;
+  bool copyAnywayOn(const std::string& kind) const {
+    if (kind != "claude" && kind != "agy" && kind != "codex" && kind != "grok") return false;
+    const auto it = cfg.j.find("copyWhenProgramDoesNot");
+    if (it != cfg.j.end() && it->is_object() && it->contains(kind) && (*it)[kind].is_boolean()) return (*it)[kind].get<bool>();
+    return true;
+  }
+  void setCopyAnyway(const std::string& kind, bool on) {
+    if (!cfg.j.contains("copyWhenProgramDoesNot") || !cfg.j["copyWhenProgramDoesNot"].is_object()) cfg.j["copyWhenProgramDoesNot"] = json::object();
+    cfg.j["copyWhenProgramDoesNot"][kind] = on;
+  }
+  unsigned long fakeClipSeq = 1;                        // a test run's clipboard sequence (`clipset` = another program's copy)
+  unsigned long clipSeq() const { return testRun() ? fakeClipSeq : (unsigned long)GetClipboardSequenceNumber(); }
+  struct ProgramDrag { bool on = false, down = false; std::string pane; int c0 = 0, r0 = 0, c1 = 0, r1 = 0; unsigned long clip = 0; unsigned osc52 = 0; std::map<int, std::u32string> rows; } pdrag;
+  static std::u32string rowText(const TermView& v, int line) { return vt::copyText32At(v.term, 0, line, v.term.cols(), line, U"\n"); }
+  void programDragDown(const std::string& id, TermView& v, float x, float y) {
+    pdrag = ProgramDrag(); pdrag.on = pdrag.down = true; pdrag.pane = id;
+    v.cellAt(x, y, pdrag.c0, pdrag.r0); pdrag.c1 = pdrag.c0; pdrag.r1 = pdrag.r0;
+    pdrag.clip = clipSeq(); pdrag.osc52 = v.osc52;
+    const int top = v.topLine();
+    for (int i = 0; i < v.term.rows(); i++) pdrag.rows[top + i] = rowText(v, top + i);
+  }
+  void programDragMove(const std::string& id, TermView& v, float x, float y) { if (pdrag.down && pdrag.pane == id) v.cellAt(x, y, pdrag.c1, pdrag.r1); }
+  void programDragUp(const std::string& id, TermView& v, float x, float y) {
+    if (!pdrag.down || pdrag.pane != id) return;
+    pdrag.down = false;
+    v.cellAt(x, y, pdrag.c1, pdrag.r1);
+    if (pdrag.c1 == pdrag.c0 && pdrag.r1 == pdrag.r0) { pdrag.on = false; return; }   // a click (or a double click): never a copy
+    // the program may have copied: a Ctrl+C right after it is held back once, as after a copy of the deck's (the guard)
+    v.copiedAt = GetTickCount64();
+    if (hwnd) SetTimer(hwnd, TIMER_COPYCHECK, COPY_CHECK_MS, nullptr);
+  }
+  void programDragCheck() {
+    if (hwnd) KillTimer(hwnd, TIMER_COPYCHECK);
+    if (!pdrag.on || pdrag.down) return;
+    const ProgramDrag d = pdrag; pdrag = ProgramDrag();
+    auto it = terms.find(d.pane); if (it == terms.end()) return;
+    TermView& v = *it->second;
+    const json* t = tile(d.pane); const std::string kind = t ? str(*t, "kind") : std::string();
+    auto said = [this](const std::string& s) { if (testRun()) logLine("program drag: " + s); };
+    if (!localMode || !copyAnywayOn(kind)) { said("not copied by the deck (off for this kind)"); return; }
+    if (clipSeq() != d.clip) { said("the clipboard changed: the program copied it"); return; }
+    if (v.osc52 != d.osc52) { said("the program sent its copy (OSC 52): left to it"); return; }
+    const int x0 = (d.r0 < d.r1 || (d.r0 == d.r1 && d.c0 <= d.c1)) ? d.c0 : d.c1, y0 = std::min(d.r0, d.r1);
+    const int x1 = (d.r0 < d.r1 || (d.r0 == d.r1 && d.c0 <= d.c1)) ? d.c1 : d.c0, y1 = std::max(d.r0, d.r1);
+    for (int line = y0; line <= y1; line++) { auto r = d.rows.find(line); if (r == d.rows.end() || r->second != rowText(v, line)) { said("the screen changed under the drag: nothing copied"); return; } }
+    const std::wstring s = TermView::utf16(vt::copyText32At(v.term, x0, y0, x1, y1, U"\r\n"));
+    if (s.empty()) { said("nothing in the range"); return; }
+    setClipboard(s); v.copiedAt = GetTickCount64();
+    note("Copied (the program did not)", 1200);
+    said("copied by the deck: " + std::to_string(s.size()) + " chars");
+  }
+  // ---- A PROGRAM'S OWN COPY, put on the clipboard by the deck (2026-12-18: "it says #### chars copied but I can't
+  // paste it"). A program can copy by SENDING the text to its terminal: OSC 52 "52 ; c ; <base64>" (core/vt
+  // takeClipboardWrites). That is how a session on another computer copies at all (Claude Code "falls back to OSC 52"
+  // over SSH, its docs say; in a LOCAL session it starts a helper program and sends none, which is what
+  // copyAnywayOn's default is for). The deck puts such a write on the clipboard right then; until 0.9.1 it ignored
+  // them. Only shortly after its person pressed a key or
+  // a mouse button in that pane (PROGRAM_COPY_MS: output nobody asked for never reaches the clipboard), never from a
+  // replay of old output, never a READ of the clipboard (the core answers none). A line feed becomes CR LF, as in the
+  // deck's own copies. This PC's own switch: config.json programCopy false = left to the program, as before 0.9.2.
+  static constexpr ULONGLONG PROGRAM_COPY_MS = 15000;
+  void programCopy(TermView& v, const std::string& utf8, bool replay) {
+    auto said = [this](const std::string& s) { if (testRun()) logLine("program copy: " + s); };
+    if (replay) { said("in a replay of old output: not copied"); return; }
+    if (!cfg.j.value("programCopy", true)) { said("off (config.json programCopy): left to the program"); return; }
+    if (!v.personAt || GetTickCount64() - v.personAt > PROGRAM_COPY_MS) { said("nobody pressed a key or a button in this pane just before: not copied"); return; }
+    std::wstring s; const std::wstring w = widen(utf8); s.reserve(w.size() + 16);
+    for (size_t i = 0; i < w.size(); i++) { if (w[i] == L'\n' && (i == 0 || w[i - 1] != L'\r')) s += L'\r'; s += w[i]; }
+    if (s.empty()) { said("nothing in it"); return; }
+    if (!setClipboard(s)) { note("Not copied: another program is holding the clipboard", 2500); said("the clipboard could not be opened: not copied"); return; }
+    note("Copied", 900);
+    said("copied " + std::to_string(s.size()) + " chars");
+  }
   void copyOnSelect(TermView& v) {
     if (!copyOnSelectOn(v) || !v.sel.active) return;
     const std::wstring s = v.selectionText();
@@ -1797,24 +1908,48 @@ class App {
     persistLayout();
   }
   // a NEW session never takes the selected pane: the first empty region, else selected only
-  void placeNew(const std::string& id) {
-    if (L::isEmpty(layout)) { activate(id, true); return; }
+  // the first empty region in reading order: all the free cells when they form a rectangle; else the largest rectangle
+  // of free cells that starts at the first one (widen along the row, then deepen). Empty = no free cell.
+  L::Cells newRegion() const {
     std::set<int> taken; for (const auto& kv : layout) for (int k : kv.second) taken.insert(k);
     L::Cells free; for (int k : L::fullSet(grid)) if (!taken.count(k)) free.push_back(k);
-    if (free.empty()) { activate(id, false); return; }
-    // the first empty region in reading order: all the free cells when they form a rectangle; else the largest
-    // rectangle of free cells that starts at the first one (widen along the row, then deepen)
-    L::Cells region = free;
-    if (!L::isLegal(free, grid)) {
-      const L::Dims d = L::dims(grid);
-      const int r0 = (free[0] - 1) / d.C, c0 = (free[0] - 1) % d.C;
-      auto isFree = [&](int r, int c) { return r < d.R && c < d.C && !taken.count(r * d.C + c + 1); };
-      int w = 1; while (isFree(r0, c0 + w)) w++;
-      int h = 1; for (;;) { bool all = true; for (int i = 0; i < w; i++) if (!isFree(r0 + h, c0 + i)) all = false; if (!all) break; h++; }
-      region.clear(); for (int r = r0; r < r0 + h; r++) for (int c = c0; c < c0 + w; c++) region.push_back(r * d.C + c + 1);
-    }
+    if (free.empty() || L::isLegal(free, grid)) return free;
+    const L::Dims d = L::dims(grid);
+    const int r0 = (free[0] - 1) / d.C, c0 = (free[0] - 1) % d.C;
+    auto isFree = [&](int r, int c) { return r < d.R && c < d.C && !taken.count(r * d.C + c + 1); };
+    int w = 1; while (isFree(r0, c0 + w)) w++;
+    int h = 1; for (;;) { bool all = true; for (int i = 0; i < w; i++) if (!isFree(r0 + h, c0 + i)) all = false; if (!all) break; h++; }
+    L::Cells region; for (int r = r0; r < r0 + h; r++) for (int c = c0; c < c0 + w; c++) region.push_back(r * d.C + c + 1);
+    return region;
+  }
+  void placeNew(const std::string& id) {
+    if (L::isEmpty(layout)) { activate(id, true); return; }
+    const L::Cells region = newRegion();
+    if (region.empty()) { activate(id, false); return; }
     if (!zoom.empty()) { layout = L::place(layout, id, region, grid).layout; applyLayout(); persistLayout(); return; }
     placeTile(id, region);
+  }
+  // The pane placeNew will put a new tile in, in characters: newTile says it, and the process starts at the size it is
+  // shown at (2026-12-17: it started at 120 x 30 and was resized 150 ms later, while it painted its first screen).
+  // False when that pane is not known here (no free cell: it takes the selected pane's place).
+  bool newPaneSize(int& cols, int& rows) {
+    RectF pr = mainRect();
+    if (!L::isEmpty(layout)) {
+      const L::Cells region = newRegion();
+      if (region.empty()) return false;
+      const RectF mr = pr; const L::Rect r = L::rect(region, grid);   // (paneRect's arithmetic)
+      const float x0 = gfx.snap(mr.x + (float)r.x * mr.w), y0 = gfx.snap(mr.y + (float)r.y * mr.h);
+      const float x1 = gfx.snap(mr.x + (float)(r.x + r.w) * mr.w), y1 = gfx.snap(mr.y + (float)(r.y + r.h) * mr.h);
+      pr = RectF(x0, y0, x1 - x0, y1 - y0);
+    }
+    if (!(pr.w > 0 && pr.h > 0)) return false;
+    TermView::fit(TermView::contentBox(pr, paneNameSize()), metrics(baseFontSize()), cols, rows);
+    return cols > 1 && rows > 0;
+  }
+  json sizedForNewPane(json spec) {
+    int c = 0, r = 0;
+    if (spec.is_object() && newPaneSize(c, r)) { spec["cols"] = c; spec["rows"] = r; if (testRun()) logLine("new tile at " + std::to_string(c) + "x" + std::to_string(r) + " (the pane it goes in)"); }
+    return spec;
   }
   void zoomToggle(const std::string& id) {
     if (!zoom.empty()) {
@@ -1871,7 +2006,8 @@ class App {
     if (fills && !L::isEmpty(layout)) { L::Rect r = L::rect(L::occupancy(layout, vis[0], grid), grid); fills = r.w == 1 && r.h == 1; }
     const json* t = fills ? tile(vis[0]) : nullptr;
     int n = 0; if (meta.contains("tiles")) for (const auto& x : meta["tiles"]) if (!(x.contains("exited") && x["exited"].is_boolean() && x["exited"].get<bool>())) n++;
-    std::string want = t ? tileTitle(*t) : DECK_EDITION_PRODUCT " [" + std::to_string(n) + "]";
+    // 25-layout.js paintWindowTitle: a window beside the first says it is one ("Flight Deck · auxiliary [n]")
+    std::string want = t ? tileTitle(*t) : std::string(DECK_EDITION_PRODUCT) + (st.windowIndex > 0 ? " \xC2\xB7 auxiliary [" : " [") + std::to_string(n) + "]";
     // a title bar holds a line, not a paragraph (a program may set any length of window title): cut on a character
     if (want.size() > 200) { size_t cut = 200; while (cut > 0 && ((unsigned char)want[cut] & 0xC0) == 0x80) cut--; want = want.substr(0, cut) + "\xE2\x80\xA6"; }
     want += localMode ? " \xE2\x80\x94 local" : " \xE2\x80\x94 remote";
@@ -1908,6 +2044,7 @@ class App {
     // transitions are off unless a script sets the clock (`trans <ms>`), so every scripted shot stays what it was.
     st.transOn = animOn() && opt.bench.empty() && (!testRun() || transForced);
     if (st.transOn && !transForced) { if (!animEpoch) animEpoch = GetTickCount64(); st.transMs = (double)(GetTickCount64() - animEpoch); }
+    st.texts = &textLayer; textLayer.newFrame();        // the panels record their text again this frame (textsel.hpp)
     askSync();
     cloudSync();
     if (gfx.sceneBegin()) { paintScene(gfx.sceneFresh); gfx.sceneEnd(); gfx.sceneBlit(); }
@@ -2210,7 +2347,7 @@ class App {
     std::string o = b; o += narrow(monoFamily); o += '|';
     o += cloudPanes.sig(id); o += (st.hoverPart == "cloud-link" && st.hover == id) ? "h|" : "|";
     if (t) {
-      o += tileTitle(*t); o += '\x1'; o += paneAbbr(*t); o += '\x1'; o += str(*t, "status"); o += str(*t, "agyState"); o += str(*t, "codexState"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
+      o += tileTitle(*t); o += '\x1'; o += paneAbbr(*t); o += '\x1'; o += str(*t, "status"); o += str(*t, "agyState"); o += str(*t, "codexState"); o += str(*t, "grokState"); o += '\x1'; o += str(*t, "kind"); o += '\x1'; o += str(*t, "sessionId");
       // (the attention frame pulses with the animation clock, desk-attn-pulse: its colour is part of what the pane is
       // drawn from, so a pane under attention is drawn again as the colour moves; no other pane is)
       if (t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>()) { o += "\x1!"; o += std::to_string(rgbKey(attnColor())); } else o += "\x1.";
@@ -2461,8 +2598,8 @@ class App {
     const json* t = tile(id);
     if (t) {
       std::wstring abbr = widen(paneAbbr(*t)), title = widen(tileTitle(*t));
-      const bool gem = str(*t, "kind") == "agy", cdx = str(*t, "kind") == "codex";
-      bool busy = str(*t, "status") == "busy" || str(*t, "agyState") == "busy" || (cdx && str(*t, "codexState") == "busy");
+      const bool gem = str(*t, "kind") == "agy", cdx = str(*t, "kind") == "codex", grk = str(*t, "kind") == "grok";
+      bool busy = str(*t, "status") == "busy" || str(*t, "agyState") == "busy" || (cdx && str(*t, "codexState") == "busy") || (grk && str(*t, "grokState") == "busy");
       bool attn = t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>();
       Font f; f.family = monoFamily; f.size = pn;
       if (growingId == id) {                              // css .term.growing .pane-name: bold, stepping up to the console size and back
@@ -2488,7 +2625,7 @@ class App {
       float x = lr.x + 8;
       RectF tr(x, lr.y + 1, w - 15, h - 3);
       // css .pane-name .abbr.agy / .abbr.claude: the provider's colour, as on its tile (2026-12-09)
-      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : gem ? Rgba::hex(0x8ab4f8) : cdx ? Rgba::hex(0xb39acf) : Rgba::hex(0xc39a86), Align::Left, false);
+      if (!abbr.empty()) gfx.text(abbr, tr, fb, busy ? Rgba::hex(0x3ecf5a) : Rgba::hex(ui::toneOf(gem ? "agy" : cdx ? "codex" : grk ? "grok" : "claude").label), Align::Left, false);
       if (cloudy) ui::drawCloudMark(gfx, std::round(tr.x + (abbr.empty() ? 0 : gfx.textWidth(abbr, fb)) + 3), std::round(lr.y + (h - pn) / 2), pn, busy ? Rgba::hex(0x3ecf5a) : Rgba::hex(0x8fb8e8));
       tr.x += wa; tr.w -= wa;
       gfx.text(title, RectF(tr.x, tr.y, std::max(0.f, tr.w - wz), tr.h), f, col);
@@ -2648,6 +2785,13 @@ class App {
   // codexOption: Codex installed here, switched on, and this deck may start sessions)
   std::string codexLabel() const { const std::string l = str(meta, "codexLabel"); return l.empty() ? std::string("cx") : l; }
   bool codexOption() const { return meta.is_object() && meta.contains("codexOption") && meta["codexOption"].is_boolean() && meta["codexOption"].get<bool>(); }
+  // Grok (kind "grok", 2026-12-17): the same two (meta grokLabel, grokOption: Grok Build installed here, switched on, and
+  // this deck may start sessions)
+  std::string grokLabel() const { const std::string l = str(meta, "grokLabel"); return l.empty() ? std::string("gk") : l; }
+  bool grokOption() const { return meta.is_object() && meta.contains("grokOption") && meta["grokOption"].is_boolean() && meta["grokOption"].get<bool>(); }
+  // Claude Code on this computer (meta claudeFound, release 41): false = no Claude square, palette row or move-all. A deck
+  // of an earlier build sends no key: found.
+  bool claudeFound() const { return !(meta.is_object() && meta.contains("claudeFound") && meta["claudeFound"] == json(false)); }
   // a Gemini account's label (meta agyAccounts; sidebar.cpp agyAccountLabel says the same): a deck of an earlier build
   // names its built-in account "" / "default"; a tile whose account is not in Settings shows the id it carries
   std::string agyAccountLabel(const std::string& id) const {
@@ -2660,6 +2804,21 @@ class App {
     if (meta.contains("accounts") && meta["accounts"].is_array()) for (const auto& a : meta["accounts"]) if (a.is_object() && str(a, "id") == id) return str(a, "label");
     return id;
   }
+  // a Codex or Grok account's label (meta codexAccounts / grokAccounts, 2026-12-17; sidebar.cpp agentAccountLabel says the
+  // same): a deck of an earlier build has one account and sends no list - its square's label (codexLabel / grokLabel)
+  std::string agentAccountLabel(const std::string& provider, const std::string& id) const {
+    const std::string key = provider + "Accounts";
+    if (meta.contains(key) && meta[key].is_array()) for (const auto& a : meta[key]) if (a.is_object() && str(a, "id") == id && !str(a, "label").empty()) return str(a, "label");
+    if (!id.empty() && meta.contains(key) && meta[key].is_array()) return id;   // (a tile whose account is not in Settings shows the id it carries)
+    return provider == "codex" ? codexLabel() : grokLabel();
+  }
+  // a Codex or Grok account's rows ([{ id, label }]); a deck of an earlier build: its one account, no id
+  json agentAccountsOf(const std::string& provider) const {
+    const std::string key = provider + "Accounts";
+    if (meta.contains(key) && meta[key].is_array()) return meta[key];
+    return json::array({ { { "id", "" }, { "label", provider == "codex" ? codexLabel() : grokLabel() } } });
+  }
+  static json agentSpec(const std::string& kind, const std::string& account) { json spec = { { "kind", kind } }; if (!account.empty()) spec[kind + "Account"] = account; return spec; }
   std::string keyHelp(const char* k, const char* dflt) const {
     if (platform.is_object() && platform.contains("keyHelp") && platform["keyHelp"].is_object()) { std::string v = str(platform["keyHelp"], k); if (!v.empty()) return v; }
     return dflt;
@@ -2672,14 +2831,16 @@ class App {
     std::vector<ui::PalItem> items;
     auto none = orSay();
     const json tiles = meta.contains("tiles") && meta["tiles"].is_array() ? meta["tiles"] : json::array();
-    const json accounts = meta.contains("accounts") && meta["accounts"].is_array() ? meta["accounts"] : json::array();
+    // Claude's rows only where Claude Code is on this computer (meta claudeFound; release 41: a deck of an earlier build sends none)
+    const json accounts = claudeFound() && meta.contains("accounts") && meta["accounts"].is_array() ? meta["accounts"] : json::array();
     for (const auto& t : tiles) {
       const std::string id = str(t, "id"), status = str(t, "status");
       const std::string label = str(t, "kind") == "shell" ? shellName()
         : str(t, "kind") == "agy" ? agyLabel() + "  " + (str(t, "title").empty() ? "Gemini" : str(t, "title"))   // a Gemini tile: its button's label
-        : str(t, "kind") == "codex" ? codexLabel() + "  " + (str(t, "title").empty() ? "Codex" : str(t, "title"))   // a Codex tile: its square's label
+        : str(t, "kind") == "codex" ? agentAccountLabel("codex", str(t, "codexAccount")) + "  " + (str(t, "title").empty() ? "Codex" : str(t, "title"))   // a Codex tile: its account's label
+        : str(t, "kind") == "grok" ? agentAccountLabel("grok", str(t, "grokAccount")) + "  " + (str(t, "title").empty() ? "Grok" : str(t, "title"))   // a Grok tile: its account's label
         : acctLabelOf(str(t, "account")) + " " + (str(t, "title").empty() ? "New session" : str(t, "title"));
-      const bool cdxBusy = str(t, "kind") == "codex" && str(t, "codexState") == "busy";   // (a Codex tile's status is "shell": its turn is codexState)
+      const bool cdxBusy = (str(t, "kind") == "codex" && str(t, "codexState") == "busy") || (str(t, "kind") == "grok" && str(t, "grokState") == "busy");   // (a Codex tile's status is "shell": its turn is codexState; a Grok tile's grokState)
       items.push_back(pi("sessions", widen(label), status == "busy" || cdxBusy ? L"busy" : status == "waiting" ? L"waiting for you" : L"", [this, id] { activate(id, true); }));
     }
     for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New Claude session: " + str(a, "label")), widen(str(a, "email").empty() ? aid : str(a, "email")), [this, aid] { newTile({ { "kind", "claude" }, { "account", aid } }); })); }
@@ -2687,14 +2848,23 @@ class App {
     if (meta.value("cloudOption", false)) for (const auto& a : accounts) { const std::string aid = str(a, "id"); items.push_back(pi("new", widen("New cloud session: " + str(a, "label")), L"runs on claude.ai", [this, aid] { openCloudDialog(aid); })); }
     // Gemini (agy): only when the deck offers it (agy installed here and switched on)
     if (meta.value("agyOption", false)) items.push_back(pi("new", L"New Gemini session (agy)", widen(agyLabel()), [this] { newTile({ { "kind", "agy" } }); }));
-    // Codex: only when the deck offers it (Codex installed here and switched on)
-    if (codexOption()) items.push_back(pi("new", L"New Codex session", widen(codexLabel()), [this] { newTile({ { "kind", "codex" } }); }));
+    // Codex: only when the deck offers it (Codex installed here and switched on); one row per account (2026-12-17)
+    if (codexOption()) { const json as = agentAccountsOf("codex"); for (const auto& a : as) { const std::string aid = str(a, "id");
+      items.push_back(pi("new", as.size() > 1 ? widen("New Codex session: " + str(a, "label")) : std::wstring(L"New Codex session"), widen(str(a, "label")), [this, aid] { newTile(agentSpec("codex", aid)); })); } }
+    // Grok: likewise (Grok Build installed here and switched on)
+    if (grokOption()) { const json as = agentAccountsOf("grok"); for (const auto& a : as) { const std::string aid = str(a, "id");
+      items.push_back(pi("new", as.size() > 1 ? widen("New Grok session: " + str(a, "label")) : std::wstring(L"New Grok session"), widen(str(a, "label")), [this, aid] { newTile(agentSpec("grok", aid)); })); } }
     items.push_back(pi("new", widen("New " + shellName()), L"", [this] { newTile({ { "kind", "shell" } }); }));
     const json* curp = tile(st.selected);
     if (curp) {
       const json cur = *curp; const std::string cid = st.selected, ckind = str(cur, "kind");
       if (ckind == "claude") for (const auto& a : accounts) if (str(a, "id") != str(cur, "account")) { const std::string aid = str(a, "id"); items.push_back(pi("this session", widen("Open in " + str(a, "label")), L"confirm on the tile", [this, cid, aid] { st.confirm[cid] = { "move", aid, -1 }; invalidate(); })); }
       // a Gemini tile: its other Gemini accounts, as its strip's own button (sidebar.cpp; 88-palette.js; 2026-12-09)
+      // a Codex or Grok tile: "Open in <label>" for each other account of its provider (2026-12-17)
+      if ((ckind == "codex" || ckind == "grok") && meta.contains(ckind + "Accounts") && meta[ckind + "Accounts"].is_array()) {
+        const std::string mine = str(cur, (ckind + "Account").c_str());
+        for (const auto& a : meta[ckind + "Accounts"]) if (a.is_object() && str(a, "id") != mine) { const std::string aid = str(a, "id"); items.push_back(pi("this session", widen("Open in " + str(a, "label")), L"confirm on the tile", [this, cid, aid] { st.confirm[cid] = { "move", aid, -1 }; invalidate(); })); }
+      }
       if (ckind == "agy" && !(cur.contains("exited") && cur["exited"].is_boolean() && cur["exited"].get<bool>()) && meta.contains("agyAccounts") && meta["agyAccounts"].is_array()) {
         const std::string mine = str(cur, "agyAccount").empty() ? std::string("default") : str(cur, "agyAccount");
         for (const auto& a : meta["agyAccounts"]) if (a.is_object() && str(a, "id") != mine) { const std::string aid = str(a, "id"); items.push_back(pi("this session", widen("Open in " + str(a, "label")), L"confirm on the tile", [this, cid, aid] { st.confirm[cid] = { "move", aid, -1 }; invalidate(); })); }
@@ -2709,6 +2879,8 @@ class App {
           const bool isOn = cur["browser"].is_boolean() && cur["browser"].get<bool>();
           items.push_back(pi("this session", isOn ? L"Refresh session without the browser" : L"Refresh session with the browser", L"confirm on the tile", [this, cid, isOn] { st.confirm[cid] = { "refresh", "", isOn ? 0 : 1 }; invalidate(); }));
         }
+        for (const auto& rc : remoteRefreshChoices(cur)) { const int on = rc.first ? 1 : 0;
+          items.push_back(pi("this session", L"Refresh session " + rc.second, L"confirm on the tile", [this, cid, on] { st.confirm[cid] = { "refresh", "", -1, on }; invalidate(); })); }
         items.push_back(pi("this session", L"Close session", L"confirm on the tile", [this, cid] { st.confirm[cid] = { "close", "", -1 }; invalidate(); }));
         for (const PauseItem& p : pauseItems(cur)) for (const PauseSub& s : p.sub) { const std::string fn = s.fn; const json args = s.args; items.push_back(pi("this session", p.palette + L": " + s.palette, p.hint, [this, fn, args, none] { call(fn, args, none); })); }
         for (const AuditorItem& a : auditorItems(cur, viewW / 2 - 100, viewH / 3, true)) items.push_back(pi("this session", a.label, a.hint, a.run));   // auditors (88-palette.js)
@@ -2729,14 +2901,14 @@ class App {
     }
     const size_t askLog = meta.contains("askLog") && meta["askLog"].is_array() ? meta["askLog"].size() : 0;
     if (askLog) items.push_back(pi("asks", L"Recently answered", widen("the last " + std::to_string(askLog) + ", read-only"), [this] { openAsks("all", asks::AskPane::RECENT); }));
-    if (!deck::edition::kPublic) items.push_back(pi("deck", L"Move every session\x2026", L"", [this] { openMoveMenu(); }));   // the public build has no move-all (core/deck/edition.hpp)
+    if (!deck::edition::kPublic && claudeFound()) items.push_back(pi("deck", L"Move every session\x2026", L"", [this] { openMoveMenu(); }));   // the public build has no move-all (core/deck/edition.hpp); nor a deck without Claude
     items.push_back(pi("deck", L"Send to several sessions\x2026", L"compact, pause, resume or a prompt, to the ones you tick", [this] { openSendMany(); }));   // 61-sendmany.js
     // Pause / Resume every session (main.js pauseAll / resumeAll; 88-palette.js)
     // one row per reason (pauseKindRows; 2026-12-01); "Resume every session" reaches the ones not paused too
     { bool canPause = false, canResumeAny = false; int paused = 0;
       for (const auto& t : tiles) {
-        const std::string tk = str(t, "kind");   // (a Codex tile counts where it has the text: pauseAll / resumeAll reach it too, 2026-12-16)
-        if ((tk != "claude" && tk != "agy" && tk != "codex") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
+        const std::string tk = str(t, "kind");   // (a Codex tile counts where it has the text: pauseAll / resumeAll reach it too, 2026-12-16; a Grok tile too, 2026-12-17)
+        if ((tk != "claude" && tk != "agy" && tk != "codex" && tk != "grok") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) continue;
         const bool hasP = hasPausePrompt(tk, "pause"), hasR = hasPausePrompt(tk, "resume");
         const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
         const std::string ps = p.is_object() ? str(p, "state") : std::string(), status = str(t, "status");
@@ -2766,13 +2938,31 @@ class App {
     }
     // copy on select: this PC's own choice (config.json), not the deck's settings. A remote: every pane. The local
     // deck: the tiles that are not Claude sessions (88-palette.js says the same of the desktop app).
-    { const wchar_t* where = localMode ? L"terminal and Gemini tiles" : L"this PC";
+    { const wchar_t* where = localMode ? L"terminal, Gemini, Codex and Grok tiles" : L"this PC";
       if (copyOnSelectSet()) items.push_back(pi("deck", L"Copy on select: turn off", std::wstring(L"on: a selection is copied as you make it (") + where + L")", [this] { cfg.j["copyOnSelect"] = false; if (!opt.noSave) cfg.save(); note("Copy on select is off: Ctrl+C or right-click copies", 2500); }));
       else items.push_back(pi("deck", L"Copy on select: turn on", std::wstring(L"off: Ctrl+C or right-click copies (") + where + L")", [this] { cfg.j["copyOnSelect"] = true; if (!opt.noSave) cfg.save(); note("Copy on select is on", 2000); }));
     }
+    // ...and "copy a selection even when the program does not" (ProgramDrag), for the selected tile's kind of AI, local only
+    if (localMode) { const json* ct = tile(st.selected); const std::string k = ct ? str(*ct, "kind") : std::string();
+      const std::wstring name = k == "agy" ? L"Gemini" : k == "codex" ? L"Codex" : k == "grok" ? L"Grok" : k == "claude" ? L"Claude Code" : L"";
+      if (!name.empty()) {
+        const bool on = copyAnywayOn(k);
+        items.push_back(pi("deck", std::wstring(L"Copy a selection even when ") + name + L" does not: " + (on ? L"turn off" : L"turn on"),
+          on ? L"on: a drag that program took and did not copy is copied by the deck (this PC)" : L"off: a drag that program takes is its own to copy (this PC)",
+          [this, k, on] { setCopyAnyway(k, !on); if (!opt.noSave) cfg.save(); note(on ? "The deck leaves such a drag to the program" : "The deck copies a drag the program did not", 2500); }));
+      } }
     // the exe's own update (update.hpp): from the public releases repo, only what the project's release key signed
     if (updateReady()) items.push_back(pi("deck", L"Restart to finish the update", L"the new version is in place; this starts it", [this] { restartForUpdate(); }));
     items.push_back(pi("deck", L"Check for updates", L"the signed releases (" DECK_EDITION_RELEASES_REPO L")", [this] { checkForUpdates(true); }));
+    // the guides beside the exe (installed.hpp; Electron's installer opens them from resources\docs)
+    for (const char* which : { "user", "setup" }) {
+      const std::wstring path = deck::installed::guidePath(ownAssetRoot(), which);
+      if (path.empty()) continue;
+      items.push_back(pi("deck", std::string(which) == "user" ? L"Open the user guide" : L"Open the setup guide", path, [this, path] {
+        if (testRun()) { logLine("OPEN guide " + narrow(path)); return; }
+        if (!deck::installed::openGuide(path)) note("Could not open " + narrow(path), 4000);
+      }));
+    }
     {   // 82-restart.js restartPaletteItems
       const json r = meta.contains("restart") ? meta["restart"] : json();
       if (r.is_object()) {
@@ -2847,7 +3037,7 @@ class App {
     cdlg.starting = true; cdlg.err.clear();
     const std::string folder = narrow(trim(cdlg.folder.text));
     const json spec = { { "kind", "cloud" }, { "account", cdlg.account }, { "task", narrow(task) }, { "cwd", folder } };
-    call("newTile", json::array({ spec }), [this, folder](bool ok, const json& r) {
+    call("newTile", json::array({ sizedForNewPane(spec) }), [this, folder](bool ok, const json& r) {
       if (!ok) { cloudFailed(errText(r)); return; }
       if (!opt.noSave) { cfg.j["cloudCwd"] = folder; cfg.save(); }
       closeCloudDialog();
@@ -2868,11 +3058,29 @@ class App {
     const std::wstring label = widen(acctLabelOf(acctId));
     std::vector<ui::MenuItem> items;
     if (meta.value("browserOption", false)) items.push_back(mi(L"New " + label + L" session with the browser", [this, acctId] { newTile({ { "kind", "claude" }, { "account", acctId }, { "browser", true } }); }));
+    for (const auto& rc : remoteNewChoices("claude", acctId)) { const bool on = rc.first; items.push_back(mi(L"New " + label + L" session " + rc.second, [this, acctId, on] { newTile({ { "kind", "claude" }, { "account", acctId }, { "remoteControl", on } }); })); }
     // a new deck window is a window on the deck's own box: where none can open (bridge.js answers null) the session is placed here
     // LOCAL: 40-new-tile.js newSessionInNewWindow — the window 10 % in from this one's corner, on the same screen
     items.push_back(mi(L"New " + label + L" session in a new window", [this, acctId] { newTile({ { "kind", "claude" }, { "account", acctId } }, true); }));
     if (meta.value("cloudOption", false)) items.push_back(mi(L"New " + label + L" cloud session\x2026", [this, acctId] { openCloudDialog(acctId); }));
     showCtxMenu(x, y, items);
+  }
+
+  // a Gemini or Grok square's right-click (2026-12-17): a new session of that account with / without remote control, where
+  // that differs from the account's own value (remoteNewChoices). Nothing to offer: no menu.
+  void openAgentSquareMenu(float x, float y, const std::string& provider, const std::string& zoneId) {
+    std::string id = zoneId;
+    if (provider == "gemini" && (id == "agy" || id == "default" || id.empty()) && meta.contains("agyAccounts") && meta["agyAccounts"].is_array() && !meta["agyAccounts"].empty()) id = str(meta["agyAccounts"][0], "id");
+    const std::wstring label = widen(provider == "gemini" ? agyAccountLabel(id) : agentAccountLabel("grok", id));
+    std::vector<ui::MenuItem> items;
+    for (const auto& rc : remoteNewChoices(provider, id)) {
+      const bool on = rc.first; const std::string zid = zoneId;
+      items.push_back(mi(L"New " + label + L" session " + rc.second, [this, provider, zid, on] {
+        json spec = provider == "gemini" ? json{ { "kind", "agy" } } : agentSpec("grok", zid);
+        if (provider == "gemini" && zid != "agy" && zid != "default" && !zid.empty()) spec["agyAccount"] = zid;
+        spec["remoteControl"] = on; newTile(spec); }));
+    }
+    if (!items.empty()) showCtxMenu(x, y, items);
   }
 
   // ---- Elsewhere and Past (45-elsewhere.js, 47-past.js): one menu that grows up from the New terminal tile
@@ -2891,7 +3099,7 @@ class App {
       for (size_t i = 0; i < pullList.size(); i++) {
         const json& s = pullList[i]; ui::PullRow r;
         const std::string status = str(s, "status"), sid = str(s, "sessionId");
-        r.label = widen(str(s, "label")); r.busy = status == "busy"; r.cloud = s.is_object() && s.value("cloud", false);
+        r.label = widen(str(s, "label")); r.kind = str(s, "kind"); r.busy = status == "busy"; r.cloud = s.is_object() && s.value("cloud", false);
         r.title = widen(!str(s, "title").empty() ? str(s, "title") : !str(s, "name").empty() ? str(s, "name") : sid.substr(0, 8));
         const long long at = s.is_object() && s.contains("statusUpdatedAt") && s["statusUpdatedAt"].is_number() ? s["statusUpdatedAt"].get<long long>() : now;
         r.status = status == "busy" ? L"busy" : status == "waiting" ? L"waiting" : ui::fmtAgeMs((double)(now - at));
@@ -2908,10 +3116,10 @@ class App {
     const long long now = nowMs();
     for (size_t i = 0; i < pullList.size() && pull.rows.size() < 60; i++) {
       const json& s = pullList[i];
-      const std::string hay = lowerA(str(s, "label") + " " + str(s, "title") + " " + str(s, "account") + (str(s, "kind") == "agy" ? " gemini" : str(s, "kind") == "codex" ? " codex" : " claude"));
+      const std::string hay = lowerA(str(s, "label") + " " + str(s, "title") + " " + str(s, "account") + (str(s, "kind") == "agy" ? " gemini" : str(s, "kind") == "codex" ? " codex" : str(s, "kind") == "grok" ? " grok" : " claude"));
       bool ok = true; for (const auto& w : words) if (hay.find(w) == std::string::npos) { ok = false; break; }
       if (!ok) continue;
-      ui::PullRow r; r.label = widen(str(s, "label"));
+      ui::PullRow r; r.label = widen(str(s, "label")); r.kind = str(s, "kind");
       r.title = widen(!str(s, "title").empty() ? str(s, "title") : str(s, "sessionId").substr(0, 8));
       const long long mt = s.is_object() && s.contains("mtime") && s["mtime"].is_number() ? (long long)s["mtime"].get<double>() : now;
       r.status = ui::fmtAgeMs((double)(now - mt));
@@ -2953,7 +3161,7 @@ class App {
     if (past) {
       json spec = { { "kind", str(s, "kind").empty() ? "claude" : str(s, "kind") }, { "account", str(s, "account") }, { "sessionId", str(s, "sessionId") } };   // (kind: a Gemini or Codex row says which)
       if (!str(s, "cwd").empty()) spec["cwd"] = str(s, "cwd");
-      call("newTile", json::array({ spec }), done);
+      call("newTile", json::array({ sizedForNewPane(spec) }), done);
     } else call("adoptSession", json::array({ s }), done);
   }
   // the buttons wear their count: "Elsewhere [2]" (checked every 10 s), "Past [40]" (the disk: every 60 s)
@@ -3073,7 +3281,7 @@ class App {
   std::wstring smWhy(const json& t) {
     const std::string kind = str(t, "kind"), a = sm.action;
     const bool exited = t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>();
-    if (a == "prompt") { if (kind != "claude" && kind != "agy" && kind != "codex") return L"not a Claude, Gemini or Codex session"; return exited ? L"the session has exited" : L""; }   // a Codex tile takes a prompt of one's own (2026-12-16)
+    if (a == "prompt") { if (kind != "claude" && kind != "agy" && kind != "codex" && kind != "grok") return L"not a Claude, Gemini, Codex or Grok session"; return exited ? L"the session has exited" : L""; }   // a Codex tile takes a prompt of one's own (2026-12-16); a Grok tile too (2026-12-17)
     const bool pauseAct = a == "pause" || a == "pauseRestart" || a == "resume";   // these reach a Gemini tile too (2026-12-08)
     // ...and so do Prepare for compaction and End session, with Gemini's own texts (2026-12-09). Per ROW (2026-12-16,
     // the prompts read from files): the chosen variant's own text for that kind of tile, the user's file or the
@@ -3085,7 +3293,9 @@ class App {
     // a Codex tile (2026-12-16) takes each of them where its own text for the chosen sub-choice is not blank (none in
     // the public edition, until the user writes a file)
     const bool cdxAct = pauseAct ? hasPausePrompt("codex", a == "resume" ? "resume" : "pause", smSubValue()) : lifeAct && has("codex");
-    if (kind != "claude" && !(gemAct && kind == "agy") && !(cdxAct && kind == "codex")) return gemAct ? L"not a Claude or Gemini session" : L"not a Claude session";
+    // ...and a Grok tile (2026-12-17) the same way, with Grok's own texts
+    const bool grkAct = pauseAct ? hasPausePrompt("grok", a == "resume" ? "resume" : "pause", smSubValue()) : lifeAct && has("grok");
+    if (kind != "claude" && !(gemAct && kind == "agy") && !(cdxAct && kind == "codex") && !(grkAct && kind == "grok")) return gemAct ? L"not a Claude or Gemini session" : L"not a Claude session";
     if (exited) return L"the session has exited";
     if (lifeAct) return has(kind) ? L"" : L"no such prompt for this session";   // (a Claude tile always has its built-in)
     const wchar_t* label = a == "resume" ? L"Resume" : a == "pause" ? L"Pause" : L"Pause until restart";
@@ -3096,10 +3306,11 @@ class App {
   }
   // The panel's list: Claude sessions, Gemini tiles, and Codex tiles (2026-12-16: the restart strip lists a Codex tile
   // mid-turn, so its "Pause these..." must reach one). A quick pick's id: the Claude account's, "g:<id>" a Gemini
-  // account's, "c:codex" the Codex tiles (Codex has one sign-in, its own).
-  static bool smKind(const std::string& kind) { return kind == "claude" || kind == "agy" || kind == "codex"; }
-  static std::string smAcct(const json& t) { const std::string k = str(t, "kind"); return k == "agy" ? "g:" + str(t, "agyAccount") : k == "codex" ? std::string("c:codex") : str(t, "account"); }
-  std::wstring smAcctLabel(const json& t) const { const std::string k = str(t, "kind"); return widen(k == "agy" ? agyAccountLabel(str(t, "agyAccount")) : k == "codex" ? codexLabel() : acctLabelOf(str(t, "account"))); }
+  // account's, "c:codex" the Codex tiles (Codex has one sign-in, its own), "x:grok" the Grok tiles (likewise, 2026-12-17).
+  static bool smKind(const std::string& kind) { return kind == "claude" || kind == "agy" || kind == "codex" || kind == "grok"; }
+  // (2026-12-17: "c:<id>" / "x:<id>", one per Codex / Grok account; a deck of an earlier build names none: "c:codex", "x:grok")
+  static std::string smAcct(const json& t) { const std::string k = str(t, "kind"); return k == "agy" ? "g:" + str(t, "agyAccount") : k == "codex" ? "c:" + (str(t, "codexAccount").empty() ? std::string("codex") : str(t, "codexAccount")) : k == "grok" ? "x:" + (str(t, "grokAccount").empty() ? std::string("grok") : str(t, "grokAccount")) : str(t, "account"); }
+  std::wstring smAcctLabel(const json& t) const { const std::string k = str(t, "kind"); return widen(k == "agy" ? agyAccountLabel(str(t, "agyAccount")) : k == "codex" ? agentAccountLabel("codex", str(t, "codexAccount")) : k == "grok" ? agentAccountLabel("grok", str(t, "grokAccount")) : acctLabelOf(str(t, "account"))); }
   void smRebuild() {
     sm.rows.clear(); sm.accts.clear(); sm.anyPaused = false;
     int n = 0;
@@ -3130,7 +3341,7 @@ class App {
   void openSendMany() {
     closeMoveMenu();
     sm.want.clear();
-    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && smKind(str(t, "kind")) && !featureHidden(t, "send") && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session, Gemini and Codex tile (one the action cannot reach is dimmed)
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) if (t.is_object() && smKind(str(t, "kind")) && !featureHidden(t, "send") && !(t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) sm.want.insert(str(t, "id"));   // every running Claude session, Gemini, Codex and Grok tile (one the action cannot reach is dimmed)
     sm.status.clear(); sm.question.clear(); sm.asking = sm.busy = false; sm.refused.clear(); sm.text.set(L""); sm.typed = false; sm.pickScroll = 0;
     sm.open = true; smRebuild(); invalidate();
   }
@@ -3377,6 +3588,7 @@ class App {
     return settingsEdit(id);
   }
   bool panelEditKey(EditBox* e, UINT vk, const Mods& m) {
+    if (vk == VK_TAB && navKey(vk, m)) return true;     // out of a panel's text box to its next control (ui.hpp KeyFocus)
     if (e == &hold.trig && holdPopNow() == 2) {         // the <datalist> drop-down: arrows, Enter, Esc
       const int n = (int)hold.trigList.size();
       if (vk == VK_DOWN) { hold.trigIndex = std::min(n - 1, hold.trigIndex + 1); invalidate(); return true; }
@@ -3424,12 +3636,167 @@ class App {
       return true;
     }
     if (pal.open) { if (vk == VK_ESCAPE) closePalette(); return true; }     // the palette is modal
+    if (navKey(vk, m)) return true;                     // Tab, Space, Enter and the arrows on a panel's controls (ui.hpp KeyFocus)
     if (vk == VK_ESCAPE) {                              // 50-settings.js: Esc closes the settings panel, else the move menu
       if (sset.open) { closeSettings(); return true; }
       if (mv.open) { closeMoveMenu(); return true; }
       if (sm.open) { closeSendMany(); return true; }
     }
     return false;
+  }
+  // ---- the keyboard through a panel (parity row A9; ui.hpp KeyFocus / roleOf / focusOrder: the mechanism). The panel the keys
+  // walk is the topmost one open: Send to several, Move every session, Settings, else the special-prompt form of the
+  // selected tile. Its controls are the zones its painter recorded in the last frame.
+  ui::KeyFocus kf;
+  std::string navPanel() const {
+    if (cpick.open || cdlg.open || pal.open || ctx.open || !st.sidebarOpen) return "";
+    if (sm.open) return "sendmany";
+    if (mv.open) return "moveall";
+    if (sset.open) return "settings";
+    if (st.hold && !st.hold->tile.empty() && st.hold->tile == st.selected) { auto c = st.confirm.find(st.hold->tile); if (c != st.confirm.end() && c->second.kind == "hold") return "hold"; }
+    return "";
+  }
+  std::vector<ui::FocusTarget> navTargets(const std::string& p) const {
+    std::vector<ui::FocusTarget> raw;
+    auto add = [&](const std::string& k, const std::string& i, const std::string& a, const RectF& r) {
+      ui::FocusTarget t; t.kind = k; t.id = i; t.arg = a; t.rect = r; t.role = ui::roleOf(p, k, i, a); t.list = k == "move-pick" || k == "sm-pick";
+      if (t.role != ui::Role::None) raw.push_back(t);
+    };
+    const std::vector<ui::OZone>* zs = p == "settings" ? &sset.zones : p == "moveall" ? &mv.zones : p == "sendmany" ? &sm.zones : nullptr;
+    if (zs) for (const ui::OZone& z : *zs) add(z.kind, z.id, z.arg, z.rect);
+    else if (p == "hold") for (const ui::Hit& h : sidebar.all()) if (h.kind == "edit" || h.id == hold.tile) add(h.kind, h.id, h.arg, h.rect);
+    return ui::focusOrder(raw);
+  }
+  // the control gets the keyboard: a text box the caret, its text selected (Chromium's Tab into a field); anything else
+  // takes it from a box that had it
+  void navFocus(const std::string& p, const ui::FocusTarget& t) {
+    kf.set(p, t, true);
+    EditBox* e = t.role == ui::Role::Edit ? editFor(t.id) : nullptr;
+    if (e) { focusEdit(e); e->selectAll(); e->keepCaretVisible(); }
+    else if (st.focusEdit) focusEdit(nullptr);
+    st.focusInTerminal = false;
+    if (testRun()) logLine("keynav " + p + " -> " + t.kind + " " + t.id + (t.arg.empty() ? "" : " (" + t.arg + ")"));
+    invalidate();
+  }
+  // Tab / Shift+Tab. Settings scrolls (its controls out of view have no zones yet) and the tick lists of Move and Send scroll
+  // by a row: the step waits for the next frame (kf.pending), when the zones are the scrolled ones
+  bool navStep(const std::string& p, int dir) {
+    const std::vector<ui::FocusTarget> order = navTargets(p);
+    if (order.empty()) return false;
+    const int i = ui::focusIndex(order, kf), j = ui::focusStep(order, kf, dir);
+    if (i >= 0 && !kf.pending) {
+      const ui::FocusTarget& cur = order[(size_t)i];
+      const bool wraps = dir > 0 ? j <= i : j >= i;
+      if (p == "settings") {
+        const float viewTop = sset.box.y + 39, viewH = sset.box.h - 39;   // (settings.hpp: the head is 1 + 8 + 24 + 6 px)
+        const bool head = cur.rect.b() <= viewTop + 1, nextHead = order[(size_t)j].rect.b() <= viewTop + 1;
+        const bool more = dir > 0 ? sset.scroll + viewH < sset.contentH - 1 : sset.scroll > 0;
+        if (!head && (wraps || nextHead) && more) {     // the next control is below (above) the panel's fold: bring it up
+          sset.scroll = dir > 0 ? sset.scroll + std::max(20.f, cur.rect.y - viewTop - 12) : std::max(0.f, sset.scroll - std::max(20.f, viewTop + viewH - cur.rect.b() - 12));
+          kf.pending = dir; invalidate(); return true;
+        }
+        if (wraps && sset.contentH > viewH + 1) {       // round to the other end of the panel
+          sset.scroll = dir > 0 ? 0.f : sset.contentH; kf.clear(); kf.panel = p; kf.pending = dir; invalidate(); return true;
+        }
+      } else if (cur.list && (wraps || !order[(size_t)j].list)) {   // the last row in view of a list that may scroll on
+        float& s = p == "moveall" ? mv.pickScroll : sm.pickScroll;
+        if (dir > 0 || s > 0) { s = std::max(0.f, s + dir * std::max(18.f, cur.rect.h)); kf.pending = dir; invalidate(); return true; }
+      }
+    }
+    navFocus(p, order[(size_t)j]);
+    return true;
+  }
+  // a pending step, once the panel has been drawn again: from the control that had the focus (still in view), or from an end
+  void navPending() {
+    if (!kf.pending) return;
+    const int dir = kf.pending; kf.pending = 0;
+    const std::string p = navPanel(); if (p.empty() || p != kf.panel) { kf.clear(); return; }
+    const std::vector<ui::FocusTarget> order = navTargets(p);
+    if (order.empty()) return;
+    // (a list that did not scroll after all, being at its end: the step leaves it as an ordinary one does)
+    navFocus(p, order[(size_t)ui::focusStep(order, kf, dir)]);
+  }
+  // Space / Enter / the arrows on the focused control: what a click does, through the same path (click)
+  void navActivate(const ui::FocusTarget& t) {
+    ui::Hit h; h.kind = t.kind; h.id = t.id; h.arg = t.arg; h.rect = t.rect;
+    const std::string p = kf.panel;
+    click(h, t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2, 1);
+    if (ctx.open && ctx.owner == "select") { for (size_t k = 0; k < ctx.items.size(); k++) if (ctx.items[k].checked) ctx.hover = (int)k; if (ctx.hover < 0) ctx.hover = ctxStep(-1, 1); }   // a list opened by a key: its current value lit
+    if (!navPanel().empty() && navPanel() == p) kf.ring = true;
+    invalidate();
+  }
+  // a closed list stepped with the arrows (Chromium on Windows): the next value, picked from the list's own menu without showing it
+  void navSelectStep(const ui::FocusTarget& t, int dir) {
+    ui::Hit h; h.kind = t.kind; h.id = t.id; h.arg = t.arg; h.rect = t.rect;
+    click(h, t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2, 1);
+    if (!ctx.open || ctx.owner != "select") return;
+    int cur = -1; for (size_t k = 0; k < ctx.items.size(); k++) if (ctx.items[k].checked) cur = (int)k;
+    int k = cur;
+    for (int n = 0; n < (int)ctx.items.size(); n++) { k += dir; if (k < 0 || k >= (int)ctx.items.size()) { k = cur; break; } if (!ctx.items[(size_t)k].sep && !ctx.items[(size_t)k].dim) break; }
+    if (k < 0 || k == cur) { closeCtxMenu(); return; }  // at the end of the list: nothing changes
+    ctxPick(k, true);
+    if (testRun()) logLine("keynav " + t.id + " stepped to row " + std::to_string(k));
+    invalidate();
+  }
+  // true = the key was the panel's. Tab is taken from a text box of the panel too (panelEditKey); every other key there is the box's.
+  // is that panel still open (a menu over it does not close it: the focus stays where it was, as on a <select> whose list is open)
+  bool navPanelOpen(const std::string& p) const {
+    if (p == "settings") return sset.open;
+    if (p == "moveall") return mv.open;
+    if (p == "sendmany") return sm.open;
+    if (p == "hold") { if (!st.hold || st.hold->tile.empty()) return false; auto c = st.confirm.find(st.hold->tile); return c != st.confirm.end() && c->second.kind == "hold"; }
+    return false;
+  }
+  bool navKey(UINT vk, const Mods& m) {
+    if (!kf.panel.empty() && !navPanelOpen(kf.panel)) kf.clear();
+    const std::string p = navPanel();
+    if (p.empty()) return false;                        // a menu, the palette or a dialog has the keys for now
+    if (kf.panel != p) kf.clear();                      // another panel came up: its walk starts afresh
+    if (m.ctrl || m.meta) return false;
+    const std::vector<ui::FocusTarget> order = navTargets(p);
+    if (EditBox* e = st.focusEdit) {                    // the box with the caret is the focused control (a click put it there, or a Tab)
+      int at = -1; for (size_t i = 0; i < order.size(); i++) if (order[i].role == ui::Role::Edit && editFor(order[i].id) == e) at = (int)i;
+      if (at < 0) return false;                         // a box that is not this panel's
+      if (!kf.is(order[(size_t)at])) kf.set(p, order[(size_t)at], false);
+      if (vk == VK_TAB && !m.alt) return navStep(p, m.shift ? -1 : 1);
+      return false;
+    }
+    if (!kf.has() && termKeys()) return false;          // the terminal has the keys and no control of the panel does
+    if (vk == VK_TAB && !m.alt) return navStep(p, m.shift ? -1 : 1);
+    const int i = ui::focusIndex(order, kf); if (i < 0) return false;
+    const ui::FocusTarget t = order[(size_t)i];
+    switch (t.role) {
+      case ui::Role::Check: if (vk == VK_SPACE && !m.alt) { navActivate(t); return true; } break;
+      case ui::Role::Button: if ((vk == VK_SPACE || vk == VK_RETURN) && !m.alt) { navActivate(t); return true; } break;
+      case ui::Role::Select:
+        if ((vk == VK_DOWN && m.alt) || (vk == VK_F4 && !m.alt) || ((vk == VK_SPACE || vk == VK_RETURN) && !m.alt)) { navActivate(t); return true; }
+        if (!m.alt && (vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT)) { navSelectStep(t, vk == VK_DOWN || vk == VK_RIGHT ? 1 : -1); return true; }
+        break;
+      default: break;
+    }
+    return false;
+  }
+  // a press: on a control of the walked panel it takes the focus, with no ring (a click is not :focus-visible); elsewhere the focus goes
+  void navMouse(const ui::Hit& h) {
+    if (!kf.panel.empty() && !navPanelOpen(kf.panel)) kf.clear();
+    const std::string p = navPanel();
+    if (p.empty()) return;                              // a press on a menu over the panel (a list's row): the focus stays
+    if (ui::roleOf(p, h.kind, h.id, h.arg) != ui::Role::None && (p != "hold" || h.kind == "edit" || h.id == hold.tile)) {
+      ui::FocusTarget t; t.kind = h.kind; t.id = h.id; t.arg = h.arg; kf.set(p, t, false);
+    } else kf.clear();
+  }
+  // the ring, over the panel just drawn (a pending step is taken first: the zones are this frame's)
+  void drawKeyRing() {
+    navPending();
+    if (!kf.panel.empty() && !navPanelOpen(kf.panel)) { kf.clear(); return; }
+    if (!kf.has() || !kf.ring || kf.pending) return;
+    const std::string p = navPanel(); if (p != kf.panel) return;   // (a menu over it: no ring for now)
+    for (const ui::FocusTarget& t : navTargets(p)) if (kf.is(t)) {
+      if (p == "settings") gfx.pushClip(RectF(sset.box.x, sset.box.y, sset.box.w, sset.box.h));
+      ui::drawFocusRing(gfx, t.rect);
+      if (p == "settings") gfx.popClip();
+      return;
+    }
   }
   static const ui::OZone* ozAt(const std::vector<ui::OZone>& v, float x, float y) { for (auto it = v.rbegin(); it != v.rend(); ++it) if (it->rect.has(x, y)) return &*it; return nullptr; }
   static void ozHit(const ui::OZone& z, ui::Hit& h) { h.kind = z.kind; h.id = z.id; h.arg = z.arg; h.rect = z.rect; }
@@ -3581,6 +3948,92 @@ class App {
     if (pull.open) ui::drawPullMenu(gfx, meta, st, pull, sr, sidebar.bottomTop());
     if (mv.open) ui::drawMoveAll(gfx, meta, st, mv, sr);
     if (sm.open) { smRebuild(); ui::drawSendMany(gfx, meta, st, sm, sr); }
+    drawTextSelection();                                // a selection in a panel's text (A15)
+    drawKeyRing();                                      // the focus ring of a panel walked with the keys (A9)
+  }
+  // ---- selecting the text of a panel (parity row A15; textsel.hpp has the rules). A press on plain text starts a
+  // selection (two presses: a word, three: the whole text; Shift extends it); a press on a control's text is still the
+  // control's click unless the pointer moves 4 px first; Ctrl+C or Ctrl+Insert, or the right-click menu's Copy, copies;
+  // a press anywhere else clears it. Never copied by itself (no copy on select in a panel).
+  ui::TextLayer textLayer;
+  struct TextPress { bool on = false; float x = 0, y = 0; std::string key; int pos = 0; } textPress;
+  bool textPanelAt(float x, float y) { return !cpick.open && !pal.open && !cdlg.open && !(ctx.open && ctxOver(x, y)) && st.sidebarOpen && panelCovers(x, y); }
+  const ui::DrawnText* textByKey(const std::string& key) const { for (const ui::DrawnText& d : textLayer.frame) if (d.key == key) return &d; return nullptr; }
+  // the text of the selection's panel nearest the point (a drag that leaves every text goes on from the nearest)
+  const ui::DrawnText* textNear(float x, float y) const {
+    const ui::DrawnText* best = nullptr; float bd = 1e9f;
+    for (const ui::DrawnText& d : textLayer.frame) {
+      if (d.panel != textLayer.sPanel) continue;
+      const float dx = x < d.rect.x ? d.rect.x - x : x > d.rect.r() ? x - d.rect.r() : 0, dy = y < d.rect.y ? d.rect.y - y : y > d.rect.b() ? y - d.rect.b() : 0;
+      const float dist = dy * 4 + dx;                 // a row first, then the place in it
+      if (dist < bd) { bd = dist; best = &d; }
+    }
+    return best;
+  }
+  void textBlur() { if (st.focusEdit) focusEdit(nullptr); st.focusInTerminal = false; }
+  // a press: true = it is the selection's (it starts or extends one), and nothing else happens
+  bool textDown(const ui::Hit& h, float x, float y, bool shift, int count) {
+    textPress.on = false;
+    if (ctx.open && ctxOver(x, y)) return false;        // a menu over the panel (the selection's own Copy): the selection stays
+    const ui::DrawnText* d = textPanelAt(x, y) ? textLayer.at(x, y) : nullptr;
+    if (!d) { if (!textLayer.aKey.empty()) { textLayer.clear(); invalidate(); } return false; }
+    const int pos = ui::TextLayer::posIn(*d, x, y);
+    const bool control = !(h.kind.empty() || h.kind == "panel");
+    if (control) {                                    // the control's own press; a selection only if the pointer moves (textMove)
+      if (!textLayer.aKey.empty()) { textLayer.clear(); invalidate(); }
+      if (count < 2 && !shift && h.kind != "edit") { textPress.on = true; textPress.x = x; textPress.y = y; textPress.key = d->key; textPress.pos = pos; }
+      return false;
+    }
+    if (shift && textLayer.sPanel == d->panel && !textLayer.aKey.empty()) textLayer.extendTo(*d, pos);
+    else if (count == 2) textLayer.selectWord(*d, pos);
+    else if (count >= 3) textLayer.selectAll(*d);
+    else textLayer.start(*d, pos);
+    textLayer.dragging = count < 2;
+    textBlur(); press.on = false;
+    if (textLayer.dragging && hwnd) SetCapture(hwnd);
+    invalidate();
+    return true;
+  }
+  bool textMove(float x, float y) {
+    if (textPress.on && press.on && !editDrag && (std::fabs(x - textPress.x) >= 4 || std::fabs(y - textPress.y) >= 4)) {
+      textPress.on = false;
+      const ui::DrawnText* d = textByKey(textPress.key);
+      if (d) { textLayer.start(*d, textPress.pos); textLayer.dragging = true; press.on = false; textBlur(); if (hwnd) SetCapture(hwnd); if (testRun()) logLine("text: a press on a control moved: a selection, not a click"); }
+    }
+    if (!textLayer.dragging) return false;
+    const ui::DrawnText* d = textLayer.at(x, y);
+    if (!d || d->panel != textLayer.sPanel) d = textNear(x, y);
+    if (d) textLayer.extendTo(*d, ui::TextLayer::posIn(*d, x, y));
+    invalidate();
+    return true;
+  }
+  bool textUp() {
+    textPress.on = false;
+    if (!textLayer.dragging) return false;
+    textLayer.dragging = false;
+    if (testRun()) { std::string t = narrow(textLayer.selectedText()); for (char& c : t) if (c == '\r' || c == '\n') c = '/'; logLine("text: selected '" + t + "'"); }
+    invalidate();
+    return true;
+  }
+  bool textCopy() {
+    if (!textLayer.hasSel()) return false;
+    const std::wstring t = textLayer.selectedText(); if (t.empty()) return false;
+    setClipboard(t);
+    if (testRun()) logLine("text: copied " + std::to_string(t.size()) + " chars");
+    return true;
+  }
+  // a right click on the selection: Copy (Chromium's menu for selected text)
+  bool textRightClick(float x, float y) {
+    if (!textLayer.hasSel() || !textPanelAt(x, y)) return false;
+    const ui::DrawnText* d = textLayer.at(x, y); if (!d || d->panel != textLayer.sPanel) return false;
+    showCtxMenu(x, y, { mi(L"Copy", [this] { textCopy(); }) });
+    return true;
+  }
+  void drawTextSelection() {
+    if (textLayer.aKey.empty()) return;
+    bool shown = false; for (const ui::DrawnText& d : textLayer.frame) if (d.panel == textLayer.sPanel) { shown = true; break; }
+    if (!shown) { textLayer.clear(); return; }        // its panel closed: the selection goes with it
+    textLayer.drawSelection(gfx);
   }
   void drawPanelsTop() {
     if (pal.open) ui::drawPalette(gfx, meta, st, pal, viewW, viewH);
@@ -3608,7 +4061,9 @@ class App {
       sset.newDriver = ui::newDriverWords(meta);        // "Size is driven by": the four names, or the three of a deck from before the claim
       sset.fontHistory = fontHistory(); sset.bundledFonts = !gfx.privateFamilies.empty();
       ui::settingsFill(sset, s);
+      sset.about = aboutLine(s);
       sset.toolHide = st.toolHide;                      // this PC's own, not the deck's (Tiles -> Narrow sidebar)
+      for (const char* k : { "claude", "agy", "codex", "grok" }) sset.checks[std::string("set-copyany-") + k] = copyAnywayOn(k);   // ...and this (ProgramDrag)
       sset.open = true; invalidate();
       // Providers -> Deck skills: what is installed, asked apart (the deck reads a hundred small files for it); a deck of
       // an earlier build does not know the call, and the block is not there
@@ -3627,6 +4082,16 @@ class App {
     applyLayout();
   }
   void toggleSettings() { if (sset.open || widthBeforeSettings >= 0) closeSettings(); else openSettings(); }
+  // Settings' last line (release 41; index.html #set-about): the deck's number and build as getSettings says them, and this
+  // window's own when it is another program (a remote desk of another build, or of the Electron deck)
+  std::wstring aboutLine(const json& s) const {
+    std::string own = std::string(DECK_EDITION_PRODUCT) + " " + deck::core::kNativeDeckNumber + (std::string(DECK_BUILD_ID).empty() ? std::string() : std::string(", build ") + DECK_BUILD_ID);
+    const std::string dv = s.is_object() && s.contains("deckVersion") && s["deckVersion"].is_string() ? s["deckVersion"].get<std::string>() : std::string();
+    const std::string db = s.is_object() && s.contains("deckBuild") && s["deckBuild"].is_string() ? s["deckBuild"].get<std::string>() : std::string();
+    const std::string deckLine = dv.empty() ? std::string() : std::string(DECK_EDITION_PRODUCT) + " " + dv + (db.empty() ? std::string() : ", build " + db);
+    if (deckLine.empty() || deckLine == own) return widen(own);
+    return widen(deckLine + " (the deck) \xC2\xB7 this window: " + own);
+  }
   // is this box one of a row's - an account row's (its labels too) or an account rule's?
   bool settingsRowEdit(const EditBox* e) const {
     if (!e) return false;
@@ -3688,6 +4153,7 @@ class App {
   void settingsDump(std::ostringstream& o) {
     if (!sset.open) return;
     o << "settings [" << sset.box.x << "," << sset.box.y << " " << sset.box.w << "x" << sset.box.h << "] content " << sset.contentH << " scroll " << sset.scroll << " status '" << narrow(sset.status) << "'\n";
+    o << "  about '" << narrow(sset.about) << "'\n";   // the last line: the number and the build (release 41)
     for (auto& kv : sset.checks) o << "  check " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.selects) o << "  select " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.edits) if (kv.first != "set-phone-url") o << "  edit " << kv.first << " '" << narrow(kv.second.text) << "'\n";   // never the link: it carries the token
@@ -3768,6 +4234,9 @@ class App {
   }
   void saveSettingsNow() {
     saveToolHide();
+    { bool changed = false;                             // "copy a selection even when the program does not": this PC's own
+      for (const char* k : { "claude", "agy", "codex", "grok" }) { const auto c = sset.checks.find(std::string("set-copyany-") + k); if (c != sset.checks.end() && c->second != copyAnywayOn(k)) { setCopyAnyway(k, c->second); changed = true; } }
+      if (changed) { if (!opt.noSave) cfg.save(); if (testRun()) logLine("copy when the program does not kept: " + cfg.j["copyWhenProgramDoesNot"].dump()); } }
     // 1. accounts -> the alias file (keywords + folders), then what main resolved; 2. labels, keyed by email when
     // known, else by the account's keyword; 3. everything else
     struct RowIn { std::string keywords, dir, label, key; };
@@ -3834,6 +4303,10 @@ class App {
     if (k == "set-btn") {
       if (h.id == "save") saveSettingsNow();
       else if (h.id == "cancel") closeSettings();
+      else if (h.id.rfind("eff-reset:", 0) == 0) {           // Tiles: an effort level's row back to the built-in look (core/deck/rules.hpp effortLook)
+        const std::string lv = h.id.substr(10);
+        sset.selects["eff-show:" + lv] = ""; sset.colors["eff:" + lv] = ""; sset.checks["eff-motion:" + lv] = true; invalidate();
+      }
       else if (h.id.rfind("toolhide-up:", 0) == 0 || h.id.rfind("toolhide-down:", 0) == 0) {   // Tiles -> Narrow sidebar: one step; the row shows it at once
         const bool up = h.id.rfind("toolhide-up:", 0) == 0;
         if (ui::toolHideMove(sset.toolHide, h.id.substr(up ? 12 : 14), up ? -1 : 1)) st.toolHide = sset.toolHide;
@@ -3871,11 +4344,19 @@ class App {
       }
       // sign in: a new session on that account - the program's own sign-in runs in the tile (a Gemini account: its agy install)
       else if (h.id.rfind("acct-login:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.accts.size()) {
-        const std::string aid = sset.accts[i]->id; const bool gem = sset.accts[i]->provider == "gemini"; closeSettings();
+        const std::string aid = sset.accts[i]->id, prov = sset.accts[i]->provider; const bool gem = prov == "gemini"; closeSettings();
         if (gem) { json spec = { { "kind", "agy" } }; if (aid != "default") spec["agyAccount"] = aid; newTile(spec); }
+        else if (prov == "codex" || prov == "grok") newTile(agentSpec(prov, aid));   // (its own sign-in: `codex login` / Grok's screen, in the tile)
         else newTile({ { "kind", "claude" }, { "account", aid } }); } }
-      // a new row's provider: Claude <-> Gemini (only offered while the deck found agy)
-      else if (h.id.rfind("acct-prov:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 10); if (i < sset.accts.size() && sset.accts[i]->id.empty()) sset.accts[i]->provider = sset.accts[i]->provider == "gemini" ? "claude" : "gemini"; }
+      // a row's remote control: as the program decides -> on -> off, what its provider can (ui.hpp remoteChoices; 2026-12-17)
+      else if (h.id.rfind("acct-rc:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 8); if (i < sset.accts.size()) {
+        const std::vector<std::string> cs = ui::remoteChoices(sset.accts[i]->provider);
+        if (!cs.empty()) { size_t at = 0; for (size_t j = 0; j < cs.size(); j++) if (cs[j] == sset.accts[i]->remote) at = j; sset.accts[i]->remote = cs[(at + 1) % cs.size()]; } } }
+      // a new row's provider: Claude -> Gemini -> Codex -> Grok, each only while the deck has it (ui.hpp acctProviders)
+      else if (h.id.rfind("acct-prov:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 10); if (i < sset.accts.size() && sset.accts[i]->id.empty()) {
+        const std::vector<std::string> ps = ui::acctProviders(sset); size_t at = 0;
+        for (size_t j = 0; j < ps.size(); j++) if (ps[j] == sset.accts[i]->provider) at = j;
+        sset.accts[i]->provider = ps[(at + 1) % ps.size()]; } }
       else if (h.id == "phone-copy") copyPhoneUrl();
       else if (h.id == "phone-newtoken") {
         // 50-settings.js: confirm('Issue a new token? …'), then saveSettings({ phone: { …, newToken: true } }). No
@@ -3902,6 +4383,7 @@ class App {
     if (bytes.empty() || !inited || probing()) return;
     auto it = terms.find(id); if (it == terms.end()) return;
     TermView& v = *it->second;
+    if (bytes != "\x1b[I" && bytes != "\x1b[O") v.personAt = GetTickCount64();   // (a focus report is the deck's, not a key or a button)
     if (v.noteInput()) fire("userInput", json::array({ id }));    // a real key: the tile is no longer fresh, and is being typed into now
     v.scrollOff = 0; v.sel = Selection();
     if (proto::synthesised(bytes)) return;             // R8, bridge.js: never a mouse or focus report from a remote
@@ -4015,14 +4497,16 @@ class App {
     if (testRun()) logLine("paste: a picture (" + std::to_string(png.size()) + " bytes, " + mime + ") sent to the deck");
     call("pasteImage", json::array({ id, deck::core::base64(png), mime }), [this, id](bool ok, const json& r) {
       if (!ok) {
-        std::string e = errText(r);
-        if (e.find("unknown action") != std::string::npos) e = "This deck cannot take pictures yet: it needs its next restart.";
-        if (testRun()) logLine("paste: the picture was refused: " + e);
-        note(e, 4500); return;
+        // 20-terminals.js deskPastePicture: "The picture was not taken: <why>", or that the deck needs its next restart
+        const std::string e = errText(r);
+        const std::string said = e.find("unknown action") != std::string::npos ? std::string("This deck cannot take pictures yet: it needs its next restart.") : "The picture was not taken: " + e;
+        if (testRun()) logLine("paste: the picture was refused: " + e + " (note '" + said + "')");
+        note(said, 4500); return;
       }
       auto it = terms.find(id); if (it == terms.end() || !r.is_string()) return;
-      if (testRun()) logLine("paste: the deck saved it as " + r.get<std::string>() + "; that path pasted");
+      if (testRun()) logLine("paste: the deck saved it as " + r.get<std::string>() + "; that path pasted (note 'Picture pasted')");
       sendInput(id, pasteBytes(r.get<std::string>(), it->second->term.bracketedPaste()));
+      note("Picture pasted", 2500);                     // (as the browser desk says it, once the path went in)
     });
   }
   // REMOTE: text that is only the path of a picture file on THIS machine (2026-11-24: his mouse button's
@@ -4087,7 +4571,7 @@ class App {
     return true;
   }
   std::wstring clipboardText() { return clipboardGet(hwnd); }
-  void setClipboard(const std::wstring& s) { clipboardSet(hwnd, s); }
+  bool setClipboard(const std::wstring& s) { const bool ok = clipboardSet(hwnd, s); fakeClipSeq++; return ok; }
   // Ctrl+V / Ctrl+Shift+V (20-terminals.js): THIS machine's clipboard text, as xterm's paste sends it (line ends to
   // CR, bracketed when the application asked: ESC[200~ … ESC[201~).
   // No text on the clipboard (empty, or only an image or files): the Electron window sends the key itself, 0x16,
@@ -4242,7 +4726,38 @@ class App {
   // ------------------------------------------------------------ the selected tile's action row (30-tiles.js renderActions)
   // A session that has done something asks first, in the tile itself: state.confirm[id] and the row redraws as
   // the question with its danger button and Cancel (sidebar.cpp actions()).
-  json browserOpts(const ui::State::Confirm& c) const { return c.browser < 0 ? json() : json{ { "browser", c.browser == 1 } }; }
+  json browserOpts(const ui::State::Confirm& c) const {
+    json o = c.browser < 0 ? json() : json{ { "browser", c.browser == 1 } };
+    if (c.remote >= 0) { if (!o.is_object()) o = json::object(); o["remoteControl"] = c.remote == 1; }   // "with / without remote control" (2026-12-17)
+    return o;
+  }
+  // REMOTE CONTROL, as "with the browser" (2026-12-17): an account's value (meta accountRemote: "on" | "off"; none = as the
+  // program decides) and the choices that differ from it. Grok: only "without" (no start option switches it on); Codex none.
+  std::string accountRemoteOf(const std::string& provider, const std::string& id) const {
+    if (meta.contains("accountRemote") && meta["accountRemote"].is_object()) return str(meta["accountRemote"], (provider + ":" + id).c_str());
+    return std::string();
+  }
+  // the menu rows for a NEW session of that account: [{ with?, words }]
+  std::vector<std::pair<bool, std::wstring>> remoteNewChoices(const std::string& provider, const std::string& id) const {
+    std::vector<std::pair<bool, std::wstring>> out;
+    if (provider == "codex" || !meta.contains("accountRemote")) return out;   // (a deck of an earlier build: no choice to offer)
+    const std::string v = accountRemoteOf(provider, id);
+    if (provider != "grok" && v != "on") out.push_back({ true, L"with remote control" });
+    if (v != "off") out.push_back({ false, L"without remote control" });
+    return out;
+  }
+  // ...and for a tile's refresh: from its meta `remote` ({ can, next }): what differs from what its next start uses
+  std::vector<std::pair<bool, std::wstring>> remoteRefreshChoices(const json& t) const {
+    std::vector<std::pair<bool, std::wstring>> out;
+    const json& r = t.contains("remote") ? t["remote"] : json();
+    if (!r.is_object() || !r.contains("can") || !r["can"].is_array()) return out;
+    const json next = r.value("next", json());
+    for (const auto& c : r["can"]) {
+      if (c == "on" && next != json(true)) out.push_back({ true, L"with remote control" });
+      if (c == "off" && next != json(false)) out.push_back({ false, L"without remote control" });
+    }
+    return out;
+  }
   void tileAction(const std::string& id, const std::string& act) {
     const json* t = tile(id); if (!t) return;
     const bool fresh = t->value("fresh", false);
@@ -4412,17 +4927,18 @@ class App {
   std::vector<PauseItem> pauseItems(const json& t) {
     std::vector<PauseItem> out;
     // a Claude session, a Gemini tile (2026-12-08: Pause covers Gemini tiles; its status is "shell" while it runs) or a
-    // Codex tile (2026-12-16, the same). A reason is listed only where its text is not blank (hasPausePrompt: a Codex
-    // tile has none in the public edition), and a row with no reason left is not shown
+    // Codex tile (2026-12-16, the same) or a Grok tile (2026-12-17: no Esc; the deck types it only while Grok is idle).
+    // A reason is listed only where its text is not blank (hasPausePrompt: a Codex tile has none in the public edition),
+    // and a row with no reason left is not shown
     const std::string tk = str(t, "kind");
-    if ((tk != "claude" && tk != "agy" && tk != "codex") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
+    if ((tk != "claude" && tk != "agy" && tk != "codex" && tk != "grok") || (t.contains("exited") && t["exited"].is_boolean() && t["exited"].get<bool>())) return out;
     const std::string id = str(t, "id"), status = str(t, "status");
     const json p = t.contains("pause") && t["pause"].is_object() ? t["pause"] : json();
     const std::string ps = p.is_object() ? str(p, "state") : std::string(), by = p.is_object() ? str(p, "by") : std::string();
     const std::string pk = p.is_object() && !str(p, "kind").empty() ? str(p, "kind") : std::string("deck");
     const bool want = p.is_object() && p.contains("want") && p["want"].is_boolean() && p["want"].get<bool>();
     if (status != "asleep" && status != "off" && (ps.empty() || ps == "resuming")) {
-      PauseItem a{ L"Pause", L"Pause session", L"Esc, then the PAUSE prompt", {} }, b{ L"Pause until restart", L"Pause session until restart", L"resumed by itself at the next deck start", {} };
+      PauseItem a{ L"Pause", L"Pause session", tk == "grok" ? L"the PAUSE prompt, typed only while it is idle" : L"Esc, then the PAUSE prompt", {} }, b{ L"Pause until restart", L"Pause session until restart", L"resumed by itself at the next deck start", {} };
       for (const PauseKind& k : pauseKindRows()) {
         if (!hasPausePrompt(tk, "pause", k.kind)) continue;
         a.sub.push_back({ k.label, k.why, "pauseTile", json::array({ id, json{ { "kind", k.kind } } }) });
@@ -4442,7 +4958,7 @@ class App {
   // Auditors and their children for one tile (30-tiles.js auditorItems): the tile menu (x, y: where it opened; "Set as
   // child of..." opens a second menu of the auditors) and the palette (flat: one row per auditor). Every action is the
   // deck's by name (makeAuditor, setAuditorChild, ...), so local and remote mode are the same.
-  struct AuditorItem { std::wstring label, hint; std::function<void()> run; std::vector<ui::MenuItem> sub; };   // sub: "Set as child of…" in the tile menu
+  struct AuditorItem { std::wstring label, hint; std::function<void()> run; std::vector<ui::MenuItem> sub; std::wstring tip; };   // sub: "Set as child of…" in the tile menu; tip: the menu row's title (35-groups.js)
   std::string nextAuditorString() const {
     std::set<std::string> used;
     if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& x : meta["tiles"]) if (x.contains("auditor") && x["auditor"].is_object()) { std::string s = str(x["auditor"], "string"); for (char& c : s) c = (char)std::tolower((unsigned char)c); used.insert(s); }
@@ -4451,11 +4967,13 @@ class App {
   std::vector<AuditorItem> auditorItems(const json& t, float x, float y, bool flat) {
     std::vector<AuditorItem> out;
     auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
-    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || exitedOf(t)) return out;   // a Gemini tile too (2026-12-03)
+    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy" && str(t, "kind") != "codex" && str(t, "kind") != "grok") || exitedOf(t)) return out;   // a Gemini tile too (2026-12-03); Codex and Grok (release 41)
     const std::string id = str(t, "id");
     auto none = orSay(id);
     const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
-    auto ask = [this, id, px, py, none](const std::wstring& initial) { promptInline(px, py, L"auditor name", [this, id, none](const std::wstring& v) { call("makeAuditor", json::array({ id, narrow(v) }), none); }, initial); };
+    // (the deck's note on what the person must know - a Grok auditor asks before each file it writes - is said in the pane)
+    auto made = [this, none](bool ok, const json& r) { if (ok && r.is_object() && r.contains("note") && r["note"].is_string()) note(r["note"].get<std::string>(), 6000); none(ok, r); };
+    auto ask = [this, id, px, py, made](const std::wstring& initial) { promptInline(px, py, L"auditor name", [this, id, made](const std::wstring& v) { call("makeAuditor", json::array({ id, narrow(v) }), made); }, initial); };
     const json au = t.contains("auditor") && t["auditor"].is_object() ? t["auditor"] : json();
     const json ch = t.contains("child") && t["child"].is_object() ? t["child"] : json();
     if (au.is_object()) {
@@ -4498,11 +5016,12 @@ class App {
     return false;
   }
   // 30-tiles.js linkKind: a tile that can be one side of a connection - a Claude tile that has its session, or a Gemini
-  // tile (the deck names it by its agy conversation); running; its account not kept from links by a rule
+  // tile (the deck names it by its agy conversation), or a Codex or Grok tile (release 41: the deck types into it at its
+  // idle prompt); running; its account not kept from links by a rule
   static bool linkKind(const json& x) {
     const std::string k = str(x, "kind");
     const bool exited = x.contains("exited") && x["exited"].is_boolean() && x["exited"].get<bool>();
-    return ((k == "claude" && !str(x, "sessionId").empty()) || k == "agy") && !exited && !featureHidden(x, "links");
+    return ((k == "claude" && !str(x, "sessionId").empty()) || k == "agy" || k == "codex" || k == "grok") && !exited && !featureHidden(x, "links");
   }
   std::vector<const json*> connectCandidates(const json& t) {
     std::vector<const json*> out;
@@ -4551,7 +5070,7 @@ class App {
   std::vector<AuditorItem> linkItems(const json& t, float x, float y, bool flat) {
     std::vector<AuditorItem> out;
     auto exitedOf = [](const json& j) { return j.contains("exited") && j["exited"].is_boolean() && j["exited"].get<bool>(); };
-    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy") || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;
+    if ((str(t, "kind") != "claude" && str(t, "kind") != "agy" && str(t, "kind") != "codex" && str(t, "kind") != "grok") || exitedOf(t) || !t.contains("links") || !t["links"].is_array()) return out;   // Codex and Grok too (release 41)
     const std::string id = str(t, "id");
     auto none = orSay(id);
     const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
@@ -4578,11 +5097,12 @@ class App {
       const json* o = tile(other);
       const std::string name = o ? linkName(o) : !str(l, "otherTitle").empty() ? str(l, "otherTitle") : other.substr(0, 8);
       const std::string how = std::string(str(l, "channel") == "native" ? "their own messaging" : "through the deck") + (by == "me" ? ", this session opened it" : by == "other" ? ", the other session opened it" : "") + (purpose.empty() ? std::string() : ": " + purpose);
-      rows.push_back({ L"Disconnect " + widen(name), widen("link " + lid + ", " + how), [this, lid, none] { call("disconnectLink", json::array({ lid }), none); } });
+      const std::wstring about = widen("link " + lid + ", " + how);   // 30-tiles.js: the row's hint and its title alike
+      rows.push_back({ L"Disconnect " + widen(name), about, [this, lid, none] { call("disconnectLink", json::array({ lid }), none); }, {}, about });
     }
     if (flat || rows.size() == 1) out.insert(out.end(), rows.begin(), rows.end());
     else if (!rows.empty()) {
-      std::vector<ui::MenuItem> rs; for (const AuditorItem& r : rows) rs.push_back(mi(r.label, r.run));
+      std::vector<ui::MenuItem> rs; for (const AuditorItem& r : rows) { ui::MenuItem m = mi(r.label, r.run); m.tip = r.tip; rs.push_back(m); }
       out.push_back({ L"Connected (" + std::to_wstring(rows.size()) + L")", L"", [this, rs, x, y] { showCtxMenu(x, y, rs); }, rs });
     }
     return out;
@@ -4617,14 +5137,19 @@ class App {
       erows.push_back(mi(pinned ? widen(es) + L" (this tile)" : widen(es), [setM, es] { setM({ { "effort", es } }); }, pinned || (pinE.empty() && runE == es)));
     }
     erows.push_back(sep()); erows.push_back(mi(note, [] {}, false, true));
+    // 35-groups.js MODEL_NOTE: every row's title, and the two rows' that open them
+    const std::wstring tip = std::wstring(L"takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)") + (pending ? L". A change is waiting for this tile to go idle." : L"");
+    withTip(mrows, tip); withTip(erows, tip);
     std::vector<ui::MenuItem> out;
     out.push_back(sep());
-    ui::MenuItem mm = mi(pinM.empty() ? L"Model" : L"Model: " + (mName.empty() ? widen(pinM) : mName), nullptr); mm.sub = mrows; out.push_back(mm);
-    ui::MenuItem em = mi(pinE.empty() ? L"Effort" : L"Effort: " + widen(pinE), nullptr); em.sub = erows; out.push_back(em);
+    ui::MenuItem mm = mi(pinM.empty() ? L"Model" : L"Model: " + (mName.empty() ? widen(pinM) : mName), nullptr); mm.sub = mrows; mm.tip = tip; out.push_back(mm);
+    ui::MenuItem em = mi(pinE.empty() ? L"Effort" : L"Effort: " + widen(pinE), nullptr); em.sub = erows; em.tip = tip; out.push_back(em);
     return out;
   }
-  // A Gemini tile's Model submenu (35-groups.js agyModelMenuItems): agy's own ids, which carry the effort, so there is no
-  // Effort submenu; "Other..." takes any id `agy models` prints. The list is core/deck/agy.cpp models().
+  // every row of a submenu that has no title of its own gets this one (35-groups.js: the model and remote-control rows all carry the note)
+  static void withTip(std::vector<ui::MenuItem>& rows, const std::wstring& tip) { for (ui::MenuItem& r : rows) if (!r.sep && r.tip.empty()) r.tip = tip; }
+  // A Gemini tile's Model submenu (35-groups.js agyModelMenuItems): agy's own ids (some carry an effort in their name;
+  // agy --effort is the Effort submenu, agentModelMenuItems); "Other..." takes any id `agy models` prints. The list is core/deck/agy.cpp models().
   std::vector<ui::MenuItem> agyModelMenuItems(const json& t, float x, float y) {
     const std::string id = str(t, "id");
     auto none = orSay(id);
@@ -4645,10 +5170,58 @@ class App {
     rows.push_back(mi(other ? L"Other: " + widen(pin) + L" (this tile)\x2026" : std::wstring(L"Other\x2026"), [this, setM, px, py, pin, other] {
       promptInline(px, py, L"model id (agy models)", [setM](const std::wstring& v) { const std::string s = narrow(v); if (!s.empty()) setM(s); }, other ? widen(pin) : std::wstring());
     }, other));
+    rows.back().tip = L"An id as `agy models` prints it, for a model this list does not have yet";
     rows.push_back(sep()); rows.push_back(mi(note, [] {}, false, true));
+    // 35-groups.js AGY_MODEL_NOTE: the rows' title
+    const std::wstring tip = std::wstring(L"takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn)") + (pending ? L". A change is waiting for this tile to go idle." : L"");
+    withTip(rows, tip);
     std::vector<ui::MenuItem> out;
     out.push_back(sep());
-    ui::MenuItem mm = mi(pin.empty() ? L"Model" : L"Model: " + (name.empty() ? widen(pin) : name), nullptr); mm.sub = rows; out.push_back(mm);
+    ui::MenuItem mm = mi(pin.empty() ? L"Model" : L"Model: " + (name.empty() ? widen(pin) : name), nullptr); mm.sub = rows; mm.tip = tip; out.push_back(mm);
+    return out;
+  }
+  // A Gemini, Codex or Grok tile's own EFFORT, and a Codex or Grok tile's own MODEL (release 41, row 3.2; core/deck/
+  // agentmodel.hpp): the program's own levels (agy --effort: none..max; grok --reasoning-effort: none, minimal..max),
+  // and a model typed as the program takes it with -m (no list: `grok models` needs its leader and a sign-in, and Codex
+  // has no such command). Codex has no Effort (only through -c, which it calls deprecated). The tick is the tile's own
+  // pin; "<program>'s default" clears it. The deck restarts the tile at its next idle, its session resumed.
+  std::vector<ui::MenuItem> agentModelMenuItems(const json& t, float x, float y) {
+    const std::string id = str(t, "id"), kind = str(t, "kind");
+    const std::wstring prog = kind == "agy" ? L"agy" : kind == "codex" ? L"Codex" : L"Grok";
+    auto none = orSay(id);
+    const std::string pinM = str(t, "modelPin"), pinE = str(t, "effortPin");
+    const bool pending = t.contains("modelPending") && t["modelPending"].is_boolean() && t["modelPending"].get<bool>();
+    const std::wstring note = pending ? L"restarts this tile when it goes idle (a change is waiting)" : L"restarts this tile at its next idle, its session resumed";
+    auto setM = [this, id, none](const json& v) { call("setTileModel", json::array({ id, v }), none); };
+    // the rows' title, as 35-groups.js AGY_MODEL_NOTE says it (any program's tile: "its session")
+    const std::wstring tip = std::wstring(L"takes effect after a restart of this tile, its session resumed (at its next idle, never mid-turn)") + (pending ? L". A change is waiting for this tile to go idle." : L"");
+    std::vector<ui::MenuItem> out;
+    if (kind == "codex" || kind == "grok") {
+      std::vector<ui::MenuItem> rows;
+      rows.push_back(mi(prog + L"'s default", [setM] { setM({ { "model", nullptr } }); }, pinM.empty()));
+      if (!pinM.empty()) rows.push_back(mi(widen(pinM) + L" (this tile)", [] {}, true));
+      const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
+      const wchar_t* const ask = kind == "grok" ? L"model id (as grok -m takes it)" : L"model (as codex -m takes it)";   // (a literal: promptInline closes this menu before it copies the words)
+      rows.push_back(mi(L"Other\x2026", [this, setM, px, py, pinM, ask] {
+        promptInline(px, py, ask, [setM](const std::wstring& v) { const std::string s = narrow(v); if (!s.empty()) setM({ { "model", s } }); }, widen(pinM));
+      }));
+      rows.push_back(sep()); rows.push_back(mi(note, [] {}, false, true));
+      withTip(rows, tip);
+      out.push_back(sep());
+      ui::MenuItem mm = mi(pinM.empty() ? L"Model" : L"Model: " + widen(pinM), nullptr); mm.sub = rows; mm.tip = tip; out.push_back(mm);
+    }
+    const std::vector<std::string>& efforts = deck::core::agentmodel::efforts(kind);
+    if (!efforts.empty()) {
+      std::vector<ui::MenuItem> rows;
+      rows.push_back(mi(prog + L"'s default", [setM] { setM({ { "effort", nullptr } }); }, pinE.empty()));
+      for (const std::string& e : efforts) rows.push_back(mi(pinE == e ? widen(e) + L" (this tile)" : widen(e), [setM, e] { setM({ { "effort", e } }); }, pinE == e));
+      rows.push_back(sep());
+      if (kind == "grok") rows.push_back(mi(L"a model takes only the levels its own menu lists", [] {}, false, true));
+      rows.push_back(mi(note, [] {}, false, true));
+      withTip(rows, tip);
+      if (kind == "agy") out.push_back(sep());
+      ui::MenuItem em = mi(pinE.empty() ? L"Effort" : L"Effort: " + widen(pinE), nullptr); em.sub = rows; em.tip = tip; out.push_back(em);
+    }
     return out;
   }
   // A Gemini tile's OWN remote control (35-groups.js agyRemoteMenuItems; 2026-12-11, ask r34: "off by default, and a
@@ -4671,17 +5244,20 @@ class App {
     rows.push_back(sep());
     rows.push_back(mi(pending ? L"restarts this tile when it goes idle (a change is waiting)" : L"restarts this tile at its next idle, its conversation resumed", [] {}, false, true));
     rows.push_back(mi(L"Google allows about ten remote-control links on an account", [] {}, false, true));
-    ui::MenuItem rm = mi(std::wstring(on ? L"Remote control: on" : L"Remote control: off") + (ownSet ? L" (this tile)" : L""), nullptr); rm.sub = rows;
+    // 35-groups.js AGY_REMOTE_NOTE: the rows' title
+    const std::wstring tip = std::wstring(L"takes effect after a restart of this tile, its conversation resumed (at its next idle, never mid-turn). Google allows about ten remote-control links on an account.") + (pending ? L" A change is waiting for this tile to go idle." : L"");
+    withTip(rows, tip);
+    ui::MenuItem rm = mi(std::wstring(on ? L"Remote control: on" : L"Remote control: off") + (ownSet ? L" (this tile)" : L""), nullptr); rm.sub = rows; rm.tip = tip;
     return rm;
   }
   // THE TEXT OF A PROMPT (2026-12-16: "the prompts are read from a file rather than hardcoded, in case people want
-  // to use different prompts"). An id is <provider>.<name>[.<variant>] (claude | gemini | codex: prep.<variant>,
+  // to use different prompts"). An id is <provider>.<name>[.<variant>] (claude | gemini | codex | grok: prep.<variant>,
   // prep-busy.<variant>, compact, carry-on, end, end-busy, and the deck's own pause.<kind> / resume.<kind>). Its text is
   // the user's own file when the deck has one in force - meta `prompts`, an object { id: text } holding only those - else
   // the built-in this exe was compiled with (core/deck/prompts.hpp, the ONE table; the shell keeps no copy of a text).
   // A deck of an earlier build sends no `prompts`: every text is then the built-in, as before - but none for a Codex
-  // tile, which had no such rows there (that deck refuses its Pause, and has no CHECKPOINT READY gate before /compact).
-  // "" = this provider has
+  // tile, which had no such rows there (that deck refuses its Pause, and has no CHECKPOINT READY gate before /compact);
+  // nor for a Grok tile (2026-12-17: such a deck has no Grok tiles at all). "" = this provider has
   // no such prompt: nothing is sent and the row that would send it is not shown.
   std::string promptText(const std::string& id) const {
     bool given = false;
@@ -4690,7 +5266,7 @@ class App {
       given = ps != meta.end() && ps->is_object();
       if (given) { const auto v = ps->find(id); if (v != ps->end() && v->is_string() && !v->get_ref<const std::string&>().empty()) return v->get<std::string>(); }
     }
-    if (!given && id.compare(0, 6, "codex.") == 0) return std::string();
+    if (!given && (id.compare(0, 6, "codex.") == 0 || id.compare(0, 5, "grok.") == 0)) return std::string();
     return deck::core::prompts::builtin(id);
   }
   // "Has this prompt", per ROW (it was all or nothing for a Gemini tile: geminiHasPrompts): a tile of this kind gets
@@ -4739,7 +5315,7 @@ class App {
     const std::string line = promptText(provider + ".compact");
     if (!line.empty()) o.push_back({ "next", line });
     if (variant != "park") { const std::string carryOn = promptText(provider + ".carry-on"); if (!carryOn.empty()) o.push_back({ "next", carryOn }); }
-    if (provider == "codex") for (size_t i = 0; i < o.size(); i++) o[i].checkpoint = i ? "need" : "ask";
+    if (provider == "codex" || provider == "grok") for (size_t i = 0; i < o.size(); i++) o[i].checkpoint = i ? "need" : "ask";   // (a Grok tile's too, 2026-12-17: its prep texts end with CHECKPOINT READY as well)
     return o;
   }
   void holdQueueFrom(const std::string& id, const std::shared_ptr<std::vector<HoldSpec>>& specs, size_t i, const std::function<void(bool, const json&)>& done) {
@@ -4753,7 +5329,7 @@ class App {
     });
   }
   // The tile's provider, as the prompt ids name it (prompts::providerOf: a Claude tile -> claude, a Gemini (agy) tile ->
-  // gemini, a Codex tile -> codex). A tile that is gone is asked as a Claude tile, as before: the deck refuses the holdAdd.
+  // gemini, a Codex tile -> codex, a Grok tile -> grok). A tile that is gone is asked as a Claude tile, as before: the deck refuses the holdAdd.
   std::string promptProviderOf(const json* tp) const { return deck::core::prompts::providerOf(tp ? str(*tp, "kind") : std::string("claude")); }
   // Queue a row's prompts. None at all - the row's text went blank between the menu and the click (the user's file was
   // deleted), or the tile's kind has no provider - is said, never a silent "sent".
@@ -4797,11 +5373,11 @@ class App {
     items.push_back(mi(L"Rename", [this, id] { startRename(id); }));
     items.push_back(mi(pinned ? L"Unpin" : L"Pin", [this, id, pinned, none] { call("pin", json::array({ id, !pinned }), none); }));
     // the Special prompt (no longer a button on the strip, 2026-11-23)
-    if ((kind == "claude" || kind == "agy" || kind == "codex") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));   // a Codex tile too (2026-12-16)
+    if ((kind == "claude" || kind == "agy" || kind == "codex" || kind == "grok") && !exited) items.push_back(mi(L"Special prompt\x2026", [this, id] { activate(id, true); openHoldForm(id); }));   // a Codex tile too (2026-12-16); a Grok tile (2026-12-17)
     // Prepare for compaction (35-groups.js prepCompactItems, 2026-12-02): the prep-compact skill with a variant, then
     // the /compact line, as two Next-turn special prompts; the deck's queue sends the second only after the first turn ends.
     // Each row only where its own text is not blank (hasPrepCompact / hasEndSession: the user's file, else the built-in).
-    if ((kind == "claude" || kind == "agy" || kind == "codex") && !exited) {   // a Gemini tile too, with its own texts (2026-12-09); a Codex tile with Codex's (2026-12-16)
+    if ((kind == "claude" || kind == "agy" || kind == "codex" || kind == "grok") && !exited) {   // a Gemini tile too, with its own texts (2026-12-09); a Codex tile with Codex's (2026-12-16); a Grok tile with Grok's (2026-12-17)
       static const char* const kVariants[][2] = { { "Continue", "continue" }, { "Park", "park" }, { "Desk", "desk" }, { "Quick", "quick" } };
       ui::MenuItem pc = mi(L"Prepare for compaction", nullptr);
       for (const auto& v : kVariants) {
@@ -4811,7 +5387,13 @@ class App {
       }
       if (!pc.sub.empty()) items.push_back(pc);
       // End session, beside it (2026-12-08): the end-session skill, one prompt (endSessionSpecs)
-      if (hasEndSession(kind)) items.push_back(mi(L"End session", [this, id, none] { endSessionQueue(id, none); }));
+      if (hasEndSession(kind)) {
+        // 35-groups.js END_SESSION_TITLE; another program's tile is sent its own words, not the end-session skill
+        ui::MenuItem es = mi(L"End session", [this, id, none] { endSessionQueue(id, none); });
+        es.tip = kind == "claude" ? L"The fast close (the end-session skill): one pass to land what would otherwise be lost, then a short reply so you can close the tile"
+                                  : L"The fast close: one pass to land what would otherwise be lost, then a short reply so you can close the tile";
+        items.push_back(es);
+      }
     }
     // Prompts (35-groups.js): Pause / Resume / Pause until restart, then the auditors and their children ("Set as child
     // of…" a submenu of its own)
@@ -4824,11 +5406,13 @@ class App {
     for (const AuditorItem& a : auditorItems(t, x, y, false)) { ui::MenuItem m = mi(a.label, a.run); m.sub = a.sub; prompts.push_back(m); }
     if (!prompts.empty()) { ui::MenuItem pm = mi(L"Prompts", nullptr); pm.sub = prompts; items.push_back(pm); }
     // Connect with… another session, and its connections (30-tiles.js linkItems; core/deck/links.hpp)
-    for (const AuditorItem& l : linkItems(t, x, y, false)) { ui::MenuItem m = mi(l.label, l.run); m.sub = l.sub; items.push_back(m); }
+    for (const AuditorItem& l : linkItems(t, x, y, false)) { ui::MenuItem m = mi(l.label, l.run); m.sub = l.sub; m.tip = l.tip; items.push_back(m); }
     // Model and Effort (35-groups.js modelMenuItems; core/deck/tilemodel.hpp): this tile's own, passed as --model / --effort on every
     // start, never the account's settings. Right-click only; the deck's `setTileModel` does the rest (local and remote alike).
     if (kind == "claude" && meta.value("modelOption", false)) for (const ui::MenuItem& m : modelMenuItems(t)) items.push_back(m);
     if (kind == "agy" && !exited && meta.value("modelOption", false)) for (const ui::MenuItem& m : agyModelMenuItems(t, x, y)) items.push_back(m);
+    // ...its effort, and a Codex or Grok tile's model and effort (release 41)
+    if ((kind == "agy" || kind == "codex" || kind == "grok") && !exited && meta.value("modelOption", false)) for (const ui::MenuItem& m : agentModelMenuItems(t, x, y)) items.push_back(m);
     if (kind == "agy" && !exited) items.push_back(agyRemoteMenuItem(t));   // its own remote control: on / off / as Settings
     // its questions on an ask page, or its last answers read-only (49-asks.js askMenuItem): first in the menu, as F7 with it selected
     { const asks::MenuItem am = askPane.menuItem(t); if (am.has) { std::function<void()> go = am.run; items.insert(items.begin(), { mi(widen(am.label), [this, go] { askSync(); go(); }), sep() }); } }
@@ -4843,7 +5427,7 @@ class App {
     // null). LOCAL: 35-groups.js `openInNewWindow(id, ev.screenX, ev.screenY)` — where the menu was opened.
     items.push_back(mi(L"Open in a new window", [this, id, x, y] { POINT p = screenPoint(x, y); openInNewWindow(id, true, p.x, p.y); }));
     if (kind == "cloud" && !str(t, "cloudUrl").empty()) items.push_back(mi(L"Open on claude.ai in the browser", [this, id] { const json* c = tile(id); if (c) openCloudOutside(*c); }));
-    if (kind == "claude" || kind == "cloud" || kind == "agy" || kind == "codex") {   // a Gemini tile too (2026-12-09); a Codex tile (2026-12-16)
+    if (kind == "claude" || kind == "cloud" || kind == "agy" || kind == "codex" || kind == "grok") {   // a Gemini tile too (2026-12-09); a Codex tile (2026-12-16); a Grok tile (2026-12-17)
       items.push_back(sep());
       const std::vector<std::string> groups = groupNames();
       for (const auto& g : groups) { const bool on = group == g; items.push_back(mi(widen(g), [this, id, g, on, none] { call("setGroup", json::array({ id, on ? json() : json(g) }), none); }, on)); }
@@ -4888,16 +5472,25 @@ class App {
   }
   // 30-tiles.js browserMenu: right-click `open …` or `refresh` for the same action with Claude in Chrome on (or off)
   bool openBrowserMenu(float x, float y, const std::string& id, const std::string& act) {
+    // right-click `refresh` on a tile whose remote control can be chosen (2026-12-17): the refresh with / without it
+    if (act == "refresh") { const json* rp = tile(id);
+      const std::vector<std::pair<bool, std::wstring>> rcs = rp ? remoteRefreshChoices(*rp) : std::vector<std::pair<bool, std::wstring>>();
+      if (!rcs.empty() && !(rp && str(*rp, "kind") == "claude" && rp->contains("browser"))) {
+        std::vector<ui::MenuItem> items;
+        for (const auto& rc : rcs) { const int on = rc.first ? 1 : 0; items.push_back(mi(L"Refresh " + rc.second, [this, id, on] { st.confirm[id] = { "refresh", "", -1, on }; invalidate(); })); }
+        showCtxMenu(x, y, items); return true; } }
     const json* tp = tile(id); if (!tp || str(*tp, "kind") != "claude" || !tp->contains("browser")) return false;
     const bool isOn = (*tp)["browser"].is_boolean() && (*tp)["browser"].get<bool>();
     const int next = isOn ? 0 : 1;
     const std::wstring phrase = isOn ? L"without the browser" : L"with the browser";
     if (act == "refresh") {
-      showCtxMenu(x, y, { mi(L"Refresh " + phrase, [this, id, next] {
+      std::vector<ui::MenuItem> items = { mi(L"Refresh " + phrase, [this, id, next] {
         const json* t = tile(id); if (!t) return;
         if (t->value("fresh", false)) { call("refreshTile", json::array({ id, json{ { "browser", next == 1 } } }), orSay()); return; }
         st.confirm[id] = { "refresh", "", next }; invalidate();
-      }) });
+      }) };
+      for (const auto& rc : remoteRefreshChoices(*tp)) { const int on = rc.first ? 1 : 0; items.push_back(mi(L"Refresh " + rc.second, [this, id, on] { st.confirm[id] = { "refresh", "", -1, on }; invalidate(); })); }
+      showCtxMenu(x, y, items);
       return true;
     }
     if (act.rfind("open:", 0) == 0) {
@@ -5059,6 +5652,8 @@ class App {
       if (!repeat) openTileMenuByKey(st.selected);
       return true;
     }
+    // a selection in a panel's text (A15): Ctrl+C / Ctrl+Insert copy it (a text box or the terminal with the keys keeps its own)
+    if (!st.focusEdit && !termKeys() && textLayer.hasSel() && m.ctrl && !m.alt && ((vk == 'C' && !m.shift) || vk == VK_INSERT)) { if (!repeat) textCopy(); return true; }
     if (st.focusEdit) {                                 // a text box has the keys
       if (editKey(vk, m)) return true;
       // the box's own keys (arrows, Backspace, Ctrl+A …) are taken; anything else is text for it, as WM_CHAR
@@ -5108,12 +5703,16 @@ class App {
     if (vk == VK_INSERT && m.ctrl && !m.shift && !m.alt) { std::wstring s = v.selectionText(); if (!s.empty()) setClipboard(s); return true; }
     if (vk == VK_INSERT && m.shift && !m.ctrl && !m.alt) { std::wstring s = clipboardText(); if (!s.empty() && !pastePicturePath(id, s)) pasteText(id, s); return true; }
     if (m.ctrl && (vk == VK_HOME || vk == VK_END)) {
-      bool appOwns = v.term.altScreen() || (t && str(*t, "kind") == "claude");
+      // (the modes: the alternate screen, or mouse tracking on - a program that takes the mouse scrolls its own view - and
+      // a Claude tile as ever; row 2.4, release 41)
+      bool appOwns = v.term.altScreen() || v.term.mouseMode() != 0 || (t && str(*t, "kind") == "claude");
       if (!appOwns) { v.scrollOff = vk == VK_HOME ? v.term.scrollbackSize() : 0; invalidate(); return true; }
     }
     if (m.shift && !m.ctrl && !m.alt && (vk == VK_PRIOR || vk == VK_NEXT) && !v.term.altScreen()) { v.scrollBy(vk == VK_PRIOR ? v.term.rows() - 1 : -(v.term.rows() - 1)); invalidate(); return true; }
     std::string bytes;
-    if (keyToBytes(vk, m, v.term.appCursorKeys(), bytes)) { sendInput(id, bytes); return true; }
+    // Shift+Enter as the tile's kind's box says (Settings > Providers; core/input/newline.hpp): off = a plain Enter
+    const std::string kind = t ? str(*t, "kind") : std::string();
+    if (tileKeyBytes(vk, m, v.term.appCursorKeys(), kind, ::deck::core::newlineKeysFor(meta.contains("settings") ? meta["settings"] : json(), kind), bytes)) { sendInput(id, bytes); return true; }
     return false;
   }
   void onKeyUp(UINT vk) { if (vk == VK_SHIFT) { shiftTapUp(); return; } if ((vk >= '1' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) chordUp(vk); }
@@ -5175,7 +5774,7 @@ class App {
   std::string nameClickId, pendingNew;
   static bool tileKind(const std::string& k) { return k == "tile" || k == "tile-acct"; }
   // every zone of a tile carries its id: the tile under a point, whatever part of it that is
-  static bool inTile(const std::string& k) { return k.rfind("tile", 0) == 0 || k == "held-x" || k == "diverged" || k == "amail-send" || k == "amail-x" || k == "confirm-yes" || k == "confirm-no" || k == "hold" || k == "edit"; }
+  static bool inTile(const std::string& k) { return k.rfind("tile", 0) == 0 || k == "held-x" || k == "diverged" || k == "cx-answer" || k == "amail-send" || k == "amail-x" || k == "confirm-yes" || k == "confirm-no" || k == "hold" || k == "edit"; }
 
   // ---- LOCAL mode: the application tracks the mouse (DECSET 9 / 1000 / 1002 / 1003). xterm.js bindMouse: a press
   // in the terminal is reported instead of starting a selection, unless Shift is held (SelectionService
@@ -5199,6 +5798,7 @@ class App {
     if (!(mouseButtons & bit)) return;
     auto it = terms.find(mousePane);
     if (it != terms.end() && mouse::wantsUp(it->second->term.mouseMode())) mouseReport(mousePane, *it->second, x, y, button, mouse::UP, mouseMods());
+    if (it != terms.end() && bit == 1) programDragUp(mousePane, *it->second, x, y);
     mouseButtons &= ~bit;
     if (!mouseButtons) { mousePane.clear(); if (GetCapture() == hwnd) { releasing = true; ReleaseCapture(); releasing = false; } }
   }
@@ -5270,8 +5870,10 @@ class App {
     stepPreviewCommit();                                // 25-layout.js: any press ends a walk
     st.mouseX = x; st.mouseY = y;
     ui::Hit h = hitAt(x, y);
+    navMouse(h);                                        // a press on a panel's control takes the keyboard focus there (no ring); elsewhere it goes
     press.on = true; press.hit = h; press.x = x; press.y = y; press.count = downCount;
     if (!st.pickFrom.empty()) return;                   // connect-picking: the release decides (onMouseUp), nothing starts here
+    if (textDown(h, x, y, shift, downCount)) return;    // plain text of a panel: a selection starts (A15)
     const std::string& k = h.kind;
     if (hold.pop == 1 && k != "holdpop" && !(k == "hold" && h.arg == "cal")) { hold.pop = 0; invalidate(); }
     // a row of the trigger list: picked on the press, before the box would lose the focus (and with it the list);
@@ -5313,6 +5915,7 @@ class App {
         const bool tracked = appTracksMouse(v);
         if (tracked && !shift) {                          // the application's press, not a selection
           mouseReport(h.id, v, x, y, mouse::LEFT, mouse::DOWN, mouseMods());
+          programDragDown(h.id, v, x, y);                 // (did it copy what it selected? ProgramDrag)
           mousePane = h.id; mouseButtons |= 1; SetCapture(hwnd); invalidate(); return;
         }
         int c, r; v.cellAt(x, y, c, r);
@@ -5363,6 +5966,7 @@ class App {
     if (!mousePane.empty()) {                             // a reported button is held: the drag is the application's (1002 / 1003)
       auto it = terms.find(mousePane);
       if (it != terms.end() && mouse::wantsDrag(it->second->term.mouseMode())) mouseReport(mousePane, *it->second, x, y, heldButton(mouseButtons), mouse::MOVE, mouseMods());
+      if (it != terms.end() && (mouseButtons & 1)) programDragMove(mousePane, *it->second, x, y);
       return;
     }
     if (selecting) {
@@ -5378,6 +5982,7 @@ class App {
       return;
     }
     if (editDrag) { editDrag->mouseDrag(x, y); invalidate(); return; }
+    if (textMove(x, y)) return;                         // a selection of a panel's text follows the pointer (A15)
     if (cpick.drag) { colorPickDrag(x, y); return; }
     // a tile pressed and moved: the drag begins (30-tiles.js dragstart)
     if (press.on && dragSrc.empty() && inTile(press.hit.kind) && press.hit.kind != "edit" && tile(press.hit.id) && (std::fabs(x - press.x) > 4 || std::fabs(y - press.y) > 4)) {
@@ -5417,6 +6022,7 @@ class App {
   void onMouseUp(float x, float y) {
     if (GetCapture() == hwnd) { releasing = true; ReleaseCapture(); releasing = false; }
     st.pressed.clear();
+    if (textUp()) { press.on = false; return; }         // the end of a selection's drag: no click (A15)
     if (resizingSidebar) { resizingSidebar = false; savePrefs(); applyLayout(); return; }
     if (thumbDrag) { thumbDrag = false; press.on = false; invalidate(); return; }
     if (cpick.drag) { cpick.drag = 0; press.on = false; if (testRun()) logLine("color picker set " + cpick.key + " = " + sset.colors[cpick.key]); invalidate(); return; }
@@ -5470,8 +6076,8 @@ class App {
     return true;
   }
   void newTile(const json& spec, bool inNewWindow = false) {
-    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : spec.value("kind", std::string()) == "codex" ? "Starting a Codex session" : "Starting a Claude session")) return;
-    call("newTile", json::array({ spec }), [this, inNewWindow](bool ok, const json& r) {
+    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : spec.value("kind", std::string()) == "codex" ? "Starting a Codex session" : spec.value("kind", std::string()) == "grok" ? "Starting a Grok session" : "Starting a Claude session")) return;
+    call("newTile", json::array({ inNewWindow ? spec : sizedForNewPane(spec) }), [this, inNewWindow](bool ok, const json& r) {
       if (!ok) { refused("", r); return; }
       if (!r.is_string()) return;
       pendingNew = r.get<std::string>();
@@ -5518,6 +6124,9 @@ class App {
     if (k == "tile-close") { closeTile(h.id); return; }
     if (k == "tile-action") { tileAction(h.id, h.arg); return; }
     if (k == "diverged") { call("divergedChoice", json::array({ h.id, h.arg }), none); return; }   // the strip of a move refused as DIVERGED: force | target | stay
+    // an option of the question a Codex tile asked (sidebar.cpp codexAsk): typed as the person's answer by the deck's held
+    // path (core/deck/deck_keys.cpp codexAnswer); a refusal is said as a note
+    if (k == "cx-answer") { call("codexAnswer", json::array({ h.id, atoi(h.arg.c_str()) }), orSay(h.id)); return; }
     if (k == "held-x") { call("holdRemove", json::array({ h.arg }), none); return; }
     if (k == "amail-send") { call("auditorSend", json::array({ h.arg }), none); return; }   // a file from the auditor waiting for Send (30-tiles.js auditorMailRow)
     if (k == "amail-x") { call("auditorDrop", json::array({ h.arg }), none); return; }
@@ -5527,8 +6136,13 @@ class App {
     // Gemini (agy): the deck refuses it when agy is off or absent. The zone's id is "agy" for the install the deck
     // found, else another Gemini account's id (sidebar.cpp layoutAccts): that account's agy install starts.
     if (k == "new-agy") { json spec = { { "kind", "agy" } }; if (h.id != "agy" && h.id != "default" && !h.id.empty()) spec["agyAccount"] = h.id; newTile(spec); return; }
-    // Codex: its one square (sidebar.cpp layoutAccts, meta codexOption); the deck refuses it when Codex is off or absent
-    if (k == "new-codex") { newTile({ { "kind", "codex" } }); return; }
+    // Codex: a square per account (sidebar.cpp layoutAccts: its zone's id is the account's; "" from a deck of an earlier
+    // build, which has one); the deck refuses it when Codex is off or absent
+    if (k == "new-codex") { newTile(agentSpec("codex", h.id)); return; }
+    // Grok: likewise; the deck also refuses it while Claude's settings would reach it (the fence, per account)
+    if (k == "new-grok") { newTile(agentSpec("grok", h.id)); return; }
+    // the quiet line of what the deck found (sidebar.cpp foundLine): Settings, where Providers says where it looked
+    if (k == "programs") { if (!sset.open) toggleSettings(); return; }
     if (k == "tool") {
       if (h.id == "tools-more") { if (ctx.open && ctx.owner == "toolsmore") closeCtxMenu(); else openToolsMore(h.rect); st.focusInTerminal = false; return; }
       toolAction(h.id);
@@ -5671,9 +6285,11 @@ class App {
       }
       return;
     }
+    if (textRightClick(x, y)) return;                   // on a selection of a panel's text: Copy (A15)
     if (panelRightClick(h, x, y)) return;
     if (k == "tool" && h.id == "groups-btn") { if (ctx.open && ctx.owner == "groups") closeCtxMenu(); else openGroupsMenu(x, y); return; }
     if (k == "new-acct") { openAcctMenu(x, y, h.id); return; }
+    if (k == "new-agy" || k == "new-grok") { openAgentSquareMenu(x, y, k == "new-agy" ? "gemini" : "grok", h.id); return; }   // with / without remote control (2026-12-17)
     if (k == "group") { if (h.id != "pinned" && h.id != "ungrouped") openGroupMenu(x, y, h.id); return; }
     if (k == "tile-action" && openBrowserMenu(x, y, h.id, h.arg)) return;
     if (k == "hold") return;                            // the form's controls keep the event
@@ -5950,12 +6566,23 @@ class App {
     const json* t = tile(id); if (!t) return L"Click to redraw this pane \x00B7 double-click to zoom it";
     const std::string abbr = paneAbbr(*t), kind = str(*t, "kind");
     std::string tip = (abbr.empty() ? "" : abbr + " ") + (kind == "cloud" ? "(cloud) " : "") + tileTitle(*t);
-    if (kind == "claude" || kind == "agy") { const asks::Mark m = askPane.markInfo(asks::AskPane::askIdOf(*t)); if (m.has && askPane.showMarks()) tip += " \xC2\xB7 " + m.title; }
+    if (kind == "claude" || kind == "agy" || kind == "codex" || kind == "grok") { const asks::Mark m = askPane.markInfo(asks::AskPane::askIdOf(*t)); if (m.has && askPane.showMarks()) tip += " \xC2\xB7 " + m.title; }
     return widen(tip);
+  }
+  // the title of the menu row under the pointer (35-groups.js: `row.title = it.title`), in any open panel of the menu
+  std::wstring ctxTipOf(const ui::Hit& h) const {
+    if (!ctx.open || ctx.prompt) return L"";
+    if (h.kind == "ctx") { const int i = atoi(h.id.c_str()); return i >= 0 && i < (int)ctx.items.size() ? ctx.items[i].tip : L""; }
+    if (h.kind == "ctx-p") {
+      int k = -1, i = -1; sscanf(h.id.c_str(), "%d:%d", &k, &i);
+      if (k >= 0 && k < (int)ctx.parents.size() && i >= 0 && i < (int)ctx.parents[k].items.size()) return ctx.parents[k].items[i].tip;
+    }
+    return L"";
   }
   void updateTip(const ui::Hit& h, float x, float y) {
     if (!tip) return;
     std::wstring text = panelTip(h, x, y);
+    if (text.empty() && ctx.open && ctxOver(x, y)) text = ctxTipOf(h);
     if (text.empty() && !panelCovers(x, y) && !(ctx.open && ctxOver(x, y)))
       text = sidebarRect().has(x, y) && st.sidebarOpen ? sidebar.tooltipAt(x, y) : h.kind == "askpane" ? askPane.tooltipAt(x, y) : h.kind == "pane-name" ? paneNameTip(h.id) : h.kind == "cloud-link" ? L"" : L"";
     // the same element still: a showing tip stays where it is, a waiting one keeps waiting
@@ -6210,6 +6837,37 @@ class App {
       else if (c == "hmenu") onMouseMove(r.x + r.w / 2, r.y + r.h / 2);
       else scriptClick(r.x + r.w / 2, r.y + r.h / 2, 1);
     }
+    // (tests, A15) the text a panel drew, by a piece of it: textdrag <i>|<piece>[|<j>|<piece2>] presses at character i of
+    // the first text holding <piece>, moves and lets go at character j (of <piece2>'s text, else the same text);
+    // textclick <n>|<i>|<piece>: n presses there (2 = a word, 3 = all); textrclick <i>|<piece>: a right click there
+    else if (c == "keyfocus") {                         // (tests, A9) keyfocus <kind> <id> [arg]: the keyboard focus put on that control, as a Tab that lands there
+      const std::string p = navPanel(); bool done = false;
+      if (!p.empty()) for (const ui::FocusTarget& t : navTargets(p))
+        if (s.args.size() >= 2 && t.kind == s.args[0] && t.id == resolveId(s.args[1]) && (s.args.size() < 3 || t.arg == s.args[2])) { navFocus(p, t); done = true; break; }
+      if (!done) logLine("NO KEYFOCUS: " + s.rest);
+    }
+    else if (c == "textdrag" || c == "textclick" || c == "textrclick") {
+      std::vector<std::string> a; { std::string cur; for (char ch : s.rest) { if (ch == '|') { a.push_back(cur); cur.clear(); } else cur += ch; } a.push_back(cur); }
+      auto find = [&](const std::string& piece) -> const ui::DrawnText* { const std::wstring w = widen(piece); for (const ui::DrawnText& d : textLayer.frame) if (d.text.find(w) != std::wstring::npos) return &d; return nullptr; };
+      renderHidden();
+      if (c == "textdrag" && a.size() >= 2) {
+        const ui::DrawnText* d1 = find(a[1]); const ui::DrawnText* d2 = a.size() >= 4 && !a[3].empty() ? find(a[3]) : d1;
+        float x1, y1, x2, y2;
+        if (!d1 || !d2 || !textLayer.pointOf(*d1, atoi(a[0].c_str()), x1, y1) || !textLayer.pointOf(*d2, atoi(a.size() >= 3 ? a[2].c_str() : a[0].c_str()), x2, y2)) logLine("NO TEXT: " + s.rest);
+        else {
+          const std::string k1 = d1->key, k2 = d2->key; (void)k1; (void)k2;
+          lastDownAt = 0; onMouseMove(x1, y1); onMouseDown(x1, y1); renderHidden();
+          onMouseMove((x1 + x2) / 2, (y1 + y2) / 2 + 0.01f); renderHidden(); onMouseMove(x2, y2); renderHidden(); onMouseUp(x2, y2); renderHidden();
+        }
+      } else if (c == "textclick" && a.size() >= 3) {
+        const ui::DrawnText* d = find(a[2]); float x1, y1;
+        if (!d || !textLayer.pointOf(*d, atoi(a[1].c_str()), x1, y1)) logLine("NO TEXT: " + s.rest);
+        else { lastDownAt = 0; const int n = std::max(1, atoi(a[0].c_str())); for (int i = 0; i < n; i++) { onMouseMove(x1, y1); onMouseDown(x1, y1); onMouseUp(x1, y1); renderHidden(); } }
+      } else if (c == "textrclick" && a.size() >= 2) {
+        const ui::DrawnText* d = find(a[1]); float x1, y1;
+        if (!d || !textLayer.pointOf(*d, atoi(a[0].c_str()), x1, y1)) logLine("NO TEXT: " + s.rest); else onRightClick(x1, y1);
+      } else logLine("BAD TEXT STEP: " + s.rest);
+    }
     else if (c == "menu") {
       int hit = -1; const std::wstring want = widen(s.rest);
       for (size_t i = 0; i < ctx.items.size(); i++) if (!ctx.items[i].sep && ctx.items[i].label.compare(0, want.size(), want) == 0 && i < ctx.rows.size()) { hit = (int)i; break; }
@@ -6246,6 +6904,13 @@ class App {
       else call(fn, args, [this, fn](bool ok, const json& r) { logLine(std::string(ok ? "ok " : "err ") + fn + " " + r.dump().substr(0, 160)); if (!ok) refused("", r); });
     }
     else if (c == "wheel") onWheel(num(0), num(1), (int)num(2));
+    // sscroll <kind> <id>: the Settings panel scrolled so that control is 120 px under its top (a field below the fold;
+    // its place is the last measuring pass's, so a wait follows). NO SETTING when the panel never laid it out.
+    else if (c == "sscroll") {
+      const auto it = sset.where.find(s.rest);
+      if (!sset.open || it == sset.where.end()) logLine("NO SETTING: " + s.rest);
+      else { sset.scroll = std::max(0.f, it->second - 120); invalidate(); }
+    }
     else if (c == "char") onChar((wchar_t)strtoul(s.rest.c_str(), nullptr, 0), false);   // one WM_CHAR by code (0x1b, 3 …)
     else if (c == "ws") {
       if (s.rest == "drop") onWs(WsClosed, ""); else if (s.rest == "open") onWs(WsOpen, "");
@@ -6268,10 +6933,10 @@ class App {
       std::wstring all = widen(s.rest); size_t a = 0;
       while (a < all.size()) { size_t b = all.find(L'|', a); if (b == std::wstring::npos) b = all.size(); if (b > a) fakeClipFiles.push_back(all.substr(a, b - a)); a = b + 1; }
     }
-    else if (c == "feed") {                             // bytes straight into the selected pane's terminal, as if the app had written them (\e = ESC)
+    else if (c == "feed" || c == "refeed") {            // bytes straight into the selected pane's terminal, as if the app had written them (\e = ESC, \a = BEL); refeed: as a REPLAY of old output
       auto it = terms.find(st.selected);
       if (it == terms.end()) logLine("NO PANE: feed");
-      else { std::string t = s.rest; for (size_t at; (at = t.find("\\e")) != std::string::npos;) t.replace(at, 2, "\x1b"); for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); for (size_t at; (at = t.find("\\s")) != std::string::npos;) t.replace(at, 2, ";"); feedPane(st.selected, t, false); }
+      else { std::string t = s.rest; for (size_t at; (at = t.find("\\e")) != std::string::npos;) t.replace(at, 2, "\x1b"); for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); for (size_t at; (at = t.find("\\s")) != std::string::npos;) t.replace(at, 2, ";"); for (size_t at; (at = t.find("\\a")) != std::string::npos;) t.replace(at, 2, "\x07"); feedPane(st.selected, t, c == "refeed"); }
     }
     else if (c == "faketile") {                         // faketile <field> <json>: the selected tile reads as if the deck said so ('' for ")
       const size_t sp = s.rest.find(' '); std::string js = sp == std::string::npos ? "null" : s.rest.substr(sp + 1);
@@ -6292,6 +6957,7 @@ class App {
       if (s.args.empty() || v.is_discarded()) logLine("BAD FAKESET: " + s.rest); else { fakeMeta[s.args[0]] = v; json m2 = meta; applyMeta(m2); }
     }
     else if (c == "idle") { Shell& sh = shell(); const ULONGLONG nowT = GetTickCount64(); sh.handQuietMs = (ULONGLONG)(num(0) * 60000.0); sh.handRunAt = sh.handAt = nowT; logLine("idle: as if nobody had been here for " + std::to_string((int)num(0)) + " min"); }
+    else if (c == "clipset") { fakeClipboard = widen(s.rest); fakeClipFiles.clear(); fakeClipSeq++; }   // (tests) ANOTHER program copied this: the clipboard's sequence moves (ProgramDrag)
     else if (c == "clip") { std::string t = s.rest; for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); fakeClipboard = widen(t); fakeClipFiles.clear(); }   // what a paste will find (the test's own clipboard)
     else if (c == "mods") { heldMods = Mods(); heldMods.shift = s.rest.find("shift") != std::string::npos; heldMods.ctrl = s.rest.find("ctrl") != std::string::npos; heldMods.alt = s.rest.find("alt") != std::string::npos; }
     else if (c == "focus") { if (s.rest == "off") proc(WM_KILLFOCUS, 0, 0); else proc(WM_SETFOCUS, 0, 0); }
@@ -6735,6 +7401,30 @@ class App {
       o << "selected " << st.selected << "\n";
       if (!st.pickFrom.empty()) { o << "pick from " << st.pickFrom << " lit"; for (const auto& id : st.pickOk) o << " " << id; o << "\n"; } else o << "pick off\n"; }
     // the sidebar's tooltips (title="" in the renderer), one per zone that has one
+    else if (what == "keynav") {                        // the keyboard's walk through a panel (A9): the panel, the focused control, the ring, the Tab order
+      const std::string p = navPanel();
+      o << "keynav panel '" << p << "' focus " << (kf.has() ? kf.kind + " " + kf.id + (kf.arg.empty() ? "" : " (" + kf.arg + ")") : std::string("-")) << " ring " << kf.ring << " pending " << kf.pending
+        << " edit " << (st.focusEdit ? "'" + narrow(st.focusEdit->text) + "' sel " + std::to_string(st.focusEdit->selA()) + "-" + std::to_string(st.focusEdit->selB()) : std::string("-")) << "\n";
+      static const char* roles[] = { "none", "edit", "check", "select", "button" };
+      if (!p.empty()) for (const ui::FocusTarget& t : navTargets(p)) o << "  order " << t.kind << " " << t.id << (t.arg.empty() ? "" : " (" + t.arg + ")") << " " << roles[(int)t.role] << " " << rc(t.rect) << (kf.is(t) ? " (focus)" : "") << "\n";
+    }
+    else if (what == "texts") {                         // the text the panels drew this frame, as a reader gets it (textsel.hpp accessible(): panel, name, text, rectangle)
+      for (const ui::AccText& t : textLayer.accessible()) { std::string x = narrow(t.text); if (x.size() > 70) x = x.substr(0, 70) + "..."; o << "text " << t.panel << " " << rc(t.rect) << " name '" << narrow(t.name) << "' '" << x << "'\n"; }
+    }
+    else if (what == "textsel") {                       // the selection in a panel's text: its panel and what Ctrl+C would copy (lines joined by " / ")
+      std::string t = narrow(textLayer.selectedText()); for (size_t at; (at = t.find("\r\n")) != std::string::npos;) t.replace(at, 2, " / ");
+      o << "textsel panel '" << textLayer.sPanel << "' active " << textLayer.hasSel() << " '" << t << "'\n";
+    }
+    else if (what == "menutips") {                      // every row of the open menu (its panels to the left too) and the title it shows on a rest (ctxTipOf)
+      if (!ctx.open) o << "menutips: no menu\n";
+      for (size_t k = 0; ctx.open && k <= ctx.parents.size(); k++) {
+        const std::vector<ui::MenuItem>& its = k < ctx.parents.size() ? ctx.parents[k].items : ctx.items;
+        for (size_t i = 0; i < its.size(); i++) if (!its[i].sep) {
+          ui::Hit h; h.kind = k < ctx.parents.size() ? "ctx-p" : "ctx"; h.id = k < ctx.parents.size() ? std::to_string(k) + ":" + std::to_string(i) : std::to_string(i);
+          o << "menutip " << k << " '" << narrow(its[i].label) << "' '" << narrow(ctxTipOf(h)) << "'\n";
+        }
+      }
+    }
     else if (what == "tips") { for (const auto& h : sidebar.all()) { const std::wstring tp = sidebar.tooltipAt(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h / 2); if (!tp.empty()) { std::string t1 = narrow(tp); for (char& ch : t1) if (ch == '\n') ch = '|'; o << "tip " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " '" << t1 << "'\n"; } } }
     // dump mem: what this process holds now (windows/test/soak.ps1): private bytes + working set, the text-run cache,
     // and every terminal's lines and cells (what its scroll-back costs), so a soak can say WHICH part grows
@@ -6967,6 +7657,7 @@ class App {
         if (closing) return 0;
         if (w == TIMER_ASKWARM) { KillTimer(hwnd, TIMER_ASKWARM); askHoverArmed = false; if (!askPane.webMade() && !askPane.isOpen()) { askSync(); askPane.prewarm(); if (testRun()) logLine("ask web view warmed ahead (the pointer rested on the asks tile): create() took " + std::to_string(askPane.createCallMs()) + " ms on the window thread"); } return 0; }
         if (w == TIMER_CTXHOVER) { KillTimer(hwnd, TIMER_CTXHOVER); ctxHoverFire(); return 0; }
+        if (w == TIMER_COPYCHECK) { programDragCheck(); return 0; }
         if (w == TIMER_SHIFTTAP) { KillTimer(hwnd, TIMER_SHIFTTAP); shiftTapFire(); return 0; }
         if (w == TIMER_WEBIDLE) { cloudSync(); return 0; }
         if (w == TIMER_BLINK) {
@@ -7379,6 +8070,7 @@ class App {
   static void secondInstance() {
     Shell& sh = shell();
     App* a = sh.apps.empty() ? nullptr : sh.apps[0]; if (!a || !a->hwnd) return;
+    a->oneDeckRecheck();                                // a deck blocked by the other one looks again (main.js blockedMode)
     if (a->testRun()) { a->logLine("second-instance: the first window comes forward"); return; }
     if (IsIconic(a->hwnd)) ShowWindow(a->hwnd, SW_RESTORE);
     SetForegroundWindow(a->hwnd);
@@ -7531,6 +8223,9 @@ static int registerMain(const Options& o) {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+  // `--agy-status`: the deck's own Gemini status bridge, run by agy at each status refresh (agystatus.hpp; release 41).
+  // First of all: no window, no COM, nothing of the deck's.
+  { int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n); const bool st = a && n >= 2 && std::wstring(a[1]) == L"--agy-status"; if (a) LocalFree(a); if (st) return agystatus::main(); }
   stall::mainThreadIs(GetCurrentThreadId());
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_WIN95_CLASSES }; InitCommonControlsEx(&icc);
@@ -7603,6 +8298,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (deck::rename::migrate(rc) == deck::rename::Result::Migrated) return 0;
     deck::rename::repairPin(rc);          // a taskbar pin release 33's rename left without its file (rename.hpp)
   }
+  // an installed deck's "Apps & features" entry says this exe's version (a self-update runs no installer: installed.hpp)
+  { wchar_t me[MAX_PATH * 2] = {}; if (GetModuleFileNameW(nullptr, me, MAX_PATH * 2)) deck::installed::refreshAppsEntry(me, deck::core::kNativeDeckNumber); }
   // the link may also come from the environment, so a test never puts a token on a command line
   if (o.link.empty() && !o.local) { wchar_t buf[2048]; DWORD n = GetEnvironmentVariableW(L"CLAUDE_DECK_LINK", buf, 2048); if (n > 0 && n < 2048) o.link = buf; }
   App app;

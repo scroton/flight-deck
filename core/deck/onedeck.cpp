@@ -329,8 +329,15 @@ Sharer::Sharer(Files& files, std::string deck, std::string stateDir, std::string
 }
 void Sharer::noteReal(const std::string& what) { pending_ = { { "what", what.empty() ? std::string("a change") : what }, { "at", isoTime(now_()) }, { "by", deck_ } }; }
 bool Sharer::publish(bool force) {
+  const json shared = readJson(files_, file_);
+  const json cur = parseShared(shared);
+  // (what this deck holds is read only when it may write: another deck's newer write is not overwritten)
+  const bool behind = cur.is_object() && sharedChanged(cur, sync_["seen"]) && !force;
+  return publishWith(shared, behind ? json::object() : (read_ ? read_() : json::object()), force);
+}
+bool Sharer::publishWith(const json& shared, const json& own, bool force) {
   const double at = now_();
-  const json cur = parseShared(readJson(files_, file_));
+  const json cur = parseShared(shared);
   if (cur.is_object() && sharedChanged(cur, sync_["seen"]) && !force) {
     if (!pending_.is_null()) { sync_["local"]["n"] = intOf(sync_["local"]["n"]) + 1; sync_["local"]["last"] = pending_; pending_ = json(); writeSync(files_, stateDir_, sync_); }
     if (!behind_) { behind_ = true; if (log_) log_("[onedeck] the shared layout was written by the " + js::str(js::get(cur, "writtenBy")) + " deck at " + js::str(js::get(cur, "writtenAt")) + ", after this deck last saw it: not overwriting it (asked at the next start)"); }
@@ -338,7 +345,7 @@ bool Sharer::publish(bool force) {
   }
   const json real = pending_;
   const int base = cur.is_object() ? intOf(js::get(cur, "realChange")) : (sync_["seen"].is_object() ? intOf(js::get(sync_["seen"], "realChange")) : 0);
-  const json r = read_ ? read_() : json::object();
+  const json& r = own;
   const json last = !real.is_null() ? real : (cur.is_object() && js::truthy(js::get(cur, "lastChange")) ? js::get(cur, "lastChange") : js::get(sync_["local"], "last"));
   const json next = toShared(js::get(r, "tilesJson"), js::get(r, "held"), js::get(r, "triggers"), js::get(r, "settings"), deck_, at, base + (real.is_null() ? 0 : 1), last);
   const std::string key = contentKey(next);

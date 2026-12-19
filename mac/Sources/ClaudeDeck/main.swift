@@ -4,6 +4,7 @@
 // JS mirrored: main.js's top level (app.whenReady).
 import AppKit
 
+AgyStatusMode.runIfAsked()             // `--agy-status`: the deck's Gemini status bridge, run by agy; ends the process (AgyStatusMode.swift)
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

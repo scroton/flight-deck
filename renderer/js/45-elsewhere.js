@@ -23,6 +23,9 @@ function confirmRow(row, question, yesLabel, onYes) {
   br.append(yes, no); c.append(q, br); wrap.append(title, c);
   row.replaceWith(wrap);
 }
+// the colour class of a row of Elsewhere or Past: its agent's (style.css: the one table; windows/src/overlays.hpp toneOf(kind)).
+// A row's kind: '' or 'cloud' = Claude's; 'agy', 'codex', 'grok' their own; anything else none.
+const pullTone = s => { const k = !s || !s.kind || s.kind === 'cloud' || s.cloud ? 'claude' : s.kind; return k === 'claude' || k === 'agy' || k === 'codex' || k === 'grok' ? ` ag-${k}` : ''; };
 function reportToActive(e) { const r = terms.get(state.active); if (r) r.term.write(`\r\n\x1b[31m[claude-deck] ${e && e.message || e}\x1b[0m\r\n`); }
 
 async function openPullMenu() {
@@ -31,7 +34,7 @@ async function openPullMenu() {
   pullMenu.innerHTML = '';
   if (!list.length) { const d = document.createElement('div'); d.className = 'pull-empty'; d.textContent = 'No sessions running outside this window.'; pullMenu.appendChild(d); }
   for (const s of list) {
-    const row = document.createElement('div'); row.className = 'pull-row';
+    const row = document.createElement('div'); row.className = 'pull-row' + pullTone(s);   // in its agent's colours (2026-12-17)
     const abbr = document.createElement('span'); abbr.className = 'pr-abbr' + (s.status === 'busy' ? ' busy' : ''); abbr.textContent = s.label;
     if (s.cloud) { const c = document.createElement('span'); c.className = 'cloud-mark'; c.title = 'cloud session'; c.innerHTML = CLOUD_SVG; abbr.appendChild(c); }
     const title = document.createElement('span'); title.className = 'pr-title'; title.textContent = s.title || s.name || s.sessionId.slice(0, 8);

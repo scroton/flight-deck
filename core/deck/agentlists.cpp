@@ -2,6 +2,7 @@
 #include "agentlists.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
+#include "grok.hpp"
 #include "util.hpp"
 #include "../session/jsutil.hpp"
 #include <algorithm>
@@ -11,10 +12,10 @@ namespace deck { namespace core { namespace agentlists {
 
 namespace js = deck::session::js;
 
-static std::string programOf(const ProcInfo& p) {           // "agy" | "codex" | ""
+static std::string programOf(const ProcInfo& p) {           // "agy" | "codex" | "grok" | ""
   std::string n = lowerAscii(p.name.empty() ? baseName(p.path) : p.name);
   if (n.size() > 4 && n.compare(n.size() - 4, 4, ".exe") == 0) n.resize(n.size() - 4);
-  return n == "agy" || n == "codex" ? n : std::string();
+  return n == "agy" || n == "codex" || n == "grok" ? n : std::string();
 }
 static std::string lockDir(const Source& s) { return joinPath(dirName(s.dir), s.kind == "agy" ? "presence" : "thread-writer-locks"); }
 static bool idOk(const Source& s, const std::string& id) { return s.kind == "agy" ? agy::isConversationId(id) : codex::isSessionId(id); }
@@ -58,6 +59,15 @@ std::vector<Live> live(Files& files, ProcessList& procs, const std::vector<Sourc
   for (const Source& s : sources) {
     const auto want = running.find(s.kind);
     if (want == running.end()) continue;
+    if (s.kind == "grok") {
+      // its own list, with the pid of the grok that has each session open: an entry counts while that pid is a grok
+      // that runs outside this deck (a crash leaves its entry until the next start of a grok prunes it)
+      std::string text;
+      if (!files.read(s.index, text)) continue;
+      std::set<std::string> seen;
+      for (const grok::Active& a : grok::activeOf(text)) if (want->second.count(a.pid) && seen.insert(a.id).second) out.push_back({ &s, a.id, a.pid });
+      continue;
+    }
     const std::string dir = lockDir(s);
     std::vector<Lock> locks;
     for (const std::string& n : files.list(dir)) {
@@ -121,6 +131,18 @@ void agyTell(Files& files, const Source& s, const AgyIndex& index, const std::st
     row["cwd"] = at; break;
   }
 }
+// a Grok session's folder: its summary.json says its title and folder; "" = none to show
+struct GrokSum { std::string title, cwd; bool hidden = false, husk = false; };
+GrokSum grokSum(Files& files, const std::string& dir) {
+  GrokSum g; std::string text;
+  if (!files.read(joinPath(dir, "summary.json"), text)) { g.husk = true; return g; }
+  grok::View v; grok::applySummary(v, text);
+  const json s = json::parse(text, nullptr, false);
+  g.title = v.title; g.cwd = v.cwd; g.hidden = v.hidden;
+  // an unused start, never prompted and never named (persistence.rs:1391-1400 is_unused_optimistic_husk)
+  g.husk = js::get(s, "num_messages") == json(0) && v.title.empty();
+  return g;
+}
 void codexTell(Files& files, const std::string& indexText, const std::string& id, const std::string& file, json& row) {
   row["title"] = orNull(codex::plainTitle(codex::threadName(indexText, id)));
   row["cwd"] = file.empty() ? json() : orNull(codex::rolloutCwd(file, files));
@@ -149,6 +171,16 @@ std::vector<json> elsewhere(Files& files, ProcessList& procs, const std::vector<
     if (hosted.count(l.id)) continue;
     const Source& s = *l.source;
     json row = { { "kind", s.kind }, { "sessionId", l.id }, { "account", s.account }, { "label", s.label }, { "pid", l.pid }, { "status", "idle" }, { "statusUpdatedAt", 0 }, { "cwd", nullptr }, { "name", nullptr }, { "title", nullptr } };
+    if (s.kind == "grok") {
+      const std::string dir = grok::sessionFolder(s.dir, l.id, std::string(), files);
+      const grok::View v = grok::readView(dir, nullptr, files);
+      row["title"] = orNull(!v.title.empty() ? v.title : v.firstPrompt); row["cwd"] = orNull(v.cwd);
+      row["statusUpdatedAt"] = v.lastAt;
+      const std::string turn = grok::turnOf(true, 0, now, &v, false, false, true);
+      if (turn == "busy" || turn == "waiting") row["status"] = turn;
+      out.push_back(row);
+      continue;
+    }
     if (s.kind == "agy") {
       if (!agyOf.count(&s)) agyOf[&s] = agyIndex(files, s);
       agyTell(files, s, agyOf[&s], l.id, row);
@@ -179,6 +211,31 @@ std::vector<json> past(Files& files, ProcessList& procs, const std::vector<Sourc
   for (const Source& s : sources) {
     std::vector<Row> rows;
     AgyIndex index; std::string names;
+    if (s.kind == "grok") {
+      // every session folder under every folder's: its summary.json's time; its size, what its conversation holds
+      for (const std::string& c : files.list(s.dir)) {
+        const std::string cd = joinPath(s.dir, c);
+        for (const std::string& id0 : files.list(cd)) {
+          const std::string id = lowerAscii(id0);
+          if (!grok::isSessionId(id) || open.count(id)) continue;
+          const std::string d = joinPath(cd, id0);
+          const FileStat st = files.stat(joinPath(d, "summary.json"));
+          if (!st.exists || st.isDir) continue;
+          const FileStat up = files.stat(joinPath(d, "updates.jsonl"));
+          rows.push_back({ id, d, st.mtimeMs, up.exists ? up.size : st.size });
+        }
+      }
+      std::stable_sort(rows.begin(), rows.end(), [](const Row& x, const Row& y) { return y.mtime < x.mtime; });
+      size_t n = 0;
+      for (const Row& r : rows) {
+        if (n >= limit) break;
+        const GrokSum g = grokSum(files, r.file);
+        if (g.hidden || g.husk) continue;                  // a subagent's, or a start that was never used
+        out.push_back({ { "kind", s.kind }, { "sessionId", r.id }, { "account", s.account }, { "label", s.label }, { "mtime", r.mtime }, { "size", r.size }, { "title", orNull(g.title) }, { "cwd", orNull(g.cwd) } });
+        n++;
+      }
+      continue;
+    }
     if (s.kind == "agy") {
       index = agyIndex(files, s);
       for (const std::string& n : files.list(s.dir)) {
