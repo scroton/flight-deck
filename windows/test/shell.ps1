@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -678,7 +678,7 @@ if (Want 'skills') {
   Check 'Settings asks the deck what is installed (deckSkills)' ($log -match '(?m)^.*call deckSkills \[\]')
   Check "Claude's line: two accounts, one skill there, and that one is not the deck's copy" ($log -match "(?m)^  skills Claude: 1 of $(2 * $nc) installed \($nc skills, 2 accounts\), 1 of them not the deck's copy")
   Check "Codex's line where its home folder is; none for a Gemini that is not on this PC" ($(if ($nx) { $log -match "(?m)^  skills Codex: 0 of $nx installed " } else { $log -notmatch '(?m)^  skills Codex' }) -and $log -notmatch '(?m)^  skills Gemini')
-  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 2 installed')
+  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 3 installed')
   Check 'the button is there, and a click asks the deck (installDeckSkills)' ($log -notmatch 'NO ZONE: hozone set-btn skills-install' -and $log -match 'call installDeckSkills \[\]')
   Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
   Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and
@@ -738,7 +738,7 @@ if (Want 'agentui') {
     "down 640 300; move 900 300; feed \e[2S; up 900 300; wait 700; " +
     # 4. a click and a double click: never a copy
     "down 640 320; up 640 320; wait 700; dbl 640 320; wait 700; " +
-    # 5. Codex and Grok tiles: on; a Claude tile: off by default (Claude Code copies by itself); the palette's row for it
+    # 5. Codex, Grok and (since 0.9.2, 2026-12-18) Claude tiles: on by default; the palette's row for the Claude tile
     "faketile kind 'codex'; wait 150; feed $fs; wait 200; $drag; faketile kind 'grok'; wait 150; feed $fs; wait 200; $drag; " +
     "faketile kind 'claude'; wait 150; feed $fs; wait 200; $drag; key ctrl+shift+p; wait 300; dump ozones; key esc; wait 200; " +
     # 6. Ctrl+Home with the program tracking the mouse on the MAIN screen: the program's key, not the deck's scroll
@@ -756,8 +756,8 @@ if (Want 'agentui') {
   Check 'a program that copied it (the clipboard moved): never overwritten' ($log -match 'program drag: the clipboard changed: the program copied it')
   Check 'the screen scrolled under the drag: nothing copied' ($log -match 'program drag: the screen changed under the drag: nothing copied')
   Check 'a click and a double click: never a copy (six drags in all, a line each)' (([regex]::Matches($log, 'program drag: ')).Count -eq 6)
-  Check 'Codex and Grok tiles: copied as Gemini''s; a Claude tile: off by default' (([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 3 -and $log -match 'program drag: not copied by the deck \(off for this kind\)')
-  Check 'the palette has the row for the selected tile''s kind (Claude Code: off, "turn on")' ($log -match 'Copy a selection even when Claude Code does not: turn on')
+  Check 'Codex, Grok and Claude tiles: copied as Gemini''s (0.9.2: a Claude tile is on by default on Windows)' (([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 4 -and $log -notmatch 'program drag: not copied by the deck \(off for this kind\)')
+  Check 'the palette has the row for the selected tile''s kind (Claude Code: on, "turn off")' ($log -match 'Copy a selection even when Claude Code does not: turn off')
   Check 'Ctrl+Home with the program tracking the mouse on the main screen: the key goes to it' ($log -match 'input \S+ \\e\[1;5H')
   Check 'Settings > Tiles: the four boxes; Save keeps the change in config.json, this PC''s own' ($log -notmatch 'NO ZONE: hozone set-check set-copyany-claude' -and $log -notmatch 'NO SETTING: set-check set-copyany-agy' -and $log -match 'copy when the program does not kept: \{[^}]*"codex":false')
   $ns = & $seg 'n-shell-agentui-nosleep.png' 'n-shell-agentui-sleep.png'; $sl = & $seg 'n-shell-agentui-sleep.png' 'n-shell-agentui-wake.png'; $wk = & $seg 'n-shell-agentui-wake.png' $null
@@ -765,6 +765,130 @@ if (Want 'agentui') {
   Check 'a Codex tile: its connections in its menu (Disconnect, as on a Claude or Gemini tile)' ($sl -match 'Disconnect The other one')
   Check 'asleep: its wake button' ($wk -match '(?m)^zone tile-action \S+ \(wake\)')
   Check 'scene == whole frame' (NoMismatch $log)
+
+  # a PC where somebody set the Claude box by hand keeps it: off stays off
+  $stOff = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $stOff 'config.json'), '{"mode":"local","copyWhenProgramDoesNot":{"claude":false}}')
+  $log = Run 'agentui-claudeoff' ("click 60 800; wait 1500; faketile kind 'claude'; wait 150; feed $fs; wait 300; $drag; key ctrl+shift+p; wait 300; dump ozones; key esc") $stOff (New-Temp 'home')
+  Check 'a Claude box set to off by hand stays off: the drag is left to Claude Code, the palette offers "turn on"' ($log -match 'program drag: not copied by the deck \(off for this kind\)' -and $log -notmatch 'program drag: copied by the deck' -and $log -match 'Copy a selection even when Claude Code does not: turn on')
+
+  # 0.9.2 (2026-12-19: "there might be an issue copying on selection when there are many active sessions open in
+  # multiple windows"): a session that goes on printing keeps its copy (the text is the release's), a clipboard another
+  # program holds is tried again, a check that comes late still copies, and a copy that could not be made says so
+  $log = Run 'agentui-busy' ("click 60 800; wait 1500; faketile kind 'agy'; wait 150; feed $fs; wait 300; clipset before; " +
+    # 1. the session prints right after the release (the screen scrolls): what was dragged over is copied all the same
+    "down 640 200; move 900 200; up 900 200; feed \e[2S; wait 700; dump clipboard; " +
+    # 2. another program holds the clipboard for three tries: copied after them
+    "feed $fs; wait 200; clipbusy 3; down 640 260; move 900 260; up 900 260; wait 1000; dump clipboard; " +
+    # 3. the window's thread is held for 0.9 s right after the release, and the session prints meanwhile: still copied
+    "feed $fs; wait 200; down 640 300; move 900 300; up 900 300; feed \e[2S; stall 900; wait 300; dump clipboard; " +
+    # 4. held through every try: not copied, and it says so
+    "feed $fs; wait 200; clipbusy 99; down 640 230; move 900 230; up 900 230; wait 2600; dump clipboard; clipbusy 0; " +
+    # 5. the text is on the clipboard the moment the button is let go (a paste right then has it), not 0.4 s later
+    "feed $fs; wait 200; clipset old text; down 640 200; move 900 200; up 900 200; dump clipboard; wait 700") (New-Temp 'st') (New-Temp 'home')
+  $clips = @([regex]::Matches($log, "(?ms)^clipboard '(.*?)'\r?$") | ForEach-Object { $_.Groups[1].Value })
+  Check 'busy: the run ended cleanly, five drags' ($log -match '(?m)^exit 0' -and ([regex]::Matches($log, 'program drag: copied by the deck: \d+ chars')).Count -eq 5 -and $clips.Count -eq 5)
+  Check 'busy: the session printed right after the release: the dragged text is copied (as it stood at the release)' ($clips[0] -match '^(word)+$' -and $log -notmatch 'the screen changed under the drag')
+  Check 'busy: a clipboard held by another program is tried again, and the copy lands' ($log -match 'copy: the clipboard is held by another program: trying again' -and $log -match 'copy: on the clipboard after 3 more tries' -and $clips[1] -match '^(word)+$')
+  Check 'busy: a check that comes late (the window''s thread was held) still copies' ($log -match 'program drag: copied by the deck: \d+ chars \(the check came late\)' -and $clips[2] -match '^(word)+$')
+  Check 'busy: held through every try: nothing copied, the clipboard keeps the last copy, the log says so' ($log -match 'copy: given up: the clipboard was held through every try' -and $clips[3] -eq $clips[2])
+  Check 'busy: the dragged text is on the clipboard at once, at the release (the user: "it says copied but the paste gives the old text")' ($clips[4] -match '^(word)+$')
+}
+
+# ---------------------------------------------------------------- 10b6. 0.9.2: a program's own copy (OSC 52) is put on the
+# clipboard by the deck at once (2026-12-18: "it says #### chars copied but I can't paste it": Claude Code says so
+# and then starts a helper program to reach the clipboard, a second or more on a loaded PC). Only shortly after a key or
+# a button of the person's in that pane, never from a replay, never a read; config.json programCopy false = off.
+if (Want 'programcopy') {
+  '== programcopy: a program''s copy (OSC 52) lands on the clipboard at once - after the person''s key, never from a replay or unasked'
+  $w = { param($b64) '\e]52\sc\s' + $b64 + '\a' }
+  $hello = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("hello`nworld"))
+  $uni = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(([string][char]0xE9) + ' ok'))
+  $log = Run 'programcopy' ("click 60 800; wait 1500; clipset before; " +
+    # 1. nobody pressed anything in this pane: output alone never reaches the clipboard
+    "feed $(& $w $hello); wait 150; dump clipboard; " +
+    # 2. after a key of the person's: copied at once, line feeds as CR LF, the note
+    "text a; wait 100; feed $(& $w $hello); wait 150; dump clipboard; shot shell-programcopy; " +
+    # 3. a replay of old output: never
+    "clipset kept; refeed $(& $w $uni); wait 150; dump clipboard; " +
+    # 4. a READ of the clipboard is never answered; another selection than the clipboard is not the clipboard's
+    "feed \e]52\sc\s?\a; feed \e]52\sp\s$uni\a; wait 150; dump clipboard; " +
+    # 5. split over two reads, and text that is not ASCII
+    "feed \e]52\sc\s$($uni.Substring(0, 3)); feed $($uni.Substring(3))\a; wait 150; dump clipboard") (New-Temp 'st') (New-Temp 'home')
+  $clips = @([regex]::Matches($log, "(?ms)^clipboard '(.*?)'\r?$") | ForEach-Object { $_.Groups[1].Value })   # (the text as it is: a line end inside it is a real one)
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'output nobody asked for (no key, no button in that pane): not copied, and the log says why' ($clips[0] -eq 'before' -and $log -match 'program copy: nobody pressed a key or a button in this pane just before: not copied')
+  Check 'after the person''s key: the program''s copy is on the clipboard at once, line feeds as CR LF' (($clips[1] -replace "`r", '') -eq "hello`nworld" -and $log -match 'program copy: copied 12 chars')   # (12 = the 10 letters and CR LF: the log's own line ends may differ)
+  Check 'a replay of old output: never copied' ($clips[2] -eq 'kept' -and $log -match 'program copy: in a replay of old output: not copied')
+  Check 'a read of the clipboard is never answered (nothing typed back), another selection is not the clipboard' ($clips[3] -eq 'kept' -and $log -notmatch 'input \S+ \\e\]52')
+  Check 'a copy split over two reads, with a letter that is not ASCII' ($clips[4] -eq (([string][char]0xE9) + ' ok'))
+  Check 'five looks at the clipboard' ($clips.Count -eq 5)
+  Check 'scene == whole frame' (NoMismatch $log)
+
+  $st2 = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $st2 'config.json'), '{"mode":"local","programCopy":false}')
+  $log = Run 'programcopy-off' ("click 60 800; wait 1500; clipset before; text a; wait 100; feed $(& $w $hello); wait 150; dump clipboard") $st2 (New-Temp 'home')
+  Check 'config.json programCopy false: left to the program, as before' ($log -match "(?m)^clipboard 'before'" -and $log -match 'program copy: off \(config.json programCopy\): left to the program')
+}
+
+# ---------------------------------------------------------------- 10b7. 0.9.2: the debug port (windows/src/debugport.hpp; the user
+# 2026-12-19: "an easier --debug way to start the native decks that adds the debug port, it does not run this way by default
+# but it should be available"). --debug <port>: plain HTTP on 127.0.0.1, this computer only, never for a web page's request.
+if (Want 'debugport') {
+  '== debugport: --debug opens the debug port on 127.0.0.1 (what the deck is, what the window knows, a call, the driver''s steps); without it nothing listens'
+  $port = 9777; $w = 0
+  while ((Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) -and $w -lt 90) { Start-Sleep -Seconds 3; $w += 3 }
+  $base = "http://127.0.0.1:$port"
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $p = Run 'debugport' 'click 60 800; wait 1500; text echo a-tile-for-the-port; key enter; wait 14000' $st $hm "--debug $port" -NoWait
+  $ver = $null; for ($i = 0; $i -lt 40 -and -not $ver; $i++) { Start-Sleep -Milliseconds 250; try { $ver = Invoke-RestMethod -Uri "$base/json/version" -TimeoutSec 3 } catch { } }
+  Start-Sleep -Milliseconds 2500                         # (the script's own new tile is there now)
+  $all = $null; try { $all = Invoke-RestMethod -Uri "$base/json" -TimeoutSec 5 } catch { }
+  $tid = if ($all -and $all.meta.tiles) { @($all.meta.tiles)[0].id } else { '' }
+  $call = $null; try { $call = Invoke-RestMethod -Method Post -Uri "$base/call" -ContentType 'application/json' -Body (@{ fn = 'renameTile'; args = @($tid, 'renamed through the port') } | ConvertTo-Json -Compress) -TimeoutSec 10 } catch { }
+  $bad = $null; try { $bad = Invoke-RestMethod -Method Post -Uri "$base/call" -ContentType 'application/json' -Body '{"fn":"noSuchCallAtAll","args":[]}' -TimeoutSec 10 } catch { }
+  Start-Sleep -Milliseconds 600
+  $shotPath = Join-Path $st 'port-shot.png'
+  $do = ''; try { $do = (Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/do" -Body "dump tiles; wait 200`ndump windows" -TimeoutSec 20).Content } catch { }
+  $origin = 0; try { Invoke-WebRequest -UseBasicParsing -Uri "$base/json/version" -Headers @{ Origin = 'http://example.com' } -TimeoutSec 5 | Out-Null; $origin = 200 } catch { $origin = [int]$_.Exception.Response.StatusCode }
+  $nope = 0; try { Invoke-WebRequest -UseBasicParsing -Uri "$base/nothing-here" -TimeoutSec 5 | Out-Null; $nope = 200 } catch { $nope = [int]$_.Exception.Response.StatusCode }
+  $bound = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress })
+  $p.WaitForExit(40000) | Out-Null
+  $log = if (Test-Path ((Shot 'debugport') + '.log.txt')) { Get-Content ((Shot 'debugport') + '.log.txt') -Raw -Encoding UTF8 } else { '' }
+  Check '--debug 9777: the log says where it listens' ($log -match 'debug port: listening on 127\.0\.0\.1:9777')
+  Check '...on 127.0.0.1 only' ($bound.Count -ge 1 -and @($bound | Where-Object { $_ -ne '127.0.0.1' }).Count -eq 0)
+  Check 'GET /json/version: the product, its version, the edition, local, the routes' ($ver -and $ver.product -eq $DeckEdition.Product -and $ver.version -and $ver.mode -eq 'local' -and $ver.shell -eq 'windows' -and @($ver.routes).Count -eq 4 -and $ver.edition -eq $(if ($publicEdition) { 'public' } else { 'private' }))
+  Check 'GET /json: what the window knows (the tiles, the settings, its own layout)' ($all -and @($all.meta.tiles).Count -eq 1 -and $tid -and $all.window.selected -eq $tid -and $all.meta.settings)
+  Check 'POST /call: a call of the deck''s own table is made and answered' ($call -and $call.ok -eq $true)
+  Check '...and a call the deck does not have is answered as refused, with its reason' ($bad -and $bad.ok -eq $false -and $bad.error)
+  Check 'POST /do: the driver''s steps, a step a line or split by ";": what they said comes back (the renamed tile, the windows)' ($do -match 'renamed through the port' -and $do -match '(?m)^windows? ')
+  Check 'a request a web page could have made (it carries an Origin) is refused' ($origin -eq 403)
+  Check 'anything else: 404' ($nope -eq 404)
+  Check 'the run ended cleanly' ($p.HasExited -and $p.ExitCode -eq 0)
+  # without --debug nothing listens
+  $p2 = Run 'debugport-off' 'wait 3500' (New-Temp 'st') (New-Temp 'home') -NoWait
+  Start-Sleep -Milliseconds 2000
+  $none = -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) -and -not (Get-NetTCPConnection -LocalPort 9334 -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $p2.Id })
+  $p2.WaitForExit(30000) | Out-Null
+  Check 'without --debug: no debug port' $none
+  # the palette opens it for this run, and closes it again (no restart): config.json debugPort = the port that row opens
+  $st3 = New-Temp 'st'; [IO.File]::WriteAllText((Join-Path $st3 'config.json'), '{"mode":"local","debugPort":9777}')
+  $p3 = Run 'debugport-palette' 'wait 1200; key ctrl+shift+p; wait 300; dump ozones; text Debug port; wait 300; key enter; wait 6000; key ctrl+shift+p; wait 300; text Debug port; wait 300; dump ozones; key enter; wait 5000' $st3 (New-Temp 'home') -NoWait
+  $v3 = $null; for ($i = 0; $i -lt 40 -and -not $v3; $i++) { Start-Sleep -Milliseconds 250; try { $v3 = Invoke-RestMethod -Uri "$base/json/version" -TimeoutSec 3 } catch { } }
+  $closed = $false; for ($i = 0; $i -lt 45 -and -not $closed -and -not $p3.HasExited; $i++) { Start-Sleep -Milliseconds 250; $closed = -not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
+  $alive = -not $p3.HasExited
+  $p3.WaitForExit(40000) | Out-Null
+  $log = if (Test-Path ((Shot 'debugport-palette') + '.log.txt')) { Get-Content ((Shot 'debugport-palette') + '.log.txt') -Raw -Encoding UTF8 } else { '' }
+  Check 'the palette: "Debug port: open for this run" opens it (no restart), and it answers' ($log -match 'Debug port: open for this run' -and $log -match 'debug port: listening on 127\.0\.0\.1:9777' -and $v3 -and $v3.port -eq 9777)
+  Check '...and "Debug port: close" closes it while the deck goes on running' ($log -match 'Debug port: close' -and $log -match 'debug port: closed from the palette' -and $closed -and $alive)
+  # the command-line launcher: written on a click into <home>\.local\bin; a file of that name that is not the deck's stays
+  $hm4 = New-Temp 'home'; $ln = [IO.Path]::GetFileNameWithoutExtension($DeckEdition.Exe).ToLower() + '.cmd'
+  $pick = 'key ctrl+shift+p; wait 300; text command-line launcher; wait 300; key enter; wait 500'
+  $log = Run 'launcher' "wait 1200; $pick" (New-Temp 'st') $hm4
+  $lf = Join-Path $hm4 ".local\bin\$ln"
+  $lt = if (Test-Path $lf) { Get-Content $lf -Raw } else { '' }
+  Check 'the palette: "Install the command-line launcher" writes it into .local\bin of the home folder, starting this exe with what follows' ($log -match 'launcher: written' -and $lt -match 'start "" "[^"]+\.exe" %\*' -and $lt.Contains($exe))
+  $hm5 = New-Temp 'home'; New-Item -ItemType Directory -Force (Join-Path $hm5 '.local\bin') | Out-Null; [IO.File]::WriteAllText((Join-Path $hm5 ".local\bin\$ln"), "@echo somebody else's`r`n")
+  $log = Run 'launcher-kept' "wait 1200; $pick" (New-Temp 'st') $hm5
+  Check '...a file of that name that is not the deck''s is left alone' ($log -match 'launcher: left alone' -and (Get-Content (Join-Path $hm5 ".local\bin\$ln") -Raw) -match 'somebody else')
 }
 
 if (Want 'copyguard') {

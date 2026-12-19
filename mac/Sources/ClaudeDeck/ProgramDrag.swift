@@ -4,7 +4,8 @@
 // gets the press, the drag and the release, and copies, or not, by itself. When it does not, the deck copies the dragged range
 // from its own grid: only for a left drag over two or more cells, only when the pasteboard did not change within 400 ms of the
 // release (NSPasteboard.changeCount before the press) and the pane wrote no OSC 52 meanwhile, only when the dragged rows still
-// hold the text they held at the press. Never for a click, never a key. LOCAL only (a remote sends no mouse report: R8).
+// hold the text they held at the press (looked at when the button is let go: what the session prints after that changes nothing).
+// Never for a click, never a key. LOCAL only (a remote sends no mouse report: R8).
 // Per kind of AI, this Mac's own (UserDefaults copyWhenProgramDoesNot { claude, agy, codex, grok }): unset = on for Gemini, Codex
 // and Grok, off for Claude (Claude Code copies by itself); Settings > Tiles and the palette. After the drag the next Ctrl+C with
 // nothing selected is held back once (TerminalAreaView: the guard of every deck copy).
@@ -13,7 +14,9 @@ import DeckCoreBridge
 
 enum ProgramDrag {
   static let checkSeconds = 0.4
-  struct State { var pane = ""; var c0 = 0, r0 = 0, c1 = 0, r1 = 0; var clip = 0, osc52 = 0; var rows: [Int: String] = [:]; var down = false }
+  // (2026-12-19, as windows/src/app.cpp: the text is taken AT THE RELEASE - the rows must be what they were at the press -
+  // so a session that prints in the 400 ms after it keeps its copy; until then the grid was read at the check.)
+  struct State { var pane = ""; var c0 = 0, r0 = 0, c1 = 0, r1 = 0; var clip = 0, osc52 = 0; var rows: [Int: String] = [:]; var down = false; var changed = false; var text = "" }
   private static var d: State?
   private static var fakeChange = 0                                           // a driven run: `m23clip` = another program's copy
 
@@ -57,6 +60,15 @@ enum ProgramDrag {
     s.down = false; s.c1 = col; s.r1 = pane.topLine + row; d = s
     if s.c1 == s.c0 && s.r1 == s.r0 { d = nil; return }                       // a click (or a double click): never a copy
     pane.copiedAt = ProcessInfo.processInfo.systemUptime                       // the program may have copied: the guard
+    // what was dragged over, read now: the rows as they stood at the press, or nothing (a scroll or a redraw under the drag)
+    let forward = s.r0 < s.r1 || (s.r0 == s.r1 && s.c0 <= s.c1)
+    let (x0, y0, x1, y1) = forward ? (s.c0, s.r0, s.c1, s.r1) : (s.c1, s.r1, s.c0, s.r0)
+    for line in y0...y1 where s.rows[line] == nil || s.rows[line] != rowText(pane, line) { s.changed = true; break }
+    if !s.changed {
+      var n = 0
+      if let p = db_term_text(pane.term, Int32(x0), Int32(y0), Int32(x1), Int32(y1), &n), n > 0 { s.text = String(decoding: UnsafeRawBufferPointer(start: p, count: n), as: UTF8.self) }
+    }
+    s.rows = [:]; d = s
     DispatchQueue.main.asyncAfter(deadline: .now() + checkSeconds) { [weak pane] in
       guard let pane = pane, let s = d, !s.down, s.pane == pane.id else { return }
       d = nil
@@ -70,12 +82,8 @@ enum ProgramDrag {
     if !on(kind) { return "not copied by the deck (off for this kind)" }
     if changeCount != s.clip { return "the clipboard changed: the program copied it" }
     if pane.osc52 != s.osc52 { return "the program sent its copy (OSC 52): left to it" }
-    let forward = s.r0 < s.r1 || (s.r0 == s.r1 && s.c0 <= s.c1)
-    let (x0, y0, x1, y1) = forward ? (s.c0, s.r0, s.c1, s.r1) : (s.c1, s.r1, s.c0, s.r0)
-    for line in y0...y1 { if s.rows[line] == nil || s.rows[line] != rowText(pane, line) { return "the screen changed under the drag: nothing copied" } }
-    var n = 0
-    guard let p = db_term_text(pane.term, Int32(x0), Int32(y0), Int32(x1), Int32(y1), &n), n > 0 else { return "nothing in the range" }
-    let text = String(decoding: UnsafeRawBufferPointer(start: p, count: n), as: UTF8.self)
+    if s.changed { return "the screen changed under the drag: nothing copied" }
+    let text = s.text                                                          // (as it stood at the release)
     if text.isEmpty { return "nothing in the range" }
     TerminalSelection.setClipboard(text); pane.copiedAt = ProcessInfo.processInfo.systemUptime
     return "copied by the deck: \(text.count) chars"

@@ -116,6 +116,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func connection(_ c: DeckConnection, data id: String, bytes: UnsafePointer<CChar>, count: Int, replay: Bool) {
     guard let pane = panes[id] else { return }
     let replies = pane.feed(bytes, count: count)
+    ProgramCopy.took(self, pane, replay: replay)               // 0.9.2: the program's own copy (OSC 52) reaches the pasteboard at once
     // the terminal's own answers (cursor position, device attributes): the deck's window writes them back; a
     // remote desk never does (R8) — the deck's own window, if one shows the tile, answers
     if conn.isLocal, !replay, !replies.isEmpty, LocalExtras.replyAllowed(meta.tile(id)) { c.input(id, replies) }   // M18: not for a sleeping tile
@@ -193,11 +194,13 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       guard let t = meta.tile(id) else { continue }
       let f = frame(of: id)
       var size = area.fit(f)
+      var owned = t.mirror != nil
       if let m = t.mirror { size = (m.cols, m.rows) }          // another client owns the size: render at exactly its size
+      else if let e = Driver.sizedElsewhere(self, t) { size = e; owned = true }   // ...or the deck says another kind of screen drives it (a setting of this Mac)
       let pane = panes[id] ?? { let p = TerminalPane(id: id, cols: size.cols, rows: size.rows); panes[id] = p; return p }()
       pane.resize(cols: size.cols, rows: size.rows)
       // only a visible pane this window drives pushes its size (20-terminals.js fitOne)
-      if t.mirror == nil, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
+      if !owned, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
       // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
       frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention))
@@ -285,7 +288,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
     if CloudPanes.redraw(self, id) { WalkAndFocus.flash(self, id); return }   // M17: a cloud pane's page loads again (48-cloud.js cloudRedraw)
     guard let pane = panes[id], let t = meta.tile(id) else { return }
     pane.reset(); conn.attach(id, sinceResize: true)
-    if t.mirror == nil, pane.cols > 2, pane.rows > 1 { conn.fire("nudge", [id, pane.cols, pane.rows]) }
+    if t.mirror == nil, Driver.sizedElsewhere(self, t) == nil, pane.cols > 2, pane.rows > 1 { conn.fire("nudge", [id, pane.cols, pane.rows]) }
     area.paneChanged(id)
     WalkAndFocus.flash(self, id)                               // M04: the name flashes green (600 ms)
   }
@@ -296,6 +299,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func areaSend(_ id: String, _ bytes: [UInt8], realKey: Bool) {
     guard let t = meta.tile(id) else { return }
     if realKey && askPane.isOpen { return }                    // nothing typed (or pasted) reaches a terminal behind the ask pane
+    if realKey { panes[id]?.personAt = ProcessInfo.processInfo.systemUptime }   // (0.9.2, ProgramCopy: a key of its person's)
     // R8: a remote sends real keystrokes and nothing else. The view only calls this with realKey false for the
     // terminal's own reports in LOCAL mode; this is the second lock, and the codec's `synthesised` the third.
     if !conn.isLocal {
@@ -464,10 +468,11 @@ extension DeckWindowController {
     return z.filter { $0.frame.minX.isFinite && $0.frame.minY.isFinite && $0.frame.width.isFinite && $0.frame.height.isFinite }
   }
   /// bytes into the selected pane's terminal as if its program had written them
-  func testFeed(_ bytes: [UInt8]) -> Bool {
+  func testFeed(_ bytes: [UInt8], replay: Bool = false) -> Bool {
     guard let id = selected, let pane = panes[id] else { return false }
     if bytes.isEmpty { return true }
     let replies = bytes.withUnsafeBufferPointer { b in b.withMemoryRebound(to: CChar.self) { pane.feed($0.baseAddress!, count: b.count) } }
+    ProgramCopy.took(self, pane, replay: replay)
     if conn.isLocal, !replies.isEmpty { conn.input(id, replies) }
     area.paneChanged(id)
     return true

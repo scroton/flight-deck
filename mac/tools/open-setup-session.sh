@@ -272,7 +272,7 @@ $list" "no=Type them in" "yes=Use these")"
   typed="${SETUP_ACCOUNTS:-}"
   if [ -z "$typed" ] && [ "$QUIET" = 0 ] && [ -z "${SETUP_USE_FOUND:-}" ]; then
     while :; do
-      e="$(dialog_text "A Claude account's login e-mail (leave it empty when there are no more):" "")"
+      QT="A Claude account's login e-mail (leave it empty when there are no more):"; e="$(dialog_text "$QT" "")"
       [ -n "$e" ] || break
       l="$(dialog_text "A short label for $e - two or three letters shown on the tiles (vv, ms, ts):" "")"
       typed="$typed${typed:+;}$e|$l"
@@ -374,8 +374,9 @@ for id in $CHOSEN; do
   else
     say "  $(a_name "$id") is not installed (or not where the deck looks). Its maker's installer, per user, no admin:"
     say "    $inst"
-    yes="$(answer "$(a_install_answer "$id")" yes "$(a_name "$id") is not installed. Install it now with its maker's own installer?
-$inst" "no=No" "yes=Install")"
+    QT="$(a_name "$id") is not installed. Install it now with its maker's own installer?
+$inst"
+    yes="$(answer "$(a_install_answer "$id")" yes "$QT" "no=No" "yes=Install")"
     if [ "$yes" = yes ]; then
       if [ "$DRY" = 1 ]; then say "  would run: $inst"; READY="$READY $id"; state="to be installed: $inst"; note "$(a_name "$id"): the installer would have installed it (a test run): check it."
       else
@@ -403,7 +404,8 @@ $inst" "no=No" "yes=Install")"
       dryc="$SETUP/grok-config.toml.dry-run"; rm -f "$dryc"; [ -f "$cfg" ] && cp "$cfg" "$dryc"
       say "  (dry run: $cfg is not changed; what it would become: $dryc)"; cfg="$dryc"
     fi
-    gy="$(answer "${SETUP_GROK_CONFIG:-}" yes "Grok reads Claude Code's settings, skills, rules, MCP servers and hooks unless its config.toml says not to. Write the two lines in $cfg now (every line already there is kept, a backup is made first)?" "no=No" "yes=Write them")"
+    QT="Grok reads Claude Code's settings, skills, rules, MCP servers and hooks unless its config.toml says not to. Write the two lines in $cfg now (every line already there is kept, a backup is made first)?"
+    gy="$(answer "${SETUP_GROK_CONFIG:-}" yes "$QT" "no=No" "yes=Write them")"
     if [ "$gy" = yes ]; then
       r="$(grok_compat "$cfg")"
       case "$r" in
@@ -419,7 +421,10 @@ done
 # settings.json, while it is closed: accountRemote "<provider>:<id>" = "on" (the deck's own per-account option) for each
 # Claude account and, only with a second yes (about ten linked sessions per Google account), each Gemini one plus
 # agy.remoteControl. Edited as text (every line kept) by a small JavaScript run by osascript (macOS) or node (a test).
-DECK_REMOTE_JS="$(cat <<'JS'
+# (bash 3.2, the Mac's own: inside "$( ... )" an apostrophe in a question's text ("the deck's skills") is taken for the
+# start of a quoted string, and everything up to the next apostrophe, lines further down, is swallowed. So a text with
+# an apostrophe is put in QT first and handed over as "$QT"; a here-document sits in a function of its own.)
+deck_remote_js() { cat <<'JS'
 function main(a) {
   var text = a[0] || '', claude = a[1] ? a[1].split(',') : [], gemini = a[2] === '1';
   var bom = text.charCodeAt(0) === 0xFEFF, body = bom ? text.slice(1) : text;
@@ -491,7 +496,8 @@ function main(a) {
   return 'written ' + added.join(', ') + keptText + '\n' + (bom ? '\uFEFF' : '') + out + 'x';
 }
 JS
-)"
+}
+DECK_REMOTE_JS="$(deck_remote_js)"
 run_js() {        # code args... -> what main(args) returns (osascript's JavaScript on a Mac, else node)
   local code="$1"; shift
   if command -v osascript >/dev/null 2>&1; then osascript -l JavaScript -e "$code
@@ -521,8 +527,9 @@ rline() { REMOTE_LINES="$REMOTE_LINES- $1
 if [ -n "$CHOSEN" ]; then
   say ""; say "3b. Your sessions from the AI's own app or website (optional)"
   say "  It lets that company's app or website steer sessions on this computer. The deck does not need it: it has its own phone page."
-  REMOTE="$(answer "${SETUP_REMOTE_CONTROL:-}" no "Do you also want to reach your sessions from the AI's own app or website (Claude Code: claude.ai and the Claude app; Codex: ChatGPT's app; Grok: /remote)?
-It lets that company's app or website steer sessions on this computer. The deck does not need it: it has its own phone page." "no=No" "yes=Yes")"
+  QT="Do you also want to reach your sessions from the AI's own app or website (Claude Code: claude.ai and the Claude app; Codex: ChatGPT's app; Grok: /remote)?
+It lets that company's app or website steer sessions on this computer. The deck does not need it: it has its own phone page."
+  REMOTE="$(answer "${SETUP_REMOTE_CONTROL:-}" no "$QT" "no=No" "yes=Yes")"
   if [ "$REMOTE" = yes ] && uses gemini; then
     say "  Gemini: Google allows about ten linked Gemini sessions per account, so it is better switched on per tile."
     REMOTE_GEMINI="$(answer "${SETUP_REMOTE_CONTROL_GEMINI:-}" no "Gemini too, for every session? Google allows about ten linked Gemini sessions per account, so it is better switched on per tile." "no=No" "yes=Yes")"
@@ -563,7 +570,8 @@ elif [ -n "$READY" ]; then
   first="${READY%% *}"
   DRIVER="$first"
   if [ "$QUIET" = 0 ] && [ "$READY" != "$first" ]; then
-    d="$(dialog_list "Which agent should do the rest of the setup (the sign-ins, the deck's skills, Tailscale)?" "$first" $READY)"
+    QT="Which agent should do the rest of the setup (the sign-ins, the deck's skills, Tailscale)?"
+    d="$(dialog_list "$QT" "$first" $READY)"
     [ -n "$d" ] && DRIVER="${d%%,*}"
   fi
 fi
@@ -587,14 +595,15 @@ say "   Chrome: $CHROME   ask mode: $MODE"
 SESSION_DIR="$HOME"; case "$DRIVER" in codex|grok) SESSION_DIR="$SETUP";; esac
 
 # ---- 5. the prompt, filled in
-if [ -n "$ROWS" ]; then ACCOUNTS="| label | keyword | config folder | login e-mail |
-|---|---|---|---|
-${ROWS%
-}"; else ACCOUNTS="(none named in the installer: ask me for them)"; fi
-if [ -n "$AGENTS_ROWS" ]; then AGENTS="| agent | program | on this computer | signed in |
-|---|---|---|---|
-${AGENTS_ROWS%
-}"; else AGENTS="(none named in the installer: ask me which agents I use: Claude Code, Gemini (agy), Codex, Grok)"; fi
+# (The Mac's own /bin/bash is 3.2: it cannot parse a line break inside ${X%...} within double quotes - "syntax error
+# near unexpected token `|'", which is how this script failed on every Mac that ran it with its stock bash. So the
+# line break is a variable, and each list loses its last one in an assignment of its own. .github/workflows: this
+# script is parsed and previewed under /bin/bash on every Mac run.)
+NL='
+'
+ROWS=${ROWS%$NL}; AGENTS_ROWS=${AGENTS_ROWS%$NL}
+if [ -n "$ROWS" ]; then ACCOUNTS="| label | keyword | config folder | login e-mail |${NL}|---|---|---|---|${NL}${ROWS}"; else ACCOUNTS="(none named in the installer: ask me for them)"; fi
+if [ -n "$AGENTS_ROWS" ]; then AGENTS="| agent | program | on this computer | signed in |${NL}|---|---|---|---|${NL}${AGENTS_ROWS}"; else AGENTS="(none named in the installer: ask me which agents I use: Claude Code, Gemini (agy), Codex, Grok)"; fi
 CHROME_TEXT="no"; [ "$CHROME" = yes ] && CHROME_TEXT="yes - this session is started with --chrome; if /chrome says the extension is not connected, help me add it (Claude Code, g)"
 uses claude && [ "$DRIVER" != claude ] && CHROME_TEXT="not asked (this session is not Claude Code's): ask me"
 # ---- 5. the session (asked before the prompt is written): the agent's own way to take a first prompt, never a flag that skips its asking
@@ -613,7 +622,8 @@ fi
 SESSION=later
 if [ -n "$CMD" ]; then
   SDEF=terminal; [ "$UNATT" = 1 ] && SDEF=paste
-  SESSION="$(answer "${SETUP_SESSION:-}" "$SDEF" "$(a_name "$DRIVER") does what this script cannot: the sign-ins, the deck's skills, Tailscale. Open it now in Terminal?" "later=Later" "paste=I paste it myself" "terminal=Open Terminal")"
+  QT="$(a_name "$DRIVER") does what this script cannot: the sign-ins, the deck's skills, Tailscale. Open it now in Terminal?"
+  SESSION="$(answer "${SETUP_SESSION:-}" "$SDEF" "$QT" "later=Later" "paste=I paste it myself" "terminal=Open Terminal")"
 fi
 case "$DRIVER" in      # where the session was started: said only when this script starts it
   gemini) SAFETY=" agy's Auto mode edits files and runs safe commands without asking: keep to the permission block all the same.";;
@@ -638,12 +648,11 @@ uses claude || KEEP="$KEEP NOCLAUDE"
 [ -n "$CHOSEN" ] && KEEP="$KEEP SKILLS"   # (Grok too since row 3.3: skills-grok, installed by the deck's button)
 VER="$(defaults read "$PROGRAM/../Info" CFBundleShortVersionString 2>/dev/null || true)"
 AGENT_NAME="your agent"; [ -n "$DRIVER" ] && AGENT_NAME="$(a_name "$DRIVER")"
+REMOTE_TRIM=${REMOTE_LINES%$NL}; NOTES_TRIM=${NOTES%$NL}      # (each without its last line break: bash 3.2, as above)
 F_PRODUCT="$PRODUCT" F_AGENT="$AGENT_NAME" F_AGENTS="$AGENTS" F_DRIVER="$DRIVER_TEXT" \
 F_DECK="$PRODUCT for macOS${VER:+ $VER} (start it: ~/Applications/$PRODUCT.app - not the Finder sidebar's Applications - or Spotlight: $PRODUCT)" \
 F_SYSTEM="macOS $(sw_vers -productVersion 2>/dev/null || uname -sr)" F_STATE="$STATE" F_PROGRAM="$PROGRAM" F_REPORT="$REPORT" \
-F_REMOTE="${REMOTE_LINES%
-}" F_CHROME="$CHROME_TEXT" F_ACCOUNTS="$ACCOUNTS" F_NOTES="${NOTES%
-}" awk -v mode="$MODE" -v keep=" $KEEP " '
+F_REMOTE="$REMOTE_TRIM" F_CHROME="$CHROME_TEXT" F_ACCOUNTS="$ACCOUNTS" F_NOTES="$NOTES_TRIM" awk -v mode="$MODE" -v keep=" $KEEP " '
   function rep(s, k, v,   i, out) { out = ""; while ((i = index(s, k)) > 0) { out = out substr(s, 1, i - 1) v; s = substr(s, i + length(k)) } return out s }
   { sub(/\r$/, "") }
   NR == 1 && /^ASK MODE:/ { if (mode == "necessary") print "ASK MODE: only when necessary"; else print "ASK MODE: as you go"; next }

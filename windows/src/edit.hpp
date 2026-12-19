@@ -45,17 +45,21 @@ inline std::wstring clipboardGet(HWND hwnd) {
   }
   CloseClipboard(); return out;
 }
-inline void clipboardSet(HWND hwnd, const std::wstring& s) {
-  if (testClipboard()) { *testClipboard() = s; return; }
+// (true = the text is on the clipboard; false = it could not be put there: another program held the clipboard
+// through every try, or no memory)
+inline bool clipboardSet(HWND hwnd, const std::wstring& s) {
+  if (testClipboard()) { *testClipboard() = s; return true; }
   HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t));
-  if (!g) return;
+  if (!g) return false;
   void* mem = GlobalLock(g);
-  if (!mem) { GlobalFree(g); return; }
+  if (!mem) { GlobalFree(g); return false; }
   memcpy(mem, s.c_str(), (s.size() + 1) * sizeof(wchar_t)); GlobalUnlock(g);
-  if (!clipboardOpen(hwnd)) { GlobalFree(g); return; }
+  if (!clipboardOpen(hwnd)) { GlobalFree(g); return false; }
   EmptyClipboard();
-  if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);   // taken: the system owns the block now; refused: it is still ours
+  const bool ok = SetClipboardData(CF_UNICODETEXT, g) != nullptr;
+  if (!ok) GlobalFree(g);   // taken: the system owns the block now; refused: it is still ours
   CloseClipboard();
+  return ok;
 }
 
 struct EditBox {

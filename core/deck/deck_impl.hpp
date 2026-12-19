@@ -919,6 +919,7 @@ struct Deck::Impl {
   bool disconnectLink(const std::string& id, const std::string& how, const std::string& byTile, std::string& why);
   void endLinksOf(const std::string& id);
   json handleLinkRequest(const json& raw);
+  json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
   json linksView(const std::string& id);
   void startDeskInbox();                    // after the restore: a desk is placed in a window
   void armExitWatchdog();

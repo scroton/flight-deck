@@ -1,0 +1,25 @@
+<html>
+<head><meta charset="utf-8">
+<style>
+  body { font: 13px/1.45 -apple-system, "Helvetica Neue", Helvetica, sans-serif; color: #222; margin: 0 12px; }
+  h2 { font-size: 15px; margin: 8px 0 6px; }
+  code { font: 12px Menlo, monospace; background: #f0f0f0; padding: 0 3px; border-radius: 3px; }
+  ul { padding-left: 18px; margin: 4px 0; }
+</style></head>
+<body>
+<h2>@APP@ is installed</h2>
+<p>Open it from Applications or with Spotlight (<b>@APP@</b>).</p>
+<h2>The first-run setup</h2>
+<p>Its first question is opening now. To run it again later, in Terminal:</p>
+<p><code>"/Applications/@APP@.app/Contents/Resources/setup/open-setup-session.sh"</code><br>
+(installed for you only: the same path under <code>~/Applications</code>)</p>
+<h2>The guides</h2>
+<ul>
+  <li>In the app: <b>Cmd+Shift+P</b>, then "Open the user guide" or "Open the setup guide".</li>
+  <li>On disk: <code>@APP@.app/Contents/Resources/docs</code>.</li>
+</ul>
+<h2>Where your state lives</h2>
+<p>Tiles and settings are kept in your home folder's Library, under Application Support. Removing the app leaves
+them there; installing a newer version keeps them.</p>
+</body>
+</html>

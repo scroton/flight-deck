@@ -20,6 +20,11 @@ final class TerminalPane {
   /// pane (the Ctrl+C guard: the next Ctrl+C with nothing selected within 3 s is not sent; app.cpp copiedAt)
   var osc52 = 0
   var copiedAt: TimeInterval = 0
+  /// 0.9.2 (ProgramCopy.swift): when its person last pressed a key or a mouse button in this pane (systemUptime; 0 = never),
+  /// and the program's own copies (OSC 52 writes, decoded) that `feed` read and nobody has taken yet
+  var personAt: TimeInterval = 0
+  private var programCopies: [String] = []
+  func takeProgramCopies() -> [String] { let c = programCopies; programCopies = []; return c }
   var hasSelection: Bool { selectionActive && !selectionEmpty }
   /// DEC 2026: since when the application has held the picture (0 = not held); `isHeld` = it is held now (1 s at most)
   private(set) var syncSince: TimeInterval = 0
@@ -75,6 +80,12 @@ final class TerminalPane {
     let before = scrollback
     osc52 += ProgramDrag.countOSC52(bytes, count)                            // (release 41: a copy of the program's own)
     db_term_feed(term, bytes, count)
+    while true {                                                             // (0.9.2: the program's own copies, for ProgramCopy)
+      var cn = 0
+      guard let cp = db_term_take_clipboard(term, &cn), cn > 0 else { break }
+      programCopies.append(String(decoding: UnsafeRawBufferPointer(start: cp, count: cn), as: UTF8.self))
+      if programCopies.count > 16 { programCopies.removeFirst() }           // a pane nobody takes them from keeps the newest
+    }
     if db_term_selection_take_changed(term) != 0 { selectionChanged() }     // the engine moved it with its text, or dropped it
     refresh()
     var a: Int32 = 0, b: Int32 = 0

@@ -7,6 +7,9 @@
 //
 // Everything here does nothing in a normal run: `TestHooks.active` is set only when AppDelegate's options say `driven`
 // (--do or --shot), and every hook in the other files is behind it.
+// One door is open in a normal run started with `--debug`: the debug port's `/do` (DebugPort.swift) runs its steps through
+// this file's own step runner (`exec`), on a driver of its own that writes no log file and never ends the run, and answers
+// with the lines they logged. `TestHooks.active` stays off for it: see "the debug port's /do" at the end of this file.
 import AppKit
 import DeckCoreBridge
 
@@ -144,6 +147,9 @@ enum TestSteps {
 final class TestDriver {
   private(set) static var shared: TestDriver?
   private static var logPath = ""
+  // the debug port's /do (the extension at the end of this file): what its steps say while one runs (nil = none runs), and its driver
+  private static var debugOut: String?
+  private static var portDriver: TestDriver?
 
   private let app: AppDelegate
   private let options: LaunchOptions
@@ -152,6 +158,9 @@ final class TestDriver {
   private var at = 0, failed = 0, executed = 0
   private var started = false, finished = false, closed = false
   private var eventNo = 100
+  // set only on the driver a /do of the debug port makes (init(debugPortOf:steps:)): when it began and who takes the answer
+  private var forDebugPort = false
+  private var portRun: (since: Date, done: (String) -> Void)?
 
   // ---- before anything else (AppDelegate.applicationDidFinishLaunching, first line)
   static func prepare(_ o: LaunchOptions) {
@@ -181,9 +190,21 @@ final class TestDriver {
     try? FileManager.default.createDirectory(atPath: (base as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     FileManager.default.createFile(atPath: TestDriver.logPath, contents: nil)          // a fresh log
   }
+  /// the debug port's driver (DebugPort.swift, `/do`): these steps against the first window, in a run that need not be a test.
+  /// It touches no log file (what its steps say is caught in `debugOut`), sets no hooks and never ends the run. A picture is
+  /// taken offscreen unless the run was started with `--shot-mode screencapture`: screencapture in a real run would make macOS
+  /// ask this person for the Screen Recording permission.
+  private init(debugPortOf app: AppDelegate, steps: [Step]) {
+    var o = app.options
+    if o.shotMode == "auto" { o.shotMode = "offscreen" }
+    self.app = app; options = o; self.steps = steps
+    base = (NSTemporaryDirectory() as NSString).appendingPathComponent("deck-test.png")
+    forDebugPort = true
+  }
 
   // ---- the log
   static func log(_ s: String) {
+    if let n = debugOut?.utf8.count, n < 8 << 20 { debugOut?.append(s + "\n") }     // a /do of the debug port answers with what its steps said
     guard !logPath.isEmpty else { return }
     if let h = FileHandle(forWritingAtPath: logPath) {
       h.seekToEndOfFile(); h.write(Data((s + "\n").utf8)); try? h.close()
@@ -250,7 +271,7 @@ final class TestDriver {
     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in self?.next() }
   }
   private func finish() {
-    if finished { return }
+    if finished || forDebugPort { return }                       // (the debug port's driver never ends the run)
     finished = true
     if !options.shot.isEmpty && !closed && !app.testWindows.isEmpty { do { try takeShot(options.shot) } catch { fail("ERROR final shot: \(error)") } }
     log("DONE steps=\(executed) failed=\(failed)")
@@ -289,6 +310,8 @@ final class TestDriver {
     case "anim": animStep(s)                                              // M06
     case "feed":
       if !win.testFeed(Array(unescape(s.rest).utf8)) { fail("NO PANE: feed (nothing selected, or its pane is not on screen)") }
+    case "refeed":                                                   // as `feed`, but as a REPLAY of old output (0.9.2, ProgramCopy)
+      if !win.testFeed(Array(unescape(s.rest).utf8), replay: true) { fail("NO PANE: refeed (nothing selected, or its pane is not on screen)") }
     case "faketile", "fakeset":                                     // faketile <field> <json> (selected tile) | fakeset <key|section.key> <json>
       guard let key = s.args.first, let sp = s.rest.firstIndex(of: " "),
             let v = JSON.parse(String(s.rest[s.rest.index(after: sp)...]).replacingOccurrences(of: "'", with: "\"")) else { fail("BAD \(s.cmd.uppercased()): \(s.rest)"); return 120 }
@@ -347,6 +370,7 @@ final class TestDriver {
       if esc {
         switch c {
         case "e": out.append("\u{1b}")
+        case "a": out.append("\u{07}")
         case "r": out.append("\r")
         case "n": out.append("\n")
         case "s": out.append(";")
@@ -809,6 +833,19 @@ extension TestDriver {
       var i = DBSelection()
       db_term_selection_info(p.term, &i)
       log("selection \(id) active=\(i.active) empty=\(i.empty) a=\(i.ax),\(i.ay) b=\(i.bx),\(i.by) dragging=\(i.dragging) kept=\(i.kept) held=\(i.held) text=[\(TestHooks.escaped(Array(p.selectedText.utf8)))]")
+    case "atlas":
+      // (0.9.2) the glyph atlas this window draws with, and the rule that windows of another scale or font size get
+      // their OWN: asked for scale 1 and 2 and another size, three more atlases, each sized for itself, none of them this one
+      guard let r = w.testArea.renderer else { fail("NO RENDERER: dump atlas"); return true }
+      let mine = r.atlas
+      log("atlas mine font='\(mine.fontName)' size=\(mine.fontSize) scale=\(mine.scale) cell=\(mine.cellW)x\(mine.cellH)")
+      if let a1 = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 1), let a2 = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 2),
+         let a3 = TerminalRenderer.atlas(family: mine.fontName, size: 21, scale: 1), let again = TerminalRenderer.atlas(family: mine.fontName, size: 14, scale: 2) {
+        let distinct = a1 !== a2 && a1 !== a3 && a2 !== a3, same = again === a2
+        let doubled = abs(a2.cellW - 2 * a1.cellW) <= 1 && abs(a2.cellH - 2 * a1.cellH) <= 2
+        let untouched = r.atlas === mine && mine.cellW == r.atlas.cellW
+        log("atlas rule: scale1=\(a1.cellW)x\(a1.cellH) scale2=\(a2.cellW)x\(a2.cellH) size21=\(a3.cellW)x\(a3.cellH) distinct=\(distinct) sameKeySameAtlas=\(same) scale2IsTwiceScale1=\(doubled) thisWindowUntouched=\(untouched) live=\(TerminalRenderer.liveAtlases)")
+      } else { log("atlas rule: NO DEVICE") }
     case "clipboard":
       log("clipboard [\(TestHooks.escaped(Array((TerminalSelection.pasteboard.string(forType: .string) ?? "").utf8)))]")
     case "cell":
@@ -832,4 +869,102 @@ extension TestDriver {
 extension TerminalPane {
   /// M03 (driver): is there damage the renderer has not copied yet (a held pane keeps it)? Does not take it.
   func takeDirtyPeek() -> Bool { dirty != nil }
+}
+
+// ---------------------------------------------------------------------------------------------- the debug port's /do (DebugPort.swift)
+// `POST /do` runs its steps HERE, through `exec`, the runner `--do` uses, against the first window: one step at a time with
+// the wait each asks for (the window goes on working in between), and the answer is every line logged while it ran
+// (`TestDriver.log`: the steps' own lines, their `fail` lines, and anything else said through it meanwhile). Two minutes at
+// most, then "STOPPED: ...". windows/src/app.cpp debugDoStep / debugDoEnd do the same with the Windows runner.
+// In a NORMAL run TestHooks.active stays off: the whole app is not turned into a test run, so the test-only hooks stay quiet
+// (`dump calls` lists nothing, no made-up meta is laid over the real one, the real pasteboard and the saved defaults are
+// used). Windows sets its `scripting` flag for each step instead; the Mac has no such middle flag, and turning `active` on
+// for a step would swap the pasteboard, the link store and the saved settings under the person's feet. So a /do there:
+//   CAN    dump <anything the driver dumps> (tiles, zones, state, layout, screen, face, anim, walk, pane, selection,
+//          clipboard, cell, block, atlas, a package's own), click / dbl / move / down / drag / up / zone / dzone / downzone /
+//          dragby / downcell / dragcell / upcell / dblcell / wheel, key / keyup / tap / text (typed into the real session,
+//          as a person would), sel, size, call, feed / refeed, paste (the real clipboard), event, shift, focus, dropover /
+//          dropat / dropend, anim, the packages' own steps, wait, and `shot <absolute path of a .png>` (the window's
+//          picture, offscreen); `close` closes the window as its red button does, and the /do ends there
+//   CANNOT rclick / rzone / menu (a context menu would really open and hold the window until it is dismissed; `menu` reads
+//          the menu a test keeps instead), clip / clipfile / idle (a test's own clipboard and clock: `clip clear` would
+//          empty the person's real clipboard), addtile / fakesetting / fakeusage / faketile / fakeset (made-up meta is laid
+//          over the real one only in a test run). Each says so in one line, and the /do goes on with the next step.
+// In a driven run (--do / --shot: TestHooks.active is on) a /do takes every step, as the test's own script would.
+extension TestDriver {
+  private static let portRefused: [String: String] = [
+    "rclick": "a right-click would really open its menu and hold the window until it is dismissed",
+    "rzone": "a right-click would really open its menu and hold the window until it is dismissed",
+    "menu": "it reads the menu a test run keeps; a normal run keeps none",
+    "clip": "a test run's own clipboard; here it would be the person's real one",
+    "clipfile": "a test run's own clipboard; here it would be the person's real one",
+    "idle": "a test run's own clock",
+    "addtile": "made-up meta is laid over the real one only in a test run",
+    "fakesetting": "made-up meta is laid over the real one only in a test run",
+    "fakeusage": "made-up meta is laid over the real one only in a test run",
+    "faketile": "made-up meta is laid over the real one only in a test run",
+    "fakeset": "made-up meta is laid over the real one only in a test run",
+  ]
+
+  /// `POST /do`: `text` is the request's body (steps split by `;`, or one a line). nil = started: `done` gets the answer once,
+  /// on the main queue. Otherwise the refusal, as the answer's text (DebugPort answers it with 400).
+  static func portDo(app: AppDelegate, text: String, done: @escaping (String) -> Void) -> String? {
+    let src = text.replacingOccurrences(of: "\r\n", with: ";").replacingOccurrences(of: "\r", with: ";").replacingOccurrences(of: "\n", with: ";")
+    let steps = parse(src)
+    if steps.isEmpty { return "no steps: send them as the body, e.g. dump tiles; dump zones\n" }
+    if steps.count > 400 { return "too many steps (400 at most)\n" }
+    portStop()
+    let d = TestDriver(debugPortOf: app, steps: steps)
+    d.portRun = (Date(), done)
+    debugOut = ""
+    portDriver = d
+    d.portStep()
+    return nil
+  }
+  /// the debug port is going away (the deck quits, or the palette closed it): a /do that runs stops, unanswered
+  static func portStop() {
+    portDriver?.portRun = nil
+    portDriver = nil
+    debugOut = nil
+  }
+
+  private func portStep() {
+    guard let run = portRun else { return }
+    let left = 120 - Date().timeIntervalSince(run.since)
+    if at >= steps.count || left <= 0 { portEnd(at < steps.count ? "STOPPED: a /do may run for two minutes\n" : ""); return }
+    if app.testWindows.isEmpty { portEnd("no window is open: the /do stops here\n"); return }
+    let s = steps[at]; at += 1; executed += 1
+    var delay = 120
+    if !TestHooks.active, let why = TestDriver.portRefused[s.cmd] {
+      log("\(s.cmd): not in a /do of a normal run (\(why))")
+    } else if s.cmd == "close" {
+      log("close: the window's own close, as the red button does; the /do ends here")
+      win.window.performClose(nil)
+      portEnd("")
+      return
+    } else if s.cmd == "shot" {
+      portShot(s.rest)
+    } else {
+      do { delay = try exec(s) } catch let e as TestError { fail("ERROR \(s.cmd): \(e.message)") } catch { fail("ERROR \(s.cmd): \(error)") }
+    }
+    if portRun == nil { return }                                     // stopped meanwhile (the port was closed)
+    let ms = max(1, min(delay, Int(left * 1000) + 1))                // a long wait never runs past the two minutes
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in self?.portStep() }
+  }
+  private func portEnd(_ last: String) {
+    guard let run = portRun else { return }
+    portRun = nil
+    let out = (TestDriver.debugOut ?? "") + last
+    TestDriver.debugOut = nil
+    if TestDriver.portDriver === self { TestDriver.portDriver = nil }
+    run.done(out)
+  }
+  /// `shot <path of a .png>` (windows/src/app.cpp: in a real window the step names the file): the window's picture there
+  private func portShot(_ rest: String) {
+    let path = (rest.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+    guard path.hasPrefix("/") else { log("shot: name the .png to write, with its folder"); return }
+    do { try takeShot(path); log("shot saved \(path)") }
+    catch let e as TestError { log("shot NOT saved \(path): \(e.message)") }
+    catch { log("shot NOT saved \(path): \(error)") }
+  }
 }

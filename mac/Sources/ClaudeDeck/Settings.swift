@@ -253,6 +253,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     checkField("Send RESUME after a restart to paused sessions", "set-resume-after-restart", on(s, "resumeAfterRestart", true))
     hint("At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.")
     checkField("Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect", on(s, "sessionsMayConnect", true))   // M15
+    checkField("Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage", on(s, "sessionsMayManage", false))   // 0.9.2
     hint("A tile's menu has Connect with\u{2026}: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\u{2026} does.")
     if Edition.isPublic {                                     // the public build's opt-ins (core/deck/edition.hpp)
       h3("Usage")
@@ -537,6 +538,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["animations"] = on("set-anim"); out["stateLine"] = on("set-state-line")
     out["auditorAutoSend"] = on("set-auditor-autosend"); out["resumeAfterRestart"] = on("set-resume-after-restart")
     out["sessionsMayConnect"] = on("set-sessions-connect")   // M15
+    out["sessionsMayManage"] = on("set-sessions-manage")    // 0.9.2 (bin/deck-ctl)
     out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["driver"] = sel("set-driver")
     out["bars"] = bars
     out["barLabels"] = ["time": on("set-lbl-time"), "day": on("set-lbl-day")] as [String: Any]; out["barLabelMode"] = sel("set-lbl-mode")

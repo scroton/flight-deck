@@ -280,6 +280,7 @@ function createTerm(id) {
   if (onDesk) deskNoReplies(term, id);
   deskCopyOnSelect(term, wrap, () => onDesk || copyOnSelectKind(id), () => { copiedAt = Date.now(); });   // every pane on a desk; in the desktop app, not a Claude tile
   if (!onDesk) programDragCopy(term, wrap, id, () => { copiedAt = Date.now(); });   // a drag the program took and did not copy (release 41)
+  programCopy(term, wrap, id);                                                       // the program's own copy (OSC 52), put on the clipboard at once (0.9.2)
   if (onDesk) deskTouchSelect(term, wrap);
   if (onDesk) deskClickThrough(id, term, wrap);
   const rec = { term, fit, wrap };
@@ -434,7 +435,9 @@ function deskCopyOnSelect(term, wrap, wanted = () => true, onCopy = () => {}) {
 const COPY_CHECK_MS = 400;
 const COPY_ANYWAY_KINDS = ['claude', 'agy', 'codex', 'grok'];
 function copyAnywayMap() { try { const v = JSON.parse(localStorage.getItem('deck.copyWhenProgramDoesNot') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
-function copyAnywayOn(kind) { if (!COPY_ANYWAY_KINDS.includes(kind)) return false; const v = copyAnywayMap()[kind]; return typeof v === 'boolean' ? v : kind !== 'claude'; }
+// (0.9.2, 2026-12-18: "On by default for Claude tiles on Windows, both decks" - in a local session on Windows Claude
+// Code reaches the clipboard by starting PowerShell, a second or more on a busy PC; on a Mac its pbcopy is quick, so off there)
+function copyAnywayOn(kind) { if (!COPY_ANYWAY_KINDS.includes(kind)) return false; const v = copyAnywayMap()[kind]; return typeof v === 'boolean' ? v : (kind !== 'claude' || /^Win/.test(navigator.platform || '')); }
 function setCopyAnyway(kind, on) { const v = copyAnywayMap(); v[kind] = !!on; try { localStorage.setItem('deck.copyWhenProgramDoesNot', JSON.stringify(v)); } catch { /* this window keeps nothing */ } }
 // d: { c0, r0, c1, r1 (cells, buffer rows), on, clipBefore, clipAfter, rowsBefore / rowsAfter { row: text } }
 //   -> { copy: true, x0, y0, x1, y1 } | { copy: false, why }
@@ -457,6 +460,53 @@ function rangeText(buf, x0, y0, x1, y1, eol) {
     if (y < y1 && !(next && next.isWrapped)) s += eol;
   }
   return s;
+}
+// ---- A PROGRAM'S OWN COPY, put on the clipboard by the deck (0.9.2; 2026-12-18: "it says #### chars copied but I
+// can't paste it"; windows/src/app.cpp programCopy, core/vt takeClipboardWrites). A program can copy by SENDING the text
+// to its terminal (OSC 52 "52 ; c ; <base64>"): that is how a session on another computer copies at all (Claude Code
+// "falls back to OSC 52" over SSH, its docs say; a LOCAL session starts a helper program and sends none: copyAnywayOn's
+// default is for that). The deck puts such a write on the clipboard right then. Only shortly after its person
+// pressed a key or a mouse button in that pane (PROGRAM_COPY_MS: output nobody asked for never reaches the clipboard),
+// never from a replay of old output, never a READ of the clipboard ("?" is not answered). On Windows a line feed becomes
+// CR LF, as in the deck's own copies. settings.programCopy false = left to the program, as before.
+const PROGRAM_COPY_MS = 15000;
+// what an OSC 52 string ("Pc ; Pd") asks to copy: its text, or null (a read, another selection than the clipboard, no
+// base64, nothing)
+function osc52Text(data) {
+  data = String(data == null ? '' : data);
+  const semi = data.indexOf(';'); if (semi < 0) return null;
+  const pc = data.slice(0, semi), pd = data.slice(semi + 1);
+  if (pd === '?' || (pc && !pc.includes('c'))) return null;
+  const b = pd.replace(/[ \t\r\n]/g, '');
+  if (!/^[A-Za-z0-9+/_-]*=*$/.test(b)) return null;
+  const core = b.replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (!core || core.length % 4 === 1) return null;
+  let bin; try { bin = atob(core + '='.repeat((4 - core.length % 4) % 4)); } catch { return null; }
+  const text = new TextDecoder('utf-8').decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  return text || null;
+}
+// why a program's copy is not taken ('' = it is)
+function programCopyRefusal(c) {
+  if (c.replaying) return 'in a replay of old output: not copied';
+  if (c.off) return 'off (settings.programCopy): left to the program';
+  if (!c.personAt || c.now - c.personAt > PROGRAM_COPY_MS) return 'nobody pressed a key or a button in this pane just before: not copied';
+  return '';
+}
+function programCopy(term, wrap, id) {
+  let personAt = 0;
+  const pressed = () => { personAt = Date.now(); };
+  wrap.addEventListener('keydown', pressed, true);
+  wrap.addEventListener('mousedown', pressed, true);
+  term.parser.registerOscHandler(52, data => {
+    const text = osc52Text(data);
+    if (text == null) return true;                     // (handled: a read is never answered, by anything)
+    const r = terms.get(id);
+    if (programCopyRefusal({ replaying: !!(r && r.replaying), off: !!(state.settings && state.settings.programCopy === false), personAt, now: Date.now() })) return true;
+    const win = !(state.platform && state.platform.isMac) && /^Win/.test(navigator.platform || '');
+    const s = win ? text.replace(/\r?\n/g, '\r\n') : text;
+    Promise.resolve(deck.writeClipboard(s)).then(() => deskCopiedNote(wrap), () => { /* a page that may not write the clipboard: the program's own copy stands */ });
+    return true;
+  });
 }
 function programDragCopy(term, wrap, id, onCopy) {
   let d = null;

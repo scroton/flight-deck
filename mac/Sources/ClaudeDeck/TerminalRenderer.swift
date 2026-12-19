@@ -17,8 +17,9 @@ import MetalKit
 import DeckCoreBridge
 
 // ---------------------------------------------------------------------------------------------- the atlas
-/// Cell-sized glyph bitmaps in one texture, for every pane of every window (one device, one atlas: the WebGL
-/// context cap of the Electron deck does not exist here). A slot is one cell wide, or two for a wide character.
+/// Cell-sized glyph bitmaps in one texture, for every pane that draws with the same font, size and backing scale (one
+/// device; the WebGL context cap of the Electron deck does not exist here). A slot is one cell wide, or two for a wide
+/// character. Which atlas a window draws with: TerminalRenderer.atlas(family:size:scale:).
 final class GlyphAtlas {
   struct Slot { var x: Float; var y: Float; var color: Bool }       // top-left texel; `color` = an emoji bitmap (use its own RGB)
   struct Key: Hashable { var text: String; var bold: Bool; var italic: Bool; var wide: Bool }
@@ -142,7 +143,7 @@ final class PanePlacement {
 
 final class TerminalRenderer: NSObject, MTKViewDelegate {
   let device: MTLDevice
-  let atlas: GlyphAtlas
+  private(set) var atlas: GlyphAtlas
   private let queue: MTLCommandQueue
   private var pipeline: MTLRenderPipelineState?
   private var sampler: MTLSamplerState?
@@ -152,11 +153,37 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   private var rowScratch: [DBCell] = []
 
   static let shared: MTLDevice? = MTLCreateSystemDefaultDevice()
-  /// one atlas for the process (every window, every pane)
-  static let sharedAtlas: GlyphAtlas? = shared.map(GlyphAtlas.init)
+  /// ONE ATLAS PER FONT, SIZE AND BACKING SCALE, shared by every window that draws that way. Until 0.9.1 there was one
+  /// atlas for the process, and every window configured it for itself: two windows on displays of different scale (a
+  /// Retina display at 2 and an ordinary one at 1; Alex's Mac, 2026-12-18), or a zoomed window beside one that is not
+  /// (its own font size), left the atlas as the LAST one wanted it. The other window then drew cells of the wrong size
+  /// into its drawable: text at double size, running over the next pane, and each window making the other repaint.
+  /// An atlas lives while a renderer draws with it (weak here: its texture is 16 MB).
+  private struct AtlasKey: Hashable { var family: String; var size: CGFloat; var scale: CGFloat }
+  private final class WeakAtlas { weak var atlas: GlyphAtlas?; init(_ a: GlyphAtlas) { atlas = a } }
+  private static var atlases: [AtlasKey: WeakAtlas] = [:]
+  static func atlas(family: String, size: CGFloat, scale: CGFloat) -> GlyphAtlas? {
+    guard let dev = shared else { return nil }
+    let key = AtlasKey(family: family, size: size, scale: scale)
+    if let a = atlases[key]?.atlas { return a }
+    atlases = atlases.filter { $0.value.atlas != nil }             // the ones no window draws with any more
+    let a = GlyphAtlas(device: dev)
+    a.configure(fontFamily: family, size: size, scale: scale)
+    atlases[key] = WeakAtlas(a)
+    return a
+  }
+  static var liveAtlases: Int { atlases.values.filter { $0.atlas != nil }.count }   // (the test driver's `dump atlas`)
+  /// This window draws with that font, size and scale from now on. A change of atlas repaints every row: the two
+  /// atlases' slots have nothing to do with each other (their generations may even be equal).
+  func useAtlas(family: String, size: CGFloat, scale: CGFloat) {
+    guard let a = TerminalRenderer.atlas(family: family, size: size, scale: scale), a !== atlas else { return }
+    atlas = a
+    for pl in placements { pl.atlasGeneration = -1; pl.pane.markAllDirty() }
+  }
 
   init?(view: MTKView) {
-    guard let dev = TerminalRenderer.shared, let atlas = TerminalRenderer.sharedAtlas, let q = dev.makeCommandQueue() else { return nil }
+    // (the font and the scale are not known yet: TerminalAreaView.configureFont names them, and the atlas with them)
+    guard let dev = TerminalRenderer.shared, let atlas = TerminalRenderer.atlas(family: "", size: 14, scale: view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2), let q = dev.makeCommandQueue() else { return nil }
     device = dev; self.atlas = atlas; queue = q
     super.init()
     assert(MemoryLayout<CellInstance>.stride == 40, "CellInstance must match the shader's packed Instance (40 bytes)")

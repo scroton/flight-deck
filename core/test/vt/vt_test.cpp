@@ -717,6 +717,42 @@ int selectionVectors(const std::string& fixturesDir, const fs::path& vectors, co
 
 }  // namespace
 
+// OSC 52 (a program's own copy): what Terminal::takeClipboardWrites hands the shell. Not xterm.js's (its core has no
+// handler; an addon does it there): the rule is this deck's - a write is decoded, a read is never answered.
+int clipboardSelf() {
+  int bad = 0, n = 0;
+  auto expect = [&](const char* what, bool ok) { n++; if (!ok) { bad++; printf("FAIL osc52: %s\n", what); } };
+  auto run = [](const std::vector<std::string>& chunks, std::string* replies = nullptr) {
+    Terminal t(80, 24);
+    for (const std::string& c : chunks) t.feed(c.data(), c.size());
+    if (replies) *replies = t.takeReplies();
+    return t.takeClipboardWrites();
+  };
+  typedef std::vector<std::string> V;
+  expect("a write ended by BEL", run({ "\x1b]52;c;aGVsbG8=\x07" }) == V{ "hello" });
+  expect("a write ended by ST", run({ "\x1b]52;c;aGVsbG8=\x1b\\" }) == V{ "hello" });
+  expect("no padding", run({ "\x1b]52;c;aGk\x07" }) == V{ "hi" });
+  expect("an empty selection name is the clipboard", run({ "\x1b]52;;aGk=\x07" }) == V{ "hi" });
+  expect("several names, the clipboard among them", run({ "\x1b]52;pc;aGk=\x07" }) == V{ "hi" });
+  expect("another selection only (primary): dropped", run({ "\x1b]52;p;aGk=\x07" }).empty());
+  std::string replies;
+  expect("a read is not kept", run({ "\x1b]52;c;?\x07" }, &replies).empty());
+  expect("a read is never answered", replies.empty());
+  expect("no base64: dropped", run({ "\x1b]52;c;not*base64\x07" }).empty());
+  expect("one character of base64: dropped", run({ "\x1b]52;c;a\x07" }).empty());
+  expect("an empty write clears nothing", run({ "\x1b]52;c;\x07" }).empty());
+  expect("no second field: dropped", run({ "\x1b]52;aGk=\x07" }).empty());
+  expect("UTF-8 comes through as bytes", run({ "\x1b]52;c;w6kg4oKs\x07" }) == V{ "\xc3\xa9 \xe2\x82\xac" });
+  expect("split over chunks", run({ "\x1b]5", "2;c;aGVs", "bG8=", "\x07" }) == V{ "hello" });
+  expect("two writes, oldest first", run({ "\x1b]52;c;YQ==\x07 text \x1b]52;c;Yg==\x07" }) == V{ "a", "b" });
+  expect("a cancelled string (CAN) is no write", run({ "\x1b]52;c;aGk=\x18" }).empty());
+  { Terminal t(80, 24); const std::string a = "\x1b]52;c;aGk=\x07"; t.feed(a.data(), a.size()); t.takeClipboardWrites(); expect("taken once only", t.takeClipboardWrites().empty()); }
+  { Terminal t(80, 24); for (int i = 0; i < 40; i++) { const std::string a = "\x1b]52;c;YQ==\x07"; t.feed(a.data(), a.size()); } expect("a shell that never takes them: the newest 16 are kept", t.takeClipboardWrites().size() == 16); }
+  { Terminal t(20, 4); const std::string a = "ab\x1b]52;c;aGk=\x07" "cd"; t.feed(a.data(), a.size()); expect("the screen is as without it", t.cursorX() == 4); }
+  printf("vt_test: OSC 52 (a program's copy): %d checks %s\n", n, bad ? "FAILED" : "ok");
+  return bad;
+}
+
 int main(int argc, char** argv) {
   std::string dir = "core/test/fixtures/vt";
   std::string only;
@@ -769,6 +805,7 @@ int main(int argc, char** argv) {
   const int selVecBad = selectionVectors(dir, fs::path(dir) / ".." / ".." / "vt" / "selection-vectors.txt", only, selRanges);
   printf("vt_test: selection text + following it: %d hand cases %s; %d ranges against xterm.js, %d differ%s\n", g_selChecks, selBad ? "FAILED" : "ok", selRanges, selVecBad,
          selRanges ? "" : "  (NO VECTORS: node core/test/vt/oracle/gen-selection.js)");
+  const int clipBad = only.empty() ? clipboardSelf() : 0;
   if (doBench) bench();
-  return (passed == fixtures && !missing && fixtures > 0 && !g_damageMissed && !selfBad && !compactBad && !selBad && !selVecBad && (selRanges > 0 || !only.empty())) ? 0 : 1;
+  return (passed == fixtures && !missing && fixtures > 0 && !g_damageMissed && !selfBad && !compactBad && !selBad && !selVecBad && !clipBad && (selRanges > 0 || !only.empty())) ? 0 : 1;
 }

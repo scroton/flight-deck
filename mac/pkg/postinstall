@@ -1,0 +1,25 @@
+#!/bin/bash
+# The .pkg's postinstall for the native Mac app (mac/tools/make-release.sh puts the app's name in for @APP@).
+# Installer runs it once the bundle is in place: as root for "Install for all users of this computer", as the person
+# for "Install for me only". $2 = the folder the app went into.
+# It does two things: makes sure the scripts the deck runs are executable, and starts the app's own first-run setup
+# (Contents/Resources/setup/open-setup-session.sh: which agents you use, each made ready, the deck's skills) as the
+# person at the console, detached, so Installer can show its last page while the setup's first question comes up.
+# A command-line install (`installer -pkg ...`, which sets COMMAND_LINE_INSTALL) starts no dialog: run the setup by hand.
+APP="$2/@APP@.app"
+[ -d "$APP" ] || APP="$HOME/Applications/@APP@.app"
+[ -d "$APP" ] || APP="/Applications/@APP@.app"
+[ -d "$APP" ] || exit 0
+chmod +x "$APP/Contents/Resources/bin/"* "$APP/Contents/Resources/setup/open-setup-session.sh" 2>/dev/null || true
+[ -z "${COMMAND_LINE_INSTALL:-}" ] || exit 0
+SETUP="$APP/Contents/Resources/setup/open-setup-session.sh"
+[ -f "$SETUP" ] || exit 0
+CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null)"
+[ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ] || exit 0
+if [ "$(id -u)" = 0 ]; then
+  CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null)"
+  [ -n "$CONSOLE_UID" ] && launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" nohup /bin/bash "$SETUP" >/dev/null 2>&1 &
+else
+  nohup /bin/bash "$SETUP" >/dev/null 2>&1 &
+fi
+exit 0

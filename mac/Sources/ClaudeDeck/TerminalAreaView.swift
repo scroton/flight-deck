@@ -71,8 +71,12 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
   // ------------------------------------------------------------------ geometry
+  /// (0.9.2: this window's OWN atlas for that font, size and its display's scale - TerminalRenderer.atlas. It was one
+  /// atlas for every window, reconfigured by whichever window asked last.)
+  private var fontFamily = "", fontSize: CGFloat = 14
   func configureFont(family: String, size: CGFloat) {
-    renderer?.atlas.configure(fontFamily: family, size: size, scale: scale)
+    fontFamily = family; fontSize = size
+    renderer?.useAtlas(family: family, size: size, scale: scale)
   }
   /// cols x rows that fit a pane's frame (points): the frame less the name band and the pane's padding, divided by
   /// the cell (renderer/js/20-terminals.js fitOne; xterm's fit addon)
@@ -118,8 +122,16 @@ final class TerminalAreaView: NSView, NSTextInputClient {
   override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); delegate?.areaResized() }
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    // moved to a display with another scale: the atlas is per device pixel
-    if let a = renderer?.atlas { a.configure(fontFamily: a.fontName, size: a.fontSize, scale: scale) }
+    // moved to a display with another scale: the atlas is per device pixel, so this window takes the one for its new
+    // scale (and leaves the old one to the windows still on that display)
+    renderer?.useAtlas(family: fontFamily, size: fontSize, scale: scale)
+    delegate?.areaResized()
+  }
+  /// the view has its window now (or another one): its scale is that window's, not the main screen's guess
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    guard window != nil, let r = renderer, r.atlas.scale != scale else { return }
+    r.useAtlas(family: fontFamily, size: fontSize, scale: scale)
     delegate?.areaResized()
   }
   override func becomeFirstResponder() -> Bool { focusChanged(true); return true }
@@ -300,6 +312,7 @@ final class TerminalAreaView: NSView, NSTextInputClient {
       delegate?.areaPaneName(pf.pane.id, doubleClick: event.clickCount >= 2); return
     }
     let pane = pf.pane
+    pane.personAt = ProcessInfo.processInfo.systemUptime                  // (0.9.2, ProgramCopy: a mouse button of its person's)
     if scrollbar.mouseDown(pf, at: p) { refresh(); return }               // M03: the scrollbar's gutter takes the press before the text does
     if appTracksMouse(pane, event) {
       let c = cell(p, in: pf); ProgramDrag.down(pane, col: c.col, row: c.row)  // release 41: the deck copies if the program does not

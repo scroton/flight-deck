@@ -491,6 +491,9 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   if (get(s, "auditorAutoSend").is_boolean()) next["auditorAutoSend"] = get(s, "auditorAutoSend");
   // connected sessions (links.hpp): false = a session may not open a connection itself (deck-link connect); the menu still can
   if (get(s, "sessionsMayConnect").is_boolean()) next["sessionsMayConnect"] = get(s, "sessionsMayConnect");
+  // tiles managed by a session (bin/deck-ctl; deck_more.cpp handleCtlRequest): true = a session in a tile may list the
+  // tiles and end, sleep, wake, rename or close another one. Off unless somebody turned it on.
+  if (get(s, "sessionsMayManage").is_boolean()) next["sessionsMayManage"] = get(s, "sessionsMayManage");
   // the public build's opt-in for the live usage bars (core/deck/edition.hpp; the private edition polls whatever it says)
   if (get(s, "usageLive").is_boolean()) next["usageLive"] = get(s, "usageLive");
   // and its opt-in for the cloud session list (the same token): ignored by the owner's deck, which always lists them

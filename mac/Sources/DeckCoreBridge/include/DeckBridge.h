@@ -249,6 +249,10 @@ int db_term_take_bell(DBTerm* term);
 const char* db_term_title(DBTerm* term);
 /* bytes the terminal answers with (DSR, DA …). LOCAL mode writes them to the tile as input; a REMOTE drops them (R8) */
 const char* db_term_take_replies(DBTerm* term, size_t* n);
+/* A program's own copy (OSC 52 "52 ; c ; <base64>"; core/vt takeClipboardWrites): the oldest write not yet taken, as
+ * UTF-8 text of *n bytes (valid until the next call on this terminal); *n = 0 when there is none. A read ("?") is never
+ * answered and never comes here. The shell decides whether the text reaches the pasteboard (ProgramCopy.swift). */
+const char* db_term_take_clipboard(DBTerm* term, size_t* n);
 /* One line's cells. `abs_line`: 0 = the oldest scrollback line, `scrollback` = the viewport's top row.
  * Returns the cells written (min(cols, cap)), 0 when the line does not exist. `wrapped`: it continues the line above. */
 int db_term_read_line(const DBTerm* term, int abs_line, DBCell* out, int cap, int* wrapped);

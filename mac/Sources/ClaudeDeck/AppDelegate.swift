@@ -11,6 +11,7 @@
 //   ClaudeDeck --remote <deck link>    remote mode: a desk of a deck on another machine (https://host/?t=token)
 //   --state-dir <dir>   a scratch deck (tests): Claude sessions and the ask feed are then OFF unless said otherwise
 //   --serve <port>      serve the phone / remote desk on 127.0.0.1:<port> for this run
+//   --debug [port]      the debug port on 127.0.0.1 for this run: 9334 unless a port follows (also --debug=<port>; DebugPort.swift)
 //   --allow-claude / --no-claude, --asks / --no-asks, --assets <dir>, --test, --wait-pid <pid>
 //   the test driver (TestDriver.swift; any of --do / --shot implies --test): --do "<steps>", --shot <png>, --after <ms>,
 //   --size WxH, --home <dir>, --shell <path>, --shot-mode offscreen|screencapture|auto
@@ -26,6 +27,7 @@ struct LaunchOptions {
   var test = false
   var waitPid: Int32 = 0
   var persistShells = false, driverClaim = false; var stallMs = 0     // M18 (LocalExtras.swift)
+  var debugPort = 0                                         // --debug [port] / --debug=<port> (DebugPort.swift); 0 = no debug port
   // the test driver's (TestDriver.swift); nothing below is read in a normal run
   var doSteps: String?, shot = "", home = "", shell = "", shotMode = "auto"
   var afterMs = 1200
@@ -58,6 +60,13 @@ struct LaunchOptions {
       case "--home": home = next()
       case "--shell": shell = next()
       case "--shot-mode": shotMode = next()
+      case "--debug":                                         // a port may follow (windows/src/app.cpp: the next word, when it starts with a digit)
+        var p = DebugPort.defaultPort
+        if i + 1 < args.count, let d = args[i + 1].first, d >= "0" && d <= "9" { i += 1; p = Int(args[i]) ?? 0 }
+        debugPort = p > 0 && p < 65536 ? p : DebugPort.defaultPort
+      case let a where a.hasPrefix("--debug="):
+        let p = Int(a.dropFirst(8)) ?? 0
+        debugPort = p > 0 && p < 65536 ? p : DebugPort.defaultPort
       default: break
       }
       i += 1
@@ -94,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     if let text = choice.link {
       guard let link = DeckLink(text) else { fail("That is not a deck link. It looks like https://<deck>/?t=<token> (Settings → Phone on the deck)."); return }
       open(DeckConnection(remote: link), bounds: nil)
+      if options.debugPort > 0 { startDebugPort(options.debugPort) }        // --debug: a remote desk answers it too (mode "remote")
       if options.driven { TestDriver.begin(app: self, options: options) }     // M07: a remote window can be driven too (the runner's remote tests)
       return
     }
@@ -121,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     // VERIFY (with the core's author): Deck::addWindow after start() — does the 2nd window still take the 2nd saved
     // entry? windows/src/app.cpp opens every saved window before start() by reading the state file's count itself.
     NSApp.activate(ignoringOtherApps: true)
+    if options.debugPort > 0 { startDebugPort(options.debugPort) }          // --debug: the first window is there and the deck has started
     if options.driven { TestDriver.begin(app: self, options: options) }
   }
   private func fail(_ text: String) {
@@ -206,9 +217,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
   }
   func applicationWillTerminate(_ notification: Notification) {
     dms_arm_exit_watchdog(8000)                              // whatever holds the exit, the process is gone in 8 s (main.js armExitWatchdog)
+    stopDebugPort()                                          // first: no /call or /do reaches a window that is going
     for w in windows { w.conn.close() }
     localHost?.stop()                                        // every pty killed (killAll); state was saved as it changed
   }
+
+  // ------------------------------------------------------------------ the debug port (DebugPort.swift): --debug [port]
+  /// the port this run answers on (nil = none). The app answers it, with its first window (windows/src/app.cpp: the first
+  /// window of the process). A restart (deckRestart, FirstRun.relaunch) passes this run's own arguments on, --debug with them.
+  var debugPort: DebugPort?
+  /// --debug, once the first window is there and its deck connection has started; the palette's "Debug port: open for this run"
+  func startDebugPort(_ port: Int, fromPalette: Bool = false, noteTo: DeckWindowController? = nil) {
+    guard port > 0, port < 65536, debugPort?.running != true else { return }
+    debugPort?.stop()
+    let p = DebugPort(app: self, port: port, fromPalette: fromPalette, noteTo: noteTo)
+    debugPort = p
+    p.start()
+  }
+  func stopDebugPort() { debugPort?.stop(); debugPort = nil }
 
   // ------------------------------------------------------------------ DeckShell (the core's Notifier and Lifecycle)
   private func setUpNotifications() {
@@ -285,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
   func testFinish(code: Int32) {
     restarting = true; quitConfirmed = true
     dms_arm_exit_watchdog(8000)
+    stopDebugPort()
     for w in windows { w.conn.close() }
     localHost?.stop()
     exit(code)

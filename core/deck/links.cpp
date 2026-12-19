@@ -110,6 +110,9 @@ Links::Links(const json& list) {
     list_.push_back({ { "id", s(l, "id") }, { "a", js::toString(l["a"]) }, { "b", js::toString(l["b"]) }, { "channel", s(l, "channel") == "native" ? "native" : "deck" },
       { "by", js::truthy(field(l, "by")) ? js::toString(l["by"]) : std::string("user") },
       { "purpose", linkCleanPurpose(js::truthy(field(l, "purpose")) ? field(l, "purpose") : json("")) }, { "at", (std::isnan(at) || at == 0) ? json(0) : json(at) } });
+    // the ids the two sides were named by when it opened (name below): kept for the two tiles only, texts only
+    const json& nm = field(l, "named");
+    if (nm.is_object()) for (const char* side : { "a", "b" }) { const std::string t = js::toString(l[side]); const json& w = field(nm, t.c_str()); if (w.is_string() && !w.get<std::string>().empty()) list_.back()["named"][t] = w; }
   }
 }
 const json* Links::get(const std::string& id) const { for (const json& l : list_) if (l["id"] == id) return &l; return nullptr; }
@@ -126,6 +129,10 @@ json Links::open(const std::string& a, const std::string& b, const std::string& 
   const json link = { { "id", id }, { "a", a }, { "b", b }, { "channel", channel == "native" ? "native" : "deck" }, { "by", by.empty() ? std::string("user") : by }, { "purpose", linkCleanPurpose(purpose) }, { "at", now } };
   list_.push_back(link);
   return { { "link", link }, { "fresh", true } };
+}
+void Links::name(const std::string& id, const std::string& tile, const std::string& who) {
+  if (who.empty()) return;
+  for (json& l : list_) if (l["id"] == id && (l["a"] == tile || l["b"] == tile)) l["named"][tile] = who;
 }
 json Links::close(const std::string& id) {
   for (size_t i = 0; i < list_.size(); i++) if (list_[i]["id"] == id) { json l = list_[i]; list_.erase(list_.begin() + (long)i); return l; }
@@ -151,8 +158,13 @@ std::string linkDescribe(const json& p) {
   const std::string title = js::truthy(field(p, "title")) ? js::toString(p["title"]) : std::string("untitled");
   return linkKindWord(s(p, "kind")) + " session " + sid + " (\"" + title + "\"" + (bits.empty() ? "" : ", " + bits) + ")";
 }
+std::string linkWho(const json& l, const json& p) {
+  const json& nm = field(l, "named");
+  if (nm.is_object()) { const json& w = field(nm, s(p, "id").c_str()); if (w.is_string() && !w.get<std::string>().empty()) return w.get<std::string>(); }
+  return js::toString(js::orElse(field(p, "sessionId"), field(p, "id")));
+}
 std::string linkHeader(const json& l, const json& from) {
-  const std::string who = js::toString(js::orElse(field(from, "sessionId"), field(from, "id")));
+  const std::string who = linkWho(l, from);
   const std::string title = js::truthy(field(from, "title")) ? js::toString(from["title"]) : std::string("untitled");
   return linkTag(s(l, "id")) + " from " + linkKindWord(s(from, "kind")) + " session " + who + " (\"" + title + "\")";
 }
@@ -178,7 +190,7 @@ std::string linkConnectText(const json& l, const json& me, const json& other, co
       + ". Your connections: " + command + " list. Open one yourself: " + command + " connect \"<tile title or session id>\" --why \"what for\". The request is written in your own folder (.flight-deck" + "/links), so no other folder needs your write. Exit 3 = this session cannot prove its tile (its program kept the deck's CLAUDE_DECK_* variables out of its commands); 5 = no answer in 15 s: do not send it again at once, it may still go");
   else lines.push_back("How to message it: run " + sendHow(id));
   lines.push_back("Its messages that come through the deck are typed into your prompt and start with exactly: " + linkTag(id) + " from " + linkKindWord(s(other, "kind")) + " session "
-    + js::toString(js::orElse(field(other, "sessionId"), field(other, "id"))) + ". The deck writes that start itself, only for that session.");
+    + linkWho(l, other) + ". The deck writes that start itself, only for that session.");
   const std::string rule = byDemo
     ? "Tell the user here in one line that you have this. Then send nothing on this link until the user" + std::string(!purpose.empty() ? " (or the what-for line)" : "") + " gives you something to send; replies that confirm, ask or hand back are fine either way."
     : iOpened ? std::string("Tell the user here in one line that it is open, then send your first message when you are ready.")
@@ -209,6 +221,16 @@ std::string linkListText(const std::vector<json>& mine, const std::string& me, c
 }
 
 // ---------------------------------------------------------------- the request checks
+json linkRequester(const json& req, const json& tiles, double now, const char* command) {
+  const json r = req.is_object() ? req : json::object();
+  const json* me = nullptr;
+  if (tiles.is_array()) for (const json& t : tiles) if (field(t, "id") == field(r, "tile") && r.contains("tile")) { me = &t; break; }
+  if (!me || !js::truthy(field(*me, "key")) || !field(r, "key").is_string() || field(r, "key") != field(*me, "key"))
+    return refusal(std::string("the deck does not know this session as one of its tiles (run ") + command + " from inside a deck tile, started by this deck)");
+  if (field(r, "at").is_number() && std::isfinite(field(r, "at").get<double>()) && now - field(r, "at").get<double>() > kLinksExpireMs)
+    return refusal("expired: the deck saw it over 10 minutes after it was made; nothing was done");
+  return { { "ok", true }, { "from", *me } };
+}
 json linkCheckRequest(const json& req, const json& tiles, const Links& links, bool sessionsMayConnect, double now, const std::vector<std::string>& kinds) {
   const json r = req.is_object() ? req : json::object();
   const json* me = nullptr;

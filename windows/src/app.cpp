@@ -35,6 +35,7 @@
 #include "update.hpp"
 #include "agystatus.hpp"                       // `--agy-status`: the deck's own Gemini status bridge (release 41)
 #include "rename.hpp"                           // an installed deck named the older way is renamed in place at its first start (Flight Deck, 2026-12-09)
+#include "debugport.hpp"                        // --debug [port]: the native deck's debug port, this computer only (0.9.2)
 #include "installed.hpp"                        // the guides beside the exe, and its Apps & features entry's version (release 41)
 #include "textsel.hpp"                          // the text the panels draw, selectable and copyable (parity row A15)
 #include "../../core/model/layout.hpp"
@@ -59,6 +60,7 @@ using namespace deck;
 static const UINT WM_WS = WM_APP + 1;
 static const UINT WM_LOCALDECK = WM_APP + 2;        // local mode: the deck has pty output or an exit waiting for pump() (to the hub)
 static const UINT WM_TOASTCLICK = WM_APP + 3;       // to the hub: a toast was clicked (lParam = a heap std::string, the tile id)
+static const UINT WM_DEBUGPORT = WM_APP + 5;        // to a window: an event of the debug port's listener (lParam = a heap deck::DebugPort::Event)
 static const UINT WM_SHELLTASK = WM_APP + 4;        // to the hub: run what was queued for after the current message (a restart, a window to open)
 // the native deck's version (package.json's is the Electron app's): deck-state.json `deck.version`, the hello
 // ONE source: core/deck/version.hpp (windows/res/app.rc reads the same header for the exe's version resource)
@@ -67,6 +69,8 @@ static const UINT_PTR TIMER_TIP = 8;
 static const UINT_PTR TIMER_SHIFTTAP = 111;        // a tap of Shift waits out its quiet moment before it acts (shiftTapUp / shiftTapFire)
 static const UINT_PTR TIMER_BOUNDS = 106;           // local mode: the window's place, told to the deck a moment after it stopped changing
 static const UINT_PTR TIMER_ASKWARM = 105;          // the ask pane's web view, made ahead of an open: the pointer has rested on the asks tile (asks.hpp ASK_WARM_HOVER_MS)
+static const UINT_PTR TIMER_DEBUGDO = 114;          // the debug port's /do: the next step of the script it was sent
+static const UINT_PTR TIMER_CLIPRETRY = 113;        // a copy that found the clipboard held by another program: tried again (copyOut)
 static const UINT_PTR TIMER_COPYCHECK = 112;        // a drag the program took: did it copy? (ProgramDrag; 2026-12-17)
 static const UINT_PTR TIMER_CTXHOVER = 110;         // a menu row with a submenu rests under the pointer: its panel opens (ctxArm / ctxHoverFire)
 static const UINT_PTR TIMER_UPDATE = 109;           // the first update check, a while after the start (update.hpp)
@@ -120,6 +124,7 @@ struct Options {
   DWORD waitPid = 0;            // --wait-pid <pid>: a deck that was restarted waits for the old one to be gone before anything else (lifecycle.hpp)
   std::wstring cloudBase;       // --cloud-base http://127.0.0.1:<port>: (tests) the local page that stands in for claude.ai in a cloud pane (cloud.hpp)
   int forceDpi = 0;             // --dpi <n>: (tests) draw as if the monitor were at this DPI (144 = 150 %, 192 = 200 %)
+  int debugPort = 0;            // --debug [port] / --debug=<port>: the debug port on 127.0.0.1 for this run (debugport.hpp; default 9334). 0 = none
 };
 
 // ---------------------------------------------------------------- the link prompt
@@ -1046,6 +1051,7 @@ class App {
     const std::wstring before = dragging ? v.selectionText() : std::wstring();
     for (size_t at = d.find("\x1b]52;"); at != std::string::npos; at = d.find("\x1b]52;", at + 5)) v.osc52++;   // (ProgramDrag: a copy of its own)
     v.feed(d.data(), d.size());
+    for (const std::string& w : v.term.takeClipboardWrites()) programCopy(v, w, replay);   // the program's own copy (OSC 52)
     if (dragging) {
       const vt::DragSpill::Result r = v.drag.afterFeed(v.term);
       if (r == vt::DragSpill::Moved) {
@@ -1702,7 +1708,7 @@ class App {
   bool finishDrag(TermView& v, bool copy) {
     if (v.drag.cut()) {
       const std::wstring t = v.cutText; v.drag.clear(); v.cutText.clear();
-      if (copy && !t.empty()) { setClipboard(t); note("Copied up to the redraw: the selection was cut there", 3000); }
+      if (copy && !t.empty()) copyOut(t, "Copied up to the redraw: the selection was cut there", 3000);
       else note("Selection cut at the redraw", 3000);
       if (testRun()) logLine("drag ended cut: " + std::string(copy && !t.empty() ? "copied " + std::to_string(t.size()) + " chars" : "nothing copied"));
       return true;
@@ -1724,14 +1730,19 @@ class App {
   // within COPY_CHECK_MS of the release (GetClipboardSequenceNumber before the press) and the pane wrote no OSC 52 meanwhile
   // (never over a copy that did happen), only when the dragged rows still hold the text they held at the press (no scroll,
   // no redraw elsewhere). Never a key. LOCAL only: a remote sends no report (R8), so its own selection copies as ever.
-  // Per kind of AI, this PC's own (config.json copyWhenProgramDoesNot { claude, agy, codex, grok }): unset = on for
-  // Gemini, Codex and Grok, off for Claude (Claude Code copies by itself). Settings > Tiles and the palette.
+  // Per kind of AI, this PC's own (config.json copyWhenProgramDoesNot { claude, agy, codex, grok }): unset = ON for
+  // all four. Claude was off until 0.9.1 (Claude Code copies by itself). 2026-12-18, an ask page: "On by default
+  // for Claude tiles on Windows, both decks": in a local session on Windows Claude Code reaches the clipboard by
+  // starting PowerShell (Set-Clipboard), a second or more on a busy PC, and a paste before it ends gives the old text
+  // ("it says #### chars copied but I can't paste it"). With this on the deck's copy is there 0.4 s after the release;
+  // Claude Code's own lands on top of it later. A box somebody set by hand keeps its value. Settings > Tiles and the
+  // palette. (The Mac deck leaves Claude off: pbcopy is quick there.)
   static constexpr UINT COPY_CHECK_MS = 400;
   bool copyAnywayOn(const std::string& kind) const {
     if (kind != "claude" && kind != "agy" && kind != "codex" && kind != "grok") return false;
     const auto it = cfg.j.find("copyWhenProgramDoesNot");
     if (it != cfg.j.end() && it->is_object() && it->contains(kind) && (*it)[kind].is_boolean()) return (*it)[kind].get<bool>();
-    return kind != "claude";
+    return true;
   }
   void setCopyAnyway(const std::string& kind, bool on) {
     if (!cfg.j.contains("copyWhenProgramDoesNot") || !cfg.j["copyWhenProgramDoesNot"].is_object()) cfg.j["copyWhenProgramDoesNot"] = json::object();
@@ -1739,7 +1750,15 @@ class App {
   }
   unsigned long fakeClipSeq = 1;                        // a test run's clipboard sequence (`clipset` = another program's copy)
   unsigned long clipSeq() const { return testRun() ? fakeClipSeq : (unsigned long)GetClipboardSequenceNumber(); }
-  struct ProgramDrag { bool on = false, down = false; std::string pane; int c0 = 0, r0 = 0, c1 = 0, r1 = 0; unsigned long clip = 0; unsigned osc52 = 0; std::map<int, std::u32string> rows; } pdrag;
+  // (2026-12-19, the user: "there might be an issue copying on selection when there are many active sessions open in
+  // multiple windows, even when the pc is at low load". Three things here depended on a quiet deck: the text was read
+  // from the grid at the CHECK, 0.4 s after the release, so a session that printed in that moment lost its copy ("the
+  // screen changed"); the check hung on WM_TIMER alone, the last message Windows hands out, so a deck with output
+  // arriving for many panes ran it late (the later, the likelier the screen had changed); and a clipboard another
+  // program held for 64 ms made every copy fail without a word. Now: the text is taken AT THE RELEASE (the rows must be
+  // what they were at the press, as before), the check also runs from the output's own messages (programDragPoll), and
+  // a held clipboard is tried again for a second and a half before the note says so (copyOut).)
+  struct ProgramDrag { bool on = false, down = false, changed = false, early = false; std::string pane; int c0 = 0, r0 = 0, c1 = 0, r1 = 0; unsigned long clip = 0; unsigned osc52 = 0; ULONGLONG upAt = 0; std::wstring text; std::map<int, std::u32string> rows; } pdrag;
   static std::u32string rowText(const TermView& v, int line) { return vt::copyText32At(v.term, 0, line, v.term.cols(), line, U"\n"); }
   void programDragDown(const std::string& id, TermView& v, float x, float y) {
     pdrag = ProgramDrag(); pdrag.on = pdrag.down = true; pdrag.pane = id;
@@ -1756,8 +1775,24 @@ class App {
     if (pdrag.c1 == pdrag.c0 && pdrag.r1 == pdrag.r0) { pdrag.on = false; return; }   // a click (or a double click): never a copy
     // the program may have copied: a Ctrl+C right after it is held back once, as after a copy of the deck's (the guard)
     v.copiedAt = GetTickCount64();
+    // what was dragged over, read NOW: the rows as they stood at the press, or nothing (a scroll or a redraw under the drag)
+    const int x0 = (pdrag.r0 < pdrag.r1 || (pdrag.r0 == pdrag.r1 && pdrag.c0 <= pdrag.c1)) ? pdrag.c0 : pdrag.c1, y0 = std::min(pdrag.r0, pdrag.r1);
+    const int x1 = (pdrag.r0 < pdrag.r1 || (pdrag.r0 == pdrag.r1 && pdrag.c0 <= pdrag.c1)) ? pdrag.c1 : pdrag.c0, y1 = std::max(pdrag.r0, pdrag.r1);
+    for (int line = y0; line <= y1 && !pdrag.changed; line++) { auto r = pdrag.rows.find(line); if (r == pdrag.rows.end() || r->second != rowText(v, line)) pdrag.changed = true; }
+    if (!pdrag.changed) pdrag.text = TermView::utf16(vt::copyText32At(v.term, x0, y0, x1, y1, U"\r\n"));
+    pdrag.rows.clear(); pdrag.upAt = GetTickCount64();
+    // (2026-12-19, the user, of a Claude tile on a busy PC: "it says copied but the paste gives the old text". Measured the
+    // same night: Claude Code's own copy, a PowerShell start, reached the clipboard 0.15 to 0.7 s after the release on a
+    // quiet PC.) So the text goes on the clipboard NOW, before the program has been told of the release: a paste in the
+    // next moment has it. A copy of the program's own lands on top of it later and stands. The check below then only
+    // says which of the two it was. Not when the clipboard already moved during the drag, nor after an OSC 52 copy.
+    { const json* t = tile(id); const std::string kind = t ? str(*t, "kind") : std::string();
+      if (localMode && copyAnywayOn(kind) && !pdrag.changed && !pdrag.text.empty() && clipSeq() == pdrag.clip && v.osc52 == pdrag.osc52) { pdrag.early = true; copyOut(pdrag.text, "", 0); } }
     if (hwnd) SetTimer(hwnd, TIMER_COPYCHECK, COPY_CHECK_MS, nullptr);
   }
+  // The check is due and its timer has not come (WM_TIMER waits behind every other message): run it from here. Called
+  // with each frame of output for this window and from the deck's own 50 ms tick.
+  void programDragPoll() { if (pdrag.on && !pdrag.down && pdrag.upAt && GetTickCount64() - pdrag.upAt >= COPY_CHECK_MS) programDragCheck(); }
   void programDragCheck() {
     if (hwnd) KillTimer(hwnd, TIMER_COPYCHECK);
     if (!pdrag.on || pdrag.down) return;
@@ -1767,24 +1802,82 @@ class App {
     const json* t = tile(d.pane); const std::string kind = t ? str(*t, "kind") : std::string();
     auto said = [this](const std::string& s) { if (testRun()) logLine("program drag: " + s); };
     if (!localMode || !copyAnywayOn(kind)) { said("not copied by the deck (off for this kind)"); return; }
+    if (d.early) {                                       // the text went on the clipboard at the release: whose copy stands now?
+      const std::string late = d.upAt && GetTickCount64() - d.upAt > COPY_CHECK_MS + 250 ? " (the check came late)" : "";
+      if (clipRetry.left > 0 || clipGaveUpAt >= d.upAt) { said("copied by the deck: " + std::to_string(d.text.size()) + " chars" + late); return; }   // (the clipboard is held: copyOut is still trying and says how it ends)
+      if (clipSeq() != ownClipSeq || v.osc52 != d.osc52) { said("the clipboard changed: the program copied it"); return; }
+      v.copiedAt = GetTickCount64();
+      said("copied by the deck: " + std::to_string(d.text.size()) + " chars" + late);
+      note("Copied (the program did not)", 1200);
+      return;
+    }
     if (clipSeq() != d.clip) { said("the clipboard changed: the program copied it"); return; }
     if (v.osc52 != d.osc52) { said("the program sent its copy (OSC 52): left to it"); return; }
-    const int x0 = (d.r0 < d.r1 || (d.r0 == d.r1 && d.c0 <= d.c1)) ? d.c0 : d.c1, y0 = std::min(d.r0, d.r1);
-    const int x1 = (d.r0 < d.r1 || (d.r0 == d.r1 && d.c0 <= d.c1)) ? d.c1 : d.c0, y1 = std::max(d.r0, d.r1);
-    for (int line = y0; line <= y1; line++) { auto r = d.rows.find(line); if (r == d.rows.end() || r->second != rowText(v, line)) { said("the screen changed under the drag: nothing copied"); return; } }
-    const std::wstring s = TermView::utf16(vt::copyText32At(v.term, x0, y0, x1, y1, U"\r\n"));
+    if (d.changed) { said("the screen changed under the drag: nothing copied"); return; }
+    const std::wstring& s = d.text;                      // (as it stood at the release: what the session printed since is not it)
     if (s.empty()) { said("nothing in the range"); return; }
-    setClipboard(s); v.copiedAt = GetTickCount64();
-    note("Copied (the program did not)", 1200);
-    said("copied by the deck: " + std::to_string(s.size()) + " chars");
+    v.copiedAt = GetTickCount64();
+    said("copied by the deck: " + std::to_string(s.size()) + " chars" + (d.upAt && GetTickCount64() - d.upAt > COPY_CHECK_MS + 250 ? " (the check came late)" : ""));
+    copyOut(s, "Copied (the program did not)", 1200);
+  }
+  // ---- A copy of the deck's, on the clipboard or said not to be. Another program can hold the clipboard open (a
+  // clipboard manager reading the last copy, a remote-desktop link, a session's own helper): clipboardSet tries for
+  // 64 ms and until 2026-12-19 its answer was thrown away, so the note said "Copied" over the OLD clipboard. Now a
+  // refused copy is tried again every 60 ms for a second and a half (the newest text only: a later copy replaces a
+  // waiting one), and the note tells the truth either way.
+  struct ClipRetry { std::wstring text; std::string okNote; int ms = 0, left = 0; } clipRetry;
+  ULONGLONG clipGaveUpAt = 0;                           // when a copy was last given up (the clipboard held through every try)
+  unsigned long ownClipSeq = 0;                         // the clipboard's sequence right after the deck's last own copy (ProgramDrag: did a program copy on top?)
+  int fakeClipBusy = 0;                                 // (tests: `clipbusy <n>` = the next n tries find the clipboard held)
+  bool setClipboardNow(const std::wstring& s) { if (testRun() && fakeClipBusy > 0) { fakeClipBusy--; return false; } const bool ok = setClipboard(s); if (ok) ownClipSeq = clipSeq(); return ok; }
+  void copyOut(const std::wstring& s, const std::string& okNote, int ms) {
+    if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY);
+    clipRetry = ClipRetry();
+    if (setClipboardNow(s)) { if (!okNote.empty()) note(okNote, ms); return; }
+    clipRetry.text = s; clipRetry.okNote = okNote; clipRetry.ms = ms; clipRetry.left = 25;
+    if (testRun()) logLine("copy: the clipboard is held by another program: trying again");
+    if (hwnd) SetTimer(hwnd, TIMER_CLIPRETRY, 60, nullptr);
+  }
+  void clipRetryTick() {
+    if (clipRetry.left <= 0) { if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY); return; }
+    if (setClipboardNow(clipRetry.text)) {
+      if (testRun()) logLine("copy: on the clipboard after " + std::to_string(26 - clipRetry.left) + " more tries");
+      if (!clipRetry.okNote.empty()) note(clipRetry.okNote, clipRetry.ms); clipRetry = ClipRetry(); if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY); return;
+    }
+    if (--clipRetry.left > 0) return;
+    if (hwnd) KillTimer(hwnd, TIMER_CLIPRETRY);
+    clipRetry = ClipRetry(); clipGaveUpAt = GetTickCount64();
+    note("Not copied: another program is holding the clipboard", 3000);
+    if (testRun()) logLine("copy: given up: the clipboard was held through every try");
+  }
+  // ---- A PROGRAM'S OWN COPY, put on the clipboard by the deck (2026-12-18: "it says #### chars copied but I can't
+  // paste it"). A program can copy by SENDING the text to its terminal: OSC 52 "52 ; c ; <base64>" (core/vt
+  // takeClipboardWrites). That is how a session on another computer copies at all (Claude Code "falls back to OSC 52"
+  // over SSH, its docs say; in a LOCAL session it starts a helper program and sends none, which is what
+  // copyAnywayOn's default is for). The deck puts such a write on the clipboard right then; until 0.9.1 it ignored
+  // them. Only shortly after its person pressed a key or
+  // a mouse button in that pane (PROGRAM_COPY_MS: output nobody asked for never reaches the clipboard), never from a
+  // replay of old output, never a READ of the clipboard (the core answers none). A line feed becomes CR LF, as in the
+  // deck's own copies. This PC's own switch: config.json programCopy false = left to the program, as before 0.9.2.
+  static constexpr ULONGLONG PROGRAM_COPY_MS = 15000;
+  void programCopy(TermView& v, const std::string& utf8, bool replay) {
+    auto said = [this](const std::string& s) { if (testRun()) logLine("program copy: " + s); };
+    if (replay) { said("in a replay of old output: not copied"); return; }
+    if (!cfg.j.value("programCopy", true)) { said("off (config.json programCopy): left to the program"); return; }
+    if (!v.personAt || GetTickCount64() - v.personAt > PROGRAM_COPY_MS) { said("nobody pressed a key or a button in this pane just before: not copied"); return; }
+    std::wstring s; const std::wstring w = widen(utf8); s.reserve(w.size() + 16);
+    for (size_t i = 0; i < w.size(); i++) { if (w[i] == L'\n' && (i == 0 || w[i - 1] != L'\r')) s += L'\r'; s += w[i]; }
+    if (s.empty()) { said("nothing in it"); return; }
+    said("copied " + std::to_string(s.size()) + " chars");
+    copyOut(s, "Copied", 900);
   }
   void copyOnSelect(TermView& v) {
     if (!copyOnSelectOn(v) || !v.sel.active) return;
     const std::wstring s = v.selectionText();
     if (s.empty()) return;
-    setClipboard(s); v.copiedAt = GetTickCount64();
-    note("Copied", 900);
+    v.copiedAt = GetTickCount64();
     if (testRun()) logLine("copy on select: " + std::to_string(s.size()) + " chars");
+    copyOut(s, "Copied", 900);
   }
   std::string paneNoteText; ULONGLONG paneNoteUntil = 0;
   ULONGLONG noticeUntil = 0;
@@ -2908,6 +3001,18 @@ class App {
       items.push_back(pi("deck", L"Connect to another deck\x2026", L"paste its link", [this] { askDeckLink(); }));
       items.push_back(pi("deck", L"Use this PC (local preview)", L"terminal tiles only; leaves this deck", [this] { switchDeck(true, nullptr); }));
     }
+    // the debug port (debugport.hpp), opened and closed here without a restart: for this run only (a deck started
+    // with --debug has it from the start). Never open by default; config.json `debugPort` = the port this row opens.
+    if (primary && opt.bench.empty() && !probing()) {
+      if (debugPort.running()) items.push_back(pi("deck", L"Debug port: close", widen("open on 127.0.0.1:" + std::to_string(debugPort.port) + ": a tool on this computer can look at this deck and drive it"), [this] { stopDebugPort(); opt.debugPort = 0; appLog("debug port: closed from the palette", "debug"); if (testRun()) logLine("debug port: closed from the palette"); note("The debug port is closed", 2500); }));
+      else items.push_back(pi("deck", L"Debug port: open for this run", L"off: lets a tool on this computer look at this deck and drive it, until the deck is closed (the same as starting it with --debug)", [this] {
+        const int p = cfg.j.contains("debugPort") && cfg.j["debugPort"].is_number_integer() ? cfg.j["debugPort"].get<int>() : deck::kDebugPortDefault;
+        opt.debugPort = p > 0 && p < 65536 ? p : deck::kDebugPortDefault; startDebugPort();
+        if (debugPort.running()) note("The debug port is open on 127.0.0.1:" + std::to_string(debugPort.port) + ", this computer only", 5000); else opt.debugPort = 0;
+      }));
+    }
+    // a command-line launcher (Alex, 2026-12-18: the native deck had none): written on this click, never by itself
+    if (primary && opt.bench.empty() && !probing()) items.push_back(pi("deck", widen("Install the command-line launcher (" + launcherName() + ")"), widen("writes " + launcherName() + ".cmd into .local\\bin of your home folder: " + launcherName() + " --debug starts this deck with its debug port"), [this] { installLauncher(); }));
     // copy on select: this PC's own choice (config.json), not the deck's settings. A remote: every pane. The local
     // deck: the tiles that are not Claude sessions (88-palette.js says the same of the desktop app).
     { const wchar_t* where = localMode ? L"terminal, Gemini, Codex and Grok tiles" : L"this PC";
@@ -3990,7 +4095,7 @@ class App {
   bool textCopy() {
     if (!textLayer.hasSel()) return false;
     const std::wstring t = textLayer.selectedText(); if (t.empty()) return false;
-    setClipboard(t);
+    copyOut(t, "", 0);
     if (testRun()) logLine("text: copied " + std::to_string(t.size()) + " chars");
     return true;
   }
@@ -4355,6 +4460,7 @@ class App {
     if (bytes.empty() || !inited || probing()) return;
     auto it = terms.find(id); if (it == terms.end()) return;
     TermView& v = *it->second;
+    if (bytes != "\x1b[I" && bytes != "\x1b[O") v.personAt = GetTickCount64();   // (a focus report is the deck's, not a key or a button)
     if (v.noteInput()) fire("userInput", json::array({ id }));    // a real key: the tile is no longer fresh, and is being typed into now
     v.scrollOff = 0; v.sel = Selection();
     if (proto::synthesised(bytes)) return;             // R8, bridge.js: never a mouse or focus report from a remote
@@ -4542,7 +4648,7 @@ class App {
     return true;
   }
   std::wstring clipboardText() { return clipboardGet(hwnd); }
-  void setClipboard(const std::wstring& s) { clipboardSet(hwnd, s); fakeClipSeq++; }
+  bool setClipboard(const std::wstring& s) { const bool ok = clipboardSet(hwnd, s); fakeClipSeq++; return ok; }
   // Ctrl+V / Ctrl+Shift+V (20-terminals.js): THIS machine's clipboard text, as xterm's paste sends it (line ends to
   // CR, bracketed when the application asked: ESC[200~ … ESC[201~).
   // No text on the clipboard (empty, or only an image or files): the Electron window sends the key itself, 0x16,
@@ -5653,13 +5759,13 @@ class App {
     TermView& v = *it->second;
     const json* t = tile(id);
     // 20-terminals.js attachCustomKeyEventHandler
-    if (m.ctrl && m.shift && vk == 'C') { std::wstring s = v.selectionText(); if (!s.empty()) { setClipboard(s); v.copiedAt = GetTickCount64(); } return true; }
+    if (m.ctrl && m.shift && vk == 'C') { std::wstring s = v.selectionText(); if (!s.empty()) { copyOut(s, "", 0); v.copiedAt = GetTickCount64(); } return true; }
     // Safe copy (a deliberate addition over the Electron deck; 2026-11-18: "Ctrl+C risks interrupting the Claude
     // session"): Ctrl+C with a selection in this pane copies it, clears the selection and sends NOTHING to the pty —
     // the key is taken, so no 0x03 is made from it. With no selection it is the interrupt, as ever. Both modes.
     if (m.ctrl && !m.shift && !m.alt && vk == 'C' && !v.sel.empty()) {
       std::wstring s = v.selectionText();
-      if (!s.empty()) { setClipboard(s); v.sel = Selection(); v.copiedAt = GetTickCount64(); if (testRun()) logLine("copy (ctrl+c, nothing sent) " + std::to_string(s.size()) + " chars"); invalidate(); return true; }
+      if (!s.empty()) { copyOut(s, "", 0); v.sel = Selection(); v.copiedAt = GetTickCount64(); if (testRun()) logLine("copy (ctrl+c, nothing sent) " + std::to_string(s.size()) + " chars"); invalidate(); return true; }
     }
     // 20-terminals.js COPY_GUARD_MS (2026-12-03: a Gemini session was ended by Ctrl+C pressed to copy; agy exits at
     // its second Ctrl+C): ONE press with nothing selected within 3 s of this pane's last copy is not sent, with a note;
@@ -5671,7 +5777,7 @@ class App {
     }
     if (m.ctrl && !m.alt && vk == 'V') { paste(id); return true; }
     // Chromium's own editing keys, which reach xterm's textarea as copy / paste: Ctrl+Insert, Shift+Insert
-    if (vk == VK_INSERT && m.ctrl && !m.shift && !m.alt) { std::wstring s = v.selectionText(); if (!s.empty()) setClipboard(s); return true; }
+    if (vk == VK_INSERT && m.ctrl && !m.shift && !m.alt) { std::wstring s = v.selectionText(); if (!s.empty()) copyOut(s, "", 0); return true; }
     if (vk == VK_INSERT && m.shift && !m.ctrl && !m.alt) { std::wstring s = clipboardText(); if (!s.empty() && !pastePicturePath(id, s)) pasteText(id, s); return true; }
     if (m.ctrl && (vk == VK_HOME || vk == VK_END)) {
       // (the modes: the alternate screen, or mouse tracking on - a program that takes the mouse scrolls its own view - and
@@ -6244,7 +6350,7 @@ class App {
       paneTaken(h.id);                                    // the pane the press is on is the one it acts on (20-terminals.js: the wrap's mousedown selects, any button)
       TermView& v = *it->second;
       std::wstring s = v.selectionText();
-      if (!s.empty()) { setClipboard(s); v.sel = Selection(); v.copiedAt = GetTickCount64(); invalidate(); return; }
+      if (!s.empty()) { copyOut(s, "", 0); v.sel = Selection(); v.copiedAt = GetTickCount64(); invalidate(); return; }
       // 20-terminals.js: the deck pastes only where nobody else will — an application that tracks the mouse gets
       // the click as a report and pastes by itself. That holds in LOCAL mode. A REMOTE sends no click report (R8),
       // so there nobody else will: it pastes always (over Claude Code a right click did nothing at all).
@@ -6732,6 +6838,7 @@ class App {
   // ------------------------------------------------------------ --do: the scripted run (script.hpp)
   std::vector<ScriptStep> script; size_t scriptAt = 0; bool scriptStarted = false;
   void logLine(const std::string& s) {
+    if (dbgDo.on) { dbgDo.out += s; dbgDo.out += '\n'; }   // (the debug port's /do answers with what its steps said)
     const std::wstring& base = !opt.shot.empty() ? opt.shot : opt.windowShot;
     if (base.empty() || opt.doScript.empty()) return;
     std::ofstream f((base + L".log.txt").c_str(), std::ios::binary | std::ios::app); f << s << "\n";
@@ -6771,6 +6878,132 @@ class App {
     renderHidden();
     SetTimer(hwnd, TIMER_SCRIPT, delay, nullptr);
   }
+  // ------------------------------------------------------------ the command-line launcher (the palette's row)
+  // <home>\.local\bin\<exe's name, lower case>.cmd: starts THIS exe with whatever follows (flightdeck --debug). The
+  // folder is where the deck's other commands live (deck-link, deck-ctl). A file of that name that is not this
+  // launcher (no marker line) is left alone, and the note says so.
+  static std::string launcherName() { std::string n = DECK_EDITION_EXE; const size_t dot = n.rfind('.'); if (dot != std::string::npos) n.erase(dot); for (char& ch : n) ch = (char)tolower((unsigned char)ch); return n; }
+  void installLauncher() {
+    static const char* kMark = "rem the deck's command-line launcher (written by the deck; delete it freely)";
+    wchar_t me[MAX_PATH * 2] = {}; if (!GetModuleFileNameW(nullptr, me, MAX_PATH * 2)) { note("Not installed: this program's own path is not known", 4000); return; }
+    std::wstring base = widen(home);
+    if (base.empty()) base = envW(L"USERPROFILE");
+    if (base.empty()) { note("Not installed: no home folder", 4000); return; }
+    const std::wstring dir = base + L"\\.local\\bin", file = dir + L"\\" + widen(launcherName()) + L".cmd";
+    std::string was; const bool there = host::readFile(narrow(file), was);
+    if (there && was.find(kMark) == std::string::npos) { note("Not installed: " + narrow(file) + " is there already and is not the deck's", 6000); if (testRun()) logLine("launcher: left alone (not the deck's): " + narrow(file)); return; }
+    SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+    const std::string text = std::string("@echo off\r\n") + kMark + "\r\nstart \"\" \"" + narrow(me) + "\" %*\r\n";
+    std::ofstream f(file.c_str(), std::ios::binary | std::ios::trunc); f << text; f.close();
+    if (!f) { note("Not installed: " + narrow(file) + " could not be written", 6000); return; }
+    note("Installed: " + launcherName() + " (" + narrow(file) + ")", 5000);
+    if (testRun()) logLine("launcher: written " + narrow(file));
+  }
+
+  // ------------------------------------------------------------ the debug port (debugport.hpp): --debug [port]
+  // The first window of the process answers it. Everything runs here, on the window's own thread.
+  deck::DebugPort debugPort;
+  struct DebugDo { bool on = false, scriptingWas = false; uint64_t conn = 0; std::vector<ScriptStep> steps; size_t at = 0; std::string out; ULONGLONG since = 0; } dbgDo;
+  std::map<uint64_t, ULONGLONG> dbgCalls;               // a /call waiting for the deck's answer: the connection, since when
+  void startDebugPort() {
+    if (!opt.debugPort || !primary || !hwnd || probing() || !opt.bench.empty()) return;
+    const bool ok = debugPort.start(hwnd, WM_DEBUGPORT, opt.debugPort);
+    const std::string said = ok ? "debug port: listening on 127.0.0.1:" + std::to_string(opt.debugPort) + " (this computer only; --debug)"
+                                : "debug port: could not listen on 127.0.0.1:" + std::to_string(opt.debugPort) + ": " + debugPort.error;
+    appLog(said, "debug"); if (testRun()) logLine(said);
+    if (!ok && !testRun()) note("The debug port could not be opened: " + debugPort.error, 6000);
+  }
+  static std::string debugRoutes() {
+    return "GET /json/version   what this deck is\n"
+           "GET /json           what this window knows: the tiles, the settings, its own layout\n"
+           "POST /call          {\"fn\":\"renameTile\",\"args\":[\"<tile id>\",\"a title\"]}: one call of the deck's own table\n"
+           "POST /do            the driver's steps as text, e.g. dump tiles; dump zones; shot C:\\path\\deck.png\n";
+  }
+  void debugJson(uint64_t conn, int status, const json& j) { debugPort.reply(conn, status, "application/json; charset=utf-8", j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n"); }
+  void debugRequest(uint64_t conn, const deck::core::HttpRequest& req) {
+    std::string why;
+    if (!deck::DebugPort::allowed(req, &why)) { debugPort.reply(conn, 403, "text/plain; charset=utf-8", why + "\n"); return; }
+    std::string path = req.target; const size_t q = path.find('?'); if (q != std::string::npos) path.erase(q);
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    if (req.method == "GET" && (path == "/json/version" || path == "/")) {
+      json j = { { "product", std::string(DECK_EDITION_PRODUCT) }, { "version", kDeckVersion }, { "number", deck::core::kNativeDeckNumber }, { "build", std::string(DECK_BUILD_ID) }, { "edition", deck::edition::kPublic ? "public" : "private" },
+                 { "shell", "windows" }, { "mode", localMode ? "local" : "remote" }, { "pid", (int)GetCurrentProcessId() }, { "port", debugPort.port }, { "windows", (int)shell().apps.size() },
+                 { "routes", json::array({ "GET /json/version", "GET /json", "POST /call", "POST /do" }) } };
+      debugJson(conn, 200, j); return;
+    }
+    if (req.method == "GET" && path == "/json") {
+      json shown = json::array(); for (const auto& id : st.shown) shown.push_back(id);
+      json lay = json::object(); for (const auto& kv : layout) lay[kv.first] = kv.second;
+      debugJson(conn, 200, { { "meta", meta }, { "window", { { "index", st.windowIndex }, { "selected", st.selected }, { "shown", shown }, { "layout", lay }, { "width", viewW }, { "height", viewH } } }, { "windows", (int)shell().apps.size() } });
+      return;
+    }
+    if (req.method == "POST" && path == "/call") {
+      const json in = json::parse(req.body, nullptr, false);
+      const std::string fn = in.is_object() && in.contains("fn") && in["fn"].is_string() ? in["fn"].get<std::string>() : std::string();
+      json args = in.is_object() && in.contains("args") ? in["args"] : json::array();
+      if (fn.empty() || !args.is_array()) { debugJson(conn, 400, { { "ok", false }, { "error", "send {\"fn\":\"<name>\",\"args\":[...]}" } }); return; }
+      if (!inited) { debugJson(conn, 503, { { "ok", false }, { "error", "the deck has not answered this window yet" } }); return; }
+      if (testRun() && blockedHere(fn, args)) { logLine("BLOCKED " + fn + " " + args.dump()); debugJson(conn, 200, { { "ok", false }, { "error", "blocked in a test run" } }); return; }
+      dbgCalls[conn] = GetTickCount64();
+      call(fn, args, [this, conn](bool ok, const json& r) {
+        if (!dbgCalls.erase(conn)) return;              // answered as late (below), or the port is gone
+        json out = { { "ok", ok } }; out[ok ? "result" : "error"] = r;
+        debugJson(conn, 200, out);
+      });
+      return;
+    }
+    if (req.method == "POST" && path == "/do") {
+      if (dbgDo.on) { debugPort.reply(conn, 409, "text/plain; charset=utf-8", "another /do is still running\n"); return; }
+      std::string text = req.body; for (char& ch : text) if (ch == '\r' || ch == '\n') ch = ';';   // a step a line works too
+      dbgDo = DebugDo(); dbgDo.steps = parseScript(text);
+      if (dbgDo.steps.empty() || dbgDo.steps.size() > 400) { const bool none = dbgDo.steps.empty(); dbgDo = DebugDo(); debugPort.reply(conn, 400, "text/plain; charset=utf-8", none ? "no steps: send them as the body, e.g. dump tiles; dump zones\n" : "too many steps (400 at most)\n"); return; }
+      dbgDo.on = true; dbgDo.conn = conn; dbgDo.since = GetTickCount64(); dbgDo.scriptingWas = scripting;
+      debugDoStep(); return;
+    }
+    debugPort.reply(conn, 404, "text/plain; charset=utf-8", "not a route of the debug port. The routes:\n" + debugRoutes());
+  }
+  // One step of a /do, then the wait it asked for (its own timer: the window goes on working meanwhile). A script may
+  // run for two minutes; what its steps said is the answer.
+  void debugDoStep() {
+    if (hwnd) KillTimer(hwnd, TIMER_DEBUGDO);
+    if (!dbgDo.on) return;
+    if (dbgDo.at >= dbgDo.steps.size() || GetTickCount64() - dbgDo.since > 120000) { debugDoEnd(dbgDo.at < dbgDo.steps.size() ? "STOPPED: a /do may run for two minutes\n" : ""); return; }
+    const ScriptStep s = dbgDo.steps[dbgDo.at++];
+    bool stop = false; int delay = 120;
+    scripting = true;
+    if (s.cmd == "shot" && opt.shot.empty() && opt.windowShot.empty()) {   // a real window: shot <path of a .png> = the window as it is on screen
+      const int code = exitCode; const std::wstring path = widen(s.rest);
+      if (path.empty()) logLine("shot: name the .png to write, with its folder");
+      else { captureWindow(path); logLine(std::string(exitCode == 0 ? "shot saved " : "shot NOT saved ") + s.rest); }
+      exitCode = code;
+    }
+    else delay = execStep(s, stop);
+    scripting = dbgDo.scriptingWas;
+    if (stop) { debugDoEnd(""); return; }
+    if (hwnd) SetTimer(hwnd, TIMER_DEBUGDO, (UINT)std::max(1, delay), nullptr);
+  }
+  void debugDoEnd(const std::string& last) {
+    const uint64_t conn = dbgDo.conn; const std::string out = dbgDo.out + last;
+    scripting = dbgDo.scriptingWas; dbgDo = DebugDo();
+    debugPort.reply(conn, 200, "text/plain; charset=utf-8", out);
+  }
+  // (from the blink timer) a /call the deck has not answered in 30 s is answered as late: no connection waits for ever
+  void debugTick() {
+    if (dbgCalls.empty()) return;
+    const ULONGLONG now = GetTickCount64();
+    for (auto it = dbgCalls.begin(); it != dbgCalls.end();) {
+      if (now - it->second < 30000) { ++it; continue; }
+      const uint64_t conn = it->first; it = dbgCalls.erase(it);
+      debugJson(conn, 504, { { "ok", false }, { "error", "the deck did not answer in 30 s" } });
+    }
+  }
+  void stopDebugPort() {
+    if (!debugPort.listener) return;
+    if (hwnd) KillTimer(hwnd, TIMER_DEBUGDO);
+    dbgDo = DebugDo(); dbgCalls.clear(); debugPort.stop();
+    MSG m; while (hwnd && PeekMessageW(&m, hwnd, WM_DEBUGPORT, WM_DEBUGPORT, PM_REMOVE)) delete (deck::DebugPort::Event*)m.lParam;
+  }
+
   // One step, carried out by THIS window (`win <n> <step>` hands one to another window of the deck). Returns how long
   // to wait before the next; `stop`: the run ends here (the window is closing).
   int execStep(const ScriptStep& s, bool& stop) {
@@ -6904,10 +7137,10 @@ class App {
       std::wstring all = widen(s.rest); size_t a = 0;
       while (a < all.size()) { size_t b = all.find(L'|', a); if (b == std::wstring::npos) b = all.size(); if (b > a) fakeClipFiles.push_back(all.substr(a, b - a)); a = b + 1; }
     }
-    else if (c == "feed") {                             // bytes straight into the selected pane's terminal, as if the app had written them (\e = ESC)
+    else if (c == "feed" || c == "refeed") {            // bytes straight into the selected pane's terminal, as if the app had written them (\e = ESC, \a = BEL); refeed: as a REPLAY of old output
       auto it = terms.find(st.selected);
       if (it == terms.end()) logLine("NO PANE: feed");
-      else { std::string t = s.rest; for (size_t at; (at = t.find("\\e")) != std::string::npos;) t.replace(at, 2, "\x1b"); for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); for (size_t at; (at = t.find("\\s")) != std::string::npos;) t.replace(at, 2, ";"); feedPane(st.selected, t, false); }
+      else { std::string t = s.rest; for (size_t at; (at = t.find("\\e")) != std::string::npos;) t.replace(at, 2, "\x1b"); for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); for (size_t at; (at = t.find("\\s")) != std::string::npos;) t.replace(at, 2, ";"); for (size_t at; (at = t.find("\\a")) != std::string::npos;) t.replace(at, 2, "\x07"); feedPane(st.selected, t, c == "refeed"); }
     }
     else if (c == "faketile") {                         // faketile <field> <json>: the selected tile reads as if the deck said so ('' for ")
       const size_t sp = s.rest.find(' '); std::string js = sp == std::string::npos ? "null" : s.rest.substr(sp + 1);
@@ -6928,6 +7161,7 @@ class App {
       if (s.args.empty() || v.is_discarded()) logLine("BAD FAKESET: " + s.rest); else { fakeMeta[s.args[0]] = v; json m2 = meta; applyMeta(m2); }
     }
     else if (c == "idle") { Shell& sh = shell(); const ULONGLONG nowT = GetTickCount64(); sh.handQuietMs = (ULONGLONG)(num(0) * 60000.0); sh.handRunAt = sh.handAt = nowT; logLine("idle: as if nobody had been here for " + std::to_string((int)num(0)) + " min"); }
+    else if (c == "clipbusy") fakeClipBusy = std::max(0, atoi(s.rest.c_str()));   // (tests) ANOTHER program holds the clipboard open through the next n tries (copyOut)
     else if (c == "clipset") { fakeClipboard = widen(s.rest); fakeClipFiles.clear(); fakeClipSeq++; }   // (tests) ANOTHER program copied this: the clipboard's sequence moves (ProgramDrag)
     else if (c == "clip") { std::string t = s.rest; for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); fakeClipboard = widen(t); fakeClipFiles.clear(); }   // what a paste will find (the test's own clipboard)
     else if (c == "mods") { heldMods = Mods(); heldMods.shift = s.rest.find("shift") != std::string::npos; heldMods.ctrl = s.rest.find("ctrl") != std::string::npos; heldMods.alt = s.rest.find("alt") != std::string::npos; }
@@ -7580,7 +7814,8 @@ class App {
     if (m == WM_XBUTTONDOWN || m == WM_MOUSEHWHEEL || m == WM_NCLBUTTONDOWN || m == WM_NCRBUTTONDOWN || m == WM_NCMBUTTONDOWN || m == WM_NCXBUTTONDOWN) shiftTapStop();
     switch (m) {
       case WM_CREATE: return 0;
-      case WM_WS: { std::string* s = (std::string*)l; if (!closing) onWs(w, s ? *s : std::string()); delete s; if (!closing) paintIfStarved(); return 0; }
+      case WM_DEBUGPORT: debugPort.onEvent((deck::DebugPort::Event*)l, [this](uint64_t c, const deck::core::HttpRequest& r) { debugRequest(c, r); }); return 0;
+      case WM_WS: { std::string* s = (std::string*)l; if (!closing) onWs(w, s ? *s : std::string()); delete s; if (!closing) { programDragPoll(); paintIfStarved(); } return 0; }
       case WM_MOVE: case WM_MOVING: askPane.parentMoved(); cloudPanes.parentMoved(); if (m == WM_MOVE && !testRun()) SetTimer(hwnd, TIMER_BOUNDS, 400, nullptr); break;   // the web view's own popups follow the window
       case WM_SIZE:
         if (!headless()) {
@@ -7629,9 +7864,12 @@ class App {
         if (w == TIMER_ASKWARM) { KillTimer(hwnd, TIMER_ASKWARM); askHoverArmed = false; if (!askPane.webMade() && !askPane.isOpen()) { askSync(); askPane.prewarm(); if (testRun()) logLine("ask web view warmed ahead (the pointer rested on the asks tile): create() took " + std::to_string(askPane.createCallMs()) + " ms on the window thread"); } return 0; }
         if (w == TIMER_CTXHOVER) { KillTimer(hwnd, TIMER_CTXHOVER); ctxHoverFire(); return 0; }
         if (w == TIMER_COPYCHECK) { programDragCheck(); return 0; }
+        if (w == TIMER_CLIPRETRY) { clipRetryTick(); return 0; }
+        if (w == TIMER_DEBUGDO) { debugDoStep(); return 0; }
         if (w == TIMER_SHIFTTAP) { KillTimer(hwnd, TIMER_SHIFTTAP); shiftTapFire(); return 0; }
         if (w == TIMER_WEBIDLE) { cloudSync(); return 0; }
         if (w == TIMER_BLINK) {
+          debugTick();
           const ULONGLONG el = GetTickCount64() - blinkEpoch;
           const bool b1 = (el / 600) % 2 == 0, b2 = (el / 500) % 2 == 0;
           if (b1 != blinkOn || b2 != caretOn) { blinkOn = b1; caretOn = b2; if (st.focusInTerminal || st.focusEdit) invalidate(); }
@@ -7734,7 +7972,7 @@ class App {
       // for, 3 s at most, and its profile folder removed)
       case WM_CLOSE: if (!st.renaming.empty()) finishRename(true); savePrefs(); ShowWindow(hwnd, SW_HIDE);
         if (!localMode && shell().remoteOwner == this) shellCloseOthers(this, true);   // REMOTE: the socket is this window's; the others go with it
-        closing = true;
+        closing = true; stopDebugPort();
         if (!localMode && shell().remoteOwner && shell().remoteOwner != this) {   // REMOTE: a window closed by hand is not remembered (unless the first window follows it within 2 minutes)
           const json rec = keptRecord(); if (rec.is_object()) shell().remoteClosed.push_back({ GetTickCount64(), rec });
           shell().remoteOwner->keepRemoteWindows();
@@ -7980,6 +8218,7 @@ class App {
     initAsks();
     initCloud();
     startTransport();
+    startDebugPort();
     if (headless() || parked) SetTimer(hwnd, 200, opt.hang > 0 ? (UINT)opt.hang : opt.doScript.empty() ? 30000 : 120000, nullptr);   // never hang a test
 
     startStallWatch();
@@ -8031,7 +8270,7 @@ class App {
     Shell& sh = shell();
     if (m == stall::WM_STALLPING) { stall::pong(w); return 0; }
     if (m == WM_LOCALDECK) { stall::Scope doing("deck pump (pty output, exits)"); sh.host.pump(); return 0; }
-    if (m == WM_TIMER && w == TIMER_LOCALDECK) { { stall::Scope doing("deck pump (the 50 ms timer: its timers and scans)"); sh.host.pump(); } for (App* a : sh.apps) if (!a->closing) a->paintIfStarved(); return 0; }
+    if (m == WM_TIMER && w == TIMER_LOCALDECK) { { stall::Scope doing("deck pump (the 50 ms timer: its timers and scans)"); sh.host.pump(); } for (App* a : sh.apps) if (!a->closing) { a->programDragPoll(); a->paintIfStarved(); } return 0; }
     if (m == WM_TOASTCLICK) { std::string* s = (std::string*)l; if (s) { shellToastClick(ShellNotifier::fromClickKey(*s)); delete s; } return 0; }
     if (m == WM_SHELLTASK) { stall::Scope doing("queued shell tasks"); std::vector<std::function<void()>> t; t.swap(sh.tasks); for (auto& f : t) f(); return 0; }
     // main.js `second-instance`: another launch found this deck — the first window comes forward
@@ -8248,6 +8487,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (a == L"--shortcut-args") { o.shortcutArgs = next(); o.shortcutArgsSet = true; }
     else if (a == L"--wait-pid") o.waitPid = (DWORD)_wtoi(next().c_str());
     else if (a == L"--fonts-dir") o.fontsDir = next();
+    else if (a == L"--debug" || a.rfind(L"--debug=", 0) == 0) {   // --debug, --debug 9777, --debug=9777 (debugport.hpp)
+      int p = deck::kDebugPortDefault;
+      if (a.size() > 8) p = _wtoi(a.c_str() + 8);
+      else if (i + 1 < argc && argv[i + 1][0] >= L'0' && argv[i + 1][0] <= L'9') p = _wtoi(argv[++i]);
+      o.debugPort = p > 0 && p < 65536 ? p : deck::kDebugPortDefault;
+    }
     else if (a == L"--do-file") {                         // --do from a file (UTF-8): a script with quotes in it needs no quoting
       std::ifstream f(next().c_str(), std::ios::binary); std::stringstream ss; ss << f.rdbuf(); std::string t = ss.str();
       for (char& ch : t) if (ch == '\r' || ch == '\n') ch = ' ';

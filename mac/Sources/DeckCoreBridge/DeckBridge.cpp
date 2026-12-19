@@ -95,6 +95,7 @@ struct DBTerm {
     bool same(const Sel& o) const { return ax == o.ax && ay == o.ay && bx == o.bx && by == o.by; }
   };
   vt::Terminal t; std::string scratch;
+  std::vector<std::string> clip;                              // OSC 52 writes not yet taken (db_term_take_clipboard)
   Sel sel, heldSel;
   vt::SelectionFollow follow;     // the covered rows' text when the selection was made
   vt::DragSpill drag;             // a drag on the alternate screen while the application scrolls by redrawing
@@ -619,6 +620,15 @@ const char* db_term_title(DBTerm* t) { return t ? t->t.title().c_str() : ""; }
 const char* db_term_take_replies(DBTerm* t, size_t* n) {
   if (!t) { if (n) *n = 0; return ""; }
   t->scratch = t->t.takeReplies();
+  if (n) *n = t->scratch.size();
+  return t->scratch.data();
+}
+const char* db_term_take_clipboard(DBTerm* t, size_t* n) {
+  if (n) *n = 0;
+  if (!t) return "";
+  for (std::string& w : t->t.takeClipboardWrites()) t->clip.push_back(std::move(w));
+  if (t->clip.empty()) return "";
+  t->scratch = std::move(t->clip.front()); t->clip.erase(t->clip.begin());
   if (n) *n = t->scratch.size();
   return t->scratch.data();
 }

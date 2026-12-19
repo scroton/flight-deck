@@ -92,11 +92,17 @@ Check (-not @($top | Where-Object { $allowedTop -notcontains $_ }).Count) 'the t
 Check ((@($rel | Where-Object { $_ -like 'lib\*' } | Sort-Object) -join ',') -eq 'lib\codexprompts.js,lib\grokprompts.js,lib\layout.js,lib\trustprompt.js') 'lib\ is codexprompts.js, grokprompts.js, layout.js and trustprompt.js and nothing else'
 $nm = @($rel | Where-Object { $_ -like 'node_modules\*' } | Sort-Object)
 Check (($nm -join ',') -eq 'node_modules\@xterm\addon-fit\lib\addon-fit.js,node_modules\@xterm\addon-fit\LICENSE,node_modules\@xterm\addon-unicode11\lib\addon-unicode11.js,node_modules\@xterm\addon-unicode11\LICENSE,node_modules\@xterm\xterm\css\xterm.css,node_modules\@xterm\xterm\lib\xterm.js,node_modules\@xterm\xterm\LICENSE' -or $nm.Count -eq 7) 'node_modules\ is the four xterm files and their three licences' ($nm -join ', ')
-Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests)\\|^(?!skills)(?!docs\\(USER-GUIDE\.md|setup-guide\.html)$).*(^|\\)docs\\' }).Count) 'no main.js, preload.js, package.json, source map, test or doc (but the two guides)'
+Check (-not @($rel | Where-Object { $_ -match '\.map$|(^|\\)(main|preload)\.js$|(^|\\)package(-lock)?\.json$|(^|\\)(test|tests)\\|^(?!skills)(?!docs\\(setup-guide\.html|(?!HANDOFF\.md$|DESK-PROMPT\.md$)[A-Za-z0-9-]+\.md)$).*(^|\\)docs\\' }).Count) 'no main.js, preload.js, package.json, source map or test; of docs only the guides and the tree''s own docs\*.md, never the handoff log or the desk prompt'
 # the package's extras (parity rows A12 - A14): the guides, to read later; the account-move script; the Apps entry's uninstaller
 $extras = @(@('docs\USER-GUIDE.md', 'docs\USER-GUIDE.md'), @('docs\setup-guide.html', 'build\guide\setup-guide.html'), @('bin\userswitch', 'bin\userswitch'), @('uninstall.vbs', 'windows\package\uninstall.vbs'))
 $extrasBad = @($extras | Where-Object { $rel -notcontains $_[0] -or (Sha256Of (Join-Path $stage $_[0])) -ne (Sha256Of (Join-Path $root $_[1])) } | ForEach-Object { $_[0] })
 Check (-not $extrasBad.Count) 'the user guide, the setup guide, bin\userswitch and uninstall.vbs are in it, as in the repo' ($extrasBad -join ', ')
+# the docs the Electron packages carried (2026-12-19): every docs\*.md of the tree but the maintainer's two working papers
+$wantDocs = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter *.md -File | Where-Object { 'HANDOFF.md', 'DESK-PROMPT.md' -notcontains $_.Name } | ForEach-Object { 'docs\' + $_.Name } | Sort-Object)
+$haveDocs = @($rel | Where-Object { $_ -match '^docs\\[^\\]+\.md$' } | Sort-Object)
+$docsBad = @($wantDocs | Where-Object { $haveDocs -notcontains $_ -or (Sha256Of (Join-Path $stage $_)) -ne (Sha256Of (Join-Path $root $_)) })
+Check ($wantDocs.Count -ge 3 -and -not $docsBad.Count -and ($haveDocs -join ',') -eq ($wantDocs -join ',')) "docs\: the tree's own docs ($($wantDocs.Count) files), as in the repo" ("want $($wantDocs -join ', '); have $($haveDocs -join ', ')")
+Check (-not @($rel | Where-Object { $_ -match '(^|\\)(HANDOFF|DESK-PROMPT)\.md$' }).Count) 'never the handoff log or the desk prompt (the private packages are downloaded from a public repo)'
 Check (($rel -contains 'VERSION') -and ([IO.File]::ReadAllText((Join-Path $stage 'VERSION'))).Trim() -eq ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim() -and ('' + (Get-Item -LiteralPath (Join-Path $stage $DeckEdition.Exe)).VersionInfo.FileVersion).Trim() -eq ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim()) 'VERSION is in it and says what the repo''s says, and so does the exe''s own version'
 $rendererExtra = @($rel | Where-Object { $_ -like 'renderer\*' -and $_ -notmatch '^renderer\\(index\.html|style\.css|desk\\bridge\.js|js\\[\w.-]+\.js|phone\\[^\\]+)$' })
 Check (-not $rendererExtra.Count) 'renderer\ is the desk page''s files and the phone page''s folder' ($rendererExtra -join ', ')
@@ -169,7 +175,7 @@ $null = Invoke-Child @((Join-Path $Work 'Programs-noentry\uninstall.ps1'))
 Write-Host '--- 2b. setup.ps1 with -NoStart against temp folders'
 $u8 = New-Object Text.UTF8Encoding $false
 Check (($rel -contains 'setup\setup-prompt.md') -and (Get-FileHash -LiteralPath (Join-Path $stage 'setup\setup-prompt.md')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'setup\setup-prompt.md')).Hash) 'the setup prompt is in the package, as in the repo'
-Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
+Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link', 'bin\deck-ctl' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
 # the deck's skills (2026-12-16): every skill folder of the repo, for each kind of session, whole - and nothing that is not
 # part of a skill. By listing, as make-package.ps1 does it: a skill added later needs no change here
 $skillsMissing = @(); $skillsSeen = @{}

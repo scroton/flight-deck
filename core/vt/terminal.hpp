@@ -112,6 +112,10 @@ class Terminal {
 
   const std::string& title() const;               // OSC 0 / OSC 2, UTF-8
   std::string takeReplies();                      // bytes to write back to the pty (DSR, DA1/DA2, DECRQM, DECRQSS, OSC colour reports)
+  // OSC 52 (a program's own copy, "52 ; c ; <base64>"): each WRITE's text (UTF-8, decoded) since the last call, oldest
+  // first. A read ("?") is never answered and never kept; a write that is no base64, is empty or names another
+  // selection than the clipboard is dropped. The shell decides whether it reaches the clipboard (its pane, its person).
+  std::vector<std::string> takeClipboardWrites();
   std::u32string cellText(const Cell&) const;     // base char + combining marks; empty for an empty cell
 
   // ---- the ACTIVE buffer by absolute line, as a selection addresses it (xterm's buffer.lines): 0 = its oldest

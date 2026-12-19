@@ -358,7 +358,10 @@ final class SettingsExtras: NSObject {
     if let b = checks["set-mac-login"] { b.target = self; b.action = #selector(loginToggled(_:)); b.isEnabled = LoginItem.inBundle }
     var awayRow: NSView? = panel.fields["set-away"]
     while let v = awayRow, v.superview !== st { awayRow = v.superview }
-    place([login], after: awayRow, in: st)
+    // ...and who drives a pane's size on a remote desk (Driver.sizedElsewhere), this Mac's own, at once, never sent with Save
+    let follow = checkRow(Driver.followText, "set-mac-sizeby", Driver.followsDriver, tip: Driver.followTip)
+    if let b = checks["set-mac-sizeby"] { b.target = self; b.action = #selector(sizeByToggled(_:)) }
+    place([login, follow], after: awayRow, in: st)
     // -- Tiles, last (before LAYOUT): "Copy a selection even when the program does not" (release 41, settings.hpp :954), this Mac's
     //    own (UserDefaults copyWhenProgramDoesNot, ProgramDrag.swift): a box per kind, kept by Save, never in the deck's payload
     if let lay = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == "LAYOUT" }), let li = st.arrangedSubviews.firstIndex(of: lay), li > 0 {
@@ -519,6 +522,10 @@ final class SettingsExtras: NSObject {
   }
 
   // ------------------------------------------------------------------------------------------------ Providers (50-settings.js paintAgySettings)
+  @objc func sizeByToggled(_ b: NSButton) {
+    UserDefaults.standard.set(b.state == .on, forKey: Driver.followKey)
+    ctx?.controller?.relayout()
+  }
   @objc func loginToggled(_ b: NSButton) {
     if let why = LoginItem.set(b.state == .on) { ctx?.controller?.note(why, seconds: 6) }
     b.state = LoginItem.isOn ? .on : .off

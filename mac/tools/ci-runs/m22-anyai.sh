@@ -556,10 +556,38 @@ run m22-dragcopy-theirs "log:program drag: " \
   --after 1200 \
   --do "$M22_DRAG; faketile kind 'codex'; wait 200; downcell 0 0; dragcell 0 10; upcell; m23clip; wait 800; dump clipboard; dump calls"
 m22_has m22-dragcopy-theirs "program drag: the clipboard changed: the program copied it" "never over a copy the program made"
+# (47b) 2026-12-19: the session prints right after the release (the screen is cleared within the 400 ms): what was dragged over is
+#       copied all the same (the text is the release's); printed DURING the drag: nothing copied, as before
+run m22-dragcopy-busy "log:program drag: " \
+  --after 1200 \
+  --do "$M22_DRAG; faketile kind 'codex'; wait 200; downcell 0 0; dragcell 0 10; upcell; feed \\e[2J\\e[Hother text now; wait 800; dump clipboard; downcell 0 0; dragcell 0 4; feed \\e[2J\\e[Hchanged under it; upcell; wait 800; dump clipboard; dump calls"
+m22_has m22-dragcopy-busy "program drag: copied by the deck: 11 chars" "the session printed right after the release: still copied"
+m22_count m22-dragcopy-busy "^clipboard \[hello world\]" 2 "...the text as it stood at the release, and the second drag changed nothing"
+m22_has m22-dragcopy-busy "program drag: the screen changed under the drag: nothing copied" "printed during the drag: nothing copied"
 run m22-dragcopy-claude "log:program drag: " \
   --after 1200 \
   --do "$M22_DRAG; faketile kind 'claude'; wait 200; downcell 0 0; dragcell 0 10; upcell; wait 800; dump calls"
 m22_has m22-dragcopy-claude "program drag: not copied by the deck (off for this kind)" "Claude Code copies by itself: off"
+# (49) 0.9.2: a program's own copy (OSC 52 "52 ; c ; <base64>") reaches the pasteboard at once (ProgramCopy.swift; 2026-12-18:
+#      "it says #### chars copied but I can't paste it"): only shortly after a key or a button of the person's in that pane,
+#      never from a replay of old output, never a read ("?"), never another selection than the clipboard. aGVsbG8gd29ybGQ= = "hello world"
+M22_PC="\\e]52\\sc\\saGVsbG8gd29ybGQ=\\a"
+run m22-programcopy "log:program copy: " \
+  --after 1200 \
+  --do "zone new-shell; wait 1500; clip clear; feed $M22_PC; wait 200; dump clipboard; key a; wait 200; feed $M22_PC; wait 200; dump clipboard; refeed \\e]52\\sc\\sb2xk\\a; feed \\e]52\\sc\\s?\\a; feed \\e]52\\sp\\sb2xk\\a; wait 200; dump clipboard; dump calls"
+m22_has m22-programcopy "program copy: nobody pressed a key or a button in this pane just before: not copied" "output nobody asked for never reaches the pasteboard"
+m22_has m22-programcopy "program copy: copied 11 chars" "after a key in that pane: the program's copy is on the pasteboard at once"
+m22_count m22-programcopy "^clipboard \[hello world\]" 2 "...its text, and it is still there after a replay, a read and a copy to another selection"
+m22_count m22-programcopy "^clipboard \[\]" 1 "...and nothing before the key"
+m22_has m22-programcopy "program copy: in a replay of old output: not copied" "a replay of old output: never"
+m22_count m22-programcopy "program copy: copied" 1 "a read is never answered, another selection is not the clipboard: one copy in all"
+# (50) 0.9.2: one glyph atlas per font, size and backing scale (TerminalRenderer.atlas; Alex 2026-12-18: two deck windows on
+#      displays of different scale drew text at double size over the other panes - the atlas was one for the process and the
+#      last window to configure it won). `dump atlas` asks for scale 1, scale 2 and another size beside this window's own.
+run m22-atlas "log:atlas rule: " \
+  --after 1200 \
+  --do "zone new-shell; wait 1500; dump atlas"
+m22_has m22-atlas "distinct=true sameKeySameAtlas=true scale2IsTwiceScale1=true thisWindowUntouched=true" "each scale and size has its own atlas, the same key shares one, and this window's atlas is left alone"
 # (48) Ctrl+Home / Ctrl+End go to a program that tracks the mouse (row 2.4): not the deck's scroll
 run m22-ctrlhome "log:calls:" \
   --after 1200 \

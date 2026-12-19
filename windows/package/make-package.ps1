@@ -145,6 +145,13 @@ if ($repoVersion) { Add-File (Join-Path $Root 'VERSION') 'VERSION' }
 # ---- the guides, to read later (Electron: resources\docs): the user guide, and the setup guide the Electron installer opens
 Add-File (Join-Path $Root 'docs\USER-GUIDE.md') 'docs\USER-GUIDE.md'
 Add-File (Join-Path $Root 'build\guide\setup-guide.html') 'docs\setup-guide.html'
+# ---- the other docs the Electron packages carried in resources\docs (2026-12-19, after Alex's list of what the
+# native package had lost): every docs\*.md of this tree, so the public edition ships what its tree has. NOT the two
+# that are the maintainer's own working papers - the handoff log and the desk prompt with his computers' names - for
+# the private edition's packages are downloaded from a public releases repo.
+$DocsNotPackaged = 'HANDOFF.md', 'DESK-PROMPT.md'
+Get-ChildItem -LiteralPath (Join-Path $Root 'docs') -Filter *.md -File | Where-Object { $DocsNotPackaged -notcontains $_.Name -and $_.Name -ne 'USER-GUIDE.md' } | Sort-Object Name |
+  ForEach-Object { Add-File $_.FullName ('docs\' + $_.Name) }
 
 # ---- licences, collected from the tree
 Add-File (Join-Path $xterm 'xterm\LICENSE') 'LICENSES\xterm.js-LICENSE.txt'
@@ -217,7 +224,7 @@ foreach ($set in 'skills', 'skills-gemini', 'skills-codex', 'skills-grok') {
 if (-not $skillCount) { throw 'no skill in skills\, skills-gemini\, skills-codex\ or skills-grok\: the package would ship none' }
 Add-File (Join-Path $Root 'skills\shipped.json') 'skills\shipped.json'   # their version (tools/gen-skills-version.js)
 # the two commands some of them run
-foreach ($s in 'deck-link', 'deck-tile-model') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }
+foreach ($s in 'deck-link', 'deck-tile-model', 'deck-ctl') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }   # (deck-ctl: 0.9.2, a session managing tiles)
 $readme = @"
 $($DeckEdition.Shortcut) $Version
 ===========================
@@ -309,7 +316,7 @@ foreach ($m in [regex]::Matches($index, '(?:src|href)="([^"#?:]+)"')) {
   if (-not (Test-Path -LiteralPath $p)) { throw "renderer\index.html names $ref, which is not in the package" }
 }
 $files = [IO.Directory]::GetFiles($stage, '*', 'AllDirectories')
-$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|\.git|__pycache__)\\' -or ($_ -match '\\docs\\' -and $_ -notmatch '^\\skills[^\\]*\\' -and $_ -notmatch '^\\docs\\(USER-GUIDE\.md|setup-guide\.html)$') -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
+$bad = @($files | ForEach-Object { '\' + $_.Substring($stage.Length + 1) } | Where-Object { $_ -match '\.map$' -or $_ -match '\\(test|tests|\.git|__pycache__)\\' -or ($_ -match '\\docs\\' -and $_ -notmatch '^\\skills[^\\]*\\' -and $_ -notmatch '^\\docs\\(setup-guide\.html|(?!HANDOFF\.md$|DESK-PROMPT\.md$)[A-Za-z0-9-]+\.md)$') -or $_ -match '\\(main|preload)\.js$' -or $_ -match '\\package(-lock)?\.json$' })
 if ($bad.Count) { throw "the package holds what it must not: $($bad -join ', ')" }
 $bytes = 0; foreach ($f in $files) { $bytes += (Get-Item -LiteralPath $f).Length }
 Write-Host ("package  {0}" -f $stage)
