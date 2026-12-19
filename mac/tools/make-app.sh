@@ -72,6 +72,10 @@ fi
 exec open "$app" --args "$@"
 LAUNCH
 chmod +x "$APP/Contents/Resources/bin/deck-launcher"
+# the one-time import from the Electron deck (windows/package/import-from-electron.ps1 is its twin; Alex, 2026-12-18): run by
+# hand, with both decks closed. The edition's own folder name in its examples.
+sed -e "s/claude-deck-native/$STATE_NAME/g" "$MAC/tools/import-from-electron.sh" > "$APP/Contents/Resources/bin/import-from-electron.sh"
+chmod +x "$APP/Contents/Resources/bin/import-from-electron.sh"
 # the guides, to read later (the Windows package carries the same two in docs\: parity row A13; the palette's "Open the
 # user guide" / "Open the setup guide" rows show only when the file is there). Alex, 2026-12-18: the 0.9.1 bundle had no docs.
 mkdir -p "$APP/Contents/Resources/docs"

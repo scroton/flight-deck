@@ -248,6 +248,12 @@ jobs:
           # (0.9.2, Alex's findings) the guides are in the bundle, and the bundle's own first-run setup runs under the Mac's bash 3.2
           test -f "$APP/Contents/Resources/docs/USER-GUIDE.md"; test -f "$APP/Contents/Resources/docs/setup-guide.html"
           /bin/bash -n "$APP/Contents/Resources/setup/open-setup-session.sh"
+          # (2026-12-19) the bundle's command-line launcher and its name, the one-time import script, the docs of the debug port
+          test -x "$APP/Contents/Resources/bin/deck-launcher"; /bin/sh -n "$APP/Contents/Resources/bin/deck-launcher"
+          /usr/libexec/PlistBuddy -c "Print :DeckLauncherName" "$APP/Contents/Info.plist"
+          test -x "$APP/Contents/Resources/bin/import-from-electron.sh"; /bin/bash -n "$APP/Contents/Resources/bin/import-from-electron.sh"
+          /bin/bash "$APP/Contents/Resources/bin/import-from-electron.sh" --help | head -3
+          test -f "$APP/Contents/Resources/docs/DEBUG-PORT.md"; test -x "$APP/Contents/Resources/bin/deck-ctl"
           mkdir -p "$RUNNER_TEMP/setup-bundle"; STATE_DIR="$RUNNER_TEMP/setup-bundle" /bin/bash "$APP/Contents/Resources/setup/open-setup-session.sh" --dry-run --unattended | tail -3
           try() { # <name> <command ...>: alive after 12 s on an empty state folder
             n="$1"; shift; ST="$RUNNER_TEMP/state-$n"; mkdir -p "$ST"

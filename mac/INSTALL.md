@@ -52,5 +52,18 @@ and asks first. Claude, Gemini and Codex sessions come back when the deck opens 
 **Beside the Electron deck.** That one is also called Flight Deck on a Mac, so keep the two in different folders. They keep their
 state in different places, and a session can only be open in one of them at a time.
 
+**Bringing the Electron deck's tiles and settings over, once.** Quit both decks, then in Terminal:
+
+```
+"/Applications/Flight Deck.app/Contents/Resources/bin/import-from-electron.sh" \
+  --source "$HOME/Library/Application Support/claude-deck" \
+  --destination "$HOME/Library/Application Support/claude-deck-native/local" --dry-run
+```
+
+It says what it would copy (tiles, settings, triggers, held prompts, the usage cache, ask drafts). The same line without
+`--dry-run` copies. It only reads the Electron deck's folder, refuses while either deck runs, and never replaces a file the
+native deck already has unless you add `--force` (the old one is kept in an `import-backup` folder). Add `--phone-off` to
+try the native deck while the Electron one still serves the phone. (The app in `~/Applications`: use that path instead.)
+
 Building it yourself instead: `cd mac && swift build -c release && tools/make-app.sh` (the Command Line Tools are enough). An app
 built on the Mac that uses it opens without step 3.
