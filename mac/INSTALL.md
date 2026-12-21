@@ -42,9 +42,14 @@ Terminal. Fetched with curl, the zip carries no quarantine mark, so macOS should
 `shasum -a 256 <the zip>` must give the same hash; with GnuPG installed, `gpg --import KEYS` and
 `gpg --verify SHA256SUMS.asc SHA256SUMS`.
 
-**Updating.** The Mac app does not update itself yet. Quit it, replace it with the one from the new release, and allow it once
-more as in step 3. Your tiles, layout and settings stay: they are in `~/Library/Application Support`, not in the app. macOS
-may ask again about notifications, because each build has a signature of its own.
+**Updating.** From the version after 0.9.2 the Mac app updates itself: the command palette (Cmd+Shift+P) has **Check for
+updates**. It looks at the releases, downloads the newer Mac app, checks it against the release's list of checksums (and the
+list's signature too, when gpg is installed on your Mac), puts it in place of this app and offers a restart, which keeps your
+sessions. To have it look by itself, tick **Look for a newer version by itself** in Settings > Layout. An app that was
+downloaded this way is not stopped by macOS at its first start. Up to 0.9.2: quit the app, replace it with the one from the
+new release, and allow it once more as in step 3. Either way your tiles, layout and settings stay: they are in
+`~/Library/Application Support`, not in the app. macOS may ask again about notifications, because each build has a signature
+of its own.
 
 **Quitting.** Closing the window (Cmd+W) stops nothing: the deck stays in the Dock with its sessions running. Cmd+Q stops them,
 and asks first. Claude, Gemini and Codex sessions come back when the deck opens again; plain terminals do not.

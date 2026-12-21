@@ -221,15 +221,22 @@ enum Updater {
   /// nil = the list is signed by the edition's release key; else why not
   private static func badSignature(gpg: String, keys: URL, sums: Data, asc: Data) -> String? {
     let fm = FileManager.default
-    let home = fm.temporaryDirectory.appendingPathComponent("deck-update-gpg-\(UUID().uuidString)")
+    // (a SHORT folder: gpg puts its sockets in its home, and a Mac's socket path holds 104 bytes - the per-user temporary
+    //  folder plus a UUID is longer than that)
+    let home = URL(fileURLWithPath: "/tmp/dku-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
     do { try fm.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) } catch { return "no folder for the signature check" }
     defer { _ = tool(gpg + "conf", ["--homedir", home.path, "--kill", "all"]); try? fm.removeItem(at: home) }
     let s = home.appendingPathComponent("SHA256SUMS"), a = home.appendingPathComponent("SHA256SUMS.asc")
     do { try sums.write(to: s); try asc.write(to: a) } catch { return "the signature could not be written for the check" }
-    if tool(gpg, ["--homedir", home.path, "--batch", "--quiet", "--import", keys.path]).code != 0 { return "this app's KEYS file could not be read by gpg" }
+    let imp = tool(gpg, ["--homedir", home.path, "--batch", "--quiet", "--import", keys.path])
+    if imp.code != 0 { return "this app's KEYS file could not be read by gpg (\(lastLine(imp.out)))" }
     let v = tool(gpg, ["--homedir", home.path, "--batch", "--status-fd", "1", "--verify", a.path, s.path])
     let key = String(cString: db_edition_release_key())
     return v.out.contains("[GNUPG:] VALIDSIG \(key) ") ? nil : "the release's signature is not the release key's (\(key.suffix(8))): nothing was downloaded"
+  }
+  private static func lastLine(_ text: String) -> String {
+    let l = text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).last.map { String($0) } ?? "it said nothing"
+    return l.count > 160 ? String(l.prefix(160)) + "\u{2026}" : l
   }
   /// a program run to its end, hidden as every child of a Mac app is: its exit code and what it wrote to its output
   private static func tool(_ path: String, _ args: [String]) -> (code: Int32, out: String) {
