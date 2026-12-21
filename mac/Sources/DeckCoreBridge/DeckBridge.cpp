@@ -367,6 +367,8 @@ struct GuardProcs : core::ProcessList {
 }  // namespace
 
 const char* db_edition_shared_dir_name(void) { return deck::edition::kSharedDirName; }
+const char* db_edition_releases_repo(void) { return deck::edition::kReleasesRepo; }
+const char* db_edition_release_key(void) { return deck::edition::kReleaseKey; }
 
 const char* db_onedeck_guard(const DBOptions* options, DBHost* host) {
   json out = { { "busy", false }, { "n", 0 }, { "known", true }, { "source", "off" }, { "other", "" }, { "why", "off" }, { "text", "" } };

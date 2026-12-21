@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     // is made now and the others once the state is loaded.
     openLocalWindow(bounds: nil)
     host.start()
+    Updater.startAuto { [weak self] in self?.windows.first }  // a setting of this Mac, off unless ticked: look for a newer version by itself (Updater.swift)
     for saved in host.savedWindows.dropFirst() where !(saved.obj("layout").isEmpty) { openLocalWindow(bounds: saved.obj("bounds")) }
     // VERIFY (with the core's author): Deck::addWindow after start() — does the 2nd window still take the 2nd saved
     // entry? windows/src/app.cpp opens every saved window before start() by reading the state file's count itself.

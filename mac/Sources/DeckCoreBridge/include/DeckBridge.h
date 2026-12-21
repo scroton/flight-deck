@@ -139,6 +139,8 @@ void db_options_init(DBOptions* o);    /* every string NULL, every switch 0, eve
  * oneDeckGuard / oneDeckPreflight / oneDeckImport / oneDeckKeepOwn). With no options->one_deck every call answers
  * "off" and does nothing. An answer is valid until the next db_onedeck_* call. */
 const char* db_edition_shared_dir_name(void);   /* core/deck/edition.hpp kSharedDirName: the shared folder's name beside the state folder's parent */
+const char* db_edition_releases_repo(void);     /* kReleasesRepo, "owner/name": where this edition's signed releases are (the Mac updater, Updater.swift) */
+const char* db_edition_release_key(void);       /* kReleaseKey: the fingerprint of the one key this edition's releases are signed with */
 /* { "busy", "n", "known", "source":"marker"|"process"|"none"|"off", "other", "why", "text" }: busy = the OTHER deck runs with
  * live sessions, and this one must resume nothing and write nothing. `text` = the strip's words (blockedText). */
 const char* db_onedeck_guard(const DBOptions* options, DBHost* host);

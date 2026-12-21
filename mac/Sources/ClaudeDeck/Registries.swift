@@ -122,6 +122,7 @@ enum Registries {
     CloudDialog.register()   // M17
     //
     LocalExtras.register()   // M18
+    Updater.register()       // the Mac updater's test step and dump (Updater.swift)
     //
     // slot M19
     //

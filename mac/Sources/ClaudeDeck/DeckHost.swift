@@ -85,6 +85,13 @@ final class DeckHost {
       return Unmanaged<DeckHost>.fromOpaque(ctx).takeUnretainedValue().shell?.deckRestart(why: DeckHost.s(why)) == true ? 1 : 0
     }
     cb.arm_exit_watchdog = { _, ms in dms_arm_exit_watchdog(ms) }
+    // The update offer (main.js mainFingerprint; windows/src/lifecycle.hpp): "the deck's code changed on disk" is this
+    // app's own program, its size and time stamp. The core compares and offers the restart (the restart strip) - which is
+    // what happens when Updater.swift, or a person, puts a newer app in this one's place. Only an app in its bundle says one.
+    cb.fingerprint_json = { ctx in
+      guard let ctx = ctx else { return nil }
+      return Unmanaged<DeckHost>.fromOpaque(ctx).takeUnretainedValue().fingerprint()
+    }
     cb.open_external = { _, url in
       guard let u = URL(string: DeckHost.s(url)) else { return 0 }
       return NSWorkspace.shared.open(u) ? 1 : 0                              // shell.openExternal
@@ -135,6 +142,18 @@ final class DeckHost {
   }
 
   private static func s(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+
+  private var fingerprintText: UnsafeMutablePointer<CChar>?        // (the core reads it during the call; kept until the next one)
+  /// { "<the program's name>": "<size>:<time stamp>" }; nil outside an app bundle (a bare program is a developer's or a test's)
+  private func fingerprint() -> UnsafePointer<CChar>? {
+    guard Bundle.main.bundleURL.pathExtension == "app", let exe = Bundle.main.executablePath,
+          let a = try? FileManager.default.attributesOfItem(atPath: exe) else { return nil }
+    let size = (a[.size] as? NSNumber)?.int64Value ?? 0
+    let stamp = Int64(((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded())
+    free(fingerprintText)
+    fingerprintText = strdup(JSON.text([(exe as NSString).lastPathComponent: "\(size):\(stamp)"]))
+    return UnsafePointer(fingerprintText)
+  }
 
   // ------------------------------------------------------------------ one deck at a time, BEFORE a deck is made (OneDeck.swift)
   enum OneDeckAsk { case look, preflight, importShared(shared: String, why: String), keepOwn(shared: String) }

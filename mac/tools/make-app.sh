@@ -136,6 +136,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
+# The edition's release key (the public half), for the updater: where gpg is on the Mac, a release's signature is checked
+# against THIS file and nothing fetched (Updater.swift). The tree's own KEYS: each edition has its own.
+[ ! -f "$REPO/KEYS" ] || cp "$REPO/KEYS" "$APP/Contents/Resources/KEYS"
 # An AD-HOC signature over the whole bundle (no identity, no Apple account): the linker signs only the binary, and macOS
 # wants the Info.plist sealed in before it gives an app notifications. Extended attributes (a download's quarantine mark,
 # copied in with the pages) would make codesign refuse. A real Developer ID signature replaces this one (mac/README.md).
