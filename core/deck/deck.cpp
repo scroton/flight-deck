@@ -814,8 +814,12 @@ json D::collectMeta() {
       if (t.pty) ag.state = codex::shownTurn(cxTurn, t.codexHasView ? &t.codexView : nullptr);   // (a question of its own still open = waiting)
       if (t.codexHasView && !t.codexView.model.empty()) ag.model = t.codexView.model;
       if (t.codexHasView && !t.codexView.effort.empty()) ag.effort = t.codexView.effort;
+      // THE LIMITS ARE THE ACCOUNT'S: the newest any tile of it has read (codexUsageFor), never this tile's own older
+      // reading. 2026-12-21: "codex limits don't update across tiles" - a tile that had been idle for two days drew
+      // the bars of two days ago beside a tile of the same account with today's (until then the account's reading only
+      // stood in for a tile that had read none, 2026-12-17). Its own reading stands only when the account's is not known.
       if (t.codexHasView) ag.usage = t.codexView.usage;
-      if (ag.usage.is_null()) ag.usage = codexUsageFor(t.agentAccount);   // (none read by this tile yet: its account's newest; 2026-12-17)
+      { const json acct = codexUsageFor(t.agentAccount); if (!acct.is_null()) ag.usage = acct; }
       if (featureRuleOf(t, "usage") >= 0) ag.usage = json();              // (a rule hides its account's usage: not shown)
       { const json c2 = codex::contextOf(t.codexHasView ? &t.codexView : nullptr); if (c2.is_object()) ag.contextPct = c2["used"].get<double>(); }   // percent USED, as a Claude tile's `context`
       in.agy = &ag;

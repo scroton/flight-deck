@@ -42,7 +42,7 @@ Terminal. Fetched with curl, the zip carries no quarantine mark, so macOS should
 `shasum -a 256 <the zip>` must give the same hash; with GnuPG installed, `gpg --import KEYS` and
 `gpg --verify SHA256SUMS.asc SHA256SUMS`.
 
-**Updating.** From the version after 0.9.2 the Mac app updates itself: the command palette (Cmd+Shift+P) has **Check for
+**Updating.** From 0.9.3 the Mac app updates itself: the command palette (Cmd+Shift+P) has **Check for
 updates**. It looks at the releases, downloads the newer Mac app, checks it against the release's list of checksums (and the
 list's signature too, when gpg is installed on your Mac), puts it in place of this app and offers a restart, which keeps your
 sessions. To have it look by itself, tick **Look for a newer version by itself** in Settings > Layout. An app that was
