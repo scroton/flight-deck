@@ -267,6 +267,19 @@ void testRules() {
   r.advance(2500);
   check("rules: Codex's limits are shown on the tile of an account that may see them, never on one a rule hides them from", r.tile(c0)["codexUsage"].is_object() && r.tile(c1)["codexUsage"].is_null()
     && !r.fresh()["codexUsageByAccount"].contains("work") && r.fresh()["codexUsageByAccount"].contains("codex"), r.tile(c1).value("codexUsage", json()).dump() + " " + r.tile(c0).value("codexUsage", json()).dump());
+  // THE LIMITS ARE THE ACCOUNT'S (2026-12-21: "codex limits don't update across tiles"): a second tile of the default
+  // account reads newer ones; the first tile, whose own file still says 3 %, shows the newer ones too
+  { const char* const CC = "01a280ac-56ef-7611-a979-192c5aa24d30";
+    const std::string c2 = str(r.res(w, "newTile", json::array({ { { "kind", "codex" }, { "codexAccount", "codex" } } })));
+    const double born = r.clock.t + 300; r.advance(500);
+    r.files.put(cxRollout(cxDefault(), CC), cxMetaLine(CC, CWD) + json{ { "timestamp", isoTime(r.clock.t) }, { "type", "event_msg" }, { "payload", { { "type", "token_count" },
+      { "rate_limits", { { "primary", { { "used_percent", 41.0 }, { "resets_at", 1797470059 } } }, { "secondary", { { "used_percent", 20.0 }, { "resets_at", 1798056859 } } } } } } } }.dump() + "\n", born);
+    r.files.files[fake::norm(cxRollout(cxDefault(), CC))].birth = born;
+    r.advance(5000);
+    check("codex limits: a tile shows its ACCOUNT's newest limits, not its own older reading (two tiles of one account agree; a hidden account still shows none)",
+      r.tile(c2)["codexSession"] == CC && r.tile(c2)["codexUsage"]["session"]["used"] == 41.0 && r.tile(c0)["codexUsage"]["session"]["used"] == 41.0
+      && r.tile(c0)["codexUsage"] == r.tile(c2)["codexUsage"] && r.tile(c1)["codexUsage"].is_null() && r.fresh()["codexUsageByAccount"]["codex"]["session"]["used"] == 41.0,
+      r.tile(c2).value("codexSession", json()).dump() + " " + r.tile(c0).value("codexUsage", json()).dump() + " " + r.tile(c2).value("codexUsage", json()).dump()); }
   // send: the views leave a Grok tile out of "Send to several"
   const std::string g0 = str(r.res(w, "newTile", json::array({ { { "kind", "grok" } } })));
   check("rules: a feature hidden from provider grok is in its tiles' meta (hiddenFeatures: send)", r.tile(g0)["hiddenFeatures"] == json::array({ "send" }), r.tile(g0).value("hiddenFeatures", json()).dump());
