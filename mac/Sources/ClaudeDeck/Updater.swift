@@ -224,9 +224,10 @@ enum Updater {
   private static func badSignature(gpg: String, keys: URL, sums: Data, asc: Data) -> String? {
     let fm = FileManager.default
     // (a SHORT folder: gpg puts its sockets in its home, and a Mac's socket path holds 104 bytes - the per-user temporary
-    //  folder plus a UUID is longer than that)
+    //  folder plus a UUID is longer than that). /tmp is everybody's: the folder must be NEW (a folder that is already
+    //  there is somebody else's, and gpg would read its options from it), so no "with intermediate directories" here.
     let home = URL(fileURLWithPath: "/tmp/dku-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
-    do { try fm.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) } catch { return "no folder for the signature check" }
+    do { try fm.createDirectory(at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) } catch { return "no folder for the signature check" }
     defer { _ = tool(gpg + "conf", ["--homedir", home.path, "--kill", "all"]); try? fm.removeItem(at: home) }
     let s = home.appendingPathComponent("SHA256SUMS"), a = home.appendingPathComponent("SHA256SUMS.asc")
     do { try sums.write(to: s); try asc.write(to: a) } catch { return "the signature could not be written for the check" }
