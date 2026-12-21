@@ -27,7 +27,9 @@
 // (Settings > Layout, UserDefaults `autoUpdate`), OFF unless ticked - 30 s after the start, then every 6 hours.
 // Never in a test run, except from a test's own folder.
 // Proven by the release job of .github/workflows/mac.yml (a copy of the built app updated from a folder to a made-up
-// 9.9.9; a wrong checksum; a release with nothing newer). Not seen on a real Mac, and never run against GitHub by a test.
+// 9.9.9; a wrong checksum; a release with nothing newer; where gpg is: a signature that is not the release key's, and
+// the edition's latest real release, fetched by the job into a folder, taken on the release key's signature). Not seen
+// on a real Mac; the app's OWN reading of GitHub (the API's answer, the downloads) was never run by a test.
 
 import AppKit
 import CryptoKit

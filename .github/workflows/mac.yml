@@ -300,8 +300,9 @@ jobs:
           cp "$U/rel-new/$STEM-9.9.9-mac-universal.zip" "$U/rel-bad/"
           printf '%s  %s\n' "$(printf '%064d' 0)" "$STEM-9.9.9-mac-universal.zip" > "$U/rel-bad/SHA256SUMS"
           cp "$RUNNER_TEMP/release/$ZIPNAME" "$U/rel-same/"; (cd "$U/rel-same" && shasum -a 256 *.zip > SHA256SUMS)
-          upd() { # <name> <release folder>: a fresh copy of the app asked to update from that folder; its "update" lines
+          upd() { # <name> <release folder> [<version the copy says>]: a fresh copy of the app asked to update from that folder; its "update" lines
             n="$1"; I="$U/installed-$n"; rm -rf "$I"; mkdir -p "$I" "$U/state-$n" "$U/home-$n"; ditto "$APP" "$I/$NAME"
+            if [ -n "${3:-}" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $3" "$I/$NAME/Contents/Info.plist"; codesign --force --deep --sign - "$I/$NAME"; fi
             CLAUDE_DECK_UPDATE_FROM="$2" perl -e 'alarm 120; exec @ARGV' -- "$I/$NAME/$EXE" --state-dir "$U/state-$n" --home "$U/home-$n" --shell /bin/bash --size 1200x800 \
               --shot "$PWD/mac/test-out/upd-$n.png" --after 1200 --do "dump update; updatecheck; wait 20000; dump update" > "mac/test-out/upd-$n.stdout.txt" 2>&1 || true
             grep -E "^update" "mac/test-out/upd-$n.png.log.txt" || true
@@ -320,6 +321,19 @@ jobs:
             mkdir -p "$U/rel-sig"; cp "$U/rel-new/"* "$U/rel-sig/"; printf 'not a signature\n' > "$U/rel-sig/SHA256SUMS.asc"
             upd sig "$U/rel-sig"
             if grep -q "^update: not done: the release's signature is not the release key's" mac/test-out/upd-sig.png.log.txt && [ "$(ver "$U/installed-sig")" = "$OWN" ]; then echo "ok    updater: with gpg here, a signature that is not the release key's stops it"; else echo "FAIL  updater: the wrong signature"; rc=1; fi
+            # a signature that IS the release key's: this edition's own latest release, fetched HERE by curl (the app still
+            # reads a folder). The copy says 0.0.1, so the release's Mac app is newer whichever it is. A release that could
+            # not be fetched is a note, not a failure of the build.
+            REPO="$(sed -n 's/^#define DECK_EDITION_RELEASES_REPO "\([^"]*\)".*/\1/p' core/deck/edition.hpp | head -1)"
+            R="$U/rel-real"; mkdir -p "$R"; D="https://github.com/$REPO/releases/latest/download"; RZ=""
+            if [ -n "$REPO" ] && curl -fsSL --retry 2 -o "$R/SHA256SUMS" "$D/SHA256SUMS" && curl -fsSL --retry 2 -o "$R/SHA256SUMS.asc" "$D/SHA256SUMS.asc"; then
+              RZ="$(awk '$2 ~ /-mac-universal\.zip$/ { sub(/^\*/, "", $2); print $2; exit }' "$R/SHA256SUMS")"
+            fi
+            if [ -n "$RZ" ] && curl -fsSL --retry 2 -o "$R/$RZ" "$D/$RZ"; then
+              RV="${RZ%-mac-universal.zip}"; RV="${RV##*-}"
+              upd real "$R" 0.0.1
+              if grep -q "^update: updated to $RV (the release key's signature and its checksum)" mac/test-out/upd-real.png.log.txt && [ "$(ver "$U/installed-real")" = "$RV" ]; then echo "ok    updater: with gpg here, the latest release ($RV) is taken on the release key's signature"; else echo "FAIL  updater: the latest release's own signature"; rc=1; fi
+            else echo "note  updater: the latest release of ${REPO:-no repo} could not be fetched: the good signature was not run"; fi
           else echo "note  updater: no gpg on this runner: the signature's refusal was not run"; fi
           exit $rc
       # (2026-12-19) the installer as a person gets it: its pages and its postinstall are in, it installs "for me only"
