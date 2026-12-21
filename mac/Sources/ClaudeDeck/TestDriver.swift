@@ -846,6 +846,9 @@ extension TestDriver {
         let untouched = r.atlas === mine && mine.cellW == r.atlas.cellW
         log("atlas rule: scale1=\(a1.cellW)x\(a1.cellH) scale2=\(a2.cellW)x\(a2.cellH) size21=\(a3.cellW)x\(a3.cellH) distinct=\(distinct) sameKeySameAtlas=\(same) scale2IsTwiceScale1=\(doubled) thisWindowUntouched=\(untouched) live=\(TerminalRenderer.liveAtlases)")
       } else { log("atlas rule: NO DEVICE") }
+    case "fit":
+      // a pane at another screen's size: its own font size, its cell, what is lifted out of view (PaneFit.swift)
+      for line in w.testArea.testFitLines() { log(line) }
     case "clipboard":
       log("clipboard [\(TestHooks.escaped(Array((TerminalSelection.pasteboard.string(forType: .string) ?? "").utf8)))]")
     case "cell":

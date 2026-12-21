@@ -43,7 +43,7 @@ typedef struct DBTerm DBTerm;       /* one terminal screen (core/vt) */
 typedef struct DBLayout DBLayout;   /* one window's grid layout (core/model/layout) */
 typedef struct DBMouse DBMouse;     /* one terminal's mouse-report state (xterm's CoreMouseService) */
 
-int db_abi_version(void);           /* bumped when a struct below changes shape: 2 (DBOptions unchanged; db_conn_layout / _leaving now return int) */
+int db_abi_version(void);           /* bumped when a struct below changes shape: 3 (0.9.2: DBOptions.one_deck at its end; db_onedeck_*) */
 const char* db_core_version(void);  /* core/deck/version.hpp kNativeDeckVersion */
 
 /* ------------------------------------------------------------------ frames out (core -> shell) */
@@ -127,8 +127,29 @@ typedef struct DBOptions {
   /* (release 41) the shell's build, "<date>-<commit>" (the app's DeckBuildTag): getSettings `deckBuild` beside `deckVersion`
    * (Settings' last line, the pages' Settings); NULL / "" = none */
   const char* build;
+  /* (0.9.2) ONE DECK AT A TIME and the shared layout (core/deck/onedeck.hpp; DeckOptions::oneDeck): JSON text, as the
+   * shell names it: { "deck":"native", "sharedDir", "exe", "args":[...], "defaultDeck":bool, "otherExe"?, "otherState"?,
+   * "publishAtStart"? } (windows/src/app.cpp oneDeckOptions). NULL / "" = off: no marker, no shared layout, no guard */
+  const char* one_deck;
 } DBOptions;
 void db_options_init(DBOptions* o);    /* every string NULL, every switch 0, every tri-state -1 */
+
+/* ------------------------------------------------------------------ one deck at a time (core/deck/onedeck.hpp)
+ * Asked BEFORE a deck is made, with the options and the host it will be made with (windows/host/localdeck.cpp
+ * oneDeckGuard / oneDeckPreflight / oneDeckImport / oneDeckKeepOwn). With no options->one_deck every call answers
+ * "off" and does nothing. An answer is valid until the next db_onedeck_* call. */
+const char* db_edition_shared_dir_name(void);   /* core/deck/edition.hpp kSharedDirName: the shared folder's name beside the state folder's parent */
+const char* db_edition_releases_repo(void);     /* kReleasesRepo, "owner/name": where this edition's signed releases are (the Mac updater, Updater.swift) */
+const char* db_edition_release_key(void);       /* kReleaseKey: the fingerprint of the one key this edition's releases are signed with */
+/* { "busy", "n", "known", "source":"marker"|"process"|"none"|"off", "other", "why", "text" }: busy = the OTHER deck runs with
+ * live sessions, and this one must resume nothing and write nothing. `text` = the strip's words (blockedText). */
+const char* db_onedeck_guard(const DBOptions* options, DBHost* host);
+/* the shared layout at start: { "shared": {...}|null, "decision": { "action":"none"|"write"|"import"|"ask", "why", "mine", "theirs" } } */
+const char* db_onedeck_preflight(const DBOptions* options, DBHost* host);
+/* this deck's files backed up, then written from the shared layout: the backup's folder, "" = nothing was done */
+const char* db_onedeck_import(const DBOptions* options, DBHost* host, const char* shared_json, const char* why);
+/* "keep this deck's own layout": the shared file backed up and marked as seen; the backup's folder, "" = nothing was done */
+const char* db_onedeck_keep_own(const DBOptions* options, DBHost* host, const char* shared_json);
 
 /* NULL on failure with a message in `err`. The host must outlive the deck; the deck does not own it. */
 DBDeck* db_deck_create(const DBOptions* options, DBHost* host, const DBShellCallbacks* shell, char* err, size_t err_cap);

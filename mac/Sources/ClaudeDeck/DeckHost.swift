@@ -33,6 +33,7 @@ final class DeckHost {
     var usagePolling = false          // the owner's to allow: nothing in the app turns it on
     var cloudPolling = false, allowCloudCreate = false, driverClaim = false      // M18: as usagePolling (LocalExtras.configure)
     var test = false                  // a test run: loopback ports 8811-8819 only, no network looked at, no login shell
+    var oneDeck = ""                  // one deck at a time + the shared layout (OneDeck.swift): DeckOptions::oneDeck as JSON text; "" = off
   }
 
   private(set) var deck: OpaquePointer?          // DBDeck*
@@ -84,6 +85,13 @@ final class DeckHost {
       return Unmanaged<DeckHost>.fromOpaque(ctx).takeUnretainedValue().shell?.deckRestart(why: DeckHost.s(why)) == true ? 1 : 0
     }
     cb.arm_exit_watchdog = { _, ms in dms_arm_exit_watchdog(ms) }
+    // The update offer (main.js mainFingerprint; windows/src/lifecycle.hpp): "the deck's code changed on disk" is this
+    // app's own program, its size and time stamp. The core compares and offers the restart (the restart strip) - which is
+    // what happens when Updater.swift, or a person, puts a newer app in this one's place. Only an app in its bundle says one.
+    cb.fingerprint_json = { ctx in
+      guard let ctx = ctx else { return nil }
+      return Unmanaged<DeckHost>.fromOpaque(ctx).takeUnretainedValue().fingerprint()
+    }
     cb.open_external = { _, url in
       guard let u = URL(string: DeckHost.s(url)) else { return 0 }
       return NSWorkspace.shared.open(u) ? 1 : 0                              // shell.openExternal
@@ -107,8 +115,11 @@ final class DeckHost {
           options.home.withCString { cHome in
             agyStatus.withCString { cAgy in                                  // release 41: the Gemini status bridge's command (AgyStatusMode)
               AppVersion.buildTag.withCString { cBuild in                    // release 41: the app's build, getSettings deckBuild
-                o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes; o.home = cHome; o.agy_status_command = cAgy; o.build = cBuild
-                return db_deck_create(&o, host, &cb, &err, err.count)
+                options.oneDeck.withCString { cOne in                        // 0.9.2: one deck at a time (OneDeck.swift); "" = off
+                  o.state_dir = cState; o.asset_root = cAssets; o.resources_dir = cRes; o.home = cHome; o.agy_status_command = cAgy; o.build = cBuild
+                  o.one_deck = options.oneDeck.isEmpty ? nil : cOne
+                  return db_deck_create(&o, host, &cb, &err, err.count)
+                }
               }
             }
           }
@@ -131,6 +142,47 @@ final class DeckHost {
   }
 
   private static func s(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+
+  private var fingerprintText: UnsafeMutablePointer<CChar>?        // (the core reads it during the call; kept until the next one)
+  /// { "<the program's name>": "<size>:<time stamp>" }; nil outside an app bundle (a bare program is a developer's or a test's)
+  private func fingerprint() -> UnsafePointer<CChar>? {
+    guard Bundle.main.bundleURL.pathExtension == "app", let exe = Bundle.main.executablePath,
+          let a = try? FileManager.default.attributesOfItem(atPath: exe) else { return nil }
+    let size = (a[.size] as? NSNumber)?.int64Value ?? 0
+    let stamp = Int64(((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0).rounded())
+    free(fingerprintText)
+    fingerprintText = strdup(JSON.text([(exe as NSString).lastPathComponent: "\(size):\(stamp)"]))
+    return UnsafePointer(fingerprintText)
+  }
+
+  // ------------------------------------------------------------------ one deck at a time, BEFORE a deck is made (OneDeck.swift)
+  enum OneDeckAsk { case look, preflight, importShared(shared: String, why: String), keepOwn(shared: String) }
+  /// The bridge's db_onedeck_* calls, with the options a deck would be made with and a host's seams (files, the process
+  /// list, the clock). The host lives for the one call: no login shell, no server, no log. "" when the rule is off.
+  static func oneDeck(_ options: Options, _ ask: OneDeckAsk) -> String {
+    guard !options.oneDeck.isEmpty else { return "" }
+    var mo = DMSOptions()
+    let host = dms_host_create(&mo)
+    defer { db_host_destroy(host) }
+    let state = options.stateDir.isEmpty ? String(cString: dms_default_state_dir()) : options.stateDir
+    var o = DBOptions()
+    db_options_init(&o)
+    return state.withCString { (cState: UnsafePointer<CChar>) -> String in
+      options.home.withCString { (cHome: UnsafePointer<CChar>) -> String in
+        options.oneDeck.withCString { (cOne: UnsafePointer<CChar>) -> String in
+          o.state_dir = cState; o.home = cHome; o.one_deck = cOne
+          switch ask {
+          case .look: return DeckHost.s(db_onedeck_guard(&o, host))
+          case .preflight: return DeckHost.s(db_onedeck_preflight(&o, host))
+          case .importShared(let shared, let why):
+            return shared.withCString { (cShared: UnsafePointer<CChar>) -> String in why.withCString { (cWhy: UnsafePointer<CChar>) -> String in DeckHost.s(db_onedeck_import(&o, host, cShared, cWhy)) } }
+          case .keepOwn(let shared):
+            return shared.withCString { (cShared: UnsafePointer<CChar>) -> String in DeckHost.s(db_onedeck_keep_own(&o, host, cShared)) }
+          }
+        }
+      }
+    }
+  }
 
   /// Load settings + state and restore the saved tiles. Windows added BEFORE this take their saved place (R7).
   func start() {

@@ -571,10 +571,15 @@ enum WalkAndFocus {
     if c.sidebar.isHidden {
       let rail = s.rail ?? RailView()
       rail.onClick = { [weak c] in c?.toggleSidebar() }
-      rail.frame = CGRect(x: 0, y: 0, width: RailView.width, height: root.bounds.height); rail.autoresizingMask = [.height]
+      // the rail is on the sidebar's own side (style.css #rail; settings.sidebarSide): until 0.9.2 it was always on the left,
+      // so a sidebar kept on the right collapsed to a strip at the other edge of the window
+      let right = c.meta.setting.str("sidebarSide") == "right"
+      rail.right = right
+      rail.frame = CGRect(x: right ? max(0, root.bounds.width - RailView.width) : 0, y: 0, width: RailView.width, height: root.bounds.height)
+      rail.autoresizingMask = right ? [.height, .minXMargin] : [.height]
       if rail.superview == nil { root.addSubview(rail) }
       s.rail = rail
-      split.frame = CGRect(x: RailView.width, y: 0, width: max(100, root.bounds.width - RailView.width), height: root.bounds.height)
+      split.frame = CGRect(x: right ? 0 : RailView.width, y: 0, width: max(100, root.bounds.width - RailView.width), height: root.bounds.height)
     } else {
       s.rail?.removeFromSuperview(); s.rail = nil
       split.frame = root.bounds
@@ -708,6 +713,7 @@ final class WalkOverlayView: NSView {
 final class RailView: NSView, TestZoneProviding {
   static let width: CGFloat = 14
   var onClick: (() -> Void)?
+  var right = false { didSet { if right != oldValue { needsDisplay = true } } }     // on the window's right edge: the chevron points the other way
   private var hover = false
   override var isFlipped: Bool { true }
   override func updateTrackingAreas() {
@@ -724,7 +730,8 @@ final class RailView: NSView, TestZoneProviding {
     let cx = bounds.midX, cy = bounds.maxY - 8 - 11
     Theme.fgDim.setStroke()
     let p = NSBezierPath(); p.lineWidth = 1.4
-    p.move(to: CGPoint(x: cx - 2, y: cy - 4)); p.line(to: CGPoint(x: cx + 2, y: cy)); p.line(to: CGPoint(x: cx - 2, y: cy + 4)); p.stroke()
+    let d: CGFloat = right ? -2 : 2                                  // towards where the sidebar opens
+    p.move(to: CGPoint(x: cx - d, y: cy - 4)); p.line(to: CGPoint(x: cx + d, y: cy)); p.line(to: CGPoint(x: cx - d, y: cy + 4)); p.stroke()
   }
   func testZones() -> [TestZone] { [TestZone("rail", "", label: "Show sidebar", frame: testFrame(bounds), activate: { [weak self] in self?.onClick?() })] }
 }

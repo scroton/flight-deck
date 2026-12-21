@@ -118,6 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     o.allowAccountEdit = options.shippingOwnerSwitches
     o.home = options.home                                     // "" = the host's own (--home is the test driver's fake home)
     LocalExtras.configure(&o, from: options)                  // M18: persist shells, usage / cloud polling, cloud creation, driver claim
+    // 0.9.2, a setting of this Mac (off unless ticked): ONE DECK AT A TIME. The other deck running with sessions blocks
+    // this one, and a shared layout newer than this deck's is taken in or asked about, all before a deck is made
+    o.oneDeck = OneDeck.optionsJSON(options)
+    if o.oneDeck.isEmpty { startLocal(o) } else { OneDeck.atStart(o, options) { [weak self] opts in self?.startLocal(opts) } }
+  }
+  /// the local deck, its first window, the saved ones (the rest of applicationDidFinishLaunching)
+  private func startLocal(_ o: DeckHost.Options) {
     guard let host = DeckHost(options: o, shell: self) else { fail("The deck could not start (see Console for the reason)."); return }
     localHost = host
     LocalExtras.startRun(host: host, options: options)        // M18: the stall logger
@@ -127,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, DeckShell, DeckWindowO
     // is made now and the others once the state is loaded.
     openLocalWindow(bounds: nil)
     host.start()
+    Updater.startAuto { [weak self] in self?.windows.first }  // a setting of this Mac, off unless ticked: look for a newer version by itself (Updater.swift)
     for saved in host.savedWindows.dropFirst() where !(saved.obj("layout").isEmpty) { openLocalWindow(bounds: saved.obj("bounds")) }
     // VERIFY (with the core's author): Deck::addWindow after start() — does the 2nd window still take the 2nd saved
     // entry? windows/src/app.cpp opens every saved window before start() by reading the state file's count itself.

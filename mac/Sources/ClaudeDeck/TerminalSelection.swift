@@ -137,10 +137,11 @@ final class SelectionController {
 
   // ---- the pointer moved with the button down
   func drag(_ pf: PaneFrame, point p: CGPoint, cell c: (col: Int, row: Int, px: CGFloat, py: CGFloat)) {
-    guard isDragging(pf.pane.id), let r = area.renderer else { return }
+    guard isDragging(pf.pane.id), area.renderer != nil else { return }
     let pane = pf.pane
     dragFrame = pf; lastPoint = p
-    let gridTop = pf.frame.minY + Theme.paneNameBand, gridH = CGFloat(pane.rows) * r.cellSize.height / area.scale
+    // (a pane fitted to another screen's size, PaneFit: its own cell; what is lifted out of view is not part of the edge)
+    let gridTop = pf.frame.minY + Theme.paneNameBand, gridH = CGFloat(pane.rows) * area.cellSize(of: pane.id).height / area.scale - area.gridLift(of: pane.id)
     // past the top or the bottom edge: the end goes to the line's start or end, and the tick scrolls
     scrollAmt = TerminalSelection.dragScrollAmount(offset: p.y - gridTop, gridHeight: gridH)
     if db_term_selection_drag(pane.term, Int32(c.col), Int32(line(pane, row: c.row)), Int32(scrollAmt > 0 ? 1 : (scrollAmt < 0 ? -1 : 0))) != 0 { pane.selectionChanged() }
@@ -148,7 +149,7 @@ final class SelectionController {
 
   /// every 50 ms while a drag is on (app.cpp dragScrollTick)
   private func tick() {
-    guard let pf = dragFrame, scrollAmt != 0, let r = area.renderer else { return }
+    guard let pf = dragFrame, scrollAmt != 0, area.renderer != nil else { return }
     let pane = pf.pane, term = pane.term
     if pane.state.alt_screen != 0 {
       // THE ALTERNATE SCREEN has no scrollback to move: past the edge the APPLICATION is asked to scroll, as the wheel asks it
@@ -158,7 +159,7 @@ final class SelectionController {
       wheelBudget += abs(scrollAmt)
       if wheelBudget < TerminalSelection.dragWheelLines { return }
       wheelBudget = 0
-      let y = pf.frame.minY + Theme.paneNameBand + (scrollAmt > 0 ? CGFloat(pane.rows) - 0.5 : 0.5) * r.cellSize.height / area.scale
+      let y = area.gridTop(of: pf) + (scrollAmt > 0 ? CGFloat(pane.rows) - 0.5 : 0.5) * area.cellSize(of: pane.id).height / area.scale
       if wheelToApp(pf, x: lastPoint.x, y: y, up: scrollAmt < 0) { TestHooks.note("drag past the \(scrollAmt > 0 ? "bottom" : "top"): the application asked to scroll") }
       let changed = scrollAmt > 0 ? db_term_selection_drag(term, Int32(pane.cols), Int32(max(0, pane.rows - 1)), 1) : db_term_selection_drag(term, 0, 0, -1)
       if changed != 0 { pane.selectionChanged() }

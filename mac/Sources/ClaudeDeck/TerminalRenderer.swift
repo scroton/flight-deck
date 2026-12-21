@@ -1,5 +1,6 @@
 // mac/Sources/ClaudeDeck/TerminalRenderer.swift — the terminals' picture: Metal, one glyph atlas, instanced quads,
-// ONE draw call per frame for every pane a window shows. docs/NATIVE-PORT.md §7's rules, each where it is kept:
+// ONE draw call per frame for every pane a window shows (and one more for each pane fitted to another screen's size:
+// PaneFit.swift). docs/NATIVE-PORT.md §7's rules, each where it is kept:
 //   1 render only placed terminals   `panes` holds only what the window's layout shows; an unplaced tile has no pane here
 //   2 damage tracking                a row's instances are rewritten only when TerminalPane says the row changed
 //                                    (vt::Terminal::takeDamage); a frame with no damage re-presents the same buffer
@@ -48,6 +49,31 @@ final class GlyphAtlas {
     return NSFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
   }
 
+  /// A font's cell in device pixels, and what the baseline needs. xterm measures a character box and multiplies its
+  /// height by lineHeight (1.1), floored; the width is the advance of one monospace character. windows/src/termview.hpp
+  /// measureCells does the same with DirectWrite.
+  private static func measure(_ regular: CTFont) -> (w: Int, h: Int, charH: CGFloat, ascent: CGFloat) {
+    var glyph = CGGlyph(0); var ch: UniChar = 87 /* W */
+    CTFontGetGlyphsForCharacters(regular, &ch, &glyph, 1)
+    var advance = CGSize.zero
+    CTFontGetAdvancesForGlyphs(regular, .horizontal, &glyph, &advance, 1)
+    let ascent = CTFontGetAscent(regular), descent = CTFontGetDescent(regular), leading = CTFontGetLeading(regular)
+    let charH = (ascent + descent + leading).rounded(.up)
+    return (max(1, Int(advance.width.rounded())), max(1, Int((charH * Theme.terminalLineHeight).rounded(.down))), charH, ascent)
+  }
+  /// The cell a font, size (points) and backing scale would have, WITHOUT an atlas (its texture is 16 MB): PaneFit asks
+  /// for several sizes to find the one that fits. Remembered.
+  private struct CellKey: Hashable { var family: String; var size: CGFloat; var scale: CGFloat }
+  private static var cells: [CellKey: (w: Int, h: Int)] = [:]
+  static func cell(family: String, size: CGFloat, scale: CGFloat) -> (w: Int, h: Int) {
+    let key = CellKey(family: family, size: size, scale: scale)
+    if let c = cells[key] { return c }
+    let m = measure(resolveFont(wanted: family, size: size * scale))
+    let c = (w: m.w, h: m.h)
+    cells[key] = c
+    return c
+  }
+
   /// (Re)build for a font, size (points) and backing scale. Drops every slot: callers repaint all rows (generation).
   func configure(fontFamily: String, size: CGFloat, scale: CGFloat) {
     if fontFamily == fontName && size == fontSize && scale == self.scale && texture != nil { return }
@@ -56,17 +82,9 @@ final class GlyphAtlas {
     let regular = GlyphAtlas.resolveFont(wanted: fontFamily, size: px)
     func variant(_ traits: CTFontSymbolicTraits) -> CTFont { CTFontCreateCopyWithSymbolicTraits(regular, px, nil, traits, traits) ?? regular }
     fonts = [regular, variant(.traitBold), variant(.traitItalic), variant([.traitBold, .traitItalic])]
-    // xterm measures a character box and multiplies its height by lineHeight (1.1), floored; the width is the
-    // advance of one monospace character. windows/src/termview.hpp measureCells does the same with DirectWrite.
-    var glyph = CGGlyph(0); var ch: UniChar = 87 /* W */
-    CTFontGetGlyphsForCharacters(regular, &ch, &glyph, 1)
-    var advance = CGSize.zero
-    CTFontGetAdvancesForGlyphs(regular, .horizontal, &glyph, &advance, 1)
-    let ascent = CTFontGetAscent(regular), descent = CTFontGetDescent(regular), leading = CTFontGetLeading(regular)
-    let charH = (ascent + descent + leading).rounded(.up)
-    cellW = max(1, Int(advance.width.rounded()))
-    cellH = max(1, Int((charH * Theme.terminalLineHeight).rounded(.down)))
-    baseline = ((CGFloat(cellH) - charH) / 2 + ascent).rounded()
+    let m = GlyphAtlas.measure(regular)
+    cellW = m.w; cellH = m.h
+    baseline = ((CGFloat(cellH) - m.charH) / 2 + m.ascent).rounded()
     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
     d.usage = .shaderRead
     d.storageMode = .shared                                         // §7 rule 4 (Apple Silicon; an Intel Mac's discrete GPU wants .managed — VERIFY on one)
@@ -135,9 +153,15 @@ final class PanePlacement {
   let pane: TerminalPane
   var gridOrigin = CGPoint.zero                   // device pixels
   var focused = false
+  // A pane drawn at ANOTHER screen's size (PaneFit.swift; set by TerminalAreaView.setPanes, nil / 0 / nil for every other pane):
+  var fitAtlas: GlyphAtlas?                       // its own atlas, at the font size that makes the other screen's rows fit; nil = the window's
+  var lift: CGFloat = 0                           // device pixels its grid starts above the pane's text box, so that its BOTTOM shows
+  var clip: CGRect?                               // device pixels: the part of the drawable it may draw on
   fileprivate var base = 0                        // first instance of its cells
-  fileprivate var cursorIndex = 0                 // its cursor's instance (after every pane's cells)
+  fileprivate var cursorIndex = 0                 // its cursor's instance (right after its own cells: a pane's instances are one run)
+  fileprivate var count = 0                       // its cells and its cursor
   fileprivate var atlasGeneration = -1
+  fileprivate weak var drawnWith: GlyphAtlas?     // the atlas its rows were last copied with
   init(pane: TerminalPane) { self.pane = pane }
 }
 
@@ -209,8 +233,9 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   func setPlacements(_ p: [PanePlacement]) {
     placements = p
     var n = 0
-    for pl in p { pl.base = n; n += pl.pane.cols * pl.pane.rows; pl.pane.markAllDirty() }
-    for pl in p { pl.cursorIndex = n; n += 1 }
+    // (each pane's cursor used to come after EVERY pane's cells; panes do not overlap, so the picture is the same, and a
+    //  pane's own run can be drawn by itself: encodeFrame)
+    for pl in p { pl.base = n; n += pl.pane.cols * pl.pane.rows; pl.cursorIndex = n; n += 1; pl.count = n - pl.base; pl.pane.markAllDirty() }
     instanceCount = n
     let bytes = max(1, n) * MemoryLayout<CellInstance>.stride
     if instances == nil || instances!.length < bytes { instances = device.makeBuffer(length: bytes * 2, options: .storageModeShared) }
@@ -224,7 +249,8 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
     var changed = false
     for pl in placements {
       let pane = pl.pane
-      if pl.atlasGeneration != atlas.generation { pl.atlasGeneration = atlas.generation; pane.markAllDirty() }
+      let a = pl.fitAtlas ?? atlas                         // (a fitted pane's own atlas: its slots are not this window's)
+      if pl.drawnWith !== a || pl.atlasGeneration != a.generation { pl.drawnWith = a; pl.atlasGeneration = a.generation; pane.markAllDirty() }
       if pane.isHeld { continue }                          // M03: DEC 2026 - the application is mid-frame: this pane keeps its picture (its damage waits), 1 s at most
       if let d = pane.takeDirty() {
         changed = true
@@ -245,6 +271,7 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   private func writeRow(_ row: Int, of pl: PanePlacement, to out: UnsafeMutablePointer<CellInstance>) {
     let pane = pl.pane, cols = pane.cols
     let n = rowScratch.withUnsafeMutableBufferPointer { pane.readRow(row, into: $0.baseAddress!) }
+    let atlas = pl.fitAtlas ?? self.atlas                 // (shadows the window's for the rest of this row)
     let cw = Float(atlas.cellW), ch = Float(atlas.cellH)
     let y = Float(pl.gridOrigin.y) + Float(row) * ch
     let line = pane.topLine + row
@@ -297,6 +324,7 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
     var inst = CellInstance()
     let visible = st.cursor_visible != 0 && pane.scrollOffset == 0 && pane.exitLine == nil && (pane.cursorOn || !pl.focused)
     if visible {
+      let atlas = pl.fitAtlas ?? self.atlas
       let cw = Float(atlas.cellW), ch = Float(atlas.cellH)
       inst.originX = Float(pl.gridOrigin.x) + Float(st.cursor_x) * cw; inst.originY = Float(pl.gridOrigin.y) + Float(st.cursor_y) * ch
       inst.sizeW = cw; inst.sizeH = ch
@@ -332,17 +360,51 @@ final class TerminalRenderer: NSObject, MTKViewDelegate {
   }
   /// the pass's one draw call (draw(in:) and the test driver's snapshot share it, so a picture is the pipeline's own)
   private func encodeFrame(_ enc: MTLRenderCommandEncoder, viewport: CGSize) {
-    guard let pipeline = pipeline else { return }
-    if let buf = instances, instanceCount > 0, let tex = atlas.texture {
-      var uniforms = (Float(viewport.width), Float(viewport.height), Float(atlas.cellW), Float(atlas.cellH), Float(tex.width), Float(tex.height), Float(0), Float(0))
-      enc.setRenderPipelineState(pipeline)
-      enc.setVertexBuffer(buf, offset: 0, index: 0)
+    guard let pipeline = pipeline, let buf = instances, instanceCount > 0 else { return }
+    let vw = Int(viewport.width), vh = Int(viewport.height)
+    guard vw > 0, vh > 0 else { return }
+    enc.setRenderPipelineState(pipeline)
+    if let s = sampler { enc.setFragmentSamplerState(s, index: 0) }
+    let stride = MemoryLayout<CellInstance>.stride
+    // One call for each run of panes that draw alike: the same atlas and no clip. A window with no fitted pane (PaneFit)
+    // is ONE call over the whole buffer, as it always was. A fitted pane is a call of its own: its own atlas, and a
+    // scissor at its text box, because the other screen's rows may be more than this pane can show.
+    var i = 0
+    while i < placements.count {
+      let first = placements[i]
+      let a = first.fitAtlas ?? atlas
+      var count = first.count, j = i + 1
+      if first.clip == nil {
+        while j < placements.count, placements[j].clip == nil, (placements[j].fitAtlas ?? atlas) === a { count += placements[j].count; j += 1 }
+      }
+      i = j
+      guard count > 0, let tex = a.texture else { continue }
+      var scissor = MTLScissorRect(x: 0, y: 0, width: vw, height: vh)
+      if let c = first.clip {
+        // (a scissor outside the target is an error in Metal: clamped, and an empty one draws nothing)
+        let x0 = max(0, min(vw, Int(c.minX))), y0 = max(0, min(vh, Int(c.minY))), x1 = max(0, min(vw, Int(c.maxX))), y1 = max(0, min(vh, Int(c.maxY)))
+        if x1 <= x0 || y1 <= y0 { continue }
+        scissor = MTLScissorRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+      }
+      var uniforms = (Float(viewport.width), Float(viewport.height), Float(a.cellW), Float(a.cellH), Float(tex.width), Float(tex.height), Float(0), Float(0))
+      enc.setScissorRect(scissor)
+      enc.setVertexBuffer(buf, offset: first.base * stride, index: 0)
       enc.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
       enc.setFragmentBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
       enc.setFragmentTexture(tex, index: 0)
-      if let s = sampler { enc.setFragmentSamplerState(s, index: 0) }
-      enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instanceCount)
+      enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
+  }
+  /// TEST DRIVER ONLY (`dump fit`): how many draw calls a frame takes now (1 unless a pane is fitted to another screen's size)
+  var testDrawCalls: Int {
+    var n = 0, i = 0
+    while i < placements.count {
+      let first = placements[i], a = first.fitAtlas ?? atlas
+      var j = i + 1
+      if first.clip == nil { while j < placements.count, placements[j].clip == nil, (placements[j].fitAtlas ?? atlas) === a { j += 1 } }
+      i = j; n += 1
+    }
+    return n
   }
 
   /// TEST DRIVER ONLY: the frame the view would show, rendered into a texture of its own and read back as

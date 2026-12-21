@@ -195,15 +195,16 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       let f = frame(of: id)
       var size = area.fit(f)
       var owned = t.mirror != nil
-      if let m = t.mirror { size = (m.cols, m.rows) }          // another client owns the size: render at exactly its size
-      else if let e = Driver.sizedElsewhere(self, t) { size = e; owned = true }   // ...or the deck says another kind of screen drives it (a setting of this Mac)
+      var fit = PaneFit.Kind.none                              // ...and then its text may shrink until that screen's rows fit this pane (PaneFit.swift; a setting of this Mac)
+      if let m = t.mirror { size = (m.cols, m.rows); fit = .rows }   // another client owns the size: render at exactly its size
+      else if let e = Driver.sizedElsewhere(self, t) { size = e; owned = true; fit = .both }   // ...or the deck says another kind of screen drives it (a setting of this Mac)
       let pane = panes[id] ?? { let p = TerminalPane(id: id, cols: size.cols, rows: size.rows); panes[id] = p; return p }()
       pane.resize(cols: size.cols, rows: size.rows)
       // only a visible pane this window drives pushes its size (20-terminals.js fitOne)
       if !owned, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
       // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
-      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention))
+      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention, fit: fit))
     }
     for id in attached.subtracting(ids) { conn.detach(id); attached.remove(id); lastSize[id] = nil }   // attach only what is on screen
     conn.shown(ids, hidden: hidden)

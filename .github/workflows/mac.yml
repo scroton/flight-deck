@@ -36,7 +36,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       # the deck suite's route bodies were recorded from the office PC's checkout (Windows line endings) and serve
       # @xterm from node_modules: the same here, so a difference left is the code's, not the checkout's
@@ -68,6 +68,18 @@ jobs:
           }
           preview defaults
           preview everything SETUP_AGENTS=claude,gemini,codex,grok SETUP_GROK_CONFIG=yes SETUP_REMOTE_CONTROL=yes SETUP_REMOTE_CONTROL_GEMINI=yes "SETUP_ACCOUNTS=a@example.com|aa;b@example.com|bb" SETUP_CHROME=yes SETUP_ASK_MODE=as-you-go SETUP_SESSION=paste
+          # 0.9.2: an Electron deck's tiles on this Mac. Asked for the import, the setup stops before it writes anything and
+          # names the command; answered no (and unanswered: the default), it goes on as if that deck were not there
+          E="$RUNNER_TEMP/setup-electron"; mkdir -p "$E"; printf '%s' '{"tiles":[{"id":"t1","kind":"claude"}],"groups":[],"windows":[]}' > "$E/tiles.json"
+          mkdir -p "$RUNNER_TEMP/setup-import"
+          if env STATE_DIR="$RUNNER_TEMP/setup-import" SETUP_ELECTRON_STATE="$E" SETUP_IMPORT=yes /bin/bash mac/tools/open-setup-session.sh --dry-run --unattended > "$RUNNER_TEMP/setup-import.txt" 2>&1 \
+             && grep -q '^import first: ' "$RUNNER_TEMP/setup-import.txt" && grep -q -- "--source \"$E\" --destination \"$RUNNER_TEMP/setup-import\" --dry-run" "$RUNNER_TEMP/setup-import.txt" \
+             && grep -q '^setup: stopped for the import' "$RUNNER_TEMP/setup-import.txt" && ! grep -q '^setup: done' "$RUNNER_TEMP/setup-import.txt" && [ ! -f "$RUNNER_TEMP/setup-import/settings.json" ]; then echo "ok    setup: the import is offered, and yes stops before anything is written"
+          else echo "FAIL  setup: the import offer"; tail -15 "$RUNNER_TEMP/setup-import.txt" | sed 's/^/      /'; rc=1; fi
+          preview import-no SETUP_ELECTRON_STATE="$E" SETUP_IMPORT=no
+          if grep -q '^0\. An Electron deck has tiles and settings on this Mac' "$RUNNER_TEMP/setup-import-no.txt" && grep -q 'import -> no' "$RUNNER_TEMP/setup-import-no.txt"; then echo "ok    setup: the import declined, the setup goes on"; else echo "FAIL  setup: the import declined"; rc=1; fi
+          preview import-unasked SETUP_ELECTRON_STATE="$E"
+          if grep -q 'import -> no' "$RUNNER_TEMP/setup-import-unasked.txt"; then echo "ok    setup: unattended, the import is not taken"; else echo "FAIL  setup: unattended import default"; rc=1; fi
           exit $rc
       - name: core model (core/test/run.cpp)
         id: model
@@ -187,7 +199,9 @@ jobs:
         id: driven
         if: ${{ always() }}
         continue-on-error: true
-        timeout-minutes: 25     # its own cap, under the job's: a run that is cut here still uploads its pictures and logs
+        timeout-minutes: 40     # its own cap, under the job's: a run that is cut here still uploads its pictures and logs
+                                # (25 until 2026-12-21: the runs had grown to 24.5 minutes, and a slower runner was cut
+                                # after the last package but one while the step, and the run, still said success)
         run: |
           BIN="$(cd mac && swift build --show-bin-path)/ClaudeDeck"
           [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 1; }
@@ -267,6 +281,60 @@ jobs:
         run: |
           rc=0; CI_RUNS_ONLY=m04,m05,m06,m10,m15,m18 bash mac/tools/ci-run.sh "$APP/Contents/MacOS/ClaudeDeck" > mac/test-out/driven.txt 2>&1 || rc=$?
           grep -E "^FAIL|summary" mac/test-out/driven.txt || true
+          exit $rc
+      - name: the updater, end to end (a copy of the app, a made-up newer release in a folder)
+        run: |
+          # Updater.swift: nothing here reaches GitHub. Each case gets its own copy of the unpacked app ("installed") and
+          # a folder that stands for a release (CLAUDE_DECK_UPDATE_FROM): the Mac zip under its release name + SHA256SUMS.
+          NAME="$(basename "$APP")"; EXE="Contents/MacOS/ClaudeDeck"
+          OWN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")"
+          ZIPNAME="$(basename "$(ls "$RUNNER_TEMP"/release/*-mac-universal.zip | head -1)")"; STEM="${ZIPNAME%%-*}"
+          U="$RUNNER_TEMP/upd"; rm -rf "$U"; mkdir -p "$U/new" "$U/rel-new" "$U/rel-same" "$U/rel-bad"
+          test -f "$APP/Contents/Resources/KEYS"
+          # a "newer" app: the same one saying 9.9.9, signed again (its Info.plist changed), zipped as a release names it
+          ditto "$APP" "$U/new/$NAME"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.9.9" "$U/new/$NAME/Contents/Info.plist"
+          codesign --force --deep --sign - "$U/new/$NAME"
+          ditto -c -k --keepParent "$U/new/$NAME" "$U/rel-new/$STEM-9.9.9-mac-universal.zip"
+          (cd "$U/rel-new" && shasum -a 256 *.zip > SHA256SUMS)
+          cp "$U/rel-new/$STEM-9.9.9-mac-universal.zip" "$U/rel-bad/"
+          printf '%s  %s\n' "$(printf '%064d' 0)" "$STEM-9.9.9-mac-universal.zip" > "$U/rel-bad/SHA256SUMS"
+          cp "$RUNNER_TEMP/release/$ZIPNAME" "$U/rel-same/"; (cd "$U/rel-same" && shasum -a 256 *.zip > SHA256SUMS)
+          upd() { # <name> <release folder> [<version the copy says>]: a fresh copy of the app asked to update from that folder; its "update" lines
+            n="$1"; I="$U/installed-$n"; rm -rf "$I"; mkdir -p "$I" "$U/state-$n" "$U/home-$n"; ditto "$APP" "$I/$NAME"
+            if [ -n "${3:-}" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $3" "$I/$NAME/Contents/Info.plist"; codesign --force --deep --sign - "$I/$NAME"; fi
+            CLAUDE_DECK_UPDATE_FROM="$2" perl -e 'alarm 120; exec @ARGV' -- "$I/$NAME/$EXE" --state-dir "$U/state-$n" --home "$U/home-$n" --shell /bin/bash --size 1200x800 \
+              --shot "$PWD/mac/test-out/upd-$n.png" --after 1200 --do "dump update; updatecheck; wait 20000; dump update" > "mac/test-out/upd-$n.stdout.txt" 2>&1 || true
+            grep -E "^update" "mac/test-out/upd-$n.png.log.txt" || true
+          }
+          ver() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/$NAME/Contents/Info.plist"; }
+          rc=0
+          upd new "$U/rel-new"; L=mac/test-out/upd-new.png.log.txt
+          if grep -q "^update: updated to 9.9.9 " "$L" && [ "$(ver "$U/installed-new")" = 9.9.9 ] && codesign --verify --deep --strict "$U/installed-new/$NAME" && grep -q "^update state available=1 ready=1 " "$L"; then echo "ok    updater: a newer release is downloaded, checked and put in the app's place"; else echo "FAIL  updater: the update to 9.9.9"; rc=1; fi
+          if grep -q "^update pieces zip=App-1.2.3-mac-universal.zip version=1.2.3 none=none order=1,0,-1" "$L"; then echo "ok    updater: the list's Mac zip, its version, the order of versions"; else echo "FAIL  updater: the pieces"; rc=1; fi
+          upd bad "$U/rel-bad"
+          if grep -q "^update: not done: .*SHA-256 is not the list's" mac/test-out/upd-bad.png.log.txt && [ "$(ver "$U/installed-bad")" = "$OWN" ]; then echo "ok    updater: a wrong checksum stops it, the app is as it was"; else echo "FAIL  updater: the wrong checksum"; rc=1; fi
+          upd same "$U/rel-same"
+          if grep -q "^update: up to date (the latest release has no newer Mac app than $OWN)" mac/test-out/upd-same.png.log.txt && [ "$(ver "$U/installed-same")" = "$OWN" ]; then echo "ok    updater: a release with nothing newer changes nothing"; else echo "FAIL  updater: nothing newer"; rc=1; fi
+          # the signature: only where gpg is (the updater checks one then). A signature file that is not the release key's stops it
+          if [ -x /opt/homebrew/bin/gpg ] || [ -x /usr/local/bin/gpg ] || [ -x /usr/local/MacGPG2/bin/gpg ] || [ -x /usr/bin/gpg ]; then
+            mkdir -p "$U/rel-sig"; cp "$U/rel-new/"* "$U/rel-sig/"; printf 'not a signature\n' > "$U/rel-sig/SHA256SUMS.asc"
+            upd sig "$U/rel-sig"
+            if grep -q "^update: not done: the release's signature is not the release key's" mac/test-out/upd-sig.png.log.txt && [ "$(ver "$U/installed-sig")" = "$OWN" ]; then echo "ok    updater: with gpg here, a signature that is not the release key's stops it"; else echo "FAIL  updater: the wrong signature"; rc=1; fi
+            # a signature that IS the release key's: this edition's own latest release, fetched HERE by curl (the app still
+            # reads a folder). The copy says 0.0.1, so the release's Mac app is newer whichever it is. A release that could
+            # not be fetched is a note, not a failure of the build.
+            REPO="$(sed -n 's/^#define DECK_EDITION_RELEASES_REPO "\([^"]*\)".*/\1/p' core/deck/edition.hpp | head -1)"
+            R="$U/rel-real"; mkdir -p "$R"; D="https://github.com/$REPO/releases/latest/download"; RZ=""
+            if [ -n "$REPO" ] && curl -fsSL --retry 2 -o "$R/SHA256SUMS" "$D/SHA256SUMS" && curl -fsSL --retry 2 -o "$R/SHA256SUMS.asc" "$D/SHA256SUMS.asc"; then
+              RZ="$(awk '$2 ~ /-mac-universal\.zip$/ { sub(/^\*/, "", $2); print $2; exit }' "$R/SHA256SUMS")"
+            fi
+            if [ -n "$RZ" ] && curl -fsSL --retry 2 -o "$R/$RZ" "$D/$RZ"; then
+              RV="${RZ%-mac-universal.zip}"; RV="${RV##*-}"
+              upd real "$R" 0.0.1
+              if grep -q "^update: updated to $RV (the release key's signature and its checksum)" mac/test-out/upd-real.png.log.txt && [ "$(ver "$U/installed-real")" = "$RV" ]; then echo "ok    updater: with gpg here, the latest release ($RV) is taken on the release key's signature"; else echo "FAIL  updater: the latest release's own signature"; rc=1; fi
+            else echo "note  updater: the latest release of ${REPO:-no repo} could not be fetched: the good signature was not run"; fi
+          else echo "note  updater: no gpg on this runner: the signature's refusal was not run"; fi
           exit $rc
       # (2026-12-19) the installer as a person gets it: its pages and its postinstall are in, it installs "for me only"
       # (no password) into the home folder's Applications, what it installed is the signed app, and that copy starts.
