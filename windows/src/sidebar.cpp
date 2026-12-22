@@ -1894,9 +1894,11 @@ struct SidebarPainter {
     // drawn as 7 and one stretched across the width under them: "4 on the first line, sized as now, 3 on the second line,
     // sized as the 4 line, but with more spacing between them"; "if they have an absurd number, it can add more lines".
     // (One line while their own widths fit is as before, below.)
+    // NOT when one square is wider than half the line (an account with no label shows its whole email): equal squares
+    // would then be one to a line, a column as tall as the list. Those wrap by their own widths, as they always have.
     { float need = 0, widest = 0;
       for (size_t k = 0; k < bs.size(); k++) { need += (k ? 5 : 0) + bs[k].minW; widest = std::max(widest, bs[k].minW); }
-      if (bs.size() > 1 && need > cw + 0.01f) {
+      if (bs.size() > 1 && need > cw + 0.01f && widest <= (cw - 5.f) / 2 + 0.01f) {
         const size_t n = bs.size(); size_t rows = 2, per = 0; float w = 0;
         for (;; rows++) { per = (n + rows - 1) / rows; w = (cw - 5.f * (per - 1)) / per; if (w >= widest || per == 1) break; }
         const size_t base = n / rows, extra = n % rows;

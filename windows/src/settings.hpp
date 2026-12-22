@@ -631,7 +631,8 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
         { float ux = cx; if (!a.fixed) ux += smallBtn(("acct-rm:" + n).c_str(), L"\x00D7", cx, y, true, false) + 4; else ux += 22;
           if (i > 0) smallBtn(("acct-up:" + n).c_str(), L"\x25B2", ux, y, false, false);
           ux += 25;
-          if (i + 1 < m.accts.size()) smallBtn(("acct-down:" + n).c_str(), L"\x25BC", ux, y, false, false); }
+          if (i + 1 < m.accts.size()) smallBtn(("acct-down:" + n).c_str(), L"\x25BC", ux, y, false, false);
+          keepBox("acct-end", n, RectF(ux, y, 21, inH)); }   // (where the row's last button ends: a test checks it is inside the panel)
         y += inH + (i + 1 < m.accts.size() ? 5 : 0);
       }
     }

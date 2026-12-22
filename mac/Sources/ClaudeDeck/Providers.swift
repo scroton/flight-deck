@@ -225,8 +225,9 @@ enum Providers {
     let n = made.count
     var rows = 1, per = n
     var each: CGFloat = 0
-    if n > 1 && avail > 40 && need > avail {
-      let widest = own.max() ?? 0
+    let widest = own.max() ?? 0
+    // (not when one square is wider than half the line, an account shown by its whole email: one line as before)
+    if n > 1 && avail > 40 && need > avail && widest <= ((avail - gap) / 2) {
       rows = 2
       while true {
         per = (n + rows - 1) / rows
