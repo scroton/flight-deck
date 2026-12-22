@@ -50,5 +50,8 @@ json accountRows(const json& claudeRows, const json& aliases, const json& gemini
 // home }] | null, grok: the same, order: [{ provider, key }] }. hasGemini: the deck has agy, so no Gemini row means every
 // one was removed (else gemini is null: left alone); hasCodex, hasGrok the same
 json splitRows(const json& rows, bool hasGemini = false, bool hasCodex = false, bool hasGrok = false);
+// The name a program's own sign-in file gives its account (a Codex or Grok auth.json, agy's token file): an "email"
+// entry, or the email inside an id token. "" = it names none. Nothing else of the text is kept (2026-12-22).
+std::string signInName(const std::string& text);
 
 }}}  // namespace deck::core::providers

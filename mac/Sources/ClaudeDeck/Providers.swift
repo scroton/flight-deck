@@ -180,13 +180,17 @@ enum Providers {
   static func fillRow(_ stack: NSStackView, meta: DeckMeta, claudeAllowed passed: Bool, delegate: SidebarDelegate?) -> Bool {
     let allowed = claudeAllowed(delegate, passed: passed)
     let sq = squares(meta)
-    let sig = ([allowed ? "on" : "off"] + sq.map { s in
+    // the width the lines may take (the sidebar's, less the 4 points each side): part of the signature, so a sidebar made
+    // narrower or wider lays its squares out again at the next meta
+    let avail = max(0, (stack.superview?.bounds.width ?? 0) - 8).rounded(.down)
+    let sig = ([allowed ? "on" : "off", "w\(Int(avail))"] + sq.map { s in
       let c = colours(s.provider, meta)
       return [s.provider, s.id, s.label, s.tip, hexText(c.fill), hexText(c.hover), hexText(c.text)].joined(separator: "|")
     }).joined(separator: "\n")
     // VERIFY: accessibilityIdentifier() / setAccessibilityIdentifier(_) on an NSStackView hold the signature (no stored property on SidebarView)
-    if stack.accessibilityIdentifier() == sig && stack.arrangedSubviews.count == sq.count { return true }
+    if stack.accessibilityIdentifier() == sig && squares(in: stack).count == sq.count { return true }
     for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
+    var made: [ProviderSquare] = []
     let offTip = "Claude sessions are off in this deck"
     for s in sq {
       let col = colours(s.provider, meta)
@@ -209,7 +213,44 @@ enum Providers {
       default: b.onClick = { d?.sidebarNewSession(account: id) }
       }
       if claude, let a = meta.account(s.id) { TileStrip.decorate(accountButton: b, a) }   // M05: right-click = New … session in a new window
-      stack.addArrangedSubview(b)
+      made.append(b)
+    }
+    // ONE LINE while every square's own width fits (as before). MORE THAN FIT: even lines, the larger part first, as many as
+    // it takes; every square as wide as a square of the fullest line, a shorter line's squares spread over the whole width
+    // (sidebar.cpp layoutAccts; 2026-12-22: "4 on the first line ... 3 on the second line, sized as the 4 line, but
+    // with more spacing between them"; "if they have an absurd number, it can add more lines").
+    let gap: CGFloat = 4
+    let own = made.map { $0.fittingSize.width }
+    let need = own.reduce(0, +) + gap * CGFloat(max(0, made.count - 1))
+    let n = made.count
+    var rows = 1, per = n
+    var each: CGFloat = 0
+    if n > 1 && avail > 40 && need > avail {
+      let widest = own.max() ?? 0
+      rows = 2
+      while true {
+        per = (n + rows - 1) / rows
+        each = ((avail - gap * CGFloat(per - 1)) / CGFloat(per)).rounded(.down)
+        if each >= widest || per == 1 { break }
+        rows += 1
+      }
+    }
+    let base = n / rows, extra = n % rows
+    var at = 0
+    for r in 0..<rows {
+      let cnt = base + (r < extra ? 1 : 0)
+      let line = NSStackView()
+      line.orientation = .horizontal; line.spacing = gap; line.alignment = .centerY
+      for b in made[at..<(at + cnt)] {
+        if rows > 1 { b.widthAnchor.constraint(equalToConstant: each).isActive = true }
+        line.addArrangedSubview(b)
+      }
+      if rows > 1 && cnt < per && cnt > 1 {                           // a shorter line: the same squares, spread over the whole width
+        line.distribution = .equalSpacing
+        line.widthAnchor.constraint(equalToConstant: avail).isActive = true
+      }
+      stack.addArrangedSubview(line)
+      at += cnt
     }
     stack.setAccessibilityIdentifier(sig)
     return true

@@ -8,6 +8,8 @@
 #include "../../deck/deck.hpp"
 #include "../../deck/codex.hpp"
 #include "../../deck/grok.hpp"
+#include "../../deck/providers.hpp"
+#include "../../deck/hash.hpp"
 #include "../../session/jsutil.hpp"
 
 
@@ -341,6 +343,10 @@ void testMoves() {
       && r.files.get(dst).find("task_started") != std::string::npos && r.files.get(src) == cxMetaLine(CA, CWD), e.dump()); }
   // ---- a copy there that is the start of this one: brought up to date, and the move goes through
   r.files.put(dst, cxMetaLine(CA, CWD).substr(0, 40));
+  // (its file carries limits the DEFAULT account read: they go along in the copy, and are not the work account's)
+  auto cxLimits = [&](double used) { return json{ { "timestamp", isoTime(r.clock.t) }, { "type", "event_msg" }, { "payload", { { "type", "token_count" },
+    { "rate_limits", { { "primary", { { "used_percent", used }, { "resets_at", 1800470059 } } }, { "secondary", { { "used_percent", 20.0 }, { "resets_at", 1801056859 } } } } } } } }.dump() + "\n"; };
+  r.files.put(src, r.files.get(src) + cxLimits(7.0)); r.advance(2500);
   { const size_t n = r.ptys.spawned.size();
     const json e = r.call(w, "moveTile", json::array({ "c1", "work" }), 8000);
     r.advance(3000);
@@ -349,6 +355,12 @@ void testMoves() {
       e["t"] == "ok" && r.ptys.spawned.size() == n + 1 && r.files.get(dst) == r.files.get(src) && r.files.has(src) && envOf(sp.env, "CODEX_HOME") == cxWorkHome()
       && sp.args.size() > 1 && sp.args[0] == "resume" && sp.args[1] == CA && r.tile("c1")["codexAccount"] == "work", e.dump() + " " + js::toString(json(sp.args)));
     check("move: said in the log; tiles.json keeps the new account and its folder", r.log.count("codex c1 codex -> work: copied") == 1 && find(r.tilesFile()["tiles"], "id", "c1")["codexHome"] == cxWorkHome(), r.log.all().substr(0, 300)); }
+  // 2026-12-22: "why do they both incorrectly use the cm usage" - the limits a moved session read before the move
+  // are the account it left; the account it came to shows none until a session of it reads its own
+  check("move: the limits its file carries from the account it left are not shown for the account it came to (none read there yet: no bars)",
+    r.files.get(dst).find("used_percent") != std::string::npos && r.tile("c1")["codexUsage"].is_null() && !r.fresh()["codexUsageByAccount"].contains("work"), r.tile("c1").value("codexUsage", json()).dump());
+  r.advance(1000); r.files.put(dst, r.files.get(dst) + cxLimits(55.0)); r.advance(5000);
+  check("move: ...and the first limits it reads THERE are that account's", r.tile("c1")["codexUsage"]["session"]["used"] == 55.0 && r.fresh()["codexUsageByAccount"]["work"]["session"]["used"] == 55.0, r.tile("c1").value("codexUsage", json()).dump());
   check("move: the same account again is refused", r.call(w, "moveTile", json::array({ "c1", "work" }))["error"] == "the session is already in that Codex account");
   // ---- Grok: its session's folder (every file in it, nothing else) to the lab account
   { const std::string to = gkDir(gkLabHome(), GA);
@@ -473,9 +485,47 @@ void testNoRows() {
   r.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- a row's folder changed in Settings; who is signed in (2026-12-22)
+// the user gave his one Codex row a folder of its own (instead of adding a row and moving its tiles): the tiles would have
+// started in the new folder with no session there. And "I have signed in and none of them reflect that".
+void testFolderChangeAndSignedIn() {
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  const std::string CWD = P("C:\\home\\codex");
+  const std::string NEW = cxWorkHome(), WS = NEW + P("\\sessions");
+  r.files.dirs.insert(fake::norm(CWD)); r.files.dirs.insert(fake::norm(NEW));
+  cxBorn(r, cxDefault(), CA, CWD, 1000);
+  r.files.put(P("C:\\state\\settings.json"), json{ { "codexAccounts", json::array({ { { "id", "codex" }, { "label", "ct" }, { "home", NEW } }, { { "id", "other" }, { "label", "co" }, { "home", P("C:\\accts\\cx-other") } } }) } }.dump());
+  r.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ cxTile("c1", CA, { { "codexAccount", "codex" }, { "codexHome", "" } }) }) } }.dump());   // (it last ran in the program's own folder)
+  const ClientId w = r.boot();
+  r.advance(6000);
+  const std::string src = cxRollout(cxDefault(), CA), dst = cxRollout(WS, CA);
+  { const PtySpawn sp = r.ptys.spawned.empty() ? PtySpawn() : r.ptys.spawned.back();
+    check("folder change: the row was given a new folder since the tile last ran - its session file is copied there (the same day folder), the source kept, and it resumes with CODEX_HOME = the new folder",
+      r.files.has(dst) && r.files.get(dst) == r.files.get(src) && r.files.has(src) && envOf(sp.env, "CODEX_HOME") == NEW && sp.args.size() > 1 && sp.args[0] == "resume" && sp.args[1] == CA, js::toString(json(sp.args)) + " " + envOf(sp.env, "CODEX_HOME"));
+    check("folder change: said in the log, once; tiles.json keeps the new folder", r.log.count(std::string("its session ") + CA + " was copied there") == 1 && find(r.tilesFile()["tiles"], "id", "c1")["codexHome"] == NEW, std::to_string(r.log.count("was copied there")) + " copied line(s), " + std::to_string(r.log.count("folder was changed in Settings")) + " folder line(s); saved: " + find(r.tilesFile()["tiles"], "id", "c1").dump()); }
+  { const size_t n = r.log.count("was copied there");
+    r.call(w, "refreshTile", json::array({ "c1", json::object() }), 8000); r.advance(3000);
+    check("folder change: the next start in the same folder copies nothing more", r.log.count("was copied there") == n); }
+  // ---- who is signed in: the name out of the program's own sign-in file, never the rest of it
+  { const std::string payload = base64(json{ { "email", "pat@example.com" }, { "sub", "x" } }.dump());
+    const std::string token = "eyJhbGciOiJSUzI1NiJ9." + payload + ".c2lnbmF0dXJl";
+    check("signed in (the reader): an entry named email", providers::signInName("{\"user\":{\"email\":\"pat@example.com\"},\"token\":\"t\"}") == "pat@example.com");
+    check("signed in (the reader): the email inside an id token", providers::signInName(json{ { "OPENAI_API_KEY", nullptr }, { "tokens", { { "id_token", token }, { "refresh_token", "r" } } } }.dump()) == "pat@example.com", providers::signInName(json{ { "tokens", { { "id_token", token } } } }.dump()));
+    check("signed in (the reader): a file that names nobody, a text that is no JSON, an empty one: no name", providers::signInName("{\"access\":\"abc\"}").empty() && providers::signInName("not json at all").empty() && providers::signInName("").empty());
+    r.files.put(NEW + P("\\auth.json"), json{ { "tokens", { { "id_token", token } } } }.dump());
+    r.files.put(P("C:\\accts\\cx-other") + P("\\auth.json"), "{\"access\":\"abc\"}");
+    json rows = r.res(w, "getSettings")["allAccountRows"];
+    const json a = find(rows, "id", "codex"), o = find(rows, "id", "other");
+    check("signed in (Settings > Accounts): a Codex row says who its folder is signed in as; a sign-in that names nobody reads \"signed in\"", a["signed"] == "pat@example.com" && o["signed"] == "signed in", rows.dump().substr(0, 500));
+    r.files.files.erase(fake::norm(P("C:\\accts\\cx-other") + P("\\auth.json")));
+    rows = r.res(w, "getSettings")["allAccountRows"];
+    check("signed in: no sign-in file = nothing said (the row offers \"sign in\")", find(rows, "id", "other")["signed"].is_null(), find(rows, "id", "other").dump()); }
+  r.deck->shutdown();
+}
 }  // namespace
 
 void testAgentAccountScenarios() {
   scenario("agent accounts first start", testFirstStart); scenario("agent accounts two each", testTwoAccounts); scenario("agent accounts no rows", testNoRows);
   scenario("agent account rules", testRules); scenario("agent account moves", testMoves); scenario("agent account move beside", testMoveBeside); scenario("grok weekly", testGrokWeekly); scenario("remote control", testRemote);
+  scenario("agent account folder change, signed in", testFolderChangeAndSignedIn);
 }

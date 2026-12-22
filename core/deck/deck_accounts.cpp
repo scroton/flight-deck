@@ -101,11 +101,36 @@ std::string D::grokHomeFor(const std::string& own) const { return own.empty() ? 
 
 std::string D::grokFenceFor(const std::string& own, const std::string& cwd) const { return grok::fence(*sm.env, home, cwd, *sm.files, own); }
 
+// Who is signed in on a Gemini, Codex or Grok row of Settings > Accounts (2026-12-22): the email the program's own sign-in
+// file names (providers::signInName), "signed in" when the file is there and names nobody the deck can read, "" when
+// there is none. The file is read when Settings opens, its text is not kept, and nothing of it is logged or sent.
+// own: the row's folder ("" = the program's own place).
+std::string D::agentSignedIn(const std::string& provider, const std::string& own) const {
+  std::string file;
+  if (provider == "codex") file = joinPath(codexHomeFor(own), "auth.json");
+  else if (provider == "grok") file = joinPath(grokHomeFor(own), "auth.json");
+  else if (provider == "gemini") file = joinPath(joinPath(joinPath(own.empty() ? home : own, ".gemini"), "antigravity-cli"), "antigravity-oauth-token");
+  else return std::string();
+  std::string text;
+  if (!sm.files->read(sm.env->resolvePath(file), text) || js::trim(text).empty()) return std::string();
+  const std::string name = providers::signInName(text);
+  return name.empty() ? std::string("signed in") : name;
+}
+
+// A session moved to another account brings its file along, and the last limits in that file are the OLD account's:
+// a reading from before the tile came to its account (agentSince) is not this account's, so it is not shown for it.
+// 2026-12-22: "why do they both incorrectly use the cm usage".
+bool D::codexUsageIsOwn(const Tile& t) const {
+  if (!t.codexHasView || !t.codexView.usage.is_object()) return false;
+  const json& a = js::get(t.codexView.usage, "at");
+  return !(t.agentSince > 0 && a.is_number() && a.get<double>() < t.agentSince);
+}
+
 // one Codex account's limits: the newest any of its tiles read (null = none read, or a rule hides its usage)
 json D::codexUsageFor(const std::string& account) const {
   json best; double at = -1;
   for (const auto& t : tiles) {
-    if (t->s.kind != "codex" || t->agentAccount != account || !t->codexHasView || !t->codexView.usage.is_object()) continue;
+    if (t->s.kind != "codex" || t->agentAccount != account || !codexUsageIsOwn(*t)) continue;
     if (featureRuleOf(*t, "usage") >= 0) return json();
     const json& a = js::get(t->codexView.usage, "at");
     const double v = a.is_number() ? a.get<double>() : 0;
@@ -229,6 +254,31 @@ void copyMove(Files& files, MovePlan& p) {
 }
 }  // namespace
 
+// A ROW'S FOLDER WAS CHANGED IN SETTINGS since this tile last ran: its session goes with it. 2026-12-22: he gave
+// his one Codex row a new folder (instead of adding a row and moving the tiles); at their next start the tiles would have
+// been told the new folder and found no session there. Before that start the session is COPIED into the row's folder by
+// the move's own rules (planMove: the same day folder and name; a copy there that is the same or the start of this one is
+// brought up to date; one that has DIVERGED is left alone and said so). The old folder keeps its copy. Done here, at the
+// start, and not when Settings is saved: a running session goes on writing where it runs until then.
+void D::carrySession(Tile& t, const std::string& fromOwn, const std::string& toOwn) {
+  const std::string k = t.s.kind, session = k == "codex" ? t.codexSession : t.grokSession;
+  if (session.empty()) return;
+  MovePlan p;
+  p.k = k; p.session = session; p.toLabel = "its account's folder"; p.cwd = sm.env->resolvePath(t.s.cwd); p.grokDir = t.grokDir;
+  if (k == "codex") { p.fromDir = codexSessionsFor(fromOwn); p.toDir = codexSessionsFor(toOwn); }
+  else { p.fromDir = joinPath(grokHomeFor(fromOwn), "sessions"); p.toDir = joinPath(grokHomeFor(toOwn), "sessions"); }
+  planMove(*sm.files, *sm.procs, p);                       // (no sources named: nobody is asked who has it open - it is this tile's own)
+  const std::string what = "tile " + id8(t.s.id) + ": its account's folder was changed in Settings (" + (fromOwn.empty() ? std::string("the program's own") : fromOwn) + " -> " + (toOwn.empty() ? std::string("the program's own") : toOwn) + "): ";
+  if (!p.error.empty()) { logEvent("accounts", what + p.error); return; }
+  if (p.copies.empty()) { logEvent("accounts", what + "no session file to take along"); return; }
+  copyMove(*sm.files, p);
+  if (!p.copyError.empty()) { logEvent("accounts", what + p.copyError); return; }
+  logEvent("accounts", what + "its session " + session + " was copied there");
+  if (restoring(now())) (k == "codex" ? codexUnsaved : grokUnsaved) = true;   // (a save during the restore is skipped: the tick saves the new folder once it is over)
+  // what was read of its file is the copy's now: read again from there
+  t.codexFile.clear(); t.codexHasView = false; t.codexView = codex::View(); t.grokDir.clear(); t.grokHasView = false; t.grokView = grok::View();
+}
+
 void D::besideOrHere(std::function<void()> work, std::function<void()> then) {
   if (lookBeside(work, [then](bool ran) { if (ran) then(); })) return;
   work(); then();
@@ -286,7 +336,7 @@ void D::moveAgentTile(Tile& tile, const std::string& targetId, std::function<voi
           resetTile(id);
           // what was read of its file is the other account's copy's now: read again from there
           t->codexFile.clear(); t->codexHasView = false; t->codexView = codex::View(); t->grokDir.clear(); t->grokHasView = false; t->grokView = grok::View();
-          t->agentHomeKnown = false; t->movingTo.clear();
+          t->agentHomeKnown = false; t->movingTo.clear(); t->agentSince = now();   // (what its file says of limits up to now is the account it left)
           SpawnSpec sp = respawnSpec(*t); sp.agentAccount = toId;
           try { spawnTile(sp, t); pushMeta(); ok(); } catch (const std::exception& e) { pushMeta(); err(e.what()); }
         });

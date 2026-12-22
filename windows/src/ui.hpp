@@ -373,7 +373,8 @@ void drawSendMany(Gfx& g, const json& meta, const State& st, SendMany& m, const 
 // labels: its own labels for the account rules ("company, test"); why: its "why" view is open (both under "What each
 // account sees").
 // remote: its remote control at every start ("" = as the program decides, "on", "off"; settings.accountRemote, 2026-12-17)
-struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key; std::string provider = "claude"; bool fixed = false; bool why = false; std::string remote; };
+struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key, signedIn;   /* signedIn: a Gemini, Codex or Grok row - the email its sign-in names, "signed in", or "" */
+  std::string provider = "claude"; bool fixed = false; bool why = false; std::string remote; };
 // One row of Settings > Accounts > What each account sees (core/deck/accountrules.hpp; 50-settings.js ruleRow): a thing
 // (kind + name; a feature's name is one of the deck's: `feature`), the way (hide = hidden from, keep = kept to), who, a note.
 struct SettingsRule { EditBox name, who, note; std::string kind = "variable", way = "hide", feature; };

@@ -139,7 +139,7 @@ void settingsFill(Settings& m, const json& s) {
   if (O(s, "allAccountRows").is_array()) for (auto& r : O(s, "allAccountRows")) {
     std::unique_ptr<SettingsAcct> a(new SettingsAcct());
     a->provider = S(r, "provider").empty() ? std::string("claude") : S(r, "provider");
-    a->id = S(r, "id"); a->email = S(r, "who"); a->key = a->email.empty() ? a->id : a->email; a->fixed = truthy(r, "fixed");
+    a->id = S(r, "id"); a->email = S(r, "who"); a->signedIn = S(r, "signed"); a->key = a->email.empty() ? a->id : a->email; a->fixed = truthy(r, "fixed");
     a->kw.set(W(S(r, "command"))); a->dir.set(W(S(r, "dir"))); a->label.set(W(S(r, "label")));
     m.accts.push_back(std::move(a));
   }
@@ -576,11 +576,17 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       float whoW = 60;
       for (auto& a : m.accts) {
         const bool gem = a->provider != "claude";   // (every provider but Claude signs in)
-        whoW = std::max(whoW, a->email.empty() ? (a->id.empty() ? p.tw(gem ? L"save, then sign in" : L"save, then log in", p.F(11)) : p.tw(gem ? L"sign in" : L"log in", p.F(11)) + 16) : p.tw(W(a->email), p.F(11)));
+        // (a Gemini, Codex or Grok row that is signed in: who it is, then "open" - a session on it; 2026-12-22)
+        whoW = std::max(whoW, a->email.empty() ? (a->id.empty() ? p.tw(gem ? L"save, then sign in" : L"save, then log in", p.F(11))
+          : gem && !a->signedIn.empty() ? p.tw(W(a->signedIn), p.F(11)) + 6 + p.tw(L"open", p.F(11)) + 16 : p.tw(gem ? L"sign in" : L"log in", p.F(11)) + 16) : p.tw(W(a->email), p.F(11)));
       }
       whoW = std::ceil(whoW);
       const float pw = 62;
       const float rcW = m.remoteSent ? 64.f : 0.f;   // remote control: "rc auto" / "rc on" / "rc off" (2026-12-17)
+      // A long email never pushes the row past the panel: the who column gives way first (its text is cut with an ellipsis),
+      // so the two boxes keep their least widths and the row's last buttons stay inside. 2026-12-22, "clipping here":
+      // with an account's 24-letter email in the column, the arrows at the end of every row were cut off.
+      whoW = std::max(60.f, std::min(whoW, bw - (pw + 6 + 44 + 20 + 24 + 54 + (rcW > 0 ? rcW + 6 : 0)) - 80.f - 110.f));
       const float fr = std::max(0.f, bw - pw - 6 - 44 - whoW - 20 - 24 - 54 - (rcW > 0 ? rcW + 6 : 0)), c1 = std::max(80.f, fr * 1.1f / 2.6f), c2 = std::max(110.f, fr - c1);
       auto cellText = [&](const std::wstring& t, float cx, float w, Align al) { if (vis(RectF(cx, y, w, inH))) p.tb(t, cx, y + (inH - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), w, p.F(11), kDim, al, true); };
       for (size_t i = 0; i < m.accts.size(); i++) {
@@ -611,7 +617,14 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
         }
         // sign in: a new session on that account - the program's own sign-in runs in the tile
         if (!a.email.empty()) cellText(W(a.email), cx, whoW, Align::Right);
-        else if (!a.id.empty()) smallBtn(("acct-login:" + n).c_str(), gem ? L"sign in" : L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
+        else if (!a.id.empty()) {
+          // a Gemini, Codex or Grok row: who is signed in (the email its sign-in file names, else "signed in"), and the
+          // button - "sign in" while nobody is, "open" once somebody is (a session on that account either way). the user,
+          // 2026-12-22: "I have signed in and none of them reflect that" - the button alone read as "you are not".
+          const bool in = gem && !a.signedIn.empty();
+          const float bwid = smallBtn(("acct-login:" + n).c_str(), in ? L"open" : gem ? L"sign in" : L"log in", cx + whoW, y + (inH - 19) / 2, false, true);
+          if (in) { cellText(W(a.signedIn), cx, std::max(0.f, whoW - bwid - 6), Align::Right); keepBox("acct-signed", n + ":" + a.signedIn, RectF(cx, y, std::max(0.f, whoW - bwid - 6), inH)); }
+        }
         else cellText(gem ? L"save, then sign in" : L"save, then log in", cx, whoW, Align::Right);
         cx += whoW + 6;
         // the row's place: the squares and this table follow the same order, yours (2026-12-08: nothing is first by rule)

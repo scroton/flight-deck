@@ -437,9 +437,9 @@ enum TileFacePieces {
     if ctxOnly && t.num("context") == nil { return nil }
     var u: JSONObject = [:]
     if isAgy(t) { u = t.dict("agyUsage").isEmpty ? m.dict("agyUsage") : t.dict("agyUsage") }
-    else if isCodex(t) {                                                          // the tile's own, else its account's newest (2026-12-17), else the deck's
+    else if isCodex(t) {                                                          // the tile's own, else its account's newest (2026-12-17)
       let acct = m.dict("codexUsageByAccount").dict(t.str("codexAccount"))
-      u = !t.dict("codexUsage").isEmpty ? t.dict("codexUsage") : !acct.isEmpty ? acct : m.dict("codexUsage")
+      u = !t.dict("codexUsage").isEmpty ? t.dict("codexUsage") : acct          // (none read for its account = no bars, never another account's: 2026-12-22)
     }
     else if isGrok(t) { u = t.dict("grokUsage") }
     else if !ctxOnly { u = m.usage.obj(t.account) }

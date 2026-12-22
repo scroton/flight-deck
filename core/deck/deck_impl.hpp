@@ -203,6 +203,7 @@ struct Tile {
   // grokAccounts, and that row's folder as the tile last started ("" = the program's own default: CODEX_HOME / GROK_HOME
   // as the deck has it, else ~/.codex / ~/.grok). A tile whose row is gone keeps both, says so (accountGone) and is not started.
   std::string agentAccount, agentHome; bool agentHomeKnown = false;
+  double agentSince = 0;                   // when a move brought it to this account (0 = it started here): limits its file read before that are the other account's
   std::string movingTo;                    // a move to another account is out (its files compared and copied beside the main thread): that account's label
   // Grok's weekly limit as its composer's footer last said it ("Weekly limit left: 5%"; grok.hpp weeklyLeft): percent
   // left (-1 = never seen in this tile) and when it was seen
@@ -480,6 +481,8 @@ struct Deck::Impl {
   json agentAccountsView(const std::string& provider) const;   // the meta's codexAccounts / grokAccounts: [{ id, label }]
   // the fence for one Grok account (grok.hpp fence): "" = it may start
   std::string grokFenceFor(const std::string& own, const std::string& cwd) const;
+  std::string agentSignedIn(const std::string& provider, const std::string& own) const;   // Settings > Accounts: the email its sign-in file names, "signed in", or "" (none there)
+  bool codexUsageIsOwn(const Tile& t) const;              // not a reading a moved session brought from its old account
   json codexUsageFor(const std::string& account) const;   // the newest limits a tile of that Codex account read, or null
   json grokUsageOf(const Tile& t) const;                  // a Grok tile's weekly bar: its own reading, else its account's newest
   void grokWeekWatch(Tile& t);                            // the footer's "Weekly limit left: N%" read off what it drew
@@ -493,6 +496,7 @@ struct Deck::Impl {
   // deleted), the tile resumed there
   void moveAgentTile(Tile& tile, const std::string& targetId, std::function<void()> ok, std::function<void(const std::string&)> err);
   // `work` beside the main thread (lookBeside), then `then` here; with no quick worker both here, at once
+  void carrySession(Tile& t, const std::string& fromOwn, const std::string& toOwn);   // its row's folder changed in Settings: the session is copied there before the start
   void besideOrHere(std::function<void()> work, std::function<void()> then);
   // the shell-host scan
   std::set<std::string> shellHostSeen; std::map<std::string, int> shellConsoleFails;
