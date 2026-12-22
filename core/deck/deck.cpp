@@ -820,7 +820,7 @@ json D::collectMeta() {
       // reading. 2026-12-21: "codex limits don't update across tiles" - a tile that had been idle for two days drew
       // the bars of two days ago beside a tile of the same account with today's (until then the account's reading only
       // stood in for a tile that had read none, 2026-12-17). Its own reading stands only when the account's is not known.
-      if (t.codexHasView) ag.usage = t.codexView.usage;
+      if (codexUsageIsOwn(t)) ag.usage = t.codexView.usage;               // (not a reading it brought along from another account: codexUsageIsOwn)
       { const json acct = codexUsageFor(t.agentAccount); if (!acct.is_null()) ag.usage = acct; }
       ag.usage = usageRollTwo(ag.usage, at);                              // (a window past its reset time reads 0, as a Claude account's; 2026-12-22)
       if (featureRuleOf(t, "usage") >= 0) ag.usage = json();              // (a rule hides its account's usage: not shown)
@@ -1215,7 +1215,13 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   } else { tile->codexSession.clear(); tile->codexAskAt = 0; tile->codexAskText.clear(); tile->codexFile.clear(); tile->codexHasView = false; tile->codexView = codex::View(); tile->codexName.clear(); }
   tile->codexHasSeen = false; tile->codexSeen.clear(); tile->codexEnters.clear(); tile->codexScanAt = 0; tile->codexRecent.clear(); tile->codexApproval = false;
   // its Codex / Grok account: a move names it; refresh, restart, restore keep the tile's; a new tile that names none: the only one
-  if (spec.kind == "codex" || spec.kind == "grok") { tile->agentAccount = js::str(xa["id"]); tile->agentHome = js::str(xa["home"]); tile->agentHomeKnown = true; }
+  if (spec.kind == "codex" || spec.kind == "grok") {
+    // (the same row, another folder than this tile last ran in: the row was given a new folder in Settings - its session
+    // is copied there first, deck_accounts.cpp carrySession; a move to another row has copied its own and says so by
+    // agentHomeKnown false)
+    if (existing && tile->s.kind == spec.kind && tile->agentHomeKnown && tile->agentAccount == js::str(xa["id"]) && tile->agentHome != js::str(xa["home"])) carrySession(*tile, tile->agentHome, js::str(xa["home"]));
+    tile->agentAccount = js::str(xa["id"]); tile->agentHome = js::str(xa["home"]); tile->agentHomeKnown = true;
+  }
   else { tile->agentAccount.clear(); tile->agentHome.clear(); tile->agentHomeKnown = false; }
   if (spec.kind != "grok") { tile->grokWeekLeft = -1; tile->grokWeekAt = 0; }
   if (spec.hasRemote) tile->agyRemote = spec.remote;      // its own remote control, named with this start (kept over refreshes and restarts)
@@ -2319,6 +2325,13 @@ json D::getSettings(bool desktopShape) {
     out["providers"] = providersView();
     out["allAccountRows"] = providers::accountRows(out["accountRows"], js::get(settings, "aliases"), json{ { "found", !agyExePath.empty() }, { "accounts", st["accounts"] } }, js::get(settings, "accountOrder"),
       json{ { "codex", { { "found", codexRecheck() }, { "accounts", agentAccounts("codex") } } }, { "grok", { { "found", grokRecheck() }, { "accounts", agentAccounts("grok") } } } });
+    // who is signed in on each Gemini, Codex and Grok row (`signed`: an email, "signed in", or null; a Claude row's is `who`)
+    for (json& r : out["allAccountRows"]) {
+      const std::string pv = js::str(js::get(r, "provider"));
+      if (pv == "claude" || !js::truthy(js::get(r, "id"))) continue;
+      const std::string who = agentSignedIn(pv, js::str(js::get(r, "dir")));
+      r["signed"] = who.empty() ? json() : json(who);
+    }
     out["claude"] = { { "stripEnv", providers::stripList(settings, "claude") } };
     // what each account sees (deck_rules.cpp): the table, the labels, the features a rule can hide, the "why" view of
     // every account, and the variables the deck removes for every session whatever the table says

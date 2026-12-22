@@ -321,7 +321,7 @@ std::string D::codexTurn(Tile& t) {
 json D::codexUsageView() const {
   json best; double at = -1;
   for (const auto& t : tiles) {
-    if (t->s.kind != "codex" || !t->codexHasView || !t->codexView.usage.is_object()) continue;
+    if (t->s.kind != "codex" || !codexUsageIsOwn(*t)) continue;
     if (featureRuleOf(*t, "usage") >= 0) continue;
     const json& a = js::get(t->codexView.usage, "at");
     const double v = a.is_number() ? a.get<double>() : 0;

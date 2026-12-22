@@ -1180,7 +1180,7 @@ struct SidebarPainter {
     const bool hasA = kind == "claude" || kind == "cloud", isCloud = kind == "cloud", isAgy = kind == "agy";
     // a Codex tile (kind "codex", 2026-12-16): OpenAI's Codex CLI in a tile, at the level of the first Gemini tile. It wears
     // its button's label (meta codexLabel) in a soft purple (ui.hpp toneOf, busy the usual green); its turn is the deck's reading of its session file (codexState:
-    // busy | idle | starting | setup), and its bars are its own limits (codexUsage, else the deck's meta codexUsage)
+    // busy | idle | starting | setup), and its bars are its account's limits (codexUsage; none = no bars)
     const bool isCodex = kind == "codex";
     // a Grok tile (kind "grok", 2026-12-17): xAI's Grok Build CLI, as a Codex tile but in teal, its own choice (ui.hpp toneOf: square #0F6E6A, label
     // #9DCFC8, selected border #A9CFC8); its turn is grokState, and its only bar is its context (no limits on disk)
@@ -1204,7 +1204,7 @@ struct SidebarPainter {
     Rgba own; const bool hasOwn = cssHex(el.colour, own);
     // its quota bars: from its own statusLine when the bridge runs, else the deck's `agy usage --json` poll
     json agyU = isAgy ? (O(t, "agyUsage").is_object() ? O(t, "agyUsage") : O(meta, "agyUsage"))
-      : isCodex ? (O(t, "codexUsage").is_object() ? O(t, "codexUsage") : O(meta, "codexUsage"))
+      : isCodex ? O(t, "codexUsage")   // (its ACCOUNT's, from the core; none read for that account = no bars, never the deck's newest, which is another account's: 2026-12-22)
       : isGrok ? O(t, "grokUsage") : json();   // (a Grok tile: the week its footer said, 2026-12-17; none = its context alone)
     if (agyU.is_object() && agyU.contains("error")) agyU = { { "state", "error" }, { "error", agyU["error"] } };
     const bool ownBars = isAgy || isCodex || isGrok;         // its bars are its provider's own quota, not a Claude account's (a Grok tile: none, its context alone)
@@ -1889,6 +1889,30 @@ struct SidebarPainter {
     if (!grokAdded && O(meta, "grokOption") == json(true) && !O(meta, "grokAccounts").is_array()) add("grok", "grok", grokLabel(), L"New Grok session");
     // flex-wrap, gap 5, each `flex: 1 1 0; min-width: max-content`: a line takes buttons while their natural
     // widths fit, then shares the line's width equally, no button under its own text
+    // MORE THAN FIT ON ONE LINE: even lines, the larger part first, as many as it takes; every square as wide as a square
+    // of the fullest line, and a shorter line's squares spread over the whole width. 2026-12-22, with 8 squares
+    // drawn as 7 and one stretched across the width under them: "4 on the first line, sized as now, 3 on the second line,
+    // sized as the 4 line, but with more spacing between them"; "if they have an absurd number, it can add more lines".
+    // (One line while their own widths fit is as before, below.)
+    // NOT when one square is wider than half the line (an account with no label shows its whole email): equal squares
+    // would then be one to a line, a column as tall as the list. Those wrap by their own widths, as they always have.
+    { float need = 0, widest = 0;
+      for (size_t k = 0; k < bs.size(); k++) { need += (k ? 5 : 0) + bs[k].minW; widest = std::max(widest, bs[k].minW); }
+      if (bs.size() > 1 && need > cw + 0.01f && widest <= (cw - 5.f) / 2 + 0.01f) {
+        const size_t n = bs.size(); size_t rows = 2, per = 0; float w = 0;
+        for (;; rows++) { per = (n + rows - 1) / rows; w = (cw - 5.f * (per - 1)) / per; if (w >= widest || per == 1) break; }
+        const size_t base = n / rows, extra = n % rows;
+        float y = y0; size_t i = 0;
+        for (size_t r = 0; r < rows && i < n; r++) {
+          const size_t cnt = base + (r < extra ? 1 : 0);
+          const float gap = cnt == per || cnt < 2 ? 5.f : (cw - cnt * w) / (cnt - 1);
+          for (size_t k = 0; k < cnt; k++) { AcctBtn& b = bs[i + k]; b.w = w; b.x = cx + k * (w + gap); b.y = y; }
+          i += cnt; y += 17; if (i < n) y += 5;
+        }
+        hOut = y - y0;
+        return bs;
+      }
+    }
     float y = y0; size_t i = 0;
     while (i < bs.size()) {
       size_t j = i; float used = 0;

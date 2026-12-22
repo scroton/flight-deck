@@ -2,6 +2,7 @@
 #include "providers.hpp"
 #include "agy.hpp"
 #include "util.hpp"
+#include "hash.hpp"
 #include "../session/jsutil.hpp"
 #include <algorithm>
 #include <cctype>
@@ -236,6 +237,45 @@ json accountRows(const json& claudeRows, const json& aliases, const json& gemini
         { "label", js::truthy(js::get(a, "label")) ? js::get(a, "label") : js::get(a, "id") }, { "who", nullptr }, { "fixed", false } });
   }
   return ordered(out, order);
+}
+
+// ---------------------------------------------------------------- who is signed in (Settings > Accounts, 2026-12-22)
+// the user: "I have signed in and none of them reflect that, how does the deck determine that". It did not: only a Claude
+// row named its sign-in (from the profile file in its folder). Codex, Grok and agy name the account only inside their
+// sign-in file, beside the tokens: this reads the NAME out of such a file's text and nothing else - an entry whose key
+// says email, or the email claim of an id token (a JWT: three parts, the middle one base64 of JSON). The formats are the
+// programs' own and may change: a text that names nobody gives "", and the row then says only that a sign-in is there.
+static bool emailLike(const std::string& s) {
+  const size_t at = s.find('@');
+  return at != std::string::npos && at > 0 && s.size() <= 254 && s.find('.', at) != std::string::npos && s.find_first_of(" \t\r\n\"<>") == std::string::npos;
+}
+static std::string jwtEmail(const std::string& t) {
+  const size_t a = t.find('.'), b = a == std::string::npos ? a : t.find('.', a + 1);
+  if (b == std::string::npos || t.find('.', b + 1) != std::string::npos || b - a < 8 || t.size() > 16384) return std::string();
+  const json p = json::parse(unbase64(t.substr(a + 1, b - a - 1)), nullptr, false);
+  if (!p.is_object()) return std::string();
+  const json& e = js::get(p, "email");
+  return e.is_string() && emailLike(e.get<std::string>()) ? e.get<std::string>() : std::string();
+}
+static std::string nameIn(const json& v, int depth) {
+  if (depth > 5) return std::string();
+  if (v.is_object()) {
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (it.value().is_string() && lowerAscii(it.key()).find("email") != std::string::npos && emailLike(it.value().get<std::string>())) return it.value().get<std::string>();
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (it.value().is_string() && it.value().get<std::string>().size() > 40) { const std::string e = jwtEmail(it.value().get<std::string>()); if (!e.empty()) return e; }
+    for (auto it = v.begin(); it != v.end(); ++it)
+      if (it.value().is_structured()) { const std::string e = nameIn(it.value(), depth + 1); if (!e.empty()) return e; }
+  } else if (v.is_array()) {
+    for (const json& x : v) if (x.is_structured()) { const std::string e = nameIn(x, depth + 1); if (!e.empty()) return e; }
+  }
+  return std::string();
+}
+std::string signInName(const std::string& text) {
+  const std::string t = js::trim(text);
+  if (t.empty() || t.size() > (1u << 20)) return std::string();
+  const json j = json::parse(t, nullptr, false);
+  return j.is_discarded() ? jwtEmail(t) : nameIn(j, 0);
 }
 
 // String(x || '').trim()

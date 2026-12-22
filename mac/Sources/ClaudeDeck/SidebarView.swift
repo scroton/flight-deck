@@ -54,7 +54,8 @@ final class SidebarView: NSView {
     found.font = NSFont.systemFont(ofSize: 10.5); found.textColor = Theme.fgFaint; found.lineBreakMode = .byTruncatingTail
     found.isHidden = true
     found.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(foundClick)))
-    accounts.orientation = .horizontal; accounts.spacing = 4; accounts.alignment = .centerY
+    // a column of lines of squares (Providers.fillRow: one line while they fit, else even lines; 2026-12-22)
+    accounts.orientation = .vertical; accounts.spacing = 4; accounts.alignment = .leading
     tools.orientation = .horizontal; tools.spacing = 3; tools.alignment = .centerY        // 3: thirteen compact tools and the clock fit the default 340 points
     for t in SidebarTools.all {                                // Registries.swift: today's five, then what a package appended
       tools.addArrangedSubview(SidebarView.toolButton(t, target: self, action: #selector(tool(_:))))
@@ -146,15 +147,19 @@ final class SidebarView: NSView {
       found.isHidden = line.isEmpty; foundHeight?.constant = line.isEmpty ? 0 : 14
     }
     if Providers.fillRow(accounts, meta: meta, claudeAllowed: claudeAllowed, delegate: delegate) { return }   // M08: one square per account of every provider (Providers.swift)
+    // (never reached: fillRow always fills. The earlier one-line fill of plain buttons, kept for a build without Providers)
     let want = meta.accounts.map { $0.id }
-    if accounts.arrangedSubviews.compactMap({ $0.identifier?.rawValue }) != want {
+    let firstRow = accounts.arrangedSubviews.first as? NSStackView
+    if (firstRow?.arrangedSubviews ?? []).compactMap({ $0.identifier?.rawValue }) != want {
       for v in accounts.arrangedSubviews { accounts.removeArrangedSubview(v); v.removeFromSuperview() }
+      let row = NSStackView(); row.orientation = .horizontal; row.spacing = 4; row.alignment = .centerY
       for a in meta.accounts {
         let b = SidebarView.button(a.abbr.isEmpty ? a.label : a.abbr, a.id, target: self, action: #selector(account(_:)))
         b.toolTip = claudeAllowed ? "New \(a.label) session" : "Claude sessions are off in this deck"
         TileStrip.decorate(accountButton: b, a)                 // M05: right-click = New … session in a new window
-        accounts.addArrangedSubview(b)
+        row.addArrangedSubview(b)
       }
+      accounts.addArrangedSubview(row)
     }
   }
   /// The asks (every meta, and when the pane opens or closes): the asks tile and the marks on the session tiles
@@ -714,9 +719,10 @@ extension SidebarView: TestZoneProviding {
       guard let b = b as? NSButton, !b.isHidden else { return }
       out.append(TestZone(kind, id, label: label, frame: b.testFrame(b.bounds), activate: { b.performClick(nil) }))    // an NSButton tracks the mouse in a loop: a synthetic mouse-down would never return
     }
-    for b in accounts.arrangedSubviews { button(b, "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "") }
-    out += accounts.arrangedSubviews.compactMap { $0 as? ProviderSquare }.flatMap { Array($0.testZones().dropFirst()) }   // release 41: square-menu <zone>
-    out += TileStrip.newWindowZones(accounts.arrangedSubviews.compactMap { $0 as? NSButton })     // M05
+    let squares = Providers.squares(in: accounts)             // (they sit in the lines of `accounts`, 2026-12-22)
+    for b in squares { button(b, "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "") }
+    out += squares.flatMap { Array($0.testZones().dropFirst()) }   // release 41: square-menu <zone>
+    out += TileStrip.newWindowZones(squares.map { $0 as NSButton })     // M05
     out += TileStrip.zones(list, visible: visible)                                                 // M05: tile-action / tile-close / confirm-* / tile-pin
     out += list.codexAskZones(visible: visible)                                                    // release 41: cx-ask / cx-answer <tile> <index>
     out += Diverged.zones(list, visible: visible)                                                  // release 41: diverged <tile> <force|target|stay>

@@ -431,6 +431,74 @@ if (Want 'accounts') {
   Check 'scene == whole frame' (NoMismatch $log)
 }
 
+# ---------------------------------------------------------------- 10b2a. who is signed in, and a long email (2026-12-22)
+# 2026-12-22: "I have signed in and none of them reflect that" (a Codex, Gemini or Grok row said only "sign in") and
+# "clipping here" (an account's long email widened the who column and pushed every row's last buttons out of the panel).
+# The Claude account here has no label, so its square shows the whole email: one square wider than half the line, and the
+# squares then wrap by their own widths as they always have (never one equal square to a line).
+if (Want 'signedrows') {
+  '== signedrows: a signed-in Codex row says who; a long email leaves every row inside the panel, and its wide square does not put one square on each line'
+  $hm = New-Temp 'home'; $d = New-Temp 'agents'; $fakeCx = Join-Path $d 'codex.exe'; $fakeGk = Join-Path $d 'grok.exe'; $fakeCl = Join-Path $d 'claude.exe'
+  [IO.File]::WriteAllText($fakeCx, ''); [IO.File]::WriteAllText($fakeGk, ''); [IO.File]::WriteAllText($fakeCl, '')
+  $work = Join-Path $d 'cx-work'; $lab = Join-Path $d 'gk-lab'
+  $st = New-Temp 'st'
+  $seed = @{ codexAccounts = @(@{ id = 'codex'; label = 'cx'; home = '' }, @{ id = 'work'; label = 'cw'; home = $work }); grokAccounts = @(@{ id = 'grok'; label = 'gk'; home = '' }, @{ id = 'lab'; label = 'gl'; home = $lab }) }
+  $loc = Join-Path $st 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+  [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), (ConvertTo-Json -Depth 6 -Compress $seed))
+  $longMail = 'a.rather.long.first.and.last.name@a-long-company-name.example.com'
+  [IO.File]::WriteAllText((Join-Path $hm '.claude.json'), ('{"oauthAccount":{"emailAddress":"' + $longMail + '"}}'))
+  New-Item -ItemType Directory -Force $work | Out-Null; [IO.File]::WriteAllText((Join-Path $work 'auth.json'), '{"email":"pat.codex@example.com"}')   # (a made-up sign-in file: a name, no secret)
+  $savedCx = $env:CLAUDE_DECK_CODEX; $savedGk = $env:CLAUDE_DECK_GROK; $savedCl = $env:CLAUDE_DECK_CLAUDE
+  try {
+    $env:CLAUDE_DECK_CODEX = $fakeCx; $env:CLAUDE_DECK_GROK = $fakeGk; $env:CLAUDE_DECK_CLAUDE = $fakeCl
+    $log = Run 'signedrows' 'wait 1200; move 700 450; shot shell-signedrows-squares; dump zones; zone tool settings-btn; wait 600; shot shell-signedrows-settings; dump ozones' $st $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CODEX = $savedCx; $env:CLAUDE_DECK_GROK = $savedGk; $env:CLAUDE_DECK_CLAUDE = $savedCl }
+  Check 'a Codex row whose folder is signed in says who (the name in its sign-in file); the other Codex row, not signed in, says nothing' (
+    $log -match '(?m)^  box acct-signed 2:pat\.codex@example\.com ' -and $log -notmatch '(?m)^  box acct-signed 1:')
+  $ends = @([regex]::Matches($log, '(?m)^  box acct-end (\d+) \[([\d.]+),[\d.]+ ([\d.]+)x') | ForEach-Object { [double]$_.Groups[2].Value + [double]$_.Groups[3].Value })
+  "  rows' right ends: $(($ends | Select-Object -First 5) -join ', ') (the panel's inner right edge is 586)"
+  Check 'with a long email on the Claude row, every row''s last button still ends inside the panel (the who column gives way)' ($ends.Count -ge 5 -and @($ends | Where-Object { $_ -gt 587 }).Count -eq 0)
+  $sq = @([regex]::Matches($log, '(?m)^zone new-(?:acct|codex|grok) \S+ \[(\d+),(\d+) (\d+)x') | ForEach-Object { [pscustomobject]@{ Y = [int]$_.Groups[2].Value; W = [int]$_.Groups[3].Value } })
+  $lines = @($sq | Group-Object Y | Sort-Object { [int]$_.Name })
+  "  squares per line: $(($lines | ForEach-Object { $_.Count }) -join ',')"
+  Check 'a square wider than half the line (the whole email) takes a line by its own width; the four short ones share the next line (not one square to a line)' (
+    $sq.Count -eq 5 -and $lines.Count -eq 2 -and $lines[0].Count -eq 1 -and $lines[1].Count -eq 4)
+  Check 'scene == whole frame' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- 10b2b. the squares in even lines (2026-12-22)
+# the user, with 8 squares drawn as 7 on a line and one stretched across the width under them: "4 on the first line, sized as
+# now, 3 on the second line, sized as the 4 line, but with more spacing between them"; "if they have an absurd number, it
+# can add more lines". Seven Codex accounts with long labels + one Grok + the Claude row = 9 squares that cannot share a line.
+if (Want 'squares') {
+  '== squares: more squares than fit on one line are drawn in even lines, all the same width, a shorter line spread out'
+  $hm = New-Temp 'home'; $d = New-Temp 'agents'; $fakeCx = Join-Path $d 'codex.exe'; $fakeGk = Join-Path $d 'grok.exe'; $fakeCl = Join-Path $d 'claude.exe'
+  [IO.File]::WriteAllText($fakeCx, ''); [IO.File]::WriteAllText($fakeGk, ''); [IO.File]::WriteAllText($fakeCl, '')
+  $st = New-Temp 'st'
+  $cx = @(@{ id = 'codex'; label = 'codexone'; home = '' }); foreach ($i in 2..7) { $cx += @{ id = "c$i"; label = "codex00$i"; home = (Join-Path $d "cx$i") } }
+  $seed = @{ codexAccounts = $cx; grokAccounts = @(@{ id = 'grok'; label = 'grokgrok'; home = '' }) }
+  $loc = Join-Path $st 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+  [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), (ConvertTo-Json -Depth 6 -Compress $seed))
+  $savedCx = $env:CLAUDE_DECK_CODEX; $savedGk = $env:CLAUDE_DECK_GROK; $savedCl = $env:CLAUDE_DECK_CLAUDE
+  try {
+    $env:CLAUDE_DECK_CODEX = $fakeCx; $env:CLAUDE_DECK_GROK = $fakeGk; $env:CLAUDE_DECK_CLAUDE = $fakeCl
+    $log = Run 'squares' 'click 60 800; wait 1200; move 700 450; shot shell-squares-lines; dump zones' $st $hm '--allow-claude'
+  } finally { $env:CLAUDE_DECK_CODEX = $savedCx; $env:CLAUDE_DECK_GROK = $savedGk; $env:CLAUDE_DECK_CLAUDE = $savedCl }
+  $sq = @([regex]::Matches($log, '(?m)^zone new-(?:acct|agy|codex|grok) \S+ \[(-?\d+),(-?\d+) (\d+)x(\d+)\]') | ForEach-Object { [pscustomobject]@{ x = [int]$_.Groups[1].Value; y = [int]$_.Groups[2].Value; w = [int]$_.Groups[3].Value } })
+  $lines = @($sq | Group-Object y | Sort-Object { [int]$_.Name })
+  $counts = @($lines | ForEach-Object { $_.Count })
+  $widths = @($sq | ForEach-Object { $_.w } | Sort-Object -Unique)
+  "  squares per line: $($counts -join ','); widths: $($widths -join ',')"
+  Check 'nine squares that cannot share a line: every one is drawn' ($sq.Count -eq 9)
+  Check '...in even lines, the larger part first (no line with one stretched square)' ($lines.Count -ge 2 -and ($counts | Measure-Object -Maximum).Maximum - ($counts | Measure-Object -Minimum).Minimum -le 1 -and $counts[0] -ge $counts[-1])
+  Check '...every square the same width (a pixel of rounding apart at most)' ($widths.Count -ge 1 -and $widths[-1] - $widths[0] -le 1)
+  $short = @($lines | Where-Object { $_.Count -lt $counts[0] -and $_.Count -gt 1 })
+  $full = $lines[0].Group | Sort-Object x
+  $spread = $true; foreach ($l in $short) { $g = $l.Group | Sort-Object x; if ([math]::Abs($g[0].x - $full[0].x) -gt 1 -or [math]::Abs(($g[-1].x + $g[-1].w) - ($full[-1].x + $full[-1].w)) -gt 2) { $spread = $false } }
+  Check '...a shorter line starts and ends where the full line does (its squares spread over the whole width)' $spread
+  Check 'scene == whole frame' (NoMismatch $log)
+}
+
 # ---------------------------------------------------------------- 10b3. Codex tiles (2026-12-16; core/deck/codex.hpp)
 # CLAUDE_DECK_CODEX names the codex the deck finds: an empty file here (found: nothing ever runs it, a test's newTile for
 # a Codex tile is blocked), a missing one there (absent: the deck as before Codex tiles).

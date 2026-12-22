@@ -53,7 +53,9 @@ function acctRow(r, providers) {
     if (r.who) who.textContent = r.who;
     else if (r.id) {
       // sign in: a new session on that account - the program's own sign-in runs in the tile
-      const b = document.createElement('button'); b.className = 'small-btn'; b.textContent = claude ? 'log in' : 'sign in';
+      // (a Gemini, Codex or Grok row: who is signed in - r.signed, an email or "signed in" - then "open"; 2026-12-22)
+      if (!claude && r.signed) { const s = document.createElement('span'); s.className = 'acct-signed'; s.textContent = r.signed + ' '; who.appendChild(s); }
+      const b = document.createElement('button'); b.className = 'small-btn'; b.textContent = claude ? 'log in' : r.signed ? 'open' : 'sign in';
       b.title = claude ? 'Opens a Claude session under this account so you can sign in' : `Opens a ${p.name} session on this account: it asks you to sign in when it is not`;
       b.addEventListener('click', async () => { closeSettings(); if (claude) { const id = await deck.newTile({ kind: 'claude', account: r.id }); createTerm(id); placeNew(id); } else if (agent) newAgentTile(row.dataset.provider, r.id); else newAgyTile(r.id); });
       who.appendChild(b);

@@ -3392,7 +3392,7 @@ static void testProvidersDeck() {
   json st = r.res(w, "getSettings");
   check("providers: getSettings has ONE account table - the Claude rows (their keywords as the command), then Gemini's row, removable like any other",
     st["allAccountRows"].is_array() && st["allAccountRows"].size() == st["accountRows"].size() + 1 && st["allAccountRows"][0]["provider"] == "claude" && st["allAccountRows"][0]["command"] == "claudet" && st["allAccountRows"][0]["fixed"] == false
-    && st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "command", "" }, { "dir", "" }, { "label", "gm" }, { "who", nullptr }, { "fixed", false } }, st.value("allAccountRows", json()).dump());
+    && st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "gm" }, { "command", "" }, { "dir", "" }, { "label", "gm" }, { "who", nullptr }, { "signed", nullptr }, { "fixed", false } }, st.value("allAccountRows", json()).dump());
   check("providers: ...the registry, Claude's strip list (none), and agy's settings as they APPLY (its strip list filled in)",
     st["providers"].size() == 4 && st["claude"] == json{ { "stripEnv", json::array() } } && st["agy"]["stripEnv"].is_array() && st["agy"]["stripEnv"].size() == 6 && st["agy"]["label"] == "gm", st.value("agy", json()).dump());
 
@@ -3403,7 +3403,7 @@ static void testProvidersDeck() {
   check("providers: a Gemini account added - it is an account like any other, with its own square",
     m["allAccounts"].size() == m["accounts"].size() + 2 && m["allAccounts"][m["allAccounts"].size() - 2]["label"] == "gx" && m["allAccounts"].back() == json{ { "provider", "gemini" }, { "id", "work" }, { "label", "gw" }, { "title", "New Gemini session (agy) in gw" } }, m["allAccounts"].dump());
   st = r.res(w, "getSettings");
-  check("providers: ...and its own row in the table (its home folder, no agy of its own)", st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "work" }, { "command", "" }, { "dir", GW }, { "label", "gw" }, { "who", nullptr }, { "fixed", false } }, st["allAccountRows"].back().dump());
+  check("providers: ...and its own row in the table (its home folder, no agy of its own)", st["allAccountRows"].back() == json{ { "provider", "gemini" }, { "id", "work" }, { "command", "" }, { "dir", GW }, { "label", "gw" }, { "who", nullptr }, { "signed", nullptr }, { "fixed", false } }, st["allAccountRows"].back().dump());
   const std::string gid = str(r.res(w, "newTile", json::array({ { { "kind", "agy" }, { "agyAccount", "work" } } })));
   fake::Pty* g = r.ptys.last();
   check("providers: its square starts agy on THAT account: its home folder as the user's home, the strip list applied", g && r.tile(gid)["agyAccount"] == "work" && (fake::posix() || hasEnv(g->spec.env, "USERPROFILE", GW)) && hasEnv(g->spec.env, "HOME", GW) && noEnv(g->spec.env, "SLACK_MCP_TOKEN") && hasEnv(g->spec.env, "KEEP", "k"));

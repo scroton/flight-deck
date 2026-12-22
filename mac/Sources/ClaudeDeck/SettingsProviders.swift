@@ -448,7 +448,11 @@ final class SettingsExtras: NSObject {
     r.dir = dir; r.label = lb
     var views: [NSView] = [providerCell(p == "codex" ? "Codex" : "Grok"), found, dir, lb]
     if !id.isEmpty {
-      let b = smallButton("sign in", tip: "Opens a \(p == "codex" ? "Codex" : "Grok") session under this account: the program's own sign-in runs in the tile") { [weak self, weak r] in guard let r = r else { return }; self?.signIn(r) }
+      // who is signed in (the row's `signed`: the email its sign-in file names, else "signed in"; 2026-12-22), then the
+      // button: "sign in" while nobody is, "open" once somebody is - a session on that account either way
+      let signed = a.str("signed")
+      if !signed.isEmpty { let l = NSTextField(labelWithString: signed); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; l.lineBreakMode = .byTruncatingMiddle; l.identifier = NSUserInterfaceItemIdentifier("acct-signed"); views.append(l) }
+      let b = smallButton(signed.isEmpty ? "sign in" : "open", tip: "Opens a \(p == "codex" ? "Codex" : "Grok") session under this account: the program's own sign-in runs in the tile") { [weak self, weak r] in guard let r = r else { return }; self?.signIn(r) }
       r.login = b; views.append(b)
     } else { let l = NSTextField(labelWithString: "save, then sign in"); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; views.append(l) }
     let v = r.view; v.orientation = .horizontal; v.spacing = 6; v.alignment = .centerY; v.distribution = .fill
@@ -506,7 +510,11 @@ final class SettingsExtras: NSObject {
     let lb = edit(nil, a.str("label"), placeholder: "label", w: 56); r.label = lb; views.append(lb)
     if !who.isEmpty { let l = NSTextField(labelWithString: who); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; l.lineBreakMode = .byTruncatingMiddle; views.append(l) }
     else if !id.isEmpty {
-      let b = smallButton("sign in", tip: "Opens a Gemini session under this account so you can sign in") { [weak self, weak r] in guard let r = r else { return }; self?.signIn(r) }
+      // who is signed in (the row's `signed`: the email its sign-in file names, else "signed in"; 2026-12-22), then the
+      // button: "sign in" while nobody is, "open" once somebody is - a session on that account either way
+      let signed = a.str("signed")
+      if !signed.isEmpty { let l = NSTextField(labelWithString: signed); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; l.lineBreakMode = .byTruncatingMiddle; l.identifier = NSUserInterfaceItemIdentifier("acct-signed"); views.append(l) }
+      let b = smallButton(signed.isEmpty ? "sign in" : "open", tip: "Opens a Gemini session under this account so you can sign in") { [weak self, weak r] in guard let r = r else { return }; self?.signIn(r) }
       r.login = b; views.append(b)
     } else { let l = NSTextField(labelWithString: "save, then sign in"); l.font = NSFont.systemFont(ofSize: 11); l.textColor = Theme.fgDim; views.append(l) }
     let v = r.view; v.orientation = .horizontal; v.spacing = 6; v.alignment = .centerY; v.distribution = .fill
