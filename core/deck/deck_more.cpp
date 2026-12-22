@@ -18,6 +18,27 @@ std::string cleanTriggerName(const std::string& name) {
   for (char c : n) if (!(js::isWordChar((unsigned char)c) || c == '.' || c == '-')) return std::string();
   return n;
 }
+// The Claude usage reads, in the log: one line when an account's read changes - its state (ok, expired, rate-limited,
+// error + why, no-credentials), the plan its sign-in names and where its week ends. Until 2026-12-22 the log said nothing
+// of them: when the user's bars read 94 % beside Claude's own app at 38 %, it could not say whether the reads were failing
+// (a failed read keeps the last good numbers on the tile without a word). Never a number that moves at every read.
+void D::usageNote() {
+  if (!usage) return;
+  const json& all = usage->data();
+  for (auto it = all.begin(); it != all.end(); ++it) {
+    const json& v = it.value();
+    const std::string state = js::str(js::get(v, "state"));
+    std::string said = state.empty() ? std::string("?") : state;
+    if (state == "error") said += ": " + js::str(js::get(v, "error"));
+    const json& plan = js::get(v, "plan"); const json& ends = js::get(js::get(v, "week"), "resetsAt");
+    said += std::string(" (plan ") + (plan.is_string() ? plan.get<std::string>() : std::string("?")) + ", week ends " + (ends.is_string() ? ends.get<std::string>() : std::string("?")) + ")";
+    std::string& last = usageSaid[it.key()];
+    if (last == said) continue;
+    last = said;
+    logEvent("usage", it.key() + ": " + said);
+  }
+}
+
 void D::loadTriggers() {
   triggers.clear();
   std::string text;
@@ -181,7 +202,7 @@ void D::initMore() {
 
   if (sm.http && sm.credentials && opt.usagePolling) {
     usage.reset(new UsagePoller(*sm.clock, *sm.files, sm.http, sm.credentials, joinPath(stateDir, "usage-cache.json")));
-    auto poll = [this] { if (usageLive()) usage->pollAll(accountsFor("usage"), false, [this] { pushMeta(); }); };   // (not an account whose usage a rule hides)
+    auto poll = [this] { if (usageLive()) usage->pollAll(accountsFor("usage"), false, [this] { usageNote(); pushMeta(); }); };   // (not an account whose usage a rule hides)
     setTimer(0, poll);
     setTimer(USAGE_TICK_MS, poll, USAGE_TICK_MS);
   }

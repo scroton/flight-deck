@@ -260,7 +260,7 @@ void testRules() {
   for (const std::pair<std::string, std::string>& f : { std::make_pair(cxWorkHome() + P("\\sessions"), std::string(CA)), std::make_pair(cxDefault(), std::string(CB)) }) {
     const double born = r.clock.t + 300; r.advance(500);
     r.files.put(cxRollout(f.first, f.second), cxMetaLine(f.second, CWD) + json{ { "timestamp", isoTime(r.clock.t) }, { "type", "event_msg" }, { "payload", { { "type", "token_count" },
-      { "rate_limits", { { "primary", { { "used_percent", 3.0 }, { "resets_at", 1797470059 } } }, { "secondary", { { "used_percent", 12.5 }, { "resets_at", 1798056859 } } } } } } } }.dump() + "\n", born);
+      { "rate_limits", { { "primary", { { "used_percent", 3.0 }, { "resets_at", 1800470059 } } }, { "secondary", { { "used_percent", 12.5 }, { "resets_at", 1801056859 } } } } } } } }.dump() + "\n", born);
     r.files.files[fake::norm(cxRollout(f.first, f.second))].birth = born;
     r.advance(2500);
   }
@@ -273,7 +273,7 @@ void testRules() {
     const std::string c2 = str(r.res(w, "newTile", json::array({ { { "kind", "codex" }, { "codexAccount", "codex" } } })));
     const double born = r.clock.t + 300; r.advance(500);
     r.files.put(cxRollout(cxDefault(), CC), cxMetaLine(CC, CWD) + json{ { "timestamp", isoTime(r.clock.t) }, { "type", "event_msg" }, { "payload", { { "type", "token_count" },
-      { "rate_limits", { { "primary", { { "used_percent", 41.0 }, { "resets_at", 1797470059 } } }, { "secondary", { { "used_percent", 20.0 }, { "resets_at", 1798056859 } } } } } } } }.dump() + "\n", born);
+      { "rate_limits", { { "primary", { { "used_percent", 41.0 }, { "resets_at", 1800470059 } } }, { "secondary", { { "used_percent", 20.0 }, { "resets_at", 1801056859 } } } } } } } }.dump() + "\n", born);
     r.files.files[fake::norm(cxRollout(cxDefault(), CC))].birth = born;
     r.advance(5000);
     check("codex limits: a tile shows its ACCOUNT's newest limits, not its own older reading (two tiles of one account agree; a hidden account still shows none)",

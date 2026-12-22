@@ -117,9 +117,6 @@ never expose the port to the internet and never put it behind `tailscale funnel`
 | Auditor auto-send | **off** | an auditor session writes prompts for its child sessions; each waits on the child's tile for your one-click Send. You delegate the writing and approve every prompt |
 | Phone / remote-desk server | off | see above |
 
-There is no "move every session to another account" in this build (nor its button on the browser desk or the phone), and the deck never types into a session on its
-own after a usage-limit notice. One session can be moved to another of your accounts by hand, from its tile menu.
-
 ## Updates
 
 The exe checks this repository's GitHub releases (palette: Check for updates). A release is taken only when its

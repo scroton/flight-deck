@@ -396,7 +396,8 @@ void D::syncAgyUsage() {
       agyPoll.cwd = agy::startFolder(a, home, *sm.files);
       // (`agy usage --json` runs the agy the deck found, in this user's own home: the row in agy's standard place, else the first)
       { const json std_ = agy::standardOf(js::get(settings, "agy")); const json first = a["accounts"].empty() ? json() : a["accounts"][0];
-        agyPoll.env = ruleEnv("gemini", js::str(js::get(!std_.is_null() ? std_ : first, "id")), baseEnv(sm.env->environment())); }
+        agyPoll.account = js::str(js::get(!std_.is_null() ? std_ : first, "id"));
+        agyPoll.env = ruleEnv("gemini", agyPoll.account, baseEnv(sm.env->environment())); }
     }
     if (!agyPoll.running) {
       agyPoll.running = true;
@@ -435,6 +436,23 @@ json D::agyUsageView() const {
   if (!agyPoll.last.is_null()) { json v = agyPoll.last; v["at"] = numJ(agyPoll.at); return v; }
   if (!agyPoll.error.empty()) return { { "error", agyPoll.error } };
   return json();
+}
+// THE QUOTA IS THE ACCOUNT'S: the newest reading there is of one Gemini account, out of what each of its running tiles'
+// agy last wrote (agyLive) and the deck's own poll when the poll asked that account. 2026-12-22: "same issue as
+// with codex" - a Gemini tile drew its own last status, so one that had sat idle for two days kept the bars of two days
+// ago beside a tile of the same account with today's. null = none read.
+json D::agyUsageFor(const std::string& account) const {
+  json best; double at = -1;
+  for (const auto& x : tiles) {
+    if (x->s.kind != "agy" || x->agyAccount != account) continue;
+    const json u = agy::statusUsage(agyLive(*x));
+    if (!u.is_object()) continue;
+    const json& a = js::get(u, "at");
+    const double v = a.is_number() ? a.get<double>() : 0;
+    if (v > at) { at = v; best = u; }
+  }
+  if (agyPoll.made && agyPoll.account == account && !agyPoll.last.is_null() && agyPoll.at > at) { best = agyPoll.last; best["at"] = numJ(agyPoll.at); }
+  return best;
 }
 
 }}  // namespace deck::core

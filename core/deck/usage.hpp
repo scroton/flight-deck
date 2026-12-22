@@ -21,6 +21,7 @@ constexpr double kUsageBackoff429Ms = 600000;       // BACKOFF_429_MS
 bool usageHasRolled(const json& entry, double nowMs);          // some window's reset time has passed
 bool usageRolledSinceFetch(const json& entry, double nowMs);   // ...and it passed after entry.fetchedAt
 json usageRollWindows(const json& entry, double nowMs);        // a copy with each passed window at 0 %, resetsAt null
+json usageRollTwo(const json& entry, double nowMs);            // the same for an agent tile's limits (Gemini, Codex): session and week only, nothing added
 
 class UsagePoller {
  public:
