@@ -799,7 +799,9 @@ json D::collectMeta() {
       if (t.agyHasView && !t.agyView.lastText.empty()) ag.lastText = t.agyView.lastText;
       ag.live = !!lv;
       ag.state = (t.pty && t.agyWaiting) ? std::optional<std::string>("waiting") : lv ? lv->state : std::nullopt;
-      if (lv) { ag.model = lv->model; ag.effort = lv->effort; ag.contextPct = lv->contextPct; ag.usage = agy::statusUsage(lv); }
+      // (its quota: its ACCOUNT's newest reading, never this tile's own older status - agyUsageFor, 2026-12-22; a window past
+      // its reset time reads 0)
+      if (lv) { ag.model = lv->model; ag.effort = lv->effort; ag.contextPct = lv->contextPct; ag.usage = usageRollTwo(agyUsageFor(t.agyAccount), at); }
       in.agy = &ag;
     }
     // a Codex tile: the same slot (session/meta.hpp TileTick::Agy), filled from its session file (codex.hpp)
@@ -820,6 +822,7 @@ json D::collectMeta() {
       // stood in for a tile that had read none, 2026-12-17). Its own reading stands only when the account's is not known.
       if (t.codexHasView) ag.usage = t.codexView.usage;
       { const json acct = codexUsageFor(t.agentAccount); if (!acct.is_null()) ag.usage = acct; }
+      ag.usage = usageRollTwo(ag.usage, at);                              // (a window past its reset time reads 0, as a Claude account's; 2026-12-22)
       if (featureRuleOf(t, "usage") >= 0) ag.usage = json();              // (a rule hides its account's usage: not shown)
       { const json c2 = codex::contextOf(t.codexHasView ? &t.codexView : nullptr); if (c2.is_object()) ag.contextPct = c2["used"].get<double>(); }   // percent USED, as a Claude tile's `context`
       in.agy = &ag;
@@ -933,7 +936,7 @@ json D::collectMeta() {
     meta["agyFound"] = true; meta["agyOption"] = agyOn();
     meta["agyLabel"] = js::get(agy::settingsOf(js::get(settings, "agy")), "label");
     meta["agyRemoteControl"] = agy::remoteOf(std::nullopt, js::get(settings, "agy"));   // Settings' own value: a tile menu's "As in Settings (on|off)"
-    meta["agyUsage"] = agyUsageView();
+    meta["agyUsage"] = usageRollTwo(agyUsageView(), at);
     meta["agyAccounts"] = agy::accountsView(js::get(settings, "agy"));   // Gemini accounts: [{ id, label }], one per row
   }
   // Codex tiles (codex.hpp): offered only when codex is installed here and switched on (and this deck may start
@@ -945,8 +948,8 @@ json D::collectMeta() {
     meta["codexAccounts"] = agentAccountsView("codex");
     meta["codexFound"] = true; meta["codexOption"] = codexOn() && !meta["codexAccounts"].empty();
     meta["codexLabel"] = js::get(codex::settingsOf(js::get(settings, "codex")), "label");
-    meta["codexUsage"] = codexUsageView();
-    json by = json::object(); for (const json& a : meta["codexAccounts"]) { const json u = codexUsageFor(js::str(a["id"])); if (!u.is_null()) by[js::str(a["id"])] = u; }
+    meta["codexUsage"] = usageRollTwo(codexUsageView(), at);
+    json by = json::object(); for (const json& a : meta["codexAccounts"]) { const json u = codexUsageFor(js::str(a["id"])); if (!u.is_null()) by[js::str(a["id"])] = usageRollTwo(u, at); }
     meta["codexUsageByAccount"] = by;
   }
   // Grok tiles (grok.hpp): the same, with no limits (Grok writes none to disk). A deck that found no grok sends none of these keys.
@@ -2841,7 +2844,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "refreshUsage") {
     if (!usage) throw std::runtime_error("not in the native local deck yet: refreshUsage");
     if (!usageLive()) throw std::runtime_error("the live usage bars are off (Settings: Live usage bars)");
-    usage->pollAll(accountsFor("usage"), true, [this, later] { pushMeta(); later(nullptr); });
+    usage->pollAll(accountsFor("usage"), true, [this, later] { usageNote(); pushMeta(); later(nullptr); });
   } else throw std::runtime_error("not in the native local deck yet: " + fn);
 }
 

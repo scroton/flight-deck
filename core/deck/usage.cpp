@@ -44,6 +44,19 @@ json usageRollWindows(const json& v, double now) {
   return out;
 }
 
+// A Gemini or Codex tile's limits ({ session, week, ... }, no `scoped`): a window whose reset time has passed reads 0 %
+// with no reset time, as a Claude account's has from the start. 2026-12-22: Gemini tiles that had sat idle drew a
+// full week bar under a reset date of the day before. Anything that is not such an object passes through as it is.
+json usageRollTwo(const json& v, double now) {
+  if (!v.is_object()) return v;
+  const bool s = rolled(js::get(v, "session"), now), w = rolled(js::get(v, "week"), now);
+  if (!s && !w) return v;
+  json out = v;
+  if (s) { out["session"]["used"] = 0; out["session"]["resetsAt"] = nullptr; }
+  if (w) { out["week"]["used"] = 0; out["week"]["resetsAt"] = nullptr; }
+  return out;
+}
+
 json UsagePoller::view(double now) const {
   json out = json::object();
   for (auto it = data_.begin(); it != data_.end(); ++it) out[it.key()] = usageRollWindows(it.value(), now);

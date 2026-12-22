@@ -337,6 +337,8 @@ struct Deck::Impl {
   int metaSoonTimer = 0;
   // usage
   std::unique_ptr<UsagePoller> usage;
+  std::map<std::string, std::string> usageSaid;   // what usageNote last logged of each account's read
+  void usageNote();                               // a line in the log when an account's usage read changes (deck_more.cpp)
   // the live usage bars may poll (core/deck/edition.hpp): always in the private edition; in the public one only when
   // settings.json `usageLive` is true (an opt-in: it reads the accounts' Claude Code sign-in)
   bool usageLive() const { return !edition::kPublic || js::get(settings, "usageLive") == json(true); }
@@ -351,7 +353,7 @@ struct Deck::Impl {
   // made: the poller exists (main.js `agyUsage` not null; its exe, folder and environment are taken when it is made, as
   // new AgyUsage({...}) does); gen: a poll answering after the poller was remade (agyRecheck) or the deck went is dropped
   struct AgyPoll { bool made = false, running = false, inFlight = false; int timer = 0; uint64_t gen = 0;
-    std::string exe, cwd; EnvList env; json last; double at = 0; std::string error; } agyPoll;
+    std::string exe, cwd, account; EnvList env; json last; double at = 0; std::string error; } agyPoll;   // account: the Gemini account's id it asks
   std::shared_ptr<bool> agyAlive = std::make_shared<bool>(true);
   std::shared_ptr<bool> tailAlive = std::make_shared<bool>(true);   // a worker's answer (a transcript read, a listing) after shutdown is dropped
   uint64_t tailJobs = 0;                                            // the last read handed to the worker
@@ -400,6 +402,7 @@ struct Deck::Impl {
   void syncAgyUsage();
   void agyPollNow();
   json agyUsageView() const;
+  json agyUsageFor(const std::string& account) const;   // the newest quota read of that Gemini account (its tiles' statuses, the poll), or null
   // Codex tiles (codex.hpp; deck_codex.cpp): the program ("" = not installed here: no button, no key in the meta), the
   // session files' birth times, a claim made while the restore guard held, and the session index as last read
   // (each account's sessions folder its own: the files seen there, and its session index as last read, by their paths)

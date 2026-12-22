@@ -2820,7 +2820,7 @@ static const char* const AGY_B = "bbbbbbbb-0000-4000-8000-000000000002";
 // every Gemini tile may write its pause file: the deck's pause folder rides as --add-dir (deck.cpp spawnTile; 2026-12-08)
 static std::string AGY_PD() { return P("C:\\state\\pause"); }
 static const char* const AGY_USAGE = "{\"conversation_id\":\"\",\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":["
-  "{\"id\":\"gemini-weekly\",\"window\":\"weekly\",\"remaining_fraction\":0.9968,\"reset_time\":\"2026-12-10T06:13:08Z\"},{\"id\":\"gemini-5h\",\"window\":\"5h\",\"remaining_fraction\":0.9874,\"reset_time\":\"2026-12-03T11:13:08Z\"}]}]}}}";
+  "{\"id\":\"gemini-weekly\",\"window\":\"weekly\",\"remaining_fraction\":0.9968,\"reset_time\":\"2027-01-20T06:13:08Z\"},{\"id\":\"gemini-5h\",\"window\":\"5h\",\"remaining_fraction\":0.9874,\"reset_time\":\"2027-01-15T11:13:08Z\"}]}]}}}";
 static std::string agyExePath() { return P("C:\\L\\agy\\bin\\agy.exe"); }
 static std::string agyConv() { return P("C:\\agy\\conversations"); }
 static std::string agyStatusDir() { return P("C:\\agy\\deck-status"); }
@@ -2989,6 +2989,18 @@ static void testAgyPresent() {
   agyStatus(r, AGY_B, id2, { { "at", r.clock.t } });
   r.advance(4100);
   check("agy claim (bridge): after its first Enter, the status file naming the tile is its conversation", r.tile(id2)["conversationId"] == AGY_B && r.tile(id)["conversationId"] == AGY_A, r.tile(id2).value("conversationId", json()).dump());
+  // ---- the quota is the ACCOUNT's, and a window past its reset time reads 0 (2026-12-22: "same issue as with codex" -
+  // Gemini tiles that had sat idle drew a full week bar under a reset date of the day before, beside a tile with today's)
+  { agyStatus(r, AGY_A, id, { { "quota", { { "gemini-5h", { { "remaining", 0.0 }, { "resetInSec", 2 } } }, { "gemini-weekly", { { "remaining", 0.0 }, { "resetInSec", 600 } } } } } });
+    r.advance(4100);
+    const json a = r.tile(id)["agyUsage"];
+    check("agy limits: a window past its reset time reads 0 with no reset time; one not yet past keeps its reading", a["session"]["used"] == 0 && a["session"]["resetsAt"].is_null()
+      && a["week"]["used"] == 100 && a["week"]["resetsAt"].is_string(), a.dump());
+    agyStatus(r, AGY_B, id2, { { "quota", { { "gemini-5h", { { "remaining", 0.6 }, { "resetInSec", 3600 } } }, { "gemini-weekly", { { "remaining", 0.85 }, { "resetInSec", 432000 } } } } } });
+    r.advance(4100);
+    const json a1 = r.tile(id)["agyUsage"], b1 = r.tile(id2)["agyUsage"];
+    check("agy limits: a tile shows its ACCOUNT's newest quota, not its own older reading (two tiles of one account agree)", a1["week"]["used"] == 15 && a1["session"]["used"] == 40
+      && b1["week"]["used"] == 15 && b1["session"]["used"] == 40 && a1["at"] == b1["at"], a1.dump() + " | " + b1.dump()); }
   r.call(w, "closeTile", { id2 }, 3500);
   check("agy: closed - gone from the deck and from tiles.json", r.tile(id2).is_null() && r.tilesFile()["tiles"].size() == 1);
   check("agy: an unknown tile kind is refused, never started as Claude", str(r.call(w, "newTile", json::array({ { { "kind", "weird" } } }))["error"]) == "unknown tile kind: weird");
@@ -3801,11 +3813,11 @@ static void testCodexPresent() {
   cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } })
     + json{ { "timestamp", isoTime(r.clock.t) }, { "type", "turn_context" }, { "payload", { { "model", "gpt-6.3-astra" }, { "effort", "high" } } } }.dump() + "\n"
     + cxEv(r, { { "type", "item_completed" }, { "item", { { "type", "UserMessage" }, { "content", json::array({ { { "type", "text" }, { "text", "Check the access\nand more" } } }) } } } })
-    + cxEv(r, { { "type", "token_count" }, { "rate_limits", { { "primary", { { "used_percent", 3.0 }, { "resets_at", 1797470059 } } }, { "secondary", { { "used_percent", 12.5 }, { "resets_at", 1798056859 } } }, { "plan_type", "plus" } } } }));
+    + cxEv(r, { { "type", "token_count" }, { "rate_limits", { { "primary", { { "used_percent", 3.0 }, { "resets_at", 1800470059 } } }, { "secondary", { { "used_percent", 12.5 }, { "resets_at", 1801056859 } } }, { "plan_type", "plus" } } } }));
   t = r.tile(id); m = r.fresh();
   check("codex: a turn runs - codexState busy, the title is the first prompt's first line, its model and effort", t["codexState"] == "busy" && t["title"] == "Check the access" && t["codexModel"] == "gpt-6.3-astra" && t["effort"] == "high" && t["status"] == "shell", t.dump().substr(0, 500));
   check("codex: its limits on the tile and in the deck's meta, in the shape the bars take", t["codexUsage"]["session"]["used"] == 3.0 && t["codexUsage"]["week"]["used"] == 12.5 && t["codexUsage"]["plan"] == "plus"
-    && m["codexUsage"]["session"]["used"] == 3.0 && m["codexUsage"]["session"]["resetsAt"] == isoTime(1797470059000.0), m.value("codexUsage", json()).dump());
+    && m["codexUsage"]["session"]["used"] == 3.0 && m["codexUsage"]["session"]["resetsAt"] == isoTime(1800470059000.0), m.value("codexUsage", json()).dump());
   // the session's own name, a few seconds later
   r.files.put(P("C:\\cx\\session_index.jsonl"), json{ { "id", CX_A }, { "thread_name", "Check workspace access" } }.dump() + "\n");
   r.advance(2100);
