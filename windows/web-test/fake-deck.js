@@ -20,7 +20,10 @@ const { PhoneServer } = require(path.join(REPO, 'lib', 'phone.js'));
 const [portFile, callsFile, fixtures, portArg, mode] = process.argv.slice(2);
 // `cloud4` (windows/test/webmem.ps1): cloud, with a FOURTH tile that has its session (c5), so a 2 x 2 grid can hold four pages
 const CLOUD4 = mode === 'cloud4';
-const CLOUD = mode === 'cloud' || CLOUD4;
+// `webtile` (windows/test/cloud.ps1 -Mode webtile): cloud, and what only a foreign or broken deck would send a remote desk:
+// a web tile with its address, and the two lists of the person's own tiles. The desk must make nothing of them.
+const WEBTILE = mode === 'webtile';
+const CLOUD = mode === 'cloud' || CLOUD4 || WEBTILE;
 // `legacy` (windows/test/asks.ps1 -Mode legacy): a third session whose page was made before the skill learned the host
 // bridge (a plain page: it never says "ready"), and the first session's page REPLACES an older one (2 answers came over)
 const LEGACY = mode === 'legacy';
@@ -65,7 +68,9 @@ const meta = () => ({
   settings: { ...(CLOUD ? { grid: { rows: 2, cols: 2 }, cwd: 'C:\\work\\repo', animations: true } : {}), msgLines: { normal: 3, wide: 10 }, asks: { deckThreshold: null, picker: 'alongside', usePages: true, background: true, showTile: true, showMarks: true, closeOnDone: true } },
   groups: [], usage: {}, triggers: [],
   tiles: [{ id: 't1', kind: 'claude', account: 'vv', sessionId: S2, title: 'Bug queue', status: 'idle', lastAt: Date.now(), held: [], shownBy: [] }]
-    .concat(CLOUD ? cloudTiles() : []),
+    .concat(CLOUD ? cloudTiles() : [])
+    .concat(WEBTILE ? [{ id: 'w1', kind: 'web', ownId: 'aaaa1111', webUrl: 'https://a.example/app', title: 'Alpha', status: 'idle', lastAt: Date.now(), held: [], shownBy: [], exited: false }] : []),
+  ...(WEBTILE ? { webTiles: [{ id: 'aaaa1111', name: 'Alpha' }], programTiles: [{ id: 'bbbb2222', name: 'Bravo' }] } : {}),
   asks: asksView(),
   askLog: log.map(e => ({ id: e.id, sessionId: e.sessionId, name: e.name, account: e.account, title: e.title, round: e.round, at: e.at, how: e.how, lines: e.lines, total: e.total, answered: e.answered, url: null, replacedBy: null })),
 });

@@ -2429,7 +2429,9 @@
   "fontSize",
   "zoomFontSize",
   "fontFamily",
-  "cwd"
+  "cwd",
+  "webTiles",
+  "programTiles"
  ],
  "blocked": [
   "The other deck is running with its sessions - quit it first",

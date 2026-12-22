@@ -84,7 +84,7 @@ struct AskModel {
   func lastLog(_ sid: String) -> JSONObject? { askLog.first { $0.str("sessionId") == sid } }
   static func tileTitle(_ t: JSONObject) -> String {          // 30-tiles.js tileTitle
     let ti = t.str("title"); if !ti.isEmpty { return ti }
-    switch t.str("kind") { case "cloud": return "New cloud session"; case "shell": return "Shell"; case "agy": return "Gemini"; default: return "New session" }
+    switch t.str("kind") { case "cloud": return "New cloud session"; case "shell": return "Shell"; case "agy": return "Gemini"; case "web": return "Web page"; case "program": return "Program"; default: return "New session" }
   }
   func name(_ s: JSONObject) -> String {
     if let t = tileOf(s.str("sessionId")) { return AskModel.tileTitle(t) }

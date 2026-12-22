@@ -103,8 +103,10 @@ bool& argsOverridden() { static bool b = false; return b; }
 const wchar_t* kDefaultArgs =
   // nothing that could put a window up, or ask anything, on a first run
   L"--no-first-run --no-default-browser-check"
-  // msSmartScreenProtection: no reputation look-up of every address (a pane can only ever be at the deck's own
-  // origin, or at claude.ai / Anthropic / a sign-in page: cloud.hpp paneUrl refuses the rest before it loads)
+  // msSmartScreenProtection: no reputation look-up of every address. A pane is at the deck's own origin, at
+  // claude.ai / Anthropic / a sign-in page, or (a WEB TILE) on the one site the person typed into this PC's
+  // settings: cloud.hpp refuses the rest before it loads. All views of a folder share one command line, so it cannot
+  // be on for some of them: a web tile's download warnings are off (the user guide and the Settings hint say so).
   // msEdgeTranslate: no translate bar.
   L" --disable-features=msSmartScreenProtection,msEdgeTranslate";
 
@@ -165,7 +167,7 @@ struct WebPane::Impl : std::enable_shared_from_this<WebPane::Impl> {
   std::vector<std::wstring> allowedTop;                // what the host itself navigated to
   std::vector<Ptr<ICoreWebView2Frame>> frames;
   DWORD pid = 0; ULONGLONG closedAt = 0;               // the browser process, and when this object's last live view closed
-  bool navRedirected = false, isSuspended = false;
+  bool navRedirected = false, isSuspended = false, muted = false;
   float rasterScale = 0;                               // > 0: asked for (setRasterScale)
   int memLevel = -1;                                   // the memory target the runtime says it has: 0 normal, 1 low, -1 not known / no ICoreWebView2_19
 
@@ -180,6 +182,12 @@ struct WebPane::Impl : std::enable_shared_from_this<WebPane::Impl> {
     v19->put_MemoryUsageTargetLevel(wantVisible ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL now = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL;
     memLevel = SUCCEEDED(v19->get_MemoryUsageTargetLevel(&now)) ? (now == COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW ? 1 : 0) : -1;
+  }
+
+  // sound off / on (ICoreWebView2_8; a runtime without it is left as it is)
+  void applyMuted() {
+    if (!view) return;
+    if (auto v8 = view.as<ICoreWebView2_8>(IID_ICoreWebView2_8)) v8->put_IsMuted(muted ? TRUE : FALSE);
   }
 
   void fail(WebState s, const std::wstring& why) {
@@ -304,7 +312,7 @@ struct WebPane::Impl : std::enable_shared_from_this<WebPane::Impl> {
       s->put_IsWebMessageEnabled(TRUE);
       s->put_IsScriptEnabled(TRUE);
       if (auto s3 = s.as<ICoreWebView2Settings3>(IID_ICoreWebView2Settings3)) s3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
-      if (auto s4 = s.as<ICoreWebView2Settings4>(IID_ICoreWebView2Settings4)) { s4->put_IsPasswordAutosaveEnabled(opts.site ? TRUE : FALSE); s4->put_IsGeneralAutofillEnabled(opts.site ? TRUE : FALSE); }
+      if (auto s4 = s.as<ICoreWebView2Settings4>(IID_ICoreWebView2Settings4)) { const BOOL keep = opts.site && opts.savePasswords ? TRUE : FALSE; s4->put_IsPasswordAutosaveEnabled(keep); s4->put_IsGeneralAutofillEnabled(keep); }
       if (auto s5 = s.as<ICoreWebView2Settings5>(IID_ICoreWebView2Settings5)) s5->put_IsPinchZoomEnabled(FALSE);
       if (auto s6 = s.as<ICoreWebView2Settings6>(IID_ICoreWebView2Settings6)) s6->put_IsSwipeNavigationEnabled(FALSE);
     }
@@ -366,12 +374,23 @@ struct WebPane::Impl : std::enable_shared_from_this<WebPane::Impl> {
         if (SUCCEEDED(self->env->CreateWebResourceResponse(body.p, r.status, reason, r.headers.c_str(), resp.put())) && resp) a->put_Response(resp.p);
         return S_OK;
       }).p, &tok);
+    const bool clip = opts.clipboardRead;
     view->add_PermissionRequested(make<ICoreWebView2PermissionRequestedEventHandler, ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs*>(
-      IID_ICoreWebView2PermissionRequestedEventHandler, [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) -> HRESULT {
+      IID_ICoreWebView2PermissionRequestedEventHandler, [clip](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) -> HRESULT {
         // the clipboard is the one thing an ask page asks for (its "Copy" buttons): writing needs no permission,
-        // reading is allowed as the Electron frame allows it (allow="clipboard-read"); the rest is refused, unasked
+        // reading is allowed as the Electron frame allows it (allow="clipboard-read") unless the view says no (a web
+        // tile: a third party's page that stays open for hours); the rest is refused, unasked
         COREWEBVIEW2_PERMISSION_KIND k = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION; a->get_PermissionKind(&k);
-        a->put_State(k == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
+        a->put_State(clip && k == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
+        return S_OK;
+      }).p, &tok);
+    // the BROWSER process gone (not a page's renderer, whose error page reloads by itself): every view of it is closed
+    // and has to be made again, which the owner does
+    view->add_ProcessFailed(make<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs*>(
+      IID_ICoreWebView2ProcessFailedEventHandler, [weak](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) -> HRESULT {
+        auto self = weak.lock(); if (!self || !self->owner || !self->owner->onProcessGone) return S_OK;
+        COREWEBVIEW2_PROCESS_FAILED_KIND k = COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED; a->get_ProcessFailedKind(&k);
+        if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) self->owner->onProcessGone();
         return S_OK;
       }).p, &tok);
     view->add_SourceChanged(make<ICoreWebView2SourceChangedEventHandler, ICoreWebView2*, ICoreWebView2SourceChangedEventArgs*>(
@@ -438,6 +457,7 @@ struct WebPane::Impl : std::enable_shared_from_this<WebPane::Impl> {
     controller->put_Bounds(px());
     controller->put_IsVisible(wantVisible ? TRUE : FALSE);
     applyMemoryTarget();                                 // (made hidden, as a warmed view is: low from the start)
+    applyMuted();
     state = WebState::Ready;
     std::vector<std::function<void()>> todo; todo.swap(pending);
     for (auto& f : todo) f();
@@ -535,6 +555,19 @@ void WebPane::resume() {
   d->run([d] { if (!d->isSuspended || !d->view) return; d->isSuspended = false; if (auto v3 = d->view.as<ICoreWebView2_3>(IID_ICoreWebView2_3)) v3->Resume(); });
 }
 bool WebPane::suspended() const { return d_->isSuspended; }
+void WebPane::setMuted(bool on) { d_->muted = on; d_->applyMuted(); }
+bool WebPane::muted() const {
+  if (!d_->view) return d_->muted;
+  auto v8 = d_->view.as<ICoreWebView2_8>(IID_ICoreWebView2_8); if (!v8) return false;
+  BOOL m = FALSE; v8->get_IsMuted(&m); return !!m;
+}
+bool WebPane::deleteProfile() {
+  if (!d_->view) return false;
+  auto v13 = d_->view.as<ICoreWebView2_13>(IID_ICoreWebView2_13); if (!v13) return false;
+  Ptr<ICoreWebView2Profile> p; if (FAILED(v13->get_Profile(p.put())) || !p) return false;
+  auto p8 = p.as<ICoreWebView2Profile8>(IID_ICoreWebView2Profile8); if (!p8) return false;   // an older runtime
+  return SUCCEEDED(p8->Delete());
+}
 void WebPane::notifyParentMoved() { if (d_->controller) d_->controller->NotifyParentWindowPositionChanged(); }
 
 void WebPane::navigate(const std::wstring& url) {

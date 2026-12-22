@@ -2,6 +2,7 @@
 // deck_more.cpp (hibernation, restart when quiet, triggers, sessions elsewhere / past, moves). Private to core/deck.
 #pragma once
 #include "onedeck.hpp"
+#include "owntiles.hpp"
 #include "agy.hpp"
 #include "codex.hpp"
 #include "grok.hpp"
@@ -211,6 +212,10 @@ struct Tile {
   // a Gemini, Codex or Grok tile (2026-12-17, release 41): its person typed text into its prompt since its last Enter
   // (agentsleep.hpp typedAfter). That text lives only in the process: the tile does not sleep while it stands.
   bool typedText = false;
+  // a web tile or a program tile (owntiles.hpp; kinds "web" and "program", 2026-12-22): the id of its row in this
+  // computer's settings, why it is not started ("not started", for the sidebar; "" = nothing wrong), and the reader of its
+  // program's title and bell
+  std::string ownId, ownProblem; owntiles::StreamWatch ownWatch;
 };
 
 struct SpawnSpec {
@@ -227,6 +232,7 @@ struct SpawnSpec {
   std::optional<std::string> codexSession;    // kind 'codex': the session it resumes (codex resume <id>)
   std::optional<std::string> grokSession;     // kind 'grok': the session it resumes (grok --resume <id>)
   std::optional<std::string> agentAccount;    // kind 'codex' / 'grok': its account's id; unset = what the tile had (a new tile: the only one)
+  std::optional<std::string> ownId;           // kinds 'web' / 'program': the row of this computer's settings; everything else comes from that row
   bool hasRemote = false; std::optional<bool> remote;   // the tile's own remote control, named (true / false; none = as its account): it keeps it
   int cols = 0, rows = 0;                     // a new tile: the size of the pane it goes into, when the shell says it (0 = 120 x 30)
 };
@@ -283,6 +289,7 @@ struct Deck::Impl {
   std::vector<Account> accounts;
   std::vector<std::unique_ptr<Tile>> tiles;
   std::vector<std::string> groups;
+  std::set<std::string> ownGroups;   // group names seen on tiles that never leave this computer (deck_own.cpp): kept in tiles.json, so a closed tile's name stays here
   std::unique_ptr<StateFile> tilesStore;
   // clients and windows
   std::vector<std::unique_ptr<Client>> clients; ClientId nextClient = 1;
@@ -762,6 +769,31 @@ struct Deck::Impl {
   void deskProbeStep(ClientId caller);
   void deskGone(Client& c);
   void removeEntry(Entry* e);
+
+  // ---- the person's own tiles: a web page, a program (deck_own.cpp; owntiles.hpp)
+  json ownRow(const std::string& kind, const std::string& ownId) const;   // its row as it is now, or null
+  void loadOwnLists();                      // loadSettings: a hand-edited file's lists cleaned, an id made where one is missing
+  std::string ownListsRefusal(const json& s) const;   // a Settings save's two lists: "" or why not (asked before anything changes)
+  void takeOwnLists(const json& s);         // ...kept
+  bool ownNamed(Tile& t);                   // its row's name as it is now; true = it changed
+  void ownMeta(Tile& t);                    // the meta of such a tile, for a local window: ownId, webUrl, ownProblem
+  void ownDeckMeta(json& meta) const;       // the deck meta's webTiles / programTiles: [{ id, name }]
+  // LEFT OUT OF EVERY PHONE AND REMOTE DESK: a web tile always; a program tile unless its row says `remote: true`
+  bool localOnly(const Tile& t) const;
+  bool localOnlyId(const std::string& id) const;
+  std::set<std::string> localOnlyGroups() const;
+  json forRemotes(const json& meta) const;            // before every remoteMeta(...)
+  json remoteGroups(const json& names) const;
+  json setGroupsFromRemote(const json& names);
+  json remoteLayout(const json& layoutIn) const;
+  static void eraseOwnLists(json& settingsLike) { if (settingsLike.is_object()) { settingsLike.erase("webTiles"); settingsLike.erase("programTiles"); } }   // both ways: what a remote is sent, what it sends
+  void dropFromRemotes();                   // the tick went off, a row was removed: no remote has the tile open any more
+  std::string ownFolder(const json& row) const;
+  std::string programLaunch(const Tile& t, const json& row, PtySpawn& ps);   // "" = ps is ready, else why not
+  void say(Tile& t, const std::string& text);         // a line of the deck's own in its terminal
+  void programEnded(Tile& t);
+  void programKey(Tile& t, const std::string& data);  // typed into it while it has no process: Enter starts it again
+  void programWatch(Tile& t, const std::string& d);   // its output: its title, its bell
 
   // settings
   json applySettingsCall(const json& s);

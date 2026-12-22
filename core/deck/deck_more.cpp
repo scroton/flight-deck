@@ -222,7 +222,7 @@ void D::initMore() {
 D::HView D::hibernateView(Tile& t, double at) {
   HView v;
   v.id = t.s.id; v.kind = t.s.kind; v.hasSession = t.s.sessionId && !t.s.sessionId->empty();
-  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || agentKind(t.s.kind) ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
+  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || t.s.kind == "program" || agentKind(t.s.kind) ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
   v.running = !!t.pty; v.resumable = isResumable(t, at); v.asleep = t.s.asleep; v.pinned = t.s.pinned;
   v.shownBy = shownBy(t);
   v.held = held ? (int)held->countFor(t.s.id) : 0;
@@ -1961,9 +1961,12 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);
   auto statusOf = [](const Tile& t) { return t.s.asleep ? std::string("asleep") : js::str(js::get(t.meta, "status")); };
   auto titleOf = [](const Tile& t) { std::string s = t.s.userTitle ? *t.s.userTitle : js::str(js::get(t.meta, "title")); if (s.empty() && t.s.knownTitle) s = *t.s.knownTitle; return s; };
+  // (a tile that never leaves this computer - deck_own.cpp localOnly - answers to nothing here: what a session is told
+  // goes into its conversation, which a phone can read)
   if (op == "tiles") {
     json list = json::array();
     for (const auto& tp : tiles) { const Tile& t = *tp;
+      if (localOnly(t)) continue;
       list.push_back({ { "id", t.s.id }, { "kind", t.s.kind }, { "title", titleOf(t) }, { "account", t.s.account ? json(*t.s.account) : json() }, { "folder", t.s.cwd },
         { "session", t.s.sessionId ? json(*t.s.sessionId) : json() }, { "status", statusOf(t) }, { "asleep", t.s.asleep }, { "pinned", t.s.pinned },
         { "group", t.s.group ? json(*t.s.group) : json() }, { "mine", t.s.id == meId } }); }
@@ -1976,6 +1979,7 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   const std::string lw = lowerAscii(want);
   std::vector<Tile*> hits;
   for (auto& tp : tiles) { Tile& t = *tp;
+    if (localOnly(t)) continue;
     const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
     if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
     if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(titleOf(t)) == lw) hits.push_back(&t); }

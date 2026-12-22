@@ -378,6 +378,10 @@ struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key
 // One row of Settings > Accounts > What each account sees (core/deck/accountrules.hpp; 50-settings.js ruleRow): a thing
 // (kind + name; a feature's name is one of the deck's: `feature`), the way (hide = hidden from, keep = kept to), who, a note.
 struct SettingsRule { EditBox name, who, note; std::string kind = "variable", way = "hide", feature; };
+// One row of Settings > "Web pages on this computer" (name, url) or "Programs on this computer" (name, command, args - one
+// a line -, cwd, the tick `remote`): this PC's own two lists (core/deck/owntiles.hpp). id "" = a new row (the deck makes
+// it). A removed web row stays until Save, with its tick `forget` (delete what the site stored).
+struct SettingsOwn { EditBox name, url, command, args, cwd; std::string id; bool remote = false, removed = false, forget = true; };
 struct Settings {
   bool open = false; float scroll = 0, contentH = 0;
   bool newDriver = false;                        // the deck speaks the claim's words (newDriverWords): set-driver lists the four. Set BEFORE settingsFill
@@ -390,6 +394,8 @@ struct Settings {
   std::vector<std::unique_ptr<SettingsAcct>> accts;
   std::vector<std::unique_ptr<SettingsRule>> rules;   // the account rules table, as typed
   bool rulesSent = false;                        // getSettings sent `accountRules`: the table shows and is saved (a deck of an earlier build sends none)
+  bool own = false;                              // the deck runs in this process: the two blocks show and are saved. Set BEFORE settingsFill
+  std::vector<std::unique_ptr<SettingsOwn>> webs, progs;
   json ruleFeatures, accountWhy, ruleOwn;        // the features a rule can hide [{ id, name }]; each account's "why" view as SAVED; what the deck removes for every session
   std::vector<std::string> fontNames; std::string fontSource = "select";   // 20-terminals.js setupFontControls
   std::vector<std::string> fontHistory;          // fonts used before on this machine (localStorage deck.fonthistory). Set BEFORE settingsFill
@@ -467,6 +473,7 @@ bool parseTimeMs(const json& v, double& ms);                // an ISO time or a 
 //   "new-agy"     a Gemini (agy) square (meta allAccounts; id = "agy" for the install the deck found, else the Gemini account's id)
 //   "new-codex"   the Codex square (meta codexOption; id = "codex")
 //   "new-grok"    the Grok square (meta grokOption; id = "grok")
+//   "new-web"     a web page's square (meta webTiles; id = the row's)   "new-program" a program's (meta programTiles)
 //   "elsewhere" "past"                                the two links on the New terminal tile
 //   "tool"        a button of #sb-tools (id = the element id: collapse, search-btn, groups-btn, msgs-btn,
 //                 bars-btn, moveall-btn, drive-btn, restart-btn, settings-btn)

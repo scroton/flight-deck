@@ -95,6 +95,14 @@ enum TileStrip {
     func add(_ id: String, _ own: String, _ kind: String, _ arg: String, _ tip: String) {
       if shows(id, meta) { out.append(Btn(label: words(id, own, meta), kind: kind, arg: arg, tip: tip)) }
     }
+    // a web tile (a page this computer's settings name; sidebar.cpp): reload, browser, close. It closes without a question.
+    if t.kind == "web" {
+      let name = OwnTiles.name(t, meta)
+      add("reload", "reload", "tile-action", "reload", "Load \(name) again")
+      if !t.str("webUrl").isEmpty { add("browser", "browser", "tile-action", "browser", "Open \(name) in your browser") }
+      if shows("close", meta) { out.append(iconOr("close", "tile-close", "", "Remove the tile. Your sign-in is kept.", meta)) }
+      return out
+    }
     if t.kind == "cloud" {
       if !t.str("cloudId").isEmpty {
         add("reload", "reload", "tile-action", "reload", "Load the session's page again")
@@ -175,6 +183,9 @@ enum TileStrip {
       return ("Move this \(t.kind == "codex" ? "Codex" : "Grok") session to \(lab)? It stops; its session files are copied to that account (nothing is deleted here) and it resumes there.", "Move to \(lab)")
     }
     if c.kind == "move" { let lab = acctLabel(c.account, meta); return ("Move this session to \(lab)\(bw)? This window closes and reopens there.", "Move to \(lab)") }
+    // a program tile has no session to resume: it starts over (sidebar.cpp)
+    if c.kind == "refresh" && t.kind == "program" { return ("Start this program again? It is ended first.", "Start again") }
+    if c.kind == "close" && t.kind == "program" && !t.exited { return ("Close this tile? The program is ended.", "Close") }
     if c.kind == "refresh" {
       let busy = t.status == "busy" || ((t.kind == "codex" || t.kind == "grok") && AgentTiles.turn(t) == "busy")   // (a Codex tile's turn: codexState; a Grok tile's: grokState)
       return (busy ? "Refresh this session\(bw)? It is busy, so the turn in progress is lost." : "Refresh this session\(bw)? The process restarts and resumes where it was.", "Refresh")

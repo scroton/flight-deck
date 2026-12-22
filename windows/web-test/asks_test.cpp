@@ -179,6 +179,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     check("page has the keys: Ctrl+C/V/X/A/Z/P, Enter, Tab, Backspace, arrows, Home, PgUp, F1, F8 go to the page", page);
     check("page has the keys: Ctrl+F7 and Alt+F7 are not the asks key", webKeyOf(VK_F7, true, false, false, false, false) == WebKey::Page && webKeyOf(VK_F7, false, false, true, false, false) == WebKey::Page);
     check("AltGr (Ctrl+Alt with the right Alt) is no modifier: AltGr+` is not Ctrl+`, AltGr+F7 is F7", webKeyOf(VK_OEM_3, true, false, true, true, true) == WebKey::Page && webKeyOf(VK_F7, true, false, true, true, true) == WebKey::App && modsFrom(true, true, true, true).shift && !modsFrom(true, false, true, true).ctrl);
+    {   // core/deck/owntiles.hpp and src/cloud.hpp: what a WEB TILE's page may do, and whose stand-in is believed
+      namespace ot = deck::core::owntiles;
+      const std::string row = "https://www.a.example/app";
+      check("web tile: the row's host and its subdomains, by https only", ot::webMayGo(row, "https://www.a.example/x") && ot::webMayGo(row, "https://a.example/") && ot::webMayGo(row, "https://sub.a.example/y"));
+      check("web tile: look-alikes, http, another scheme, a sign-in inside the address are refused", !ot::webMayGo(row, "https://a.example.evil.example/") && !ot::webMayGo(row, "https://nota.example/") && !ot::webMayGo(row, "http://a.example/") && !ot::webMayGo(row, "app://a.example/") && !ot::webMayGo(row, "https://a.example@evil.example/"));
+      check("web tile: a frame may be http, https, about, blob or data, nothing else", ot::webFrameOk("https://x.example/") && ot::webFrameOk("about:blank") && ot::webFrameOk("blob:https://a.example/1") && ot::webFrameOk("data:text/html,x") && !ot::webFrameOk("app://x") && !ot::webFrameOk("file:///c:/x"));
+      check("web tile: a row id as the core makes it names the profile", deck::cloud::ownIdOk("k3f9a1c2") && !deck::cloud::ownIdOk("") && !deck::cloud::ownIdOk("..\\x") && !deck::cloud::ownIdOk("A1") && !deck::cloud::ownIdOk(std::string(33, 'a')) && deck::cloud::webProfileName("k3f9a1c2") == L"web-k3f9a1c2");
+      auto stand = [](bool test, const char* a, const char* b) { deck::cloud::CloudPanes c; c.init(nullptr, deck::cloud::Deps(), L"", test, a, b); const std::string d = c.dumpState(); return d; };
+      const std::string live = stand(false, "http://127.0.0.1:1", "http://127.0.0.1:2"), remote = stand(true, "http://192.0.2.1:1", "https://evil.example"), ok = stand(true, "http://127.0.0.1:1/", "http://127.0.0.1:2/");
+      check("stand-ins: a live run has none, whatever it was given", live.find("stand-in ''") != std::string::npos && live.find("web stand-in") == std::string::npos, live);
+      check("stand-ins: a test takes loopback only", remote.find("stand-in ''") != std::string::npos && remote.find("web stand-in") == std::string::npos, remote);
+      check("stand-ins: a test's own two are kept", ok.find("stand-in 'http://127.0.0.1:1'") != std::string::npos && ok.find("web stand-in 'http://127.0.0.1:2'") != std::string::npos, ok);
+    }
     {   // src/cloud.hpp: main.js guardWebview / paneUrl / signInUrl, 48-cloud.js onNav / cloudSuffix
       using namespace deck::cloud;
       check("cloud: a pane is only made for https://claude.ai/", pageUrlOk("https://claude.ai/code/session_x") && !pageUrlOk("https://claude.ai.evil.com/x") && !pageUrlOk("http://claude.ai/x") && !pageUrlOk("https://evil.com/claude.ai/"));

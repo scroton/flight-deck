@@ -99,10 +99,11 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   if (t.asleep) status = "asleep";
   else if (t.waking) status = "starting";
   else if (t.running) {
-    if (t.kind == "shell" || t.kind == "agy" || t.kind == "codex" || t.kind == "grok") status = "shell";   // agy, codex, grok: their turn is their own field (agyState / codexState / grokState)
+    if (t.kind == "shell" || t.kind == "program" || t.kind == "agy" || t.kind == "codex" || t.kind == "grok") status = "shell";  // agy, codex, grok: their turn is their own field (agyState / codexState / grokState)
     else status = live ? (l->status.is_string() ? l->statusText() : toString(l->status)) : "starting";
   }
   else if (t.kind == "cloud" && has(t.cloudId)) status = (in.cloud && in.cloud->is_object()) ? toString(get(*in.cloud, "status")) : "idle";   // busy / waiting / idle / archived
+  else if (t.kind == "web") status = "idle";   // a page has no process and is never "off"
   std::optional<std::string> startupWait;
   if (in.startupOpen) {
     // (no clock: until 2026-12-17 it also ended 30 minutes after the tile's start, and a settings warning drawn after a
@@ -153,6 +154,8 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else if (t.kind == "agy") title = "Gemini";
   else if (t.kind == "codex") title = "Codex";
   else if (t.kind == "grok") title = "Grok";
+  else if (t.kind == "web") title = t.ownName.empty() ? std::string("Web page") : t.ownName;      // (never empty: no view falls back to a terminal's name)
+  else if (t.kind == "program") title = t.ownName.empty() ? std::string("Program") : t.ownName;
 
   json lastAt;
   if (live && l->statusUpdatedAt != 0) lastAt = num(l->statusUpdatedAt);
@@ -160,7 +163,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   else lastAt = num(t.startedAt);
 
   // hibernateView(t).status, after lastStatus was stamped above
-  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || agent ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
+  const std::string viewStatus = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || t.kind == "program" || agent ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
   const int background = (t.running && t.kind == "claude" && tail) ? (int)tail->background(t.startedAt, now).size() : 0;
 
   json m = json::object();
@@ -224,7 +227,7 @@ json tileMeta(TileState& t, const TileTick& in, double now, const json& settings
   m["exited"] = t.exited;
   m["exitCode"] = t.exitCode ? json(*t.exitCode) : json();
   m["cwd"] = t.cwd;
-  m["fresh"] = !t.hadInput && (t.kind == "shell" || !f || (!has(f->lastRole) && !has(f->lastText)));
+  m["fresh"] = t.kind == "web" || (!t.hadInput && (t.kind == "shell" || !f || (!has(f->lastRole) && !has(f->lastText))));   // (a web tile: always, it closes without a question)
   m["held"] = in.held.is_array() ? in.held : json::array();
   return m;
 }
@@ -278,7 +281,7 @@ static std::string bgReason(const BackgroundWork& b) {
 json restartBlockers(const std::vector<QuietView>& views, double now) {
   json out = json::array();
   for (const QuietView& v : views) {
-    if (v.kind == "shell" || v.asleep || !v.running) continue;
+    if (v.kind == "shell" || v.kind == "web" || v.kind == "program" || v.asleep || !v.running) continue;   // (a program tile's command is started again with the deck)
     auto row = [&](const std::string& reason) { out.push_back({ { "id", v.id }, { "title", has(v.title) ? *v.title : std::string("untitled session") }, { "reason", reason } }); };
     if (v.status == "busy") row(v.busySince != 0 ? "mid-turn (" + mins(now - v.busySince) + ")" : "mid-turn");
     else if (v.status == "waiting") row(truthy(v.waitingFor) ? "waiting for you (" + toString(v.waitingFor) + ")" : "waiting for you");
@@ -301,7 +304,7 @@ QuietView quietView(const TileState& t, const json& meta, const TranscriptTail* 
   const json& title = get(meta, "title");
   if (truthy(title)) v.title = toString(title);
   v.kind = t.kind;
-  v.status = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
+  v.status = t.asleep ? "asleep" : t.waking ? "starting" : (t.running ? (t.kind == "shell" || t.kind == "program" ? "shell" : (has(t.lastStatus) ? *t.lastStatus : "starting")) : "off");
   v.running = t.running; v.asleep = t.asleep; v.busySince = t.busySince; v.waitingFor = t.waitingFor; v.lastKeyAt = t.lastKeyAt;
   if (t.running && t.kind == "claude" && tail) v.background = tail->background(t.startedAt, now);
   return v;

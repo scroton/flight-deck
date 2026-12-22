@@ -57,7 +57,7 @@ enum AgentTiles {
   /// Codex's / Grok's label, a Claude tile's account abbreviation
   static func abbr(_ t: Tile, _ meta: DeckMeta) -> String {
     switch t.kind {
-    case "shell": return ""
+    case "shell", "web", "program": return ""
     case "agy": return GeminiTile.label(t, meta)
     case "codex", "grok": return AgentAccounts.label(meta, t.kind, t.str(t.kind + "Account"))   // its account's label (2026-12-17; app.cpp paneAbbr)
     default: return meta.account(t.account)?.abbr ?? ""
@@ -67,6 +67,7 @@ enum AgentTiles {
   static func accountWord(_ t: Tile, _ meta: DeckMeta) -> String {
     switch t.kind {
     case "shell": return "terminal"
+    case "web", "program": return ""                          // the title alone, no account word
     case "agy", "codex", "grok": return abbr(t, meta)
     default: return meta.account(t.account)?.label ?? t.account
     }

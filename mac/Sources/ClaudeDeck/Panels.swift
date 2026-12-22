@@ -110,7 +110,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     if let id = ctx.selected, let t = meta.tile(id) {
       row("This session", "Rename") { [weak c] in c?.beginRename(id) }
       row("This session", t.pinned ? "Unpin" : "Pin") { conn.call("pin", [id, !t.pinned]) }
-      if !t.isShell {
+      if !t.isShell && !OwnRules.isOwn(t.kind) {
         row("This session", t.asleep ? "Wake" : "Sleep") { conn.call(t.asleep ? "wakeTile" : "sleepTile", [id]) }
         row("This session", "Refresh") { conn.call("refreshTile", [id]) }
         // Pause / Resume (Pause.swift; 88-palette.js): one row per reason, "Pause session: PC restart"

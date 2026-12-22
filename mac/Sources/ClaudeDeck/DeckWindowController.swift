@@ -147,7 +147,10 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
 
   // ------------------------------------------------------------------ meta (70-meta.js applyMeta)
   private func apply(meta raw: JSONObject) {
-    let m = TestHooks.overlaid(raw)                              // (a driven run's made-up fields laid over it; otherwise raw itself)
+    var m = TestHooks.overlaid(raw)                              // (a driven run's made-up fields laid over it; otherwise raw itself)
+    // the squares and palette rows of the person's own tiles are this Mac's own deck's windows' alone: a remote deck's
+    // lists (a foreign or broken one: the deck sends none) draw nothing here
+    if !conn.isLocal { m["webTiles"] = nil; m["programTiles"] = nil }
     let change = meta.apply(m)
     for id in change.removed { panes[id] = nil; attached.remove(id); lastSize[id] = nil; if zoomed == id { zoomed = nil } }
     if let sp = panel as? SpecialPromptPanel, meta.tile(sp.tileId).map({ $0.exited }) ?? true { closePanel() }   // its session went

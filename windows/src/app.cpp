@@ -123,6 +123,7 @@ struct Options {
   std::wstring shortcutArgs; bool shortcutArgsSet = false;   // --shortcut-args "<args>": the shortcut's arguments (the installer's --local)
   DWORD waitPid = 0;            // --wait-pid <pid>: a deck that was restarted waits for the old one to be gone before anything else (lifecycle.hpp)
   std::wstring cloudBase;       // --cloud-base http://127.0.0.1:<port>: (tests) the local page that stands in for claude.ai in a cloud pane (cloud.hpp)
+  std::wstring webBase;         // --web-base http://127.0.0.1:<port>: (tests) the local page that stands in for a WEB TILE's site (cloud.hpp)
   int forceDpi = 0;             // --dpi <n>: (tests) draw as if the monitor were at this DPI (144 = 150 %, 192 = 200 %)
   int debugPort = 0;            // --debug [port] / --debug=<port>: the debug port on 127.0.0.1 for this run (debugport.hpp; default 9334). 0 = none
 };
@@ -384,7 +385,7 @@ class App {
     if (!title.empty()) return title;
     std::string kind = str(t, "kind");
     if (kind == "shell") { std::string s = platform.is_object() ? str(platform, "shellName") : ""; return s.empty() ? "PowerShell" : s; }
-    return kind == "cloud" ? "New cloud session" : kind == "agy" ? "Gemini" : kind == "codex" ? "Codex" : kind == "grok" ? "Grok" : "New session";
+    return kind == "cloud" ? "New cloud session" : kind == "web" ? "Web page" : kind == "program" ? "Program" : kind == "agy" ? "Gemini" : kind == "codex" ? "Codex" : kind == "grok" ? "Grok" : "New session";
   }
   std::string acctAbbr(const json& t) const {
     std::string kind = str(t, "kind"); if (kind != "claude" && kind != "cloud") return "";
@@ -534,7 +535,10 @@ class App {
     // wakes one, or rewrites the alias file is ever sent from a test)
     // (the strip of a refused move: Stay only closes it; Move anyway and Use the target's copy move or start a session)
     if (fn == "divergedChoice") return !(args.is_array() && args.size() > 1 && args[1].is_string() && args[1].get<std::string>() == "stay");
-    for (const char* n : { "adoptSession", "moveAll", "moveTile", "saveAccounts", "wakeTile", "restartTile", "refreshTile" }) if (fn == n) { if (fn == "wakeTile" || fn == "restartTile" || fn == "refreshTile") { const json* t = args.is_array() && !args.empty() && args[0].is_string() ? tile(args[0].get<std::string>()) : nullptr; return !(t && str(*t, "kind") == "shell"); } return true; }
+    for (const char* n : { "adoptSession", "moveAll", "moveTile", "saveAccounts", "wakeTile", "restartTile", "refreshTile" }) if (fn == n) { if (fn == "wakeTile" || fn == "restartTile" || fn == "refreshTile") { const json* t = args.is_array() && !args.empty() && args[0].is_string() ? tile(args[0].get<std::string>()) : nullptr; return !(t && (str(*t, "kind") == "shell" || (fn != "wakeTile" && str(*t, "kind") == "program") || (fn == "refreshTile" && str(*t, "kind") == "web"))); } return true; }
+    // (the person's own tiles: on a local test deck their rows come from the scratch settings - a web tile has no
+    // process, a program tile runs what the test wrote there)
+    if (fn == "newTile" && args.is_array() && !args.empty() && args[0].is_object()) { const std::string k = args[0].value("kind", std::string()); if (k == "web" || k == "program") return false; }
     return fn == "newTile" && blockedInTests(fn, args);
   }
   void call(const std::string& fn, json args, std::function<void(bool, const json&)> cb = nullptr) {
@@ -896,6 +900,7 @@ class App {
     st.selected.clear(); st.shown.clear(); st.confirm.clear(); st.windowIndex = 0; st.shellName.clear(); st.scroll = 0;
     st.elsewhereCount = st.pastCount = -1; pullBadgeAt = pastBadgeAt = 0; pullBadgeOff = pastBadgeOff = false;
     localMode = toLocal; if (to) link = *to;
+    cloudPanes.setOwn(localMode);                       // web tiles are this computer's own deck's alone
     if (!headless()) {                                  // the window moves to the other taskbar group, with its icon
       setWindowIdentity(hwnd, inst, !localMode, opt.stateDir);
       if (testRun()) logLine(std::string("taskbar identity: ") + (localMode ? "local" : "remote") + " -> " + narrow(windowIdentity(hwnd)));
@@ -1187,7 +1192,7 @@ class App {
       else if (name == "view:redraw") { if (!st.selected.empty()) redrawTile(st.selected); }
       // the deck's own redraw of these sessions' panes (core D::redrawTiles: once the restore after a restart is over,
       // 2026-12-02) - the same as clicking each pane's name
-      else if (name == "view:redraw-tiles" && payload.is_array()) { for (const auto& v : payload) if (v.is_string() && terms.count(v.get<std::string>())) redrawTile(v.get<std::string>()); }
+      else if (name == "view:redraw-tiles" && payload.is_array()) { for (const auto& v : payload) if (v.is_string() && terms.count(v.get<std::string>()) && !cloudPanes.isWeb(v.get<std::string>())) redrawTile(v.get<std::string>()); }
       else if (name == "view:zoom") { if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected); }
       else if (name == "view:asks") { askSync(); askPane.asksKey(st.selected); }
     }
@@ -1224,6 +1229,9 @@ class App {
     // (tests) `faketile <field> <json>`: a field of a tile as a deck in another state would send it
     if (!fakeTile.empty() && meta.contains("tiles") && meta["tiles"].is_array()) for (auto& t : meta["tiles"]) { auto f = fakeTile.find(str(t, "id")); if (f != fakeTile.end()) for (auto it = f->second.begin(); it != f->second.end(); ++it) t[it.key()] = it.value(); }
     for (auto it = fakeMeta.begin(); it != fakeMeta.end(); ++it) { const size_t dot = it.key().find('.'); if (dot == std::string::npos) meta[it.key()] = it.value(); else meta[it.key().substr(0, dot)][it.key().substr(dot + 1)] = it.value(); }
+    // the squares and palette rows of the person's own tiles are this computer's own window's alone: a remote deck's
+    // lists (a foreign or broken one: the deck sends none) draw nothing here
+    if (!localMode) { meta.erase("webTiles"); meta.erase("programTiles"); }
     metaGen++;
     askPane.setMeta(meta);
     cloudPanes.setMeta(meta);
@@ -1512,6 +1520,7 @@ class App {
     std::vector<std::string> vis = visibleIds();
     for (const auto& id : due) {
       if (!terms.count(id) || std::find(vis.begin(), vis.end(), id) == vis.end()) continue;
+      if (cloudPanes.isWeb(id)) continue;               // a web tile is not reloaded because its pane moved, grew or was zoomed
       if (!zoom.empty() && id != zoom && isPlaced(id)) redrawOwed.insert(id); else redrawTile(id);
     }
   }
@@ -2044,6 +2053,7 @@ class App {
   void redrawTile(const std::string& id) {
     // a cloud pane: its page loads again (48-cloud.js cloudRedraw), the name flashes all the same
     if (cloudPanes.redraw(id)) { flashName = id; flashUntil = GetTickCount64() + 600; invalidate(); return; }
+    if (cloudPanes.isWeb(id)) return;                   // a web tile's card: there is no terminal to attach again or nudge
     auto it = terms.find(id); if (it == terms.end()) return;
     TermView& v = *it->second;
     v.term.reset(); v.scrollOff = 0; v.sel = Selection(); v.repaintAll = true;
@@ -2227,7 +2237,10 @@ class App {
     const std::wstring dir = webDir();
     if (testRun() && opt.cloudGrace > 0) cloudPanes.offscreenMs = (unsigned)opt.cloudGrace;
     if (!opt.windowShot.empty() && opt.forceDpi > 0) cloudPanes.rasterScale = opt.forceDpi / 96.f;
-    cloudPanes.init(headless() || !opt.bench.empty() ? nullptr : hwnd, d, dir, testRun(), narrow(opt.cloudBase));
+    cloudPanes.init(headless() || !opt.bench.empty() ? nullptr : hwnd, d, dir, testRun(), narrow(opt.cloudBase), narrow(opt.webBase));
+    cloudPanes.setOwn(localMode);
+    // sign-ins of removed web pages the runtime did not delete last time (the first window, once)
+    if (primary && cfg.j.contains("webForget") && cfg.j["webForget"].is_array()) { const json left = cfg.j["webForget"]; for (const auto& v : left) if (v.is_string()) forgetOwn(v.get<std::string>()); }
   }
   // main.js openOutside / open:external: an http(s) address in the default browser. A test opens nothing: it logs.
   void openOutside(const std::string& url) {
@@ -2901,6 +2914,7 @@ class App {
     for (const auto& t : tiles) {
       const std::string id = str(t, "id"), status = str(t, "status");
       const std::string label = str(t, "kind") == "shell" ? shellName()
+        : str(t, "kind") == "web" || str(t, "kind") == "program" ? tileTitle(t)
         : str(t, "kind") == "agy" ? agyLabel() + "  " + (str(t, "title").empty() ? "Gemini" : str(t, "title"))   // a Gemini tile: its button's label
         : str(t, "kind") == "codex" ? agentAccountLabel("codex", str(t, "codexAccount")) + "  " + (str(t, "title").empty() ? "Codex" : str(t, "title"))   // a Codex tile: its account's label
         : str(t, "kind") == "grok" ? agentAccountLabel("grok", str(t, "grokAccount")) + "  " + (str(t, "title").empty() ? "Grok" : str(t, "title"))   // a Grok tile: its account's label
@@ -2920,6 +2934,9 @@ class App {
     if (grokOption()) { const json as = agentAccountsOf("grok"); for (const auto& a : as) { const std::string aid = str(a, "id");
       items.push_back(pi("new", as.size() > 1 ? widen("New Grok session: " + str(a, "label")) : std::wstring(L"New Grok session"), widen(str(a, "label")), [this, aid] { newTile(agentSpec("grok", aid)); })); } }
     items.push_back(pi("new", widen("New " + shellName()), L"", [this] { newTile({ { "kind", "shell" } }); }));
+    // the person's own web pages (Settings, this computer): meta webTiles, only in this computer's own window
+    if (localMode && meta.contains("webTiles") && meta["webTiles"].is_array()) for (const auto& w : meta["webTiles"]) { if (!w.is_object()) continue; const std::string own = str(w, "id"); items.push_back(pi("new", widen("New web page: " + str(w, "name")), L"", [this, own] { newTile({ { "kind", "web" }, { "ownId", own } }); })); }
+    if (localMode && meta.contains("programTiles") && meta["programTiles"].is_array()) for (const auto& w : meta["programTiles"]) { if (!w.is_object()) continue; const std::string own = str(w, "id"); items.push_back(pi("new", widen("Run " + str(w, "name")), L"", [this, own] { newTile({ { "kind", "program" }, { "ownId", own } }); })); }
     const json* curp = tile(st.selected);
     if (curp) {
       const json cur = *curp; const std::string cid = st.selected, ckind = str(cur, "kind");
@@ -2938,6 +2955,14 @@ class App {
         if (!str(cur, "cloudId").empty()) items.push_back(pi("this session", L"Reload the cloud session's page", L"", [this, cid, none] { redrawCloud(cid); call("refreshTile", json::array({ cid }), none); }));
         if (!str(cur, "cloudUrl").empty()) items.push_back(pi("this session", L"Open the cloud session in the browser", L"", [this, cid] { const json* t = tile(cid); if (t) openCloudOutside(*t); }));
         items.push_back(pi("this session", L"Remove the tile", L"the session keeps running", [this, cid, none] { call("closeTile", json::array({ cid }), none); }));
+      } else if (ckind == "web") {
+        const std::string name = cloudPanes.webName(cid);
+        items.push_back(pi("this session", widen("Reload " + name), L"", [this, cid] { tileAction(cid, "reload"); }));
+        if (localMode && !str(cur, "webUrl").empty()) items.push_back(pi("this session", widen("Open " + name + " in the browser"), L"", [this, cid] { const json* t = tile(cid); if (t) openPageOutside(*t); }));
+        items.push_back(pi("this session", L"Remove the tile", L"your sign-in is kept", [this, cid, none] { call("closeTile", json::array({ cid }), none); }));
+      } else if (ckind == "program") {
+        items.push_back(pi("this session", widen("Start " + programRowName(cur) + " again"), L"confirm on the tile", [this, cid] { st.confirm[cid] = { "refresh", "", -1 }; invalidate(); }));
+        items.push_back(pi("this session", L"Close the tile", L"confirm on the tile", [this, cid] { st.confirm[cid] = { "close", "", -1 }; invalidate(); }));
       } else {
         items.push_back(pi("this session", L"Refresh session", L"confirm on the tile", [this, cid] { st.confirm[cid] = { "refresh", "", -1 }; invalidate(); }));
         if (ckind == "claude" && cur.contains("browser")) {
@@ -4136,6 +4161,7 @@ class App {
     call("getSettings", json::array(), [this](bool ok, const json& s) {
       if (!ok) { closeSettings(); refused("", s); return; }
       sset.newDriver = ui::newDriverWords(meta);        // "Size is driven by": the four names, or the three of a deck from before the claim
+      sset.own = localMode;                             // the two lists of this computer's own tiles: its own deck's window only
       sset.fontHistory = fontHistory(); sset.bundledFonts = !gfx.privateFamilies.empty();
       ui::settingsFill(sset, s);
       sset.about = aboutLine(s);
@@ -4174,6 +4200,7 @@ class App {
     if (!e) return false;
     for (auto& a : sset.accts) if (e == &a->kw || e == &a->dir || e == &a->label || e == &a->labels) return true;
     for (auto& r : sset.rules) if (e == &r->name || e == &r->who || e == &r->note) return true;
+    for (const auto* list : { &sset.webs, &sset.progs }) for (auto& r : *list) if (e == &r->name || e == &r->url || e == &r->command || e == &r->args || e == &r->cwd) return true;
     return false;
   }
   EditBox* settingsEdit(const std::string& id) {
@@ -4190,6 +4217,13 @@ class App {
       if (c == std::string::npos || i >= sset.rules.size()) return nullptr;
       const std::string f = key.substr(c + 1);
       return f == "name" ? &sset.rules[i]->name : f == "who" ? &sset.rules[i]->who : &sset.rules[i]->note;
+    }
+    if (key.rfind("own:w:", 0) == 0 || key.rfind("own:p:", 0) == 0) {   // a web page's or a program's boxes: own:w|p:<n>:<field>
+      auto& list = key[4] == 'w' ? sset.webs : sset.progs;
+      const size_t c = key.find(':', 6); const size_t i = (size_t)atoi(key.c_str() + 6);
+      if (c == std::string::npos || i >= list.size()) return nullptr;
+      const std::string f = key.substr(c + 1);
+      return f == "name" ? &list[i]->name : f == "url" ? &list[i]->url : f == "command" ? &list[i]->command : f == "cwd" ? &list[i]->cwd : &list[i]->args;
     }
     auto it = sset.edits.find(key);
     return it == sset.edits.end() ? nullptr : &it->second;
@@ -4239,6 +4273,9 @@ class App {
       if (l != sset.skills.end() && l->is_array()) for (const auto& x : *l) if (x.is_string()) o << "  skills " << x.get<std::string>() << "\n";
       if (!sset.skillsSaid.empty()) o << "  skills said " << narrow(sset.skillsSaid) << "\n";
     }
+    auto oneLine = [](const std::wstring& t) { std::string v = narrow(t); for (size_t at; (at = v.find('\n')) != std::string::npos;) v.replace(at, 1, "\\n"); return v; };
+    for (size_t i = 0; i < sset.webs.size(); i++) { const auto& r = *sset.webs[i]; o << "  own web " << i << " id '" << r.id << "' name '" << narrow(r.name.text) << "' url '" << narrow(r.url.text) << "' removed " << r.removed << " forget " << r.forget << "\n"; }
+    for (size_t i = 0; i < sset.progs.size(); i++) { const auto& r = *sset.progs[i]; o << "  own program " << i << " id '" << r.id << "' name '" << narrow(r.name.text) << "' command '" << narrow(r.command.text) << "' args '" << oneLine(r.args.text) << "' cwd '" << narrow(r.cwd.text) << "' remote " << r.remote << "\n"; }
     for (auto& z : sset.boxes) { char b[128]; snprintf(b, sizeof b, "[%.1f,%.1f %.1fx%.1f]", z.rect.x, z.rect.y, z.rect.w, z.rect.h); o << "  box " << z.kind << " " << (z.id.empty() ? std::string("-") : z.id) << " " << b << "\n"; }
   }
   void settingsMeta() {}
@@ -4340,12 +4377,29 @@ class App {
         if (!key.empty() && !r.label.empty() && !aliases.contains(key)) aliases[key] = r.label;   // (the first row of a sign-in names it, for a deck of an earlier build)
       }
       json payload = ui::settingsPayload(sset); payload["aliases"] = aliases;
-      call("saveSettings", json::array({ payload }), [this](bool ok2, const json& saved) {
+      // the web rows removed with their tick on, as they are being sent: their sign-ins go once the deck has saved
+      std::vector<std::string> gone; if (sset.own) for (auto& r : sset.webs) if (r->removed && r->forget && !r->id.empty()) gone.push_back(r->id);
+      call("saveSettings", json::array({ payload }), [this, gone](bool ok2, const json& saved) {
         if (!ok2) { sset.status = widen("Not saved: " + (saved.is_string() ? saved.get<std::string>() : saved.dump())); invalidate(); return; }
+        for (const auto& id : gone) forgetOwn(id);
         settingsSaved(saved);
       });
     });
     invalidate();
+  }
+  // ---- a removed web row's sign-in (Settings, "Also delete what the site stored"): its profile is deleted. The id is
+  // kept in config.json `webForget` until the runtime has done it; what is left there is tried again at the next start.
+  void forgetOwn(const std::string& ownId) {
+    if (!cloud::ownIdOk(ownId)) return;
+    json list = cfg.j.contains("webForget") && cfg.j["webForget"].is_array() ? cfg.j["webForget"] : json::array();
+    if (std::find(list.begin(), list.end(), json(ownId)) == list.end()) { list.push_back(ownId); cfg.j["webForget"] = list; if (!opt.noSave) cfg.save(); }
+    cloudPanes.forget(ownId, [this, ownId](bool ok) {
+      if (testRun()) logLine("web sign-in " + ownId + (ok ? " deleted" : " not deleted: tried again at the next start"));
+      if (!ok || !cfg.j.contains("webForget") || !cfg.j["webForget"].is_array()) return;
+      json left = json::array(); for (const auto& v : cfg.j["webForget"]) if (v != json(ownId)) left.push_back(v);
+      if (left.empty()) cfg.j.erase("webForget"); else cfg.j["webForget"] = left;
+      if (!opt.noSave) cfg.save();
+    });
   }
   // 50-settings.js, after `deck.saveSettings` answered: the font is remembered on this machine, and the panel says
   // "Saved" and closes, or says that the chosen font is not on this machine and stays
@@ -4363,6 +4417,8 @@ class App {
     if (!sset.open) return false;
     const std::string& k = h.kind;
     auto blurAccts = [this] { if (settingsRowEdit(st.focusEdit)) st.focusEdit = nullptr; };
+    if (k == "set-check" && h.id.rfind("own-forget:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.webs.size()) sset.webs[i]->forget = !sset.webs[i]->forget; invalidate(); return true; }
+    if (k == "set-check" && h.id.rfind("own-remote:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.progs.size()) sset.progs[i]->remote = !sset.progs[i]->remote; invalidate(); return true; }
     if (k == "set-check") { sset.checks[h.id] = !sset.checks[h.id]; invalidate(); return true; }
     if (k == "set-fold") { sset.folds[h.id] = !sset.folds[h.id]; invalidate(); return true; }   // a <details> summary: open / shut (Tiles -> Tile buttons)
     if (k == "set-select") {
@@ -4400,6 +4456,19 @@ class App {
           if (testRun() && blockedHere("installDeckSkills", json::array())) sset.skillsBusy = false;
         }
       }
+      // this computer's web pages and programs (settings.hpp): a row added, removed, a removal taken back
+      else if (h.id == "own-web-add" || h.id == "own-prog-add") {
+        const bool web = h.id == "own-web-add";
+        std::unique_ptr<ui::SettingsOwn> r(new ui::SettingsOwn());
+        r->name.maxLen = (int)deck::core::owntiles::MAX_NAME; r->url.maxLen = (int)deck::core::owntiles::MAX_URL;
+        r->command.maxLen = r->cwd.maxLen = (int)deck::core::owntiles::MAX_COMMAND; r->args.multiline = true;
+        (web ? sset.webs : sset.progs).push_back(std::move(r));
+      }
+      else if (h.id.rfind("own-web-rm:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 11); blurAccts();
+        // (a saved row is marked until Save; a new one goes at once)
+        if (i < sset.webs.size()) { if (sset.webs[i]->id.empty()) sset.webs.erase(sset.webs.begin() + i); else { sset.webs[i]->removed = true; sset.webs[i]->forget = true; } } }
+      else if (h.id.rfind("own-web-undo:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 13); if (i < sset.webs.size()) sset.webs[i]->removed = false; }
+      else if (h.id.rfind("own-prog-rm:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 12); blurAccts(); if (i < sset.progs.size()) sset.progs.erase(sset.progs.begin() + i); }
       else if (h.id == "acct-add") sset.accts.push_back(std::unique_ptr<ui::SettingsAcct>(new ui::SettingsAcct()));
       // What each account sees (settings.hpp; 50-settings.js ruleRow): an account's "why" view, and the rules table's rows
       else if (h.id.rfind("acct-why:", 0) == 0) { size_t i = (size_t)atoi(h.id.c_str() + 9); if (i < sset.accts.size()) sset.accts[i]->why = !sset.accts[i]->why; }
@@ -4835,6 +4904,12 @@ class App {
     }
     return out;
   }
+  // what a program tile's program is called: its row's name, the tile's title when the row is gone (or the list not sent)
+  std::string programRowName(const json& t) const {
+    const std::string own = str(t, "ownId");
+    if (meta.contains("programTiles") && meta["programTiles"].is_array()) for (const auto& r : meta["programTiles"]) if (str(r, "id") == own && !str(r, "name").empty()) return str(r, "name");
+    return tileTitle(t);
+  }
   void tileAction(const std::string& id, const std::string& act) {
     const json* t = tile(id); if (!t) return;
     const bool fresh = t->value("fresh", false);
@@ -4848,7 +4923,7 @@ class App {
     else if (act.rfind("open:", 0) == 0) { st.confirm[id] = { "move", act.substr(5), -1 }; invalidate(); }
     else if (act == "special") openHoldForm(id);
     else if (act == "reload") { redrawCloud(id); call("refreshTile", json::array({ id }), none); }   // 30-tiles.js: cloudRedraw(t.id); deck.refreshTile(t.id)
-    else if (act == "browser") openCloudOutside(*t);
+    else if (act == "browser") openPageOutside(*t);
   }
   void confirmYes(const std::string& id) {
     auto it = st.confirm.find(id); if (it == st.confirm.end()) return;
@@ -4873,6 +4948,14 @@ class App {
     std::string url = str(t, "cloudUrl");
     if (url.empty()) return;
     if (url.rfind("https://claude.ai/", 0) != 0) { reportToActive(json("only claude.ai links open from here")); return; }
+    openOutside(url);
+  }
+  // the "open in the browser" of a page tile: a cloud tile's session, or a web tile's row address (this computer's own
+  // deck only, and only an https address a row may have)
+  void openPageOutside(const json& t) {
+    if (str(t, "kind") != "web") { openCloudOutside(t); return; }
+    const std::string url = str(t, "webUrl");
+    if (!localMode || !deck::core::owntiles::webUrlOk(url)) return;
     openOutside(url);
   }
   // 48-cloud.js cloudRedraw from a button: the page again, the pane's name flashing
@@ -5504,7 +5587,8 @@ class App {
     // null). LOCAL: 35-groups.js `openInNewWindow(id, ev.screenX, ev.screenY)` — where the menu was opened.
     items.push_back(mi(L"Open in a new window", [this, id, x, y] { POINT p = screenPoint(x, y); openInNewWindow(id, true, p.x, p.y); }));
     if (kind == "cloud" && !str(t, "cloudUrl").empty()) items.push_back(mi(L"Open on claude.ai in the browser", [this, id] { const json* c = tile(id); if (c) openCloudOutside(*c); }));
-    if (kind == "claude" || kind == "cloud" || kind == "agy" || kind == "codex" || kind == "grok") {   // a Gemini tile too (2026-12-09); a Codex tile (2026-12-16); a Grok tile (2026-12-17)
+    if (kind == "web" && localMode && !str(t, "webUrl").empty()) items.push_back(mi(widen("Open " + cloudPanes.webName(id) + " in the browser"), [this, id] { const json* c = tile(id); if (c) openPageOutside(*c); }));
+    if (kind == "claude" || kind == "cloud" || kind == "web" || kind == "program" || kind == "agy" || kind == "codex" || kind == "grok") {   // a Gemini tile too (2026-12-09); a Codex tile (2026-12-16); a Grok tile (2026-12-17)
       items.push_back(sep());
       const std::vector<std::string> groups = groupNames();
       for (const auto& g : groups) { const bool on = group == g; items.push_back(mi(widen(g), [this, id, g, on, none] { call("setGroup", json::array({ id, on ? json() : json(g) }), none); }, on)); }
@@ -6153,7 +6237,7 @@ class App {
     return true;
   }
   void newTile(const json& spec, bool inNewWindow = false) {
-    if (spec.value("kind", std::string()) != "shell" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : spec.value("kind", std::string()) == "codex" ? "Starting a Codex session" : spec.value("kind", std::string()) == "grok" ? "Starting a Grok session" : "Starting a Claude session")) return;
+    if (spec.value("kind", std::string()) != "shell" && spec.value("kind", std::string()) != "web" && spec.value("kind", std::string()) != "program" && claudeOffSays(spec.value("kind", std::string()) == "agy" ? "Starting a Gemini session" : spec.value("kind", std::string()) == "codex" ? "Starting a Codex session" : spec.value("kind", std::string()) == "grok" ? "Starting a Grok session" : "Starting a Claude session")) return;
     call("newTile", json::array({ inNewWindow ? spec : sizedForNewPane(spec) }), [this, inNewWindow](bool ok, const json& r) {
       if (!ok) { refused("", r); return; }
       if (!r.is_string()) return;
@@ -6194,7 +6278,7 @@ class App {
       }
       return;
     }
-    if (k == "cloud-link") { const json* t = tile(h.id); if (t) openCloudOutside(*t); return; }
+    if (k == "cloud-link") { const json* t = tile(h.id); if (t) openPageOutside(*t); return; }
     if (k == "confirm-yes") { confirmYes(h.id); return; }
     if (k == "confirm-no") { confirmNo(h.id); return; }
     if (k == "hold") { holdClick(h); return; }
@@ -6209,6 +6293,8 @@ class App {
     if (k == "amail-x") { call("auditorDrop", json::array({ h.arg }), none); return; }
     if (k == "tile-pin") { const json* t = tile(h.id); if (t) call("pin", json::array({ h.id, !t->value("pinned", false) }), none); return; }
     if (k == "new-tile") { newTile({ { "kind", "shell" } }); return; }
+    // a square of the person's own web pages and programs (sidebar.cpp layoutAccts: the zone's id is the row's)
+    if (k == "new-web" || k == "new-program") { if (localMode) newTile({ { "kind", k == "new-web" ? "web" : "program" }, { "ownId", h.id } }); return; }
     if (k == "new-acct") { newTile({ { "kind", "claude" }, { "account", h.id } }); return; }
     // Gemini (agy): the deck refuses it when agy is off or absent. The zone's id is "agy" for the install the deck
     // found, else another Gemini account's id (sidebar.cpp layoutAccts): that account's agy install starts.
@@ -6253,6 +6339,7 @@ class App {
       // click = redraw, after a beat in case a second click makes it a zoom (20-terminals.js)
       KillTimer(hwnd, 100);
       if (count == 2) { nameClickId.clear(); zoomToggle(h.id); }
+      else if (cloudPanes.isWeb(h.id)) nameClickId.clear();   // one click only selects a web tile: a reload would lose what was typed (F5 and the button reload)
       else { nameClickId = h.id; if (headless()) { redrawTile(h.id); nameClickId.clear(); } else SetTimer(hwnd, 100, 250, nullptr); }
       return;
     }
@@ -6856,6 +6943,10 @@ class App {
     if (s.args.size() > 3) for (size_t i = 3; i < s.args.size(); i++) arg += " " + s.args[i];
     RectF r;
     if (overlay) { if (!panelZone(kind, id, r)) return false; }
+    else if (kind == "pane-name") {                     // (a pane's name in the main area, not the sidebar's)
+      auto it = nameRects.find(id); if (it == nameRects.end()) return false;
+      r = it->second;
+    }
     else {
       const ui::Hit* h = sidebar.find(kind, id, arg);
       if (!h) return false;
@@ -7320,6 +7411,11 @@ class App {
       { HWND f = GetFocus(); wchar_t fc[80] = L"(none of this thread's)"; if (f) GetClassNameW(f, fc, 80); o << "cloud focus: this thread's focus window is " << (f == hwnd ? std::string("the app's own window") : narrow(fc)) << "; page with the keyboard '" << cloudPanes.focusedId() << "'; selected " << st.selected << " termKeys " << termKeys() << " windowFocused " << windowFocused; }
       logLine(o.str()); return;
     }
+    // a web tile's page is a third party's, signed in: outside a test run nothing is run in it, read from it or typed
+    // into it through these steps (the debug port can run them in a live deck)
+    if (!testRun() && cloudPanes.isWeb(id) && (sub == "eval" || sub == "click" || sub == "text" || sub == "key")) { logLine("CLOUD: '" + sub + "' is refused on a web tile outside a test run"); return; }
+    // cloud forget <tile> <ownId>: (a test run) what Save does for a removed web row with its tick on
+    if (sub == "forget") { if (testRun()) forgetOwn(arg(2)); return; }
     web::WebPane* w = cloudPanes.webOf(id);
     if (sub == "age") { cloudPanes.testAge(id, (unsigned)atoi(arg(2).c_str())); return; }
     if (!w) { logLine("CLOUD: no page for '" + arg(1) + "'"); return; }
@@ -8475,6 +8571,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (a == L"--web-flags") { o.webFlags = next(); o.webFlagsSet = true; }
     else if (a == L"--web-runtime") o.webRuntime = next();
     else if (a == L"--cloud-base") o.cloudBase = next();
+    else if (a == L"--web-base") o.webBase = next();
     else if (a == L"--serve") { const int p = _wtoi(next().c_str()); if (p > 0 && p < 65536) o.servePort = p; }
     else if (a == L"--assets") o.assets = next();
     else if (a == L"--home") o.home = next();

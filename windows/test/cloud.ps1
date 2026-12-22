@@ -12,7 +12,7 @@
 # temp folder, removed at the end. -NoBase: no stand-in page (a test run then makes no web view at all).
 # Prints the log, what the stand-in was asked for, and whether anything was left behind.
 param([string]$Name = 'cloud', [string]$Script = '', [string]$Do = '', [string]$Size = '1400x900', [int]$After = 1500, [int]$Port = 8786,
-  [switch]$Shot, [string]$StateDir = '', [int]$Dpi = 0, [string]$Runtime = '', [switch]$NoBase, [string]$Exe = '', [string]$Extra = '')
+  [switch]$Shot, [string]$StateDir = '', [int]$Dpi = 0, [string]$Runtime = '', [switch]$NoBase, [string]$Exe = '', [string]$Extra = '', [string]$Mode = 'cloud')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $root 'windows\edition.ps1')   # the edition's names: the exe ($DeckEdition.Exe), ...
@@ -30,7 +30,7 @@ $portFile = Join-Path $work 'fake.port'
 $node = (Get-Command node -ErrorAction Stop).Source
 $fakeJs = Join-Path $root 'windows\web-test\fake-deck.js'
 $fixtures = Join-Path $root 'windows\web-test\fixtures'
-$fake = Start-Process -FilePath $node -ArgumentList ('"{0}" "{1}" "{2}" "{3}" {4} cloud' -f $fakeJs, $portFile, $calls, $fixtures, $Port) -WindowStyle Hidden -PassThru `
+$fake = Start-Process -FilePath $node -ArgumentList ('"{0}" "{1}" "{2}" "{3}" {4} {5}' -f $fakeJs, $portFile, $calls, $fixtures, $Port, $Mode) -WindowStyle Hidden -PassThru `
   -RedirectStandardOutput (Join-Path $work 'fake.log') -RedirectStandardError (Join-Path $work 'fake.err.log')
 # only what THIS run made: a browser process whose profile folder is this run's state folder (the ask pane's is the same
 # folder now, one browser process tree for both; a run with no state folder falls back to a private temp one)
@@ -53,6 +53,14 @@ try {
   "exit $($p.ExitCode) after $($sw.ElapsedMilliseconds) ms  $out"
   if (Test-Path "$out.error.txt") { Get-Content "$out.error.txt" }
   if (Test-Path "$out.log.txt") { Get-Content "$out.log.txt" }
+  # -Mode webtile: a remote desk was sent a web tile and both lists. It must draw no square, palette row, menu row or
+  # pane for them and open nothing; and the walk must have got far enough to say so.
+  if ($Mode -eq 'webtile') {
+    $lt = if (Test-Path "$out.log.txt") { Get-Content "$out.log.txt" -Raw } else { '' }
+    $bad = $lt -match '(?m)web pane built|profile web-|^zone new-(web|program) |^  new \| (New web page:|Run )|^OPEN '
+    $ran = $lt -match '(?m)^cloud panes ' -and $lt -match '(?m)^palette ' -and $lt -match 'NO MENU ROW: Open Alpha'
+    if ($bad -or -not $ran) { 'the remote lock  <-- FAIL'; $lockFailed = $true } else { 'the remote lock  ok' }
+  }
   Start-Sleep -Milliseconds 400
   if (Test-Path $calls) {
     $rec = Get-Content $calls -Raw | ConvertFrom-Json
@@ -72,3 +80,4 @@ $cloudDir = Join-Path $state 'web-cloud'
 "left behind: FlightDeck.exe $exes, msedgewebview2.exe of this run $left, private profile folders $prof" + $(if ($exes + $left + $prof) { '  <-- FAIL' } else { '  (clean)' })
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 if (Test-Path $work) { "the temp folder $work could not be removed  <-- FAIL" }
+if ($lockFailed) { exit 1 }

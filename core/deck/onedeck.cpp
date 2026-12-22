@@ -1,5 +1,6 @@
 // core/deck/onedeck.cpp — lib/onedeck.js, line for line where it can be (see onedeck.hpp).
 #include "onedeck.hpp"
+#include "owntiles.hpp"
 #include "util.hpp"
 #include "rules.hpp"
 #include "edition.hpp"
@@ -17,7 +18,7 @@ const char* const SHARED = "shared-layout.json";
 const char* const SYNC = "onedeck.json";
 const char* const BACKUPS = "onedeck-backups";
 const std::vector<std::string> OWN_FILES = { "tiles.json", "settings.json", "held-prompts.json", "triggers.json", "onedeck.json" };
-const std::vector<std::string> LOCAL_SETTINGS = { "phone", "pages", "fontSize", "zoomFontSize", "fontFamily", "cwd" };
+const std::vector<std::string> LOCAL_SETTINGS = { "phone", "pages", "fontSize", "zoomFontSize", "fontFamily", "cwd", "webTiles", "programTiles" };
 static bool localKey(const std::string& k) { return std::find(LOCAL_SETTINGS.begin(), LOCAL_SETTINGS.end(), k) != LOCAL_SETTINGS.end(); }
 json sharedSettings(const json& settings) {
   json out = json::object();
@@ -193,6 +194,10 @@ Holder holderOf(const std::string& sessionId, const std::vector<Record>& records
 }
 
 // ---------------------------------------------------------------- translators
+// A web tile and a program tile (owntiles.hpp) name a row of THIS deck's settings, which the shared file never carries, and
+// the Electron deck knows neither kind: it would drop them and hand the loss back. So the shared file has neither the tiles
+// nor their places, and an import keeps this deck's own (they are then in the sidebar, in no pane).
+static bool ownTile(const json& t) { return owntiles::isOwnKind(js::str(js::get(t, "kind"))); }
 json toShared(const json& tilesJson, const json& held, const json& triggers, const json& settings, const std::string& deck, double atMs, int realChange, const json& lastChange) {
   const json st = tilesJson.is_object() ? tilesJson : json::object();
   const json& ws = js::get(st, "windows");
@@ -200,11 +205,14 @@ json toShared(const json& tilesJson, const json& held, const json& triggers, con
   json out = json::object();
   out["v"] = V; out["writtenBy"] = deck; out["writtenAt"] = isoTime(atMs); out["realChange"] = realChange;
   out["lastChange"] = lastChange.is_object() ? lastChange : json();
-  out["tiles"] = js::get(st, "tiles").is_array() ? js::get(st, "tiles") : json::array();
+  out["tiles"] = json::array();
+  std::set<std::string> kept;                              // the ids of this deck's own web and program tiles
+  if (js::get(st, "tiles").is_array()) for (const json& t : js::get(st, "tiles")) { if (ownTile(t)) kept.insert(js::str(js::get(t, "id"))); else out["tiles"].push_back(t); }
   out["windows"] = json::array();
   for (size_t i = 0; i < wins.size(); i++) {
-    const json& l = js::get(wins[i], "layout");
-    out["windows"].push_back({ { "index", (int)i }, { "layout", l.is_object() ? l : json::object() } });
+    json l = js::get(wins[i], "layout").is_object() ? js::get(wins[i], "layout") : json::object();
+    for (const std::string& id : kept) l.erase(id);
+    out["windows"].push_back({ { "index", (int)i }, { "layout", l } });
   }
   out["groups"] = js::get(st, "groups").is_array() ? js::get(st, "groups") : json::array();
   out["heldPrompts"] = js::get(held, "items").is_array() ? js::get(held, "items") : json::array();
@@ -229,6 +237,14 @@ Own fromShared(const json& shared, const json& ownIn, const json& ownSettings) {
     o.tilesJson["windows"].push_back({ { "bounds", b }, { "layout", js::truthy(l) ? l : json::object() } });
   }
   o.tilesJson["tiles"] = js::get(shared, "tiles").is_array() ? js::get(shared, "tiles") : json::array();
+  // this deck's own web and program tiles stay (above), each with its group
+  if (js::get(own, "tiles").is_array()) for (const json& t : js::get(own, "tiles")) {
+    if (!ownTile(t)) continue;
+    o.tilesJson["tiles"].push_back(t);
+    const json& g = js::get(t, "group");
+    json& groups = o.tilesJson["groups"];
+    if (g.is_string() && !js::str(g).empty() && std::find(groups.begin(), groups.end(), g) == groups.end()) groups.push_back(g);
+  }
   o.held = { { "items", js::get(shared, "heldPrompts").is_array() ? js::get(shared, "heldPrompts") : json::array() } };
   o.triggers = { { "triggers", js::get(shared, "triggers").is_object() ? js::get(shared, "triggers") : json::object() } };
   o.settings = js::get(shared, "settings").is_object() ? mergeSettings(ownSettings, js::get(shared, "settings")) : ownSettings;
@@ -287,7 +303,9 @@ json preflight(Files& files, const std::string& stateDir, const std::string& sha
   const json tj = readJson(files, joinPath(stateDir, "tiles.json"));
   const json held = readJson(files, joinPath(stateDir, "held-prompts.json"));
   const json trig = readJson(files, joinPath(stateDir, "triggers.json"));
-  const bool hasState = (js::get(tj, "tiles").is_array() && !js::get(tj, "tiles").empty()) || (js::get(held, "items").is_array() && !js::get(held, "items").empty())
+  bool tiles = false;                                      // (its own web and program tiles do not count: an import keeps them)
+  if (js::get(tj, "tiles").is_array()) for (const json& t : js::get(tj, "tiles")) if (!ownTile(t)) tiles = true;
+  const bool hasState = tiles || (js::get(held, "items").is_array() && !js::get(held, "items").empty())
     || (js::get(trig, "triggers").is_object() && !js::get(trig, "triggers").empty());
   const FileStat st = files.stat(joinPath(stateDir, "tiles.json"));
   return { { "shared", shared }, { "decision", decide(shared, sync, hasState, st.exists ? st.mtimeMs : 0) } };

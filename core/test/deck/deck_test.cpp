@@ -444,7 +444,8 @@ int main(int argc, char** argv) {
   if (args.size() == 6 && args[2] == "askcards-emit") return askCardsEmit(args[3], args[4], args[5]);   // core/test/deck/askcards-read.js
   if (args.size() > 2) only = args[2];
   if (fake::posix()) {
-    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server, grok\n");
+    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server, grok, owntiles\n");
+    if (want("owntiles")) testOwnTiles();                   // a program is looked for by its plain name there, a script is a program
     testScenarios(fx, repo);
     testHostingAndOptions(fx);
     testRemoteRules(fx);
@@ -472,6 +473,7 @@ int main(int argc, char** argv) {
   testPauseRules(fx);
   testPrompts(fx);
   if (want("skills")) testSkills();
+  if (want("owntiles")) testOwnTiles();
   testDiverge(fx);
   testTuiMode(fx);
   testCloud(fx);

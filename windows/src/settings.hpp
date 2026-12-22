@@ -128,6 +128,24 @@ static void fillPhone(Settings& m, const json& ph) {
 // openSettings(): every control takes the deck's value (and its default where the deck has none)
 void settingsFill(Settings& m, const json& s) {
   m.accts.clear(); m.rules.clear(); m.checks.clear(); m.selects.clear(); m.edits.clear(); m.colors.clear(); m.status.clear(); m.scroll = 0;
+  m.webs.clear(); m.progs.clear();
+  // this computer's own two lists (a missing key = an empty list)
+  if (m.own) {
+    auto box = [](EditBox& e, const std::string& v, int maxLen) { e.set(W(v)); e.caret = e.anchor = 0; e.maxLen = maxLen; };
+    if (O(s, "webTiles").is_array()) for (const json& r : O(s, "webTiles")) {
+      std::unique_ptr<SettingsOwn> x(new SettingsOwn()); x->id = S(r, "id");
+      box(x->name, S(r, "name"), (int)::deck::core::owntiles::MAX_NAME); box(x->url, S(r, "url"), (int)::deck::core::owntiles::MAX_URL);
+      m.webs.push_back(std::move(x));
+    }
+    if (O(s, "programTiles").is_array()) for (const json& r : O(s, "programTiles")) {
+      std::unique_ptr<SettingsOwn> x(new SettingsOwn()); x->id = S(r, "id"); x->remote = O(r, "remote") == json(true);
+      box(x->name, S(r, "name"), (int)::deck::core::owntiles::MAX_NAME); box(x->command, S(r, "command"), (int)::deck::core::owntiles::MAX_COMMAND);
+      box(x->cwd, S(r, "cwd"), (int)::deck::core::owntiles::MAX_COMMAND);
+      std::string lines; if (O(r, "args").is_array()) for (const json& a : O(r, "args")) if (a.is_string()) { if (!lines.empty()) lines += "\n"; lines += a.get<std::string>(); }
+      box(x->args, lines, 0); x->args.multiline = true;
+      m.progs.push_back(std::move(x));
+    }
+  }
   m.skills = json(); m.skillsSaid.clear(); m.skillsBusy = false;   // (asked for apart: app.cpp openSettings)
   const json& aliases = O(s, "aliases");
   // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
@@ -378,6 +396,24 @@ json settingsPayload(const Settings& m) {
     for (auto& a : m.accts) if (!a->id.empty()) labels[a->provider + ":" + a->id] = narrow(a->labels.text);
     out["accountRules"] = rules; out["accountLabels"] = labels;
   }
+  // this computer's two lists, whole (an empty one empties it); only a local window has them
+  if (m.own) {
+    auto blank = [](const std::wstring& t) { return t.find_first_not_of(L" \t\r\n") == std::wstring::npos; };
+    json webs = json::array();
+    for (auto& r : m.webs) {
+      if (r->removed || (r->id.empty() && blank(r->name.text) && blank(r->url.text))) continue;   // (a new row left blank is no row)
+      webs.push_back({ { "id", r->id }, { "name", narrow(r->name.text) }, { "url", narrow(r->url.text) } });
+    }
+    json progs = json::array();
+    for (auto& r : m.progs) {
+      if (r->id.empty() && blank(r->name.text) && blank(r->command.text) && blank(r->args.text) && blank(r->cwd.text)) continue;
+      json args = json::array();                          // one argument a line; an empty line is none
+      std::istringstream is(narrow(r->args.text)); std::string l;
+      while (std::getline(is, l)) { while (!l.empty() && l.back() == '\r') l.pop_back(); if (!l.empty()) args.push_back(l); }
+      progs.push_back({ { "id", r->id }, { "name", narrow(r->name.text) }, { "command", narrow(r->command.text) }, { "args", args }, { "cwd", narrow(r->cwd.text) }, { "remote", r->remote } });
+    }
+    out["webTiles"] = webs; out["programTiles"] = progs;
+  }
   return out;
 }
 
@@ -545,9 +581,9 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     }
     y += std::max(19.f, lh);
   };
-  auto textarea = [&](const char* key, int rows, const wchar_t* ph) {
+  // (a box of a row's own, not one of m.edits: textareaOf)
+  auto textareaOf = [&](const std::string& key, EditBox& e, int rows, const wchar_t* ph) {
     gap();
-    EditBox& e = m.edits[key];
     const Font mf = [&] { Font f; f.family = L"Consolas"; f.size = 12; return f; }();
     float th = rows * 12 * 1.4f;
     if (rows == 0) {                                      // the link: the box grows to its text (sizePhoneUrl)
@@ -557,14 +593,44 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     }
     const RectF r(bx, y, bw, th + 8 + 2);
     if (vis(r)) {
-      const bool foc = st.focusEdit == &e, hot = st.hoverPart == "edit" && st.hover == std::string("set:") + key;
+      const bool foc = st.focusEdit == &e, hot = st.hoverPart == "edit" && st.hover == "set:" + key;
       p.fill(r, Rgba::hex(0x0f0f0f)); p.border(r, rows == 0 && hot ? Rgba::hex(0x777777) : Rgba::hex(0x333333));
       if (foc) { p.border(RectF(r.x - 1, r.y - 1, r.w + 2, r.h + 2), Rgba::hex(0xffffff)); }
       e.placeholder = ph;
       e.draw(g, RectF(r.x + 7, r.y + 5, r.w - 14, r.h - 10), mf, kFg, Rgba::hex(0x757575), foc, st.blinkOn);
-      zoneIn("edit", std::string("set:") + key, r, rows == 0 ? L"Click to copy the link" : L"");
+      zoneIn("edit", "set:" + key, r, rows == 0 ? L"Click to copy the link" : L"");
     }
     y += r.h;
+  };
+  auto textarea = [&](const char* key, int rows, const wchar_t* ph) { textareaOf(key, m.edits[key], rows, ph); };
+  // a fold's summary (css .set-fold, as Tile buttons): answers whether it is open
+  auto foldHead = [&](const char* key, const wchar_t* text) {
+    gap();
+    const bool open = m.folds[key];
+    const std::wstring sum = std::wstring(open ? L"\x25BE " : L"\x25B8 ") + text;
+    const float sh = lhF + 4;
+    if (vis(RectF(bx, y, bw, sh))) p.tb(sum, bx, y + 2 + p.baseIn(lhF, 12.5f), bw, ff, kFg, Align::Left, false);
+    where("set-fold", key, y);
+    if (draw) zoneIn("set-fold", key, RectF(bx, y, bw, sh));
+    keepBox("label", key, RectF(bx, y + 2, p.tw(sum, ff), lhF));
+    y += sh;
+    return open;
+  };
+  // a tick with its words after it, for a row's own box (not one of m.checks): its click is the app's (settingsClick, "own-")
+  auto ownTick = [&](const std::string& id, bool on, const wchar_t* text, const wchar_t* tip) {
+    const float tx = bx + 19, tw0 = std::max(30.f, bw - 19);
+    const float h = std::max(19.f, p.wrap(text, tx, y, tw0, ff, kFg, lhF, 0, false, false));
+    const RectF r = p.snap(RectF(bx + 1, y + 3, 13, 13));
+    where("set-check", id, y);
+    if (vis(r)) {
+      if (on) { g.fillRound(r, 2, Rgba::hex(0x0075ff)); SidebarPainter::Xf xf(p, r.x, r.y, 13.f / 24); p.strokeD("M5 12.5l4.5 4.5L19 7.5", 3, Rgba::hex(0xffffff)); }
+      else { g.fillRound(r, 2, Rgba::hex(0xffffff)); g.strokeRound(r, 2, Rgba::hex(0x767676), 1); }
+      zoneIn("set-check", id, RectF(r.x - 3, r.y - 3, 19, 19), tip);
+    }
+    if (vis(RectF(tx, y, tw0, h))) p.wrap(text, tx, y + (19 - lhF) / 2, tw0, ff, kFg, lhF, 0, false, true);
+    if (draw) zoneIn("set-check", id, RectF(tx, y, tw0, h), tip);
+    keepBox("label", id, RectF(tx, y, tw0, h));
+    y += h;
   };
 
   auto body = [&] {
@@ -979,6 +1045,56 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     checkField(L"Gemini tiles", "set-copyany-agy");
     checkField(L"Codex tiles", "set-copyany-codex");
     checkField(L"Grok tiles", "set-copyany-grok");
+    // the person's own tiles (core/deck/owntiles.hpp): two lists of THIS computer, folded shut; only in a local window
+    if (m.own) {
+      size_t shown = 0; for (auto& r : m.webs) if (!r->removed) shown++;
+      if (foldHead("set-own-web", L"Web pages on this computer")) {
+        y += 4;
+        const float nameW = std::min(130.f, bw * 0.3f), rmW = 20;
+        for (size_t i = 0; i < m.webs.size(); i++) {
+          SettingsOwn& r = *m.webs[i]; const std::string n = std::to_string(i);
+          if (r.removed) {
+            gap();
+            const std::wstring name = r.name.text.empty() ? r.url.text : r.name.text;
+            if (vis(RectF(bx, y, bw, inH))) p.tb(name + L": removed when you save", bx, y + (inH - lhF) / 2 + p.baseIn(lhF, 12.5f), std::max(30.f, bw - 50), ff, kDim, Align::Left, true);
+            smallBtn(("own-web-undo:" + n).c_str(), L"undo", bx + bw, y + (inH - 19) / 2, false, true);
+            keepBox("own-web-row", n, RectF(bx, y, bw, inH));
+            y += inH + 2;
+            ownTick("own-forget:" + n, r.forget, L"Also delete what the site stored on this computer (you are signed out there)",
+                    L"Off: its files stay on this computer. A page added again gets a new sign-in and does not find them.");
+            continue;
+          }
+          gap();
+          input("own:w:" + n + ":name", r.name, RectF(bx, y, nameW, inH), L"Name");
+          input("own:w:" + n + ":url", r.url, RectF(bx + nameW + 6, y, std::max(40.f, bw - nameW - 6 - rmW - 6), inH), L"https://...");
+          smallBtn(("own-web-rm:" + n).c_str(), L"\x00D7", bx + bw - rmW, y + (inH - 19) / 2, true, false);
+          keepBox("own-web-row", n, RectF(bx, y, bw, inH));
+          y += inH;
+        }
+        if (shown < ::deck::core::owntiles::MAX_ROWS) { gap(); y += 2; smallBtn("own-web-add", L"+ add a web page", bx, y, false, false, 17); y += 17; }
+        hint(L"Each page gets its own square and its own sign-in, kept on this computer. Links to other sites open in your browser. The deck puts nothing into the page and reads nothing from it. The browser's download warnings are off in these pages: open unknown files in your browser.");
+        y += 4;
+      }
+      if (foldHead("set-own-prog", L"Programs on this computer")) {
+        y += 4;
+        const float rmW = 20, fr = std::max(0.f, bw - rmW - 3 * 6), nameW = fr * 0.24f, cmdW = fr * 0.42f, dirW = std::max(40.f, fr - nameW - cmdW);
+        for (size_t i = 0; i < m.progs.size(); i++) {
+          SettingsOwn& r = *m.progs[i]; const std::string n = std::to_string(i);
+          gap(); if (i > 0) y += 6;
+          input("own:p:" + n + ":name", r.name, RectF(bx, y, nameW, inH), L"Name");
+          input("own:p:" + n + ":command", r.command, RectF(bx + nameW + 6, y, cmdW, inH), L"Program");
+          input("own:p:" + n + ":cwd", r.cwd, RectF(bx + nameW + cmdW + 12, y, dirW, inH), L"Folder (blank = as a terminal)");
+          smallBtn(("own-prog-rm:" + n).c_str(), L"\x00D7", bx + bw - rmW, y + (inH - 19) / 2, true, false);
+          keepBox("own-prog-row", n, RectF(bx, y, bw, inH));
+          y += inH;
+          textareaOf("own:p:" + n + ":args", r.args, 3, L"Arguments, one per line");
+          gap(); ownTick("own-remote:" + n, r.remote, L"Also on the phone and remote desks", L"Off: this program's tile stays on this computer's own windows.");
+        }
+        if (m.progs.size() < ::deck::core::owntiles::MAX_ROWS) { gap(); y += 2; smallBtn("own-prog-add", L"+ add a program", bx, y, false, false, 17); y += 17; }
+        hint(L"Each program gets its own square and runs in a tile, as this computer's user. It starts again with the deck. Do not put a password or token here: this list is kept as plain text. A change counts from the program's next start.");
+        y += 4;
+      }
+    }
     h3(L"Layout");
     hint(L"The terminal area is a grid of up to 4\x00D7" L"4. Place a session with the number keys (hold the cells you want, in reading order \x2014 1\x00A0" L"2\x00A0" L"3 top row, 4\x00A0" L"5\x00A0" L"6 next \x2014 and release) or by dragging a tile onto it. One shape for the whole deck; changing it clears the current arrangement.");
     numField(L"Grid", { { "set-grid-rows", L"rows", nullptr }, { "set-grid-cols", L"cols", nullptr } }, L"\x00D7");
