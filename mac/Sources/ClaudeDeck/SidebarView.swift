@@ -149,8 +149,8 @@ final class SidebarView: NSView {
     if Providers.fillRow(accounts, meta: meta, claudeAllowed: claudeAllowed, delegate: delegate) { return }   // M08: one square per account of every provider (Providers.swift)
     // (never reached: fillRow always fills. The earlier one-line fill of plain buttons, kept for a build without Providers)
     let want = meta.accounts.map { $0.id }
-    let line = accounts.arrangedSubviews.first as? NSStackView
-    if (line?.arrangedSubviews ?? []).compactMap({ $0.identifier?.rawValue }) != want {
+    let firstRow = accounts.arrangedSubviews.first as? NSStackView
+    if (firstRow?.arrangedSubviews ?? []).compactMap({ $0.identifier?.rawValue }) != want {
       for v in accounts.arrangedSubviews { accounts.removeArrangedSubview(v); v.removeFromSuperview() }
       let row = NSStackView(); row.orientation = .horizontal; row.spacing = 4; row.alignment = .centerY
       for a in meta.accounts {
