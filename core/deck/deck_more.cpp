@@ -1951,11 +1951,40 @@ json D::handleLinkRequest(const json& raw) {
 //   ctl.sleep / ctl.wake      as the tile's buttons
 //   ctl.rename <tile> <title>
 //   ctl.close <tile>          never the asking session's own tile; a tile that is working only with force
+//   ctl.compact               the asking session's OWN tile: the /compact line and the carry-on, held for its next turn.
+//                             Not behind the setting: it manages no other tile (2026-12-23, below)
 // <tile>: a tile id (8 characters of it are enough), a session id, or a tile's title (any case), when one tile answers to it.
 json D::handleCtlRequest(const json& raw, const json& parties) {
   const json who = linkRequester(raw, parties, now(), "deck-ctl");
   if (!js::truthy(js::get(who, "ok"))) return who;
   auto no = [](const std::string& e) { return json{ { "ok", false }, { "error", e } }; };
+  // ctl.compact (2026-12-23, D:/scratchdir/26-12-23 COMPACT SKIP REVIEW): a session cannot compact itself - Claude Code has
+  // no tool for it and runs /compact only when a turn ends - and a /compact queued by hand hours ahead waited on a turn
+  // that never ended. So the session saves its state (the prep-compact skill), asks this, and ENDS ITS TURN: the deck
+  // types the /compact line at its idle prompt and the carry-on once the compaction is done, exactly what Prepare for
+  // compaction holds after its first prompt. Its own tile only, the deck's own two texts only: not behind the setting.
+  if (js::str(js::get(raw, "op")) == "ctl.compact") {
+    const std::string me = js::str(who["from"]["id"]);
+    Tile* mine = nullptr;
+    for (auto& tp : tiles) if (tp->s.id == me) mine = &*tp;
+    if (!mine) return no("the deck does not know this tile");
+    if (mine->s.kind != "claude") return no("deck-ctl compact is for a Claude session's tile (this one is " + mine->s.kind + ")");
+    const std::string line = promptText("claude.compact"), on = promptText("claude.carry-on");
+    if (line.empty()) return no("the deck has no /compact line");
+    for (const json& h : held->forTile(me)) {
+      const std::string st = js::str(js::get(h, "state")), tx = js::str(js::get(h, "text"));
+      if (st != "sent" && st != "failed" && tx.rfind("/compact", 0) == 0)
+        return { { "ok", true }, { "note", "a /compact is already held for this tile: the deck types it when this turn has ended. End your turn, and begin no work until the summary appears." } };
+    }
+    json added = json::array();
+    try {
+      added.push_back(held->add(me, json{ { "kind", "next" }, { "text", line } }));
+      if (!on.empty() && js::get(raw, "carryOn") != json(false)) added.push_back(held->add(me, json{ { "kind", "next" }, { "text", on } }));
+    } catch (const std::exception& e) { return no(std::string("the deck did not hold it: ") + e.what()); }
+    logEvent("ctl", id8(me) + ": /compact held for its own tile" + (added.size() > 1 ? ", and the carry-on after it" : ""));
+    pushMeta();
+    return { { "ok", true }, { "note", std::string("the deck holds /compact for this tile") + (added.size() > 1 ? ", and the carry-on after it" : "") + ": it types it when this turn has ended. End your turn now, and begin no work until the summary appears." }, { "held", added } };
+  }
   if (js::get(settings, "sessionsMayManage") != json(true))
     return no("managing tiles from a session is off: the person at the deck turns it on in Settings > Tiles (\"Sessions may manage tiles\")");
   const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);

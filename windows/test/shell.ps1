@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -2775,6 +2775,36 @@ if (Want 'owntiles') {
   Check 'programs: the tick, a removed row, the arguments as a list' ($pg -match 'settings payload .*"id":"dddd0001".*"remote":true' -and $pg -notmatch 'settings payload .*"id":"dddd0002"' -and $pg -match 'settings payload .*"args":\["-NoProfile","-ExecutionPolicy","Bypass","-File",')
   Check 'an http address is refused by name' ($log -match '(?m)^err saveSettings .*the address must start with https://')
   Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- a tip stays off the taskbar (2026-12-23)
+# On a maximized window the tips of the sidebar's bottom icon row were put 20 px under the pointer, which is where
+# the taskbar is: they showed under it or not at all. A tip is measured now and kept inside the work area of the
+# pointer's monitor: above the pointer where there is no room below. `dump tipat` makes the tip window as the app
+# does, measures it and says where it would go; it is never activated, so nothing shows.
+if (Want 'tipplace') {
+  '== tipplace: a tip goes under the pointer; where that would leave the screen''s work area (the taskbar under a maximized window), above it'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $txt = 'Grouped view and a new group'
+  $long = (1..40 | ForEach-Object { 'a long tip wraps' }) -join ' '
+  $do = "wait 600; dump tipat 500 300 0 0 1920 1040 $txt; dump tipat 500 1030 0 0 1920 1040 $txt; dump tipat 1915 300 0 0 1920 1040 $txt; " +
+    "dump tipat -500 -50 -1920 -1080 0 -40 $txt; dump tipat 500 300 0 0 1920 1040 $long; dump tipat 500 5 0 0 1920 30 $txt"
+  $log = Run 'tipplace' $do $st $hm
+  $t = @([regex]::Matches($log, '(?m)^tipat size (\d+)x(\d+) gap (\d+)/(\d+) at (-?\d+),(-?\d+) (above|under) shown (\d)') | ForEach-Object {
+    [pscustomobject]@{ W = [int]$_.Groups[1].Value; H = [int]$_.Groups[2].Value; U = [int]$_.Groups[3].Value; A = [int]$_.Groups[4].Value; X = [int]$_.Groups[5].Value; Y = [int]$_.Groups[6].Value; Where = $_.Groups[7].Value; Shown = [int]$_.Groups[8].Value } })
+  $t | ForEach-Object { "    | size $($_.W)x$($_.H) gap $($_.U)/$($_.A) at $($_.X),$($_.Y) $($_.Where)" }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'six places told' ($t.Count -eq 6)
+  if ($t.Count -eq 6) {
+    Check 'the tip is measured: it has the size of its words' ($t[0].W -gt 40 -and $t[0].H -gt 8 -and $t[0].U -gt 0 -and $t[0].A -gt 0)
+    Check 'room below: under the pointer, clear of the cursor' ($t[0].Where -eq 'under' -and $t[0].X -eq 500 -and $t[0].Y -eq 300 + $t[0].U)
+    Check 'the bottom row of a maximized window (the taskbar is 10 px under the pointer): above the pointer, all of it over the taskbar' ($t[1].Where -eq 'above' -and $t[1].X -eq 500 -and $t[1].Y -eq 1030 - $t[1].A - $t[1].H -and ($t[1].Y + $t[1].H) -lt 1030)
+    Check 'at the right edge: moved in, its right edge on the area''s' ($t[2].Where -eq 'under' -and $t[2].X -eq 1920 - $t[2].W -and $t[2].Y -eq 300 + $t[2].U)
+    Check 'a screen left of and above the main one (places below zero): the same' ($t[3].Where -eq 'above' -and $t[3].X -eq -500 -and $t[3].Y -eq -50 - $t[3].A - $t[3].H)
+    Check 'a long tip wraps, and is measured as it wraps' ($t[4].H -gt $t[0].H -and $t[4].Y -eq 300 + $t[4].U)
+    Check 'no room below nor above: kept inside the area all the same' ($t[5].Where -eq 'under' -and $t[5].Y -eq [Math]::Max(0, 30 - $t[5].H))
+    Check 'the measuring window never showed' (@($t | Where-Object { $_.Shown -ne 0 }).Count -eq 0)
+  }
 }
 
 # ---------------------------------------------------------------- nothing left behind

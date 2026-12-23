@@ -2594,6 +2594,15 @@ static void testCtl() {
   // turned off again
   a.call(w, "saveSettings", json::array({ { { "sessionsMayManage", false } } }));
   check("ctl: turned off again: refused", ask({ { "op", "ctl.tiles" } }, kx)["ok"] == false);
+  // compact (2026-12-23): the asking session's OWN tile, also with the setting off (it manages no other tile). The deck
+  // holds the /compact line and the carry-on for its next turn, as Prepare for compaction does after its first prompt
+  const json comp = ask({ { "op", "ctl.compact" } }, kx);
+  const json hx = a.tile(x)["held"];
+  check("ctl compact: with the setting off, the /compact line is held for the asking tile's next turn, and the carry-on after the compaction",
+    comp["ok"] == true && hx.size() == 2 && hx[0]["kind"] == "next" && str(hx[0]["text"]).rfind("/compact Lead the summary with the CHECKPOINT block", 0) == 0
+      && hx[1]["after"] == "compact" && str(hx[1]["text"]).rfind("Carry on:", 0) == 0 && str(comp["note"]).find("End your turn now") != std::string::npos, comp.dump().substr(0, 300) + hx.dump().substr(0, 400));
+  const json comp2 = ask({ { "op", "ctl.compact" } }, kx);
+  check("ctl compact: asked again while one waits: nothing is held twice", comp2["ok"] == true && str(comp2["note"]).find("already held") != std::string::npos && a.tile(x)["held"].size() == 2, comp2.dump());
 }
 
 // ---------------------------------------------------------------- a tile's own model and effort (tilemodel.hpp; 2026-11-24)

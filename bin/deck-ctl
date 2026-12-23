@@ -9,6 +9,10 @@
 //   deck-ctl sleep <tile> | wake <tile>     as the tile's buttons
 //   deck-ctl rename <tile> "new title"
 //   deck-ctl close <tile> [--force]         closes the tile; never your own; a tile that is working only with --force
+//   deck-ctl compact                        YOUR OWN tile: the deck holds the /compact line for when this turn has ended,
+//                                           and the carry-on for after the compaction. Save your state first (the
+//                                           prep-compact skill), run this, END YOUR TURN, and begin no work until the
+//                                           summary appears. Works with the setting below off: it manages no other tile.
 //   deck-ctl --help
 //
 // <tile>: a tile id (8 characters of it are enough), a session id, or the tile's title (any case).
@@ -22,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force]';
+const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force] | compact';
 const WAIT_MS = 15000;
 
 function main(argv, env) {
@@ -30,7 +34,7 @@ function main(argv, env) {
   if (!argv.length || argv[0] === '--help' || argv[0] === '-h') { console.log(USAGE); return argv.length ? 0 : 2; }
   const op = argv[0];
   const req = { op: `ctl.${op}` };
-  if (op === 'tiles') { if (argv.length > 1) return fail(2, USAGE); }
+  if (op === 'tiles' || op === 'compact') { if (argv.length > 1) return fail(2, USAGE); }
   else if (op === 'end' || op === 'sleep' || op === 'wake') {
     if (!argv[1]) return fail(2, USAGE);
     req.to = argv.slice(1).join(' ');

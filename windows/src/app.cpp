@@ -6721,6 +6721,37 @@ class App {
   // another element, a press, a key or the wheel takes it away.
   static TOOLINFOW tipInfo(HWND owner) { TOOLINFOW ti = {}; ti.cbSize = TTTOOLINFOW_V1_SIZE; ti.hwnd = owner; ti.uId = 1; return ti; }
   bool tipShown = false;
+  // The tip window with its one tool, tracked (see updateTip): TTF_ABSOLUTE = it goes exactly where TTM_TRACKPOSITION
+  // says (screen px), so keeping it on the screen is the app's work (tipSpot). nullptr when it cannot be made.
+  HWND makeTip() {
+    HWND t = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd, nullptr, inst, nullptr);
+    if (!t) return nullptr;
+    TOOLINFOW ti = tipInfo(hwnd); ti.uFlags = TTF_TRACK | TTF_ABSOLUTE; ti.lpszText = (LPWSTR)L"";
+    if (!SendMessageW(t, TTM_ADDTOOLW, 0, (LPARAM)&ti)) { DestroyWindow(t); return nullptr; }
+    SendMessageW(t, TTM_SETMAXTIPWIDTH, 0, (LPARAM)std::lround(420 * dpi / 96));   // also what lets a long tip wrap
+    return t;
+  }
+  // The size the tip window will have for that text, before it shows: the text in the control's own font, wrapped at
+  // its widest, and the window the control makes around that much text (TTM_ADJUSTRECT). TTM_GETBUBBLESIZE is no use
+  // for this: it measures the text shown LAST, not the one about to show (2026-12-23: 14x6, an empty tip, for any text).
+  SIZE tipSize(HWND t, const std::wstring& text) const {
+    SIZE z = { 0, 0 };
+    HDC dc = GetDC(t); if (!dc) return z;
+    HFONT f = (HFONT)SendMessageW(t, WM_GETFONT, 0, 0); HGDIOBJ old = f ? SelectObject(dc, f) : nullptr;
+    const int maxw = (int)SendMessageW(t, TTM_GETMAXTIPWIDTH, 0, 0);
+    RECT r = { 0, 0, maxw > 0 ? maxw : 0, 0 };
+    DrawTextW(dc, text.c_str(), (int)text.size(), &r, DT_CALCRECT | DT_NOPREFIX | DT_EXTERNALLEADING | (maxw > 0 ? DT_WORDBREAK : 0));
+    if (old) SelectObject(dc, old);
+    ReleaseDC(t, dc);
+    SendMessageW(t, TTM_ADJUSTRECT, TRUE, (LPARAM)&r);
+    z.cx = r.right - r.left; z.cy = r.bottom - r.top;
+    return z;
+  }
+  // where a tip of that size goes for a pointer at p: under it, clear of the cursor (20 px); above it (4 px over) where
+  // that would leave the work area of the pointer's monitor - the taskbar's strip under a maximized window (ui::tipPlace)
+  int tipUnder() const { return (int)std::lround(20 * dpi / 96); }
+  int tipAbove() const { return (int)std::lround(4 * dpi / 96); }
+  ui::TipAt tipSpot(POINT p, SIZE z, const RECT& work) const { return ui::tipPlace(p.x, p.y, z.cx, z.cy, tipUnder(), tipAbove(), work.left, work.top, work.right, work.bottom); }
   void hideTip() {
     if (!tip) return;
     KillTimer(hwnd, TIMER_TIP);
@@ -6766,8 +6797,23 @@ class App {
     if (!PtInRect(&rc, c) || WindowFromPoint(p) != hwnd) return;
     TOOLINFOW ti = tipInfo(hwnd); ti.lpszText = (LPWSTR)tipText.c_str();
     SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&ti);
-    SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(p.x, p.y + (int)std::lround(20 * dpi / 96)));   // under the pointer, clear of the cursor
+    // under the pointer, clear of the cursor - inside the work area of the pointer's monitor (tipSpot). With no monitor
+    // told there is nothing to keep it inside.
+    RECT work = { -32000, -32000, 32000, 32000 };
+    { MONITORINFO mi = {}; mi.cbSize = sizeof(mi); if (GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi)) work = mi.rcWork; }
+    const ui::TipAt at = tipSpot(p, tipSize(tip, tipText), work);
+    SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(at.x, at.y));
     SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&ti);
+    // the size as shown is the truth: where it is not the one worked out above and the place would differ, put it right
+    RECT tr;
+    if (GetWindowRect(tip, &tr)) {
+      SIZE z = { tr.right - tr.left, tr.bottom - tr.top };
+      const ui::TipAt a2 = tipSpot(p, z, work);
+      if (a2.x != at.x || a2.y != at.y) SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(a2.x, a2.y));
+    }
+    // and over the other always-on-top windows (the taskbar is one): a tip window made hours ago is otherwise under
+    // whichever of them was raised since
+    SetWindowPos(tip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     tipShown = true;
   }
 
@@ -7697,6 +7743,21 @@ class App {
     }
     else if (what == "settings") o << "settings payload " << ui::settingsPayload(sset).dump() << "\n";   // what Save would send (less aliases): a test's Save stops at saveAccounts
     else if (what == "sidebar") o << "sidebar width " << sidebarW() << " min " << sbMin() << " remembered " << st.sidebarWidth << "\n";   // the drawn width, --sb-min, the dragged one
+    else if (what.rfind("tipat ", 0) == 0) {            // dump tipat <pointer x y> <work area l t r b> <text>: where that tip would go (screen px)
+      // a tip window made as the app's own, the text's size worked out as showTip does - never activated, so it never shows (a test has no tip of its own)
+      int px = 0, py = 0, wl = 0, wt = 0, wr = 0, wb = 0, n = 0;
+      if (sscanf(what.c_str(), "tipat %d %d %d %d %d %d %n", &px, &py, &wl, &wt, &wr, &wb, &n) < 6 || n <= 0) o << "tipat: wants <x> <y> <left> <top> <right> <bottom> <text>\n";
+      else if (HWND t = makeTip()) {
+        const std::wstring text = widen(what.substr((size_t)n));
+        TOOLINFOW ti = tipInfo(hwnd); ti.lpszText = (LPWSTR)text.c_str();
+        SendMessageW(t, TTM_UPDATETIPTEXTW, 0, (LPARAM)&ti);
+        const SIZE z = tipSize(t, text); POINT p = { px, py }; RECT work = { wl, wt, wr, wb };
+        const ui::TipAt at = tipSpot(p, z, work);
+        o << "tipat size " << z.cx << "x" << z.cy << " gap " << tipUnder() << "/" << tipAbove() << " at " << at.x << "," << at.y << (at.above ? " above" : " under") << " shown " << (IsWindowVisible(t) ? 1 : 0) << "\n";
+        DestroyWindow(t);
+      }
+      else o << "tipat: no tip window\n";
+    }
     else if (what == "restart") {
       o << "restart " << (meta.contains("restart") ? meta["restart"].dump() : std::string("-")) << "\n";
       // the words that say whose restart it is (a remote desk; all '' and the plain label on the deck's own window)
@@ -8148,13 +8209,7 @@ class App {
       gfx.targetWindow(hwnd);
       RECT rc; GetClientRect(hwnd, &rc); viewW = rc.right * 96.f / dpi; viewH = rc.bottom * 96.f / dpi;
       // no tooltip window in a test's parked window: nothing of a test may ever show
-      if (!testRun()) tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd, nullptr, inst, nullptr);
-      if (tip) {
-        // one tool, tracked (see updateTip): TTF_ABSOLUTE = it goes exactly where TTM_TRACKPOSITION says (screen px)
-        TOOLINFOW ti = tipInfo(hwnd); ti.uFlags = TTF_TRACK | TTF_ABSOLUTE; ti.lpszText = (LPWSTR)L"";
-        if (!SendMessageW(tip, TTM_ADDTOOLW, 0, (LPARAM)&ti)) { DestroyWindow(tip); tip = nullptr; }
-        else SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, (LPARAM)std::lround(420 * dpi / 96));   // also what lets a long tip wrap
-      }
+      if (!testRun()) tip = makeTip();
       if (placed) { WINDOWPLACEMENT wp = { sizeof(wp) }; wp.showCmd = SW_HIDE; wp.rcNormalPosition = remembered; wp.ptMinPosition = { -1, -1 }; wp.ptMaxPosition = { -1, -1 }; SetWindowPlacement(hwnd, &wp); }
       ShowWindow(hwnd, parked || showInactive ? SW_SHOWNOACTIVATE : (placed && maxed) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
       windowFocused = parked ? true : GetForegroundWindow() == hwnd;

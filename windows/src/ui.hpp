@@ -125,6 +125,23 @@ inline std::string restartStopLabel(const json& meta, bool officeScreen, int n, 
   return named && !pc.empty() ? "Stop " + k + " on " + pc + " and restart" : "Stop " + k + " there and restart";
 }
 
+// Where a tooltip goes, in screen pixels: under the pointer and clear of the cursor (`under` px below it), as a page's
+// title="" tip. A tip that would leave the monitor's WORK AREA there goes above the pointer (its bottom edge `above`
+// px over it), and one that would pass a side is moved in. 2026-12-23: on a maximized window the tips of the
+// sidebar's bottom icon row were put where the taskbar is, and showed under it or not at all. (w, h): the tip's size;
+// (wl, wt, wr, wb): the work area. With no room above either, it is kept inside the area (over the pointer if need be).
+struct TipAt { int x = 0, y = 0; bool above = false; };
+inline TipAt tipPlace(int px, int py, int w, int h, int under, int above, int wl, int wt, int wr, int wb) {
+  TipAt a; a.x = px; a.y = py + under;
+  if (a.y + h > wb) {
+    const int up = py - above - h;
+    if (up >= wt) { a.y = up; a.above = true; } else a.y = wb - h > wt ? wb - h : wt;
+  }
+  if (a.x + w > wr) a.x = wr - w;
+  if (a.x < wl) a.x = wl;
+  return a;
+}
+
 // 30-tiles.js pauseWords: a tile's pause as its second line says it (UTF-8), "" when it has none. "‖ pausing" /
 // "‖ paused", ", resume queued" / " until restart", "resuming", or "resume queued" (a Resume picked on a tile that was
 // not paused, 2026-12-01). The mark stays until the session gets another
