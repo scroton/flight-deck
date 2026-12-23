@@ -2003,6 +2003,7 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   }
   if (op == "sleep") {
     if (mine) return no("that is this session's own tile");
+    if (t.s.kind != "claude" && !agentKind(t.s.kind)) return no(name + " is not a session (a plain terminal or another kind of tile): only a session's tile can sleep, its program would be ended with nothing to bring it back");
     // (the answer may come after this returns: nothing of this frame is captured)
     auto said = std::make_shared<int>(0);                  // 0 = not answered yet, 1 = asleep, 2 = refused
     sleepTile(id, "asked by the session in " + id8(meId), [said](bool r) { *said = r ? 1 : 2; });

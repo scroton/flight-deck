@@ -1,0 +1,5 @@
+wait 900; click 700 400; wait 300;
+fakeset restart {'armed':true,'why':'manual','blockers':[{'id':'t1','title':'alpha','reason':'mid-turn (3m)'},{'id':'t1','title':'alpha','reason':'background shell: a watch'}],'shells':0,'update':null}; wait 400; dump restart; dump tips; shot rv-restartpc-noname;
+fakeset pc 'OFFICE-PC'; wait 400; dump restart; dump tips; zone restart now; wait 200; shot rv-restartpc-named; zone restart cancel; wait 200;
+fakeset pc 'A-COMPUTER-WITH-A-NAME-MUCH-TOO-LONG-FOR-A-BUTTON'; wait 400; dump restart; zone restart now; wait 200; shot rv-restartpc-long; zone restart cancel; wait 200;
+fakeset restart {'armed':false,'why':null,'blockers':[],'shells':0,'update':null}; wait 300; dump tips

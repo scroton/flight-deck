@@ -2067,6 +2067,11 @@ struct SidebarPainter {
   // =============================================================================================
   // the restart strip (82-restart.js renderRestartStrip; css .restart-strip, .rs-*)
   bool stripShown() const { const json& r = O(meta, "restart"); return r.is_object() && (truthy(r, "armed") || truthy(r, "update")); }
+  // A REMOTE desk (ui.hpp restartPcName): the strip's first line says whose restart this is, the confirm button names
+  // the computer, and a last line says how this desk itself is restarted. "" / the plain label on the deck's own window.
+  std::wstring restartWhere() const { return W(ui::restartWhere(meta, st.officeScreen)); }
+  std::wstring restartSelf() const { return W(ui::restartSelf(st.officeScreen)); }
+  std::wstring restartStopLabel(int n, bool named = true) const { return W(ui::restartStopLabel(meta, st.officeScreen, n, named)); }
   float restartStrip(float x, float y, float w, bool draw) {
     const json& r = O(meta, "restart");
     const bool armed = truthy(r, "armed");
@@ -2088,6 +2093,8 @@ struct SidebarPainter {
       fill(RectF(x, y, w, h), offer ? Rgba::hex(0x0d1a10) : Rgba::hex(0x1a1608));
       border(RectF(x, y, w, h), offer ? Rgba::hex(0x1f6b33) : Rgba::hex(0x6b5518));
     }
+    const std::wstring where = restartWhere();           // a remote desk: whose restart this is, before anything else
+    if (!where.empty()) yy += wrap(where, cx, yy, cw, rf, kFg, lh, 0, false, draw) + 2;
     yy += wrap(title, cx, yy, cw, tf, offer ? kGreen : settling ? kFg : Rgba::hex(0xfbbf24), lh, 0, true, draw);
     if (rowsN) {
       yy += 3;
@@ -2121,7 +2128,8 @@ struct SidebarPainter {
     const Font bf = F(11), nf = F(11.5f);
     if (!armed) { btns.push_back({ L"Restart when quiet", "arm", 0 }); btns.push_back({ L"Later", "later", 0 }); }
     const bool confirming = armed && st.restartConfirming && rowsN;      // "Now" past a blocker takes a second click
-    const std::wstring stopLabel = fmt(L"Stop %d and restart", (int)rowsN);
+    std::wstring stopLabel = restartStopLabel((int)rowsN);
+    if (tw(stopLabel, bf) + 16 > cw) stopLabel = restartStopLabel((int)rowsN, false);   // a long computer name: "there", so the button stays inside the strip
     if (armed) { if (rowsN) btns.push_back({ L"Pause these\x2026", "pause", 0 }); btns.push_back({ confirming ? stopLabel.c_str() : L"Now", "now", 0 }); btns.push_back({ L"Cancel", "cancel", 0 }); }
     for (auto& b : btns) b.w = tw(b.label, bf) + 14 + 2;
     // line 1 starts with the note (110px basis); buttons join while they fit, the rest wrap
@@ -2145,12 +2153,16 @@ struct SidebarPainter {
           const bool dng = confirming && std::string(btns[i].act) == "now";   // .rs-actions button.danger
           fill(br, hot ? Rgba::hex(0x333333) : kBtn); border(br, dng ? kDanger : kBtnBorder);
           tIn(btns[i].label, br, bf, dng ? Rgba::hex(0xf2b3b3) : kFg);
-          zone("restart", btns[i].act, br, std::string(btns[i].act) == "pause" ? L"Open \x201CSend to several sessions\x201D on Pause until restart, with these sessions ticked" : L"");
+          const std::string act = btns[i].act;
+          zone("restart", act, br, act == "pause" ? std::wstring(L"Open \x201CSend to several sessions\x201D on Pause until restart, with these sessions ticked")
+            : act == "now" || act == "arm" ? where : std::wstring());
           bx += btns[i].w + 5;
         }
       }
       yy += lineH; if (li + 1 < lines.size()) yy += 4;
     }
+    const std::wstring self = restartSelf();              // a remote desk: how the desk itself is restarted
+    if (!self.empty()) { yy += 4; yy += wrap(self, cx, yy, cw, nf, Rgba::hex(0x8c8c8c), LN(11.5f), 0, false, draw); }
     yy += 5 + 1;
     return yy - y;
   }
@@ -2194,8 +2206,13 @@ struct SidebarPainter {
       : driver == "desk" ? L"Desk: the phone only views; this is always the desktop view. Click for auto."
       : L"Auto: the phone drives the tile it is attached to; this window mirrors that one. Click for phone.";
     ts.push_back({ "drive-btn", 26, driveTip });
-    if (restartSupported) ts.push_back({ "restart-btn", 26, armed ? L"Restart armed: it goes when every session is quiet. Click to cancel."
+    // a remote desk names whose restart it is (restartWhere above)
+    const std::wstring dw = W(ui::restartDeckWords(meta, st.officeScreen));
+    if (restartSupported && st.officeScreen) ts.push_back({ "restart-btn", 26, armed ? L"Restart armed: it goes when every session is quiet. Click to cancel."
       : offer ? L"The deck's code changed on disk. Click to restart when every session is quiet." : L"Restart the deck when every session is quiet" });
+    else if (restartSupported) ts.push_back({ "restart-btn", 26, armed ? L"Restart of " + dw + L" armed: it goes when every session is quiet. Click to cancel."
+      : offer ? L"The code of " + dw + L" changed on disk. Click to restart it when every session is quiet."
+      : L"Restart " + dw + L" when every session is quiet. Not this desk: to restart this desk, close it and open it again." });
     ts.push_back({ "settings-btn", 26, L"Settings" });
     if (st.claudeOff) for (auto& t : ts) {
       if (t.id == "moveall-btn") t.tip = L"Claude sessions are switched off in this local deck: there are none to move";

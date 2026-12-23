@@ -2384,7 +2384,7 @@ if (Want 'pausebusy') {
   $do = (& $mk 'alpha') + (& $mk 'bravo') + (& $mk 'charlie') +
     "fakeset restart {'armed':false,'why':null,'blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-quiet; dump zones; " +
     "zone tool sendmany-btn; wait 300; shot shell-pb-open; dump ozones; ozone sm-quick busy; wait 100; shot shell-pb-busy; dump ozones; key esc; wait 200; " +
-    "fakeset restart {'armed':true,'why':'manual','blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-strip; dump zones; " +
+    "fakeset restart {'armed':true,'why':'manual','blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-strip; dump zones; dump restart; " +
     "zone restart pause; wait 300; shot shell-pb-paused; dump ozones; shot shell-pb-presend; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-pb-sent; dump ozones"
   $log = Run 'pausebusy' $do $st $hm '' -Size '1400x900'
   $cut = { param($a, $b) $i = $log.IndexOf("n-shell-pb-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-pb-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
@@ -2394,6 +2394,8 @@ if (Want 'pausebusy') {
   $q = & $cut 'quiet' 'open'; $o = & $cut 'open' 'busy'; $b = & $cut 'busy' 'strip'; $s = & $cut 'strip' 'paused'; $p = & $cut 'paused' 'presend'
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'not armed: the strip has no "Pause these..." button' ($q -notmatch '(?m)^zone restart pause ')
+  # the deck's own window says nothing about whose restart it is (a remote desk does: remote-view.ps1 restartpc)
+  Check 'the deck''s own window: no line about whose restart it is, the confirm button as it was' ($log -match "(?m)^restart words where '' stop 'Stop 3 and restart' self ''")
   Check 'the panel: a row says what keeps its session active (the strip''s reason, "+1 more"); a quiet one says nothing' ((& $busy $o) -eq 'alpha=mid-turn (3m)  +1 more|charlie=recurring cron: a heartbeat')
   Check 'the quick picks have Busy' ($o -match '(?m)^  sm-quick busy ')
   Check 'Busy ticks just the active ones (alpha, charlie)' ((& $on $b) -eq 'alpha,charlie')

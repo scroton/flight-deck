@@ -31,10 +31,22 @@ const restartWanted = r => !!(r && (r.update || (r.code && r.code.changed)));
 let restartSupported = false;
 restartBtn.hidden = true;
 
+// A REMOTE desk (this page in a browser): the restart is the deck's on another computer, never this page's (the user
+// 2026-12-23: on the native remote desk he meant to restart the desk and armed the office deck's restart; nothing
+// said whose it was). meta.pc is that computer's name; a deck of an earlier build sends none. The same words as
+// windows/src/ui.hpp restartDeckWords and sidebar.cpp restartWhere / restartStopLabel.
+const RESTART_AWAY = typeof IS_REMOTE_DESK !== 'undefined' && IS_REMOTE_DESK;
+let restartPc = '';
+const restartPcName = () => { const n = RESTART_AWAY && typeof restartPc === 'string' ? Array.from(restartPc) : []; return n.length > 24 ? n.slice(0, 24).join('') + '\u2026' : n.join(''); };
+const restartDeckWords = () => !RESTART_AWAY ? 'the deck' : restartPcName() ? 'the deck on ' + restartPcName() : 'the deck this desk shows';
+const restartWhere = () => RESTART_AWAY ? `This restarts ${restartDeckWords()}, not this desk.` : '';
+const restartStopLabel = n => !RESTART_AWAY ? `Stop ${n} and restart` : restartPcName() ? `Stop ${n} on ${restartPcName()} and restart` : `Stop ${n} there and restart`;
+
 function restartArm(why) { return deck.restartWhenQuiet(true, why || 'manual'); }
 function restartCancel() { nowConfirmUntil = 0; return deck.restartWhenQuiet(false); }
 
-function paintRestart(r) {
+function paintRestart(r, pc) {
+  restartPc = typeof pc === 'string' ? pc : '';
   restartSupported = !!(r && typeof r === 'object');
   restartBtn.hidden = !restartSupported;
   restartInfo = r || null;
@@ -45,6 +57,9 @@ function paintRestart(r) {
   restartBtn.title = armed ? 'Restart armed: it goes when every session is quiet. Click to cancel.'
     : offer ? (restartWanted(r) ? 'The deck\'s code changed on disk. Click to restart when every session is quiet.' : 'The deck is behind origin/main (see the strip).')
     : 'Restart the deck when every session is quiet';
+  if (RESTART_AWAY) restartBtn.title = armed ? `Restart of ${restartDeckWords()} armed: it goes when every session is quiet. Click to cancel.`
+    : offer && restartWanted(r) ? `The code of ${restartDeckWords()} changed on disk. Click to restart it when every session is quiet.`
+    : offer ? restartBtn.title : `Restart ${restartDeckWords()} when every session is quiet. Not this desk.`;
   renderRestartStrip();
 }
 
@@ -60,6 +75,11 @@ function renderRestartStrip() {
   if (!armed) title = r.update ? `Deck update waiting: ${files}` : code && code.behind > 0 ? 'Deck behind origin/main' : 'Deck code changed on disk';
   else if (rows.length) title = `${r.why === 'update' ? 'Update: restart' : 'Restart'} when quiet, waiting on ${rows.length}`;
   else title = `Quiet: restarting in ${Math.max(1, Math.ceil((r.settleLeftMs || 0) / 1000))} s`;
+  if (RESTART_AWAY) {                                    // whose restart this is, before anything else
+    let w = restartStrip.querySelector('.rs-where');
+    if (!w) { w = document.createElement('div'); w.className = 'rs-where'; w.style.cssText = 'margin-bottom:2px'; restartStrip.insertBefore(w, rsTitle); }
+    if (w.textContent !== restartWhere()) w.textContent = restartWhere();
+  }
   if (rsTitle.textContent !== title) rsTitle.textContent = title;
   restartStrip.classList.toggle('offer', !armed);
   restartStrip.classList.toggle('settling', armed && !rows.length);
@@ -106,7 +126,8 @@ function renderRestartStrip() {
   const now = rsBtn('now');
   now.hidden = !armed;
   const confirming = Date.now() < nowConfirmUntil && rows.length;
-  now.textContent = confirming ? `Stop ${rows.length} and restart` : 'Now';
+  now.textContent = confirming ? restartStopLabel(rows.length) : 'Now';
+  now.title = restartWhere();
   now.classList.toggle('danger', !!confirming);
 }
 
@@ -138,11 +159,12 @@ function restartPaletteItems() {
   const r = restartInfo || {};
   const n = (r.blockers || []).length;
   const items = [];
-  if (r.armed) items.push({ group: 'deck', label: 'Cancel quiet restart', hint: n ? `waiting on ${n}` : 'about to go', run: () => restartCancel() });
-  else items.push({ group: 'deck', label: 'Restart deck when quiet', hint: restartWanted(r) ? 'picks up the update' : '', run: () => restartArm(restartWanted(r) ? 'update' : 'manual') });
+  const dw = RESTART_AWAY ? restartDeckWords() : 'deck';   // a remote desk names whose restart it is
+  if (r.armed) items.push({ group: 'deck', label: RESTART_AWAY ? 'Cancel quiet restart of ' + dw : 'Cancel quiet restart', hint: n ? `waiting on ${n}` : 'about to go', run: () => restartCancel() });
+  else items.push({ group: 'deck', label: `Restart ${dw} when quiet`, hint: restartWanted(r) ? 'picks up the update' : '', run: () => restartArm(restartWanted(r) ? 'update' : 'manual') });
   if (r.code && r.code.canUpdate && typeof deck.updateCode === 'function') items.push({ group: 'deck', label: 'Update deck from origin/main', hint: `${r.code.behind} behind; then restart when quiet`, run: () => deck.updateCode() });
   // Now past a blocker is confirmed on the strip, never straight from a keystroke
-  items.push({ group: 'deck', label: n ? 'Restart deck now…' : 'Restart deck now', hint: n ? `stops ${n}; confirm on the strip` : 'nothing running',
+  items.push({ group: 'deck', label: `Restart ${dw} now` + (n ? '…' : ''), hint: n ? `stops ${n}; confirm on the strip` : 'nothing running',
     run: () => { if (!n) { deck.restartNow(); return; } if (!r.armed) restartArm('manual'); nowConfirmUntil = Date.now() + 6000; renderRestartStrip(); setTimeout(renderRestartStrip, 6100); } });
   return items;
 }

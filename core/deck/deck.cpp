@@ -933,6 +933,10 @@ json D::collectMeta() {
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
   meta["cloudOption"] = opt.allowClaude && opt.allowCloudCreate && claudeFound();
+  // This computer's name, as presence has it: a remote desk says whose deck its restart button restarts (the user
+  // 2026-12-23: at home he meant to restart the desk and armed the office deck's restart). "" when the system gives
+  // none; a deck of an earlier build sends no key, and a view then says "the deck this desk shows".
+  meta["pc"] = sm.env->os() == "win32" ? sm.env->get("COMPUTERNAME") : sm.env->get("HOSTNAME");
   // Claude Code on this computer (deck_programs.cpp; release 41): false = no Claude square, palette row or "move every
   // session" in any view, and the new-session tile says what was found. Always sent; a deck of an earlier build sends
   // none (a view reads a missing key as true).
@@ -1846,6 +1850,11 @@ void D::restartTile(const std::string& id) {
 void D::sleepTile(const std::string& id, const std::string& why, std::function<void(bool)> done) {
   Tile* t = tileById(id);
   if (!t || t->s.asleep || !t->pty || t->s.kind == "program") { done(false); return; }   // (a program tile never sleeps, whoever asks)
+  // Only a session's tile sleeps: Claude, Gemini, Codex, Grok. A plain terminal (or any other kind) has nothing to come
+  // back to: its program would be ended here, and wakeTile would start a Claude session in its tile. The idle and the
+  // memory sleeps never pick one (sleepWhy); the two direct ways, the `sleepTile` call and `deck-ctl sleep`, came
+  // straight here (2026-12-22).
+  if (t->s.kind != "claude" && !agentKind(t->s.kind)) { logEvent("sleep", id8(id) + " (" + t->s.kind + "): not put to sleep (" + why + "): only a session's tile can sleep"); done(false); return; }
   // a Gemini, Codex or Grok tile (release 41): never mid-turn, at a question, with a job running, text unsent, or a
   // session its wake could not resume - whoever asks (deck_more.cpp agentSleepRefusal)
   if (agentKind(t->s.kind)) {

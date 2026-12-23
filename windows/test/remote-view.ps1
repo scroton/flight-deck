@@ -22,6 +22,10 @@
 #   auxwin  the windows beside the first are remembered on this machine (config.json `remoteWindows`): kept across a
 #           quit, back at the next start with their layout, forgotten when closed by hand (kept when the first window
 #           follows within 2 minutes), not opened when their sessions are gone (2026-12-08; the scripts are made here)
+#   restartpc  a remote desk's restart is the deck's on another computer: the strip, the confirm button, the tool
+#           button and the palette say whose it is, with the computer's name when the deck sends one (meta.pc), and
+#           how the desk itself is restarted (windows/test/restart-pc.txt; the user at home, 2026-12-23: he meant to
+#           restart the desk and armed the office deck's restart). The local twin: shell.ps1 pausebusy
 #   heldpaste  a remote nobody has been at for 30 minutes asks before it pastes more than one line: Enter pastes, Esc
 #           or another key drops it, a second paste meanwhile is dropped; one line, or a paste a few seconds after
 #           somebody came back, goes in as ever (2026-12-08; the script is made here)
@@ -266,6 +270,25 @@ if (Want 'reconnect') {
   Check ($i -eq 'crs') 'in that order, nothing repeated' $i
   Check ((Lines $r '^ws connections 1 ').Count -eq 2) 'one connection before and after (no leaked socket)'
   Check $r.clean 'nothing left behind'
+}
+
+if (Want 'restartpc') {
+  '== restartpc: on a remote desk every place that offers the restart says whose deck it restarts'
+  $r = Run-Script 'rv-restartpc' 'restart-pc.txt'
+  $w = Lines $r '^restart words '; $t = Lines $r '^tip (tool restart-btn|restart now) '
+  $w | ForEach-Object { "    | $_" }; $t | ForEach-Object { "    | $_" }
+  Check $r.exit0 'the run ended cleanly'
+  Check ($w.Count -eq 3) 'three dumps of the words' "$($w.Count)"
+  if ($w.Count -eq 3) {
+    Check ($w[0] -eq "restart words where 'This restarts the deck this desk shows, not this desk.' stop 'Stop 3 there and restart' self 'This desk alone: close it and open it again.'") 'a deck that sends no name: "the deck this desk shows, not this desk", the confirm button says "there", and a line says how the desk itself is restarted'
+    Check ($w[1] -eq "restart words where 'This restarts the deck on OFFICE-PC, not this desk.' stop 'Stop 3 on OFFICE-PC and restart' self 'This desk alone: close it and open it again.'") 'a deck that sends its computer''s name: the strip and the confirm button name it'
+    Check ($w[2] -match "^restart words where 'This restarts the deck on A-COMPUTER-WITH-A-NAME-M\S, not this desk\.' stop 'Stop 3 on A-COMPUTER-WITH-A-NAME-M\S and restart'") 'a name longer than 24 characters is cut'
+  }
+  Check (@($t | Where-Object { $_ -match "^tip tool restart-btn 'Restart of the deck this desk shows armed: " }).Count -eq 1) 'the tool button''s tip, armed, no name'
+  Check (@($t | Where-Object { $_ -match "^tip tool restart-btn 'Restart of the deck on OFFICE-PC armed: " }).Count -eq 1) 'the tool button''s tip, armed, named'
+  Check (@($t | Where-Object { $_ -match "^tip restart now 'This restarts the deck on OFFICE-PC, not this desk\.'" }).Count -eq 1) 'the Now button''s tip says whose restart it is'
+  Check (@($t | Where-Object { $_ -match "^tip tool restart-btn 'Restart the deck on A-COMPUTER-WITH-A-NAME-M\S when every session is quiet\. Not this desk: to restart this desk, close it and open it again\.'" }).Count -eq 1) 'not armed: the tool button''s tip says it is not this desk''s restart, and how the desk is restarted'
+  Check (@(Lines $r 'call restartNow').Count -eq 0) 'restartNow is never called (one click on Now only asks)'
 }
 
 if (Want 'heldpaste') {

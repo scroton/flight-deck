@@ -97,6 +97,33 @@ inline std::string remoteDeskName(const json& meta) {
   auto r = meta.find("remoteDesk"); if (r == meta.end() || !r->is_object()) return "";
   auto n = r->find("name"); return n != r->end() && n->is_string() ? n->get<std::string>() : "";
 }
+// The computer whose deck a REMOTE desk's restart acts on (meta.pc, UTF-8, at most 24 characters; a deck of an earlier
+// build sends none): every place that offers the restart there says whose it is (2026-12-23: at home he meant to
+// restart the desk and armed the office deck's restart; nothing said it was not the desk's). "" on the deck's own window.
+inline std::string restartPcName(const json& meta, bool officeScreen) {
+  if (officeScreen || !meta.is_object()) return "";
+  auto p = meta.find("pc"); if (p == meta.end() || !p->is_string()) return "";
+  const std::string n = p->get<std::string>();
+  size_t chars = 0, at = 0;
+  for (; at < n.size(); at++) if ((static_cast<unsigned char>(n[at]) & 0xC0) != 0x80 && ++chars > 24) break;
+  return at < n.size() ? n.substr(0, at) + "\xE2\x80\xA6" : n;
+}
+// "the deck" on its own window; on a remote desk "the deck on <computer>", or "the deck this desk shows" with no name
+inline std::string restartDeckWords(const json& meta, bool officeScreen) {
+  if (officeScreen) return "the deck";
+  const std::string n = restartPcName(meta, false);
+  return n.empty() ? "the deck this desk shows" : "the deck on " + n;
+}
+// The strip on a remote desk: its first line (whose restart this is), its last line (how the desk itself is
+// restarted) and the confirm button, which names the computer (`named` false: "there", for a name the strip has no
+// room for). "" / the plain label on the deck's own window. UTF-8.
+inline std::string restartWhere(const json& meta, bool officeScreen) { return officeScreen ? std::string() : "This restarts " + restartDeckWords(meta, false) + ", not this desk."; }
+inline std::string restartSelf(bool officeScreen) { return officeScreen ? "" : "This desk alone: close it and open it again."; }
+inline std::string restartStopLabel(const json& meta, bool officeScreen, int n, bool named = true) {
+  const std::string pc = restartPcName(meta, officeScreen), k = std::to_string(n);
+  if (officeScreen) return "Stop " + k + " and restart";
+  return named && !pc.empty() ? "Stop " + k + " on " + pc + " and restart" : "Stop " + k + " there and restart";
+}
 
 // 30-tiles.js pauseWords: a tile's pause as its second line says it (UTF-8), "" when it has none. "‖ pausing" /
 // "‖ paused", ", resume queued" / " until restart", "resuming", or "resume queued" (a Resume picked on a tile that was

@@ -11,8 +11,8 @@
 // fails. The release TAG (native-<date>-<commit>) is not this number and stays what every updater compares.
 #pragma once
 
-#define CLAUDE_DECK_NATIVE_VERSION "0.9.6"
-#define CLAUDE_DECK_NATIVE_VERSION_COMMAS 0,9,6,0
+#define CLAUDE_DECK_NATIVE_VERSION "0.9.7"
+#define CLAUDE_DECK_NATIVE_VERSION_COMMAS 0,9,7,0
 // what the deck calls itself where the Electron deck's version could stand beside it (package.json's is the
 // Electron app's): deck-state.json `deck.version`, the hello
 #define CLAUDE_DECK_NATIVE_VERSION_LABEL CLAUDE_DECK_NATIVE_VERSION "-native"

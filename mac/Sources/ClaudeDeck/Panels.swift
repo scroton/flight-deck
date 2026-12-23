@@ -150,7 +150,7 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
     // Pause / Resume every session (Pause.swift; 88-palette.js): per reason; "Resume every session" reaches the ones
     // not paused too
     for d in Pause.deckRows(meta.tiles, meta: meta) { row("Deck", d.title, d.hint) { conn.call(d.fn, d.args) { [weak c] in c?.callDone($0) } } }   // (Gemini, Codex and Grok tiles counted where they have the texts)
-    row("Deck", "Restart the deck when quiet") { conn.call("restartWhenQuiet", [true, "manual"]) }
+    row("Deck", "Restart " + RestartStrip.deckWords(meta, remote: !conn.isLocal) + " when quiet") { conn.call("restartWhenQuiet", [true, "manual"]) }   // a remote desk names whose restart it is
     row("Deck", "Refresh usage") { conn.call("refreshUsage", []) }
     let cos = TerminalSelection.paletteEntry(local: conn.isLocal)          // M03: the copy-on-select switch (88-palette.js)
     row("Deck", cos.title, cos.hint) { [weak c] in cos.run(c) }

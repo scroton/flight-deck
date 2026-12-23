@@ -22,7 +22,7 @@ enum RestartStrip {
   static func register() {
     SidebarTools.insert(SidebarTool(id: "restart", label: "\u{21BB}", tooltip: "Restart the deck when every session is quiet", zoneKind: "tool", zoneId: "restart-btn", zoneLabel: "Restart when quiet") { d, _ in
       guard let c = d as? DeckWindowController else { return }
-      let i = info(c.meta)
+      let i = info(c.meta, remote: !c.conn.isLocal)
       if i.armed { cancel(c) } else { arm(c, i) }                  // 82-restart.js restartBtn: the button arms it, and cancels it
     }, before: "settings")
     Driver.register()
@@ -44,11 +44,31 @@ enum RestartStrip {
     var shells = 0, settleMs = 0.0
     var blockers: [Blocker] = []
     var hasUpdate = false
+    // a REMOTE desk: whose restart this is (pcName / deckWords below); all empty on the deck's own window
+    var remote = false, pc = "", deck = "the deck", whereLine = "", selfLine = ""
+  }
+  /// The computer whose deck a REMOTE desk's restart acts on (meta.pc, at most 24 characters; a deck of an earlier build
+  /// sends none): every place that offers the restart there says whose it is (2026-12-23: at home he meant to
+  /// restart the desk and armed the office deck's restart). windows/src/ui.hpp restartPcName / restartDeckWords.
+  static func pcName(_ meta: DeckMeta, remote: Bool) -> String {
+    guard remote, let n = meta.raw["pc"] as? String else { return "" }
+    return n.count > 24 ? String(n.prefix(24)) + "\u{2026}" : n
+  }
+  /// "the deck" on its own window; on a remote desk "the deck on <computer>", or "the deck this desk shows" with no name
+  static func deckWords(_ meta: DeckMeta, remote: Bool) -> String {
+    if !remote { return "the deck" }
+    let n = pcName(meta, remote: true)
+    return n.isEmpty ? "the deck this desk shows" : "the deck on " + n
   }
   /// 82-restart.js paintRestart / renderRestartStrip, as sidebar.cpp restartStrip reads them
-  static func info(_ meta: DeckMeta) -> Info {
+  static func info(_ meta: DeckMeta, remote: Bool = false) -> Info {
     var i = Info()
     guard let r = meta.raw["restart"] as? JSONObject else { return i }
+    if remote {                                                   // sidebar.cpp restartWhere / restartSelf
+      i.remote = true; i.pc = pcName(meta, remote: true); i.deck = deckWords(meta, remote: true)
+      i.whereLine = "This restarts " + i.deck + ", not this desk."
+      i.selfLine = "This desk alone: close it and open it again."
+    }
     i.supported = true
     i.armed = r.bool("armed")
     i.hasUpdate = r["update"] is JSONObject
@@ -64,7 +84,12 @@ enum RestartStrip {
     return i
   }
   static func buttonTip(_ i: Info) -> String {
-    i.armed ? "Restart armed: it goes when every session is quiet. Click to cancel."
+    if i.remote {                                                 // sidebar.cpp tools(): a remote desk names whose restart it is
+      return i.armed ? "Restart of \(i.deck) armed: it goes when every session is quiet. Click to cancel."
+        : i.offer ? "The code of \(i.deck) changed on disk. Click to restart it when every session is quiet."
+        : "Restart \(i.deck) when every session is quiet. Not this desk: to restart this desk, close it and open it again."
+    }
+    return i.armed ? "Restart armed: it goes when every session is quiet. Click to cancel."
       : i.offer ? "The deck's code changed on disk. Click to restart when every session is quiet." : "Restart the deck when every session is quiet"
   }
 
@@ -86,9 +111,9 @@ enum RestartStrip {
     guard let c = sb.delegate as? DeckWindowController else { return }
     let strip = sb.subviews.compactMap { $0 as? RestartStripView }.first ?? install(in: sb)
     strip?.controller = c
-    strip?.set(info(meta))
+    let i = info(meta, remote: !c.conn.isLocal)
+    strip?.set(i)
     // the buttons' looks (sidebar.cpp tools(): restart amber when armed, green when offered; drive by who has it)
-    let i = info(meta)
     if let b = toolButton(sb, "restart") {
       b.isHidden = !i.supported
       b.toolTip = buttonTip(i)
@@ -147,9 +172,10 @@ enum RestartStrip {
 
   // ------------------------------------------------------------------ the driver's dump
   static func testDump(_ c: DeckWindowController) -> [String] {
-    let i = info(c.meta)
+    let i = info(c.meta, remote: !c.conn.isLocal)
     var out: [String] = []
     let v = view(of: c)
+    out.append("m14 whose remote=\(i.remote ? 1 : 0) pc='\(i.pc)' where='\(i.whereLine)' self='\(i.selfLine)'")
     out.append("m14 strip shown=\(i.strip ? 1 : 0) armed=\(i.armed ? 1 : 0) offer=\(i.offer ? 1 : 0) settling=\(i.settling ? 1 : 0) title='\(i.title)' rows=\(i.blockers.count) note='\(noteText(i))'")
     out.append("m14 buttons \(v?.layoutNow().buttons.map { "\($0.act)=\($0.label)" }.joined(separator: ",") ?? "-") confirming=\(v?.confirming(i) == true ? 1 : 0)")
     out.append("m14 restartbtn supported=\(i.supported ? 1 : 0) state=\(i.armed ? "armed" : i.offer ? "offer" : "plain") tip='\(buttonTip(i))'")
@@ -194,7 +220,7 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
   private func tick() { onTick?(); if info.strip, Date() >= confirmUntil, confirmUntil != .distantPast { clearConfirm() } }
 
   func set(_ i: RestartStrip.Info) {
-    let changed = i.strip != info.strip || i.title != info.title || i.blockers.map({ $0.id + $0.title + $0.reason }) != info.blockers.map({ $0.id + $0.title + $0.reason }) || i.shells != info.shells || i.armed != info.armed
+    let changed = i.strip != info.strip || i.title != info.title || i.whereLine != info.whereLine || i.selfLine != info.selfLine || i.blockers.map({ $0.id + $0.title + $0.reason }) != info.blockers.map({ $0.id + $0.title + $0.reason }) || i.shells != info.shells || i.armed != info.armed
     info = i
     // nothing to confirm any more: armed and nobody left to stop. NOT when it is merely not armed yet: the palette's "Restart deck now..."
     // arms the restart and asks at once, and the meta that still says armed=false (before the deck's reply) must not wipe the question
@@ -217,7 +243,8 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
   private static let lh: CGFloat = 15                            // LN(12): the 12 px line
   struct Row { let id: String; let rect: CGRect; let title: String; let tRect: CGRect; let why: String; let wRect: CGRect }
   struct Button { let act, label: String; let rect: CGRect; let danger: Bool }
-  struct Lay { var height: CGFloat; var title = "", titleRect = CGRect.zero; var rows: [Row] = []; var note = "", noteRect = CGRect.zero; var buttons: [Button] = [] }
+  struct Lay { var height: CGFloat; var title = "", titleRect = CGRect.zero; var rows: [Row] = []; var note = "", noteRect = CGRect.zero; var buttons: [Button] = []
+    var whereText = "", whereRect = CGRect.zero, selfText = "", selfRect = CGRect.zero }   // a remote desk: whose restart it is, and how the desk itself is restarted
 
   private static func width(_ s: String, _ f: NSFont) -> CGFloat { ceil(NSAttributedString(string: s, attributes: [.font: f]).size().width) }
   private static func height(_ s: String, _ f: NSFont, _ w: CGFloat) -> CGFloat {
@@ -229,6 +256,10 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
     let i = info, cx: CGFloat = 1 + 6, cw = max(10, w - 2 - 12)
     var L = Lay(height: 0)
     var yy: CGFloat = 1 + 5
+    if !i.whereLine.isEmpty {                                    // a remote desk: whose restart this is, before anything else
+      let wh = max(Self.lh, Self.height(i.whereLine, Self.rowFont, cw))
+      L.whereText = i.whereLine; L.whereRect = CGRect(x: cx, y: yy, width: cw, height: wh); yy += wh + 2
+    }
     L.title = i.title
     let th = max(Self.lh, Self.height(i.title, Self.titleFont, cw))
     L.titleRect = CGRect(x: cx, y: yy, width: cw, height: th); yy += th
@@ -256,7 +287,14 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
     if !i.armed { specs += [("arm", "Restart when quiet", false), ("later", "Later", false)] }
     else {
       if !i.blockers.isEmpty { specs.append(("pause", "Pause these\u{2026}", false)) }
-      specs.append(("now", conf ? "Stop \(i.blockers.count) and restart" : "Now", conf)); specs.append(("cancel", "Cancel", false))
+      // a remote desk names the computer; a name too long for the strip reads "there" (sidebar.cpp restartStopLabel)
+      let n = i.blockers.count
+      var stop = "Stop \(n) and restart"
+      if i.remote {
+        stop = i.pc.isEmpty ? "Stop \(n) there and restart" : "Stop \(n) on \(i.pc) and restart"
+        if Self.width(stop, Self.btnFont) + 16 > cw { stop = "Stop \(n) there and restart" }
+      }
+      specs.append(("now", conf ? stop : "Now", conf)); specs.append(("cancel", "Cancel", false))
     }
     let bw = specs.map { Self.width($0.label, Self.btnFont) + 14 + 2 }
     var lines: [[Int]] = [[]]; var used: CGFloat = 110; var noteLine = true
@@ -279,6 +317,11 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
       }
       yy += lineH; if li + 1 < lines.count { yy += 4 }
     }
+    if !i.selfLine.isEmpty {                                     // a remote desk: how the desk itself is restarted
+      yy += 4
+      let sh = Self.height(i.selfLine, Self.noteFont, cw)
+      L.selfText = i.selfLine; L.selfRect = CGRect(x: cx, y: yy, width: cw, height: sh); yy += sh
+    }
     yy += 5 + 1
     L.height = yy
     return L
@@ -299,6 +342,8 @@ final class RestartStripView: NSView, TestZoneProviding, NSViewToolTipOwner {
     (i.offer ? Theme.rgb(0x0d1a10) : Theme.rgb(0x1a1608)).setFill(); box.fill()
     (i.offer ? Theme.rgb(0x1f6b33) : Theme.rgb(0x6b5518)).setStroke(); NSBezierPath(rect: box).stroke()
     let tc = i.offer ? Theme.green : i.settling ? Theme.fg : Theme.rgb(0xfbbf24)
+    if !L.whereText.isEmpty { NSAttributedString(string: L.whereText, attributes: [.font: Self.rowFont, .foregroundColor: Theme.fg]).draw(with: L.whereRect, options: [.usesLineFragmentOrigin]) }
+    if !L.selfText.isEmpty { NSAttributedString(string: L.selfText, attributes: [.font: Self.noteFont, .foregroundColor: Theme.rgb(0x8c8c8c)]).draw(with: L.selfRect, options: [.usesLineFragmentOrigin]) }
     NSAttributedString(string: L.title, attributes: [.font: Self.titleFont, .foregroundColor: tc]).draw(with: L.titleRect, options: [.usesLineFragmentOrigin])
     for r in L.rows {
       if hot == "row:" + r.id { Theme.rgb(0x2a2410).setFill(); r.rect.fill() }

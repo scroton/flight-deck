@@ -3070,10 +3070,12 @@ class App {
       if (r.is_object()) {
         const size_t n = r.contains("blockers") && r["blockers"].is_array() ? r["blockers"].size() : 0;
         const bool armed = r.value("armed", false), upd = r.contains("update") && !r["update"].is_null();
-        if (armed) items.push_back(pi("deck", L"Cancel quiet restart", n ? widen("waiting on " + std::to_string(n)) : L"about to go", [this] { restartCancel(); }));
-        else items.push_back(pi("deck", L"Restart deck when quiet", upd ? L"picks up the update" : L"", [this, upd, none] { call("restartWhenQuiet", json::array({ true, upd ? "update" : "manual" }), none); }));
+        // a remote desk names whose restart it is (ui.hpp restartDeckWords; 2026-12-23)
+        const std::wstring dw = st.officeScreen ? std::wstring(L"deck") : widen(ui::restartDeckWords(meta, false));
+        if (armed) items.push_back(pi("deck", st.officeScreen ? std::wstring(L"Cancel quiet restart") : L"Cancel quiet restart of " + dw, n ? widen("waiting on " + std::to_string(n)) : L"about to go", [this] { restartCancel(); }));
+        else items.push_back(pi("deck", L"Restart " + dw + L" when quiet", upd ? L"picks up the update" : L"", [this, upd, none] { call("restartWhenQuiet", json::array({ true, upd ? "update" : "manual" }), none); }));
         // Now past a blocker is confirmed on the strip, never straight from a keystroke
-        items.push_back(pi("deck", n ? L"Restart deck now\x2026" : L"Restart deck now", n ? widen("stops " + std::to_string(n) + "; confirm on the strip") : L"nothing running", [this, n, armed, none] {
+        items.push_back(pi("deck", L"Restart " + dw + (n ? L" now\x2026" : L" now"), n ? widen("stops " + std::to_string(n) + "; confirm on the strip") : L"nothing running", [this, n, armed, none] {
           if (!n) { call("restartNow", json::array(), none); return; }
           if (!armed) call("restartWhenQuiet", json::array({ true, "manual" }), none);
           nowConfirmUntil = GetTickCount64() + 6000; st.restartConfirming = true; invalidate();
@@ -7695,7 +7697,11 @@ class App {
     }
     else if (what == "settings") o << "settings payload " << ui::settingsPayload(sset).dump() << "\n";   // what Save would send (less aliases): a test's Save stops at saveAccounts
     else if (what == "sidebar") o << "sidebar width " << sidebarW() << " min " << sbMin() << " remembered " << st.sidebarWidth << "\n";   // the drawn width, --sb-min, the dragged one
-    else if (what == "restart") o << "restart " << (meta.contains("restart") ? meta["restart"].dump() : std::string("-")) << "\n";
+    else if (what == "restart") {
+      o << "restart " << (meta.contains("restart") ? meta["restart"].dump() : std::string("-")) << "\n";
+      // the words that say whose restart it is (a remote desk; all '' and the plain label on the deck's own window)
+      o << "restart words where '" << ui::restartWhere(meta, st.officeScreen) << "' stop '" << ui::restartStopLabel(meta, st.officeScreen, 3) << "' self '" << ui::restartSelf(st.officeScreen) << "'\n";
+    }
     // the selected pane's grid as last drawn: where its text starts, a cell, cols x rows (a script aims at rows and edges)
     else if (what == "grid") { auto it = terms.find(st.selected); if (it == terms.end()) o << "grid none\n"; else { const TermView& v = *it->second; o << "grid " << v.lastOx << "," << v.lastOy << " cell " << v.lastCell.w << "x" << v.lastCell.h << " " << v.term.cols() << "x" << v.term.rows() << " bottom " << (v.lastOy + v.term.rows() * v.lastCell.h) << "\n"; } }
     else if (what == "zones") { for (const auto& h : sidebar.all()) o << "zone " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " " << rc(h.rect) << "\n";

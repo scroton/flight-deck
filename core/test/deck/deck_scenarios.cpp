@@ -42,6 +42,8 @@ void testOneWindow() {
   check("deck: the snapshot's shape", m0["accounts"][0] == json{ { "id", "claudet" }, { "label", "t@example.com" }, { "abbr", nullptr }, { "email", "t@example.com" }, { "key", "t@example.com" }, { "standard", false } }
     && m0["accounts"].size() == 2 && m0["settings"]["driver"] == "auto" && m0["restart"]["armed"] == false && m0["restart"]["update"].is_null() && m0["triggers"].empty() && m0["usage"] == json::object()
     && m0["cloudOption"] == false && m0["browserOption"] == true && m0["restoring"] == true, m0.dump());
+  // meta.pc: this computer's name as the system gives it (a remote desk's restart strip says whose deck it restarts)
+  check("deck: the snapshot carries the computer's name (meta.pc), a string", m0.contains("pc") && m0["pc"].is_string(), m0.value("pc", json()).dump());
   r.advance(2100);
   check("deck: the two seconds after boot are over", r.fresh()["restoring"] == false);
 
@@ -2570,6 +2572,11 @@ static void testCtl() {
   // rename, by session id
   const json renamed = ask({ { "op", "ctl.rename" }, { "to", sy }, { "title", "done - safe to close" } }, kx);
   check("ctl rename: by session id", renamed["ok"] == true && a.tile(y)["title"] == "done - safe to close", renamed.dump() + a.tile(y).dump().substr(0, 200));
+  // sleep: as the tile's button, and only a session's tile. A plain terminal has nothing to come back to: its program
+  // would be ended, and a wake would start something else in its tile
+  const json sleepShell = ask({ { "op", "ctl.sleep" }, { "to", sh } }, kx);
+  check("ctl sleep: a plain terminal tile is refused, in words", sleepShell["ok"] == false && str(sleepShell["error"]).find("only a session's tile can sleep") != std::string::npos && a.tile(sh)["status"] != "asleep", sleepShell.dump() + a.tile(sh).dump().substr(0, 200));
+  check("ctl sleep: ...and the sleep call itself refuses a plain terminal, whoever asks", a.res(w, "sleepTile", json::array({ sh })) == false && a.tile(sh)["status"] != "asleep", a.tile(sh).dump().substr(0, 200));
   // which tile: none, and more than one
   check("ctl: no tile answers to it", str(ask({ { "op", "ctl.close" }, { "to", "nothing like this" } }, kx)["error"]).find("no tile answers") == 0);
   check("ctl: no such request", str(ask({ { "op", "ctl.explode" }, { "to", y } }, kx)["error"]).find("no such request") == 0);

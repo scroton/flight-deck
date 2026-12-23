@@ -129,9 +129,12 @@ enum PaletteExtras {
     if !r.isEmpty {
       let n = r.arr("blockers").count
       let armed = r.bool("armed")
-      if armed { row("Deck", "Cancel quiet restart", n > 0 ? "waiting on \(n)" : "about to go") { [weak c] in if let c = c { RestartStrip.cancel(c) } } }
+      // a remote desk names whose restart it is (RestartStrip.deckWords; app.cpp's palette rows)
+      let local = c?.conn.isLocal ?? true
+      let dw = local ? "deck" : RestartStrip.deckWords(meta, remote: true)
+      if armed { row("Deck", local ? "Cancel quiet restart" : "Cancel quiet restart of " + dw, n > 0 ? "waiting on \(n)" : "about to go") { [weak c] in if let c = c { RestartStrip.cancel(c) } } }
       // Now past a blocker is confirmed on the strip, never straight from a keystroke
-      row("Deck", n > 0 ? "Restart deck now\u{2026}" : "Restart deck now", n > 0 ? "stops \(n); confirm on the strip" : "nothing running") { [weak c] in
+      row("Deck", "Restart " + dw + (n > 0 ? " now\u{2026}" : " now"), n > 0 ? "stops \(n); confirm on the strip" : "nothing running") { [weak c] in
         guard let c = c else { return }
         if n == 0 { RestartStrip.send(c, "restartNow", []); return }
         if !armed { RestartStrip.arm(c, RestartStrip.info(c.meta)) }
