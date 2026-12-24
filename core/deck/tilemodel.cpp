@@ -35,7 +35,8 @@ json refusal(const std::string& why) { return { { "ok", false }, { "error", why 
 }  // namespace
 
 const std::vector<ModelChoice>& tileModels() {
-  static const std::vector<ModelChoice> m = { { "claude-opus-5-5", "Opus 5.5", "opus" }, { "claude-sonnet-5-5", "Sonnet 5.5", "sonnet" },
+  // `opus` is the newest Opus (5.6 since 2026-12-24); the one before stays under its full id only (no alias: "")
+  static const std::vector<ModelChoice> m = { { "claude-opus-5-6", "Opus 5.6", "opus" }, { "claude-opus-5-5", "Opus 5.5", "" }, { "claude-sonnet-5-5", "Sonnet 5.5", "sonnet" },
     { "claude-haiku-5-5", "Haiku 5.5", "haiku" }, { "claude-fable-5-2", "Fable 5.2", "fable" } };
   return m;
 }

@@ -111,6 +111,8 @@ final class SettingsExtras: NSObject {
   var accountWhy: JSONObject = [:]
   var ruleOwn: [String] = []
   var labelRows: [SettingsLabelRow] = []
+  // the two blocks of the person's own tiles (OwnTiles.swift), only in a window of this Mac's own deck
+  var own: OwnSettings?
 
   static let accountsHint = "One row per account of every provider. Claude: the keyword(s) you type to run it, its config folder, and the short label shown in the sidebar; saving writes the alias file that userswitch reads too. Gemini: one row per Google account's own agy install (its agy if it has its own, and its home folder; both blank = the agy the deck found, in your own home). Codex and Grok: one row per sign-in, each its own folder (Codex's CODEX_HOME, Grok's GROK_HOME; blank = ~/.codex or ~/.grok). Every account gets its own new-session square, in this table's order (the arrows move a row). Sign in from the row's button; a Claude account's email appears after."
 
@@ -379,6 +381,16 @@ final class SettingsExtras: NSObject {
         v.append(checkRow(words, "set-copyany-" + k, ProgramDrag.on(k)))
       }
       place(v, after: st.arrangedSubviews[li - 1], in: st)
+    }
+    // -- Tiles, after those: this computer's own web pages and programs, two folds (OwnTiles.swift). Only for this Mac's
+    //    own deck: a remote deck's lists are not sent here and must not be written from here
+    own = nil
+    if c.conn.isLocal {
+      let o = OwnSettings(extras: self, settings: s)
+      own = o
+      if let lay = st.arrangedSubviews.first(where: { ($0 as? NSTextField)?.stringValue == "LAYOUT" }), let li = st.arrangedSubviews.firstIndex(of: lay), li > 0 {
+        place(o.blocks(), after: st.arrangedSubviews[li - 1], in: st)
+      } else { place(o.blocks(), after: nil, in: st) }
     }
     // -- the version, last in the panel (release 41: "Flight Deck 0.9.0, build <tag>"; AppVersion.swift), selectable
     let ver = hint(AppVersion.aboutLine(s)); ver.isSelectable = true; versionLine = ver.stringValue   // (a remote deck of another build: both)
@@ -937,6 +949,7 @@ final class SettingsExtras: NSObject {
     }
     if providersSent && !rulesSent { out["claude"] = ["stripEnv": val("set-claude-strip")] as [String: Any] }
     if rulesSent { for (k, v) in rulesPayload() { out[k] = v } }
+    if let o = own { for (k, v) in o.payload() { out[k] = v } }        // webTiles, programTiles: both whole
     return out
   }
 
@@ -1009,6 +1022,7 @@ final class SettingsExtras: NSObject {
     out.append("m09 prompts '\(promptsLine)'")                               // audit B9: the prompts folder line
     out.append("m09 toolhide \(SettingsExtras.toolHideWords(toolHide).joined(separator: ","))")
     out += rulesDump()
+    out += own?.dumpLines() ?? []
     for k in ["claude", "agy", "codex", "grok"] where programsSent {
       let pr = programs.obj(k)
       out.append("m09 program \(k) found=\(pr.bool("found") ? 1 : 0) path='\(pr.str("path"))' looked='\(pr.arr("looked").compactMap { $0 as? String }.joined(separator: "; "))' typedMissing=\(pr.bool("typedMissing") ? 1 : 0)")

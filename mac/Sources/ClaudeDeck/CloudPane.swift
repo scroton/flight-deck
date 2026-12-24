@@ -21,6 +21,17 @@
 // logged, and the rules are evaluated on the address as it would have been. `--web-grace <ask ms>,<cloud ms>` shortens
 // the 15 minutes. Driver: steps m17rule / m17age / m17focus / m17reload / m17tick, dump m17, zones cloud-pane,
 // cloud-link, cloud-hint, acct-menu.
+//
+// A WEB TILE (kind "web"; core/deck/owntiles.hpp, the twin of its address rules: OwnTiles.swift OwnRules) is a second kind
+// of page pane, held by the same classes: one https page the person added in THIS computer's settings. What differs:
+//   - a pane is made for it only while the deck runs in this process (`conn.isLocal`): a remote deck's meta can never make
+//     this Mac open an address in a signed-in web view;
+//   - https only, and the top page stays on the row's own host and its subdomains, a server's redirect included;
+//     everything else, and every new window, goes to the default browser. No popup, no hint;
+//   - the data store is the row's ("web:<ownId>"), so two rows share no sign-in and two tiles of one row do;
+//   - media is paused when the page is hidden; a file box opens a sheet; a page process that dies is loaded again;
+//   - nothing is put into the page and nothing of it is read.
+// A test maps the row's origin onto `--web-base` as https://claude.ai goes onto `--cloud-base`.
 import AppKit
 import WebKit
 import CryptoKit
@@ -86,6 +97,7 @@ enum CloudStores {
   static func store(for key: String) -> (store: WKWebsiteDataStore, label: String) {
     let id = uuid(for: key)
     if let s = made[id.uuidString] { return (s, id.uuidString) }
+    if let s = made["np:" + id.uuidString] { return (s, "nonpersistent:" + id.uuidString) }   // macOS 13: the one made this run
     if #available(macOS 14.0, *) {
       let s = WKWebsiteDataStore(forIdentifier: id)            // VERIFY: the initialiser's label (macOS 14: WKWebsiteDataStore(forIdentifier: UUID))
       made[id.uuidString] = s
@@ -96,6 +108,11 @@ enum CloudStores {
     let s = WKWebsiteDataStore.nonPersistent()
     made["np:" + id.uuidString] = s
     return (s, "nonpersistent:" + id.uuidString)
+  }
+  /// this run holds the store of `key` no longer (it is about to be deleted: OwnStores)
+  static func forget(_ key: String) {
+    let id = uuid(for: key).uuidString
+    made[id] = nil; made["np:" + id] = nil
   }
 }
 
@@ -147,6 +164,7 @@ final class CloudCardView: NSView {
   private let head = NSTextField(labelWithString: "\u{2601}\u{FE0E} Cloud session")
   private let what = NSTextField(wrappingLabelWithString: "It runs on claude.ai, not on the deck's machine. Open it there to read it and answer it.")
   private let whyLabel = NSTextField(wrappingLabelWithString: "")
+  private(set) var linkTitle = "Open on claude.ai"
   override var isFlipped: Bool { true }
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -155,8 +173,19 @@ final class CloudCardView: NSView {
     whyLabel.font = NSFont.systemFont(ofSize: 12); whyLabel.textColor = Theme.fgFaint
     link.isBordered = false; link.wantsLayer = true; link.target = self; link.action = #selector(open)
     link.layer?.borderColor = Theme.rgb(0x3e6a9a).cgColor; link.layer?.borderWidth = 1
-    link.attributedTitle = NSAttributedString(string: "Open on claude.ai", attributes: [.font: NSFont.systemFont(ofSize: 13.5), .foregroundColor: Theme.rgb(0x9cc7f5)])
+    setLink(linkTitle)
     for v in [head, what, whyLabel, link] as [NSView] { addSubview(v) }
+  }
+  private func setLink(_ s: String) {
+    linkTitle = s
+    link.attributedTitle = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 13.5), .foregroundColor: Theme.rgb(0x9cc7f5)])
+  }
+  /// a web tile's card: the row's name, the reason, and the way out ("" = no link). No cloud mark.
+  func page(name: String, text: String, linkText: String) {
+    head.stringValue = name; head.textColor = Theme.fg
+    what.stringValue = text
+    setLink(linkText); link.isHidden = linkText.isEmpty
+    needsLayout = true
   }
   required init?(coder: NSCoder) { fatalError("not used") }
   @objc private func open() { onOpen?() }
@@ -167,7 +196,7 @@ final class CloudCardView: NSView {
     head.frame = CGRect(x: x, y: 24, width: max(0, bounds.width - 56), height: 20)
     let wh = ceil((what.stringValue as NSString).boundingRect(with: NSSize(width: w, height: 400), options: [.usesLineFragmentOrigin], attributes: [.font: what.font as Any]).height)
     what.frame = CGRect(x: x, y: 54, width: w, height: wh)
-    let lw = ceil(("Open on claude.ai" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13.5)]).width) + 22
+    let lw = ceil((linkTitle as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13.5)]).width) + 22
     link.frame = CGRect(x: x, y: 54 + wh + 10, width: lw, height: 28)
     whyLabel.frame = CGRect(x: x, y: link.frame.maxY + 10, width: w, height: 60)
   }
@@ -188,7 +217,13 @@ final class CloudPageView: NSView {
 
 // ---------------------------------------------------------------------------------------------- one pane
 final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
-  let id: String, cloudId: String, account: String, url: String      // url: the session's page as the deck names it (https://claude.ai/…)
+  let id: String, cloudId: String, account: String, url: String      // url: the session's page as the deck names it (https://claude.ai/…), a web tile's: its row's address
+  let key: String                                                    // what the pane was made for (CloudPanes.keyFor)
+  let ownId: String                                                  // a web tile's row; "" = a cloud pane
+  var name = ""                                                      // ... and what it is called in words
+  var own: Bool { !ownId.isEmpty }
+  private(set) var arrived = false                                   // a page has been committed in this view
+  private var reloadedAt = Date.distantPast
   let page = CloudPageView(frame: .zero)
   private(set) var web: CloudWebView?
   private var urlObs: NSKeyValueObservation?
@@ -201,10 +236,25 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
   var selfFocusAt = Date.distantPast
   weak var owner: CloudPanes?
 
-  init(owner: CloudPanes, id: String, cloudId: String, account: String, url: String) {
+  init(owner: CloudPanes, id: String, cloudId: String, account: String, url: String, key: String, ownId: String, name: String) {
     self.owner = owner; self.id = id; self.cloudId = cloudId; self.account = account; self.url = url
+    self.key = key; self.ownId = ownId; self.name = name
     super.init()
     build()
+  }
+
+  // ---- a web tile's page maps its row's origin onto the test's stand-in; a cloud pane's, claude.ai
+  func realUrl(_ u: String) -> String { own ? (owner?.realWeb(OwnRules.originOf(url), u) ?? u) : (owner?.real(u) ?? u) }
+  func canonUrl(_ u: String) -> String { own ? (owner?.canonWeb(OwnRules.originOf(url), u) ?? u) : (owner?.canon(u) ?? u) }
+  private var tag: String { own ? "web" : "cloud" }
+  /// off screen: a web tile's sound and video stop at once (WebKit has no suspend: the script runs until the pane closes)
+  func setHidden(_ h: Bool) {
+    if page.isHidden == h { return }
+    page.isHidden = h
+    guard own, let w = web else { return }
+    if h { w.pauseAllMediaPlayback(completionHandler: nil) }
+    w.setAllMediaPlaybackSuspended(h, completionHandler: nil)           // VERIFY: macOS 12's label; nothing new starts to play while hidden
+    owner?.log("web pane \(id) \(h ? "hidden: media paused" : "shown")")
   }
 
   var isCard: Bool { web == nil }
@@ -212,14 +262,20 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   private func build() {
     guard let o = owner else { return }
-    // main.js guardWebview: only https://claude.ai/ in an account's own store may be a pane
-    if !CloudRules.pageUrlOk(url) { why = "This session's address is not a claude.ai page."; o.log("cloud: refused a pane for \(url)"); showCard(); return }
-    if o.test && o.base.isEmpty { why = "(a test run: claude.ai is never loaded)"; o.log("cloud: NOT LOADED in a test (no stand-in page): \(url)"); showCard(); return }
-    let (store, label) = CloudStores.store(for: o.accountKey(account))
+    if own {
+      if url.isEmpty { why = "This page was removed in Settings."; showCard(); return }
+      if !OwnRules.idOk(ownId) || !OwnRules.webUrlOk(url) { why = "This address cannot be shown: it must start with https://"; o.log("web: refused a pane for \(url)"); showCard(); return }
+      if o.test && o.webBase.isEmpty { why = "(a test run: no web site is ever loaded)"; o.log("web: NOT LOADED in a test (no stand-in page): \(url)"); showCard(); return }
+    } else {
+      // main.js guardWebview: only https://claude.ai/ in an account's own store may be a pane
+      if !CloudRules.pageUrlOk(url) { why = "This session's address is not a claude.ai page."; o.log("cloud: refused a pane for \(url)"); showCard(); return }
+      if o.test && o.base.isEmpty { why = "(a test run: claude.ai is never loaded)"; o.log("cloud: NOT LOADED in a test (no stand-in page): \(url)"); showCard(); return }
+    }
+    let (store, label) = CloudStores.store(for: own ? "web:" + ownId : o.accountKey(account))
     storeLabel = label
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = store
-    cfg.preferences.javaScriptCanOpenWindowsAutomatically = true          // sign-in popups; createWebViewWith lets only sign-in pages open as one
+    cfg.preferences.javaScriptCanOpenWindowsAutomatically = !own          // sign-in popups; createWebViewWith lets only sign-in pages open as one
     let w = CloudWebView(frame: .zero, configuration: cfg)
     w.autoresizingMask = [.width, .height]
     w.navigationDelegate = self; w.uiDelegate = self
@@ -231,24 +287,44 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
     page.addSubview(w, positioned: .below, relativeTo: page.hint)
     web = w
     urlObs = w.observe(\.url, options: [.new]) { [weak self] _, _ in self?.urlChanged() }
-    let real = o.real(url)
-    o.log("cloud pane built \(id) -> \(real) (as \(url)), store \(label)")
+    let real = realUrl(url)
+    o.log("\(tag) pane built \(id) -> \(real) (as \(url)), store \(label)")
     if let u = URL(string: real) { w.load(URLRequest(url: u)) }
   }
   private func showCard() {
     let c = CloudCardView(frame: page.bounds)
     c.autoresizingMask = [.width, .height]
-    c.why = why
+    if own { paintCard(c) } else { c.why = why }
     c.onOpen = { [weak self] in self.map { $0.owner?.openOutsideTile($0.id) } }
     page.addSubview(c, positioned: .below, relativeTo: page.hint)
     page.card = c
+  }
+  private func paintCard(_ c: CloudCardView) {
+    c.page(name: name, text: why.isEmpty ? "The page shows here, in a deck window." : why,
+           linkText: OwnRules.webUrlOk(url) ? "Open \(name) in the browser" : "")
+  }
+  /// the row was renamed
+  func rename(_ to: String) {
+    if to == name { return }
+    name = to
+    if let c = page.card { paintCard(c) }
+  }
+  /// the first load was sent to another host: the pane would stay blank, so it says where (not from inside the delegate call)
+  func sentAway(_ host: String) {
+    DispatchQueue.main.async { [weak self] in
+      guard let me = self, me.web != nil else { return }
+      me.why = "This page sends you to \(host). Put that address in Settings if that is the page you want."
+      me.closeWeb()
+      me.showCard()
+    }
   }
 
   /// 48-cloud.js onNav: a sign-in page, or one off claude.ai, shows the hint of the login this pane wants
   private func urlChanged() {
     guard let o = owner, let w = web else { return }
-    let at = o.canon(w.url?.absoluteString ?? "")
+    let at = canonUrl(w.url?.absoluteString ?? "")
     if at.isEmpty { return }
+    if own { if o.test { o.log("web at \(id) \(at)") }; return }       // (a signed-in third party's address is not kept outside a test)
     let si = CloudRules.signInPage(at)
     hintOn = si
     if si { let a = o.accountInfo(account); page.hint.place(CloudRules.hintText(email: a.email, label: a.label), pageWidth: page.bounds.width, top: 8) }
@@ -259,17 +335,37 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   /// the page drops: its web view closes (a web view is a process); the pane object goes with it
   func close() {
+    closeWeb()
+    page.removeFromSuperview()
+  }
+  /// the web view alone: the pane stays and draws its card
+  private func closeWeb() {
     urlObs?.invalidate(); urlObs = nil
     if let w = web { w.navigationDelegate = nil; w.uiDelegate = nil; w.stopLoading(); w.removeFromSuperview() }
     web = nil
-    page.removeFromSuperview()
   }
 
   // ---- navigation (main.js will-navigate: the top document goes only where paneUrl allows; anything else opens outside)
   func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) { redirecting = true }
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true; owner?.log("cloud page \(id) loaded: \(owner?.canon(webView.url?.absoluteString ?? "") ?? "")") }
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { owner?.log("cloud page \(id) did not load: \(error.localizedDescription)") }
-  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { owner?.log("cloud page \(id) did not load: \(error.localizedDescription)") }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { arrived = true }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    loaded = true
+    if !own || owner?.test == true { owner?.log("\(tag) page \(id) loaded: \(canonUrl(webView.url?.absoluteString ?? ""))") }
+  }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { owner?.log("\(tag) page \(id) did not load: \(error.localizedDescription)") }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { owner?.log("\(tag) page \(id) did not load: \(error.localizedDescription)") }
+  /// a web tile stays open for days: a page process that died would leave it blank. Loaded again, once in 30 s at most.
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard own, Date().timeIntervalSince(reloadedAt) > 30 else { return }
+    reloadedAt = Date(); owner?.log("web page \(id): its process ended, loaded again"); webView.reload()
+  }
+  /// a web tile's file box (an upload button): the Mac's own open sheet. A test answers "nothing chosen".
+  func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    guard own, let o = owner, !o.test, let window = webView.window else { owner?.log("\(tag) upload \(id): answered nil"); completionHandler(nil); return }
+    let p = NSOpenPanel()
+    p.canChooseFiles = true; p.canChooseDirectories = parameters.allowsDirectories; p.allowsMultipleSelection = parameters.allowsMultipleSelection
+    p.beginSheetModal(for: window) { r in completionHandler(r == .OK ? p.urls : nil) }
+  }
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let o = owner else { decisionHandler(.cancel); return }
     let raw = navigationAction.request.url?.absoluteString ?? ""
@@ -277,6 +373,8 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
     guard let frame = navigationAction.targetFrame else { decisionHandler(.allow); return }
     let main = frame.isMainFrame
     let redirect = redirecting && main; if main { redirecting = false }      // VERIFY: a server redirect asks decidePolicyFor again, after didReceiveServerRedirect (Electron does not ask will-navigate for one)
+    // a web tile: its row's host, a redirect too (so whether it is one is not asked); a frame by its scheme
+    if own { decisionHandler(o.webNavDecision(self, raw, main: main) ? .allow : .cancel); return }
     decisionHandler(o.navDecision(raw, main: main, redirect: redirect) ? .allow : .cancel)
   }
 
@@ -284,6 +382,7 @@ final class CloudPane: NSObject, WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     guard let o = owner else { return nil }
     let raw = navigationAction.request.url?.absoluteString ?? ""
+    if own { o.outside(o.test ? canonUrl(raw) : raw); return nil }     // a web tile opens no window at all
     return o.popup(raw, configuration: configuration)
   }
   /// no camera, microphone or screen: the page gets the clipboard and the storage a sign-in asks for, nothing more (main.js ALLOWED)
@@ -322,6 +421,9 @@ final class CloudPanes {
   /// tests: a loopback stand-in for claude.ai (`--cloud-base`); "" = none (a test then makes no web view at all)
   let test = TestHooks.active
   let base: String
+  /// ...and for a web tile's site (`--web-base`), likewise a test's and loopback only: a live deck has none, whatever it is
+  /// started with, so no option puts another address into a pane where a person types a password
+  let webBase: String
   /// a page off screen this long is closed; built again, and its page loaded again, when shown. 15 minutes (the user's ruling for
   /// 41, 2026-12-17; it was cloud.hpp CLOUD_OFFSCREEN_CLOSE_MS, 2 minutes - the Windows shell's own constant, not a shared one)
   static let offscreenDefault: TimeInterval = 15 * 60
@@ -330,9 +432,12 @@ final class CloudPanes {
 
   private init(area: TerminalAreaView) {
     self.area = area
-    var b = ""
+    var b = "", wb = ""
     if TestHooks.active {
       let a = CommandLine.arguments
+      if let i = a.firstIndex(of: "--web-base"), i + 1 < a.count { wb = a[i + 1] }
+      while wb.hasSuffix("/") { wb.removeLast() }
+      if !wb.hasPrefix("http://127.0.0.1:") { wb = "" }                  // loopback, or nothing
       if let i = a.firstIndex(of: "--cloud-base"), i + 1 < a.count { b = a[i + 1] }
       while b.hasSuffix("/") { b.removeLast() }
       if !b.hasPrefix("http://127.0.0.1:") { b = "" }                    // loopback, or nothing
@@ -342,6 +447,46 @@ final class CloudPanes {
       }
     }
     base = b
+    webBase = wb
+  }
+
+  // ---- which tiles have a page: a cloud tile with its session; a web tile of THIS Mac's own deck (its row gone or not).
+  // "" = none; else what the pane is made for (a change makes it again)
+  static func keyFor(_ t: Tile, local: Bool) -> String {
+    if t.kind == "cloud" { return t.str("cloudId").isEmpty ? "" : "cloud:\(t.str("cloudId"))|\(t.str("account"))|\(t.str("cloudUrl"))" }
+    if t.kind == "web" && local { return "web:\(t.str("ownId"))|\(t.str("webUrl"))" }
+    return ""
+  }
+  static func isWeb(_ c: DeckWindowController, _ id: String) -> Bool { c.conn.isLocal && c.meta.tile(id)?.kind == "web" }
+  // a test's stand-in for a web tile's site: an address as it really is <-> as it would have been
+  func realWeb(_ origin: String, _ url: String) -> String {
+    if webBase.isEmpty || origin.isEmpty || OwnRules.originOf(url) != origin { return url }
+    let rest = url.dropFirst(8)
+    guard let i = rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) else { return webBase + "/" }
+    let tail = String(rest[i...])
+    return webBase + (tail.hasPrefix("/") ? tail : "/" + tail)
+  }
+  func canonWeb(_ origin: String, _ url: String) -> String {
+    guard !webBase.isEmpty, url.hasPrefix(webBase) else { return url }
+    let rest = url.dropFirst(webBase.count)
+    return rest.isEmpty || rest.first == "/" || rest.first == "?" ? origin + rest : url
+  }
+  /// a web tile's page: the top stays on the row's host and subdomains (by a click or a redirect), a frame on a page's
+  /// schemes. A refused top address goes to the browser; refused before anything arrived, the card says where it pointed.
+  func webNavDecision(_ p: CloudPane, _ raw: String, main: Bool) -> Bool {
+    let as_ = p.canonUrl(raw)
+    let ok = main ? OwnRules.webMayGo(p.url, as_) : OwnRules.webFrameOk(as_)
+    let here = (!webBase.isEmpty && raw.hasPrefix(webBase + "/")) || (!main && !raw.hasPrefix("http"))     // (what a test may load)
+    if test { log("web nav \(main ? "top" : "frame") \(as_)\(ok ? ": allowed by the rule" : ": refused by the rule")\(ok && !here ? " (not loaded: a test loads only its stand-in)" : "")") }
+    if !ok && main {
+      outside(test ? as_ : raw)
+      if !p.arrived { p.sentAway(OwnRules.webParts(as_)?.host ?? "another address") }
+    }
+    return test ? ok && here : ok
+  }
+  /// a removed web row's panes, in every window (its data store is about to be deleted)
+  static func dropOwn(_ ownId: String) {
+    for m in all.values { for id in Array(m.panes.keys) where m.panes[id]?.ownId == ownId && m.panes[id]?.web != nil { m.drop(id) } }
   }
 
   static func of(_ area: TerminalAreaView) -> CloudPanes {
@@ -404,6 +549,13 @@ final class CloudPanes {
   func openOutsideTile(_ id: String) { if let c = controller, let t = c.meta.tile(id) { _ = CloudPanes.browser(c, t) } }
   /// the tile's `browser` button, its menu row, and the card's link. true = handled here (always, for a cloud tile)
   @discardableResult static func browser(_ c: DeckWindowController, _ t: Tile) -> Bool {
+    if t.kind == "web" {                                               // its row's address: this Mac's own deck only, and only an address a row may have
+      let url = t.str("webUrl")
+      if !c.conn.isLocal || !OwnRules.webUrlOk(url) { return true }
+      if TestHooks.active { existing(c)?.log("OPEN \(url)"); TestHooks.note("OPEN \(url)"); return true }
+      if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+      return true
+    }
     guard t.kind == "cloud" else { return false }
     let url = t.str("cloudUrl")
     if url.isEmpty { return true }
@@ -415,8 +567,9 @@ final class CloudPanes {
 
   // ---- the window tells where every pane on show is (TerminalAreaView.setPanes); also every half second from the timer
   static func sync(_ area: TerminalAreaView, _ frames: [PaneFrame]) {
-    func isCloud(_ id: String) -> Bool { area.delegate?.areaTile(id).map { $0.kind == "cloud" && !$0.str("cloudId").isEmpty } ?? false }
-    if existing(area) == nil && !frames.contains(where: { isCloud($0.pane.id) }) { return }     // no cloud tile has ever shown here: nothing to do
+    let local = area.delegate?.areaIsLocal ?? false
+    func isPage(_ id: String) -> Bool { area.delegate?.areaTile(id).map { !CloudPanes.keyFor($0, local: local).isEmpty } ?? false }
+    if existing(area) == nil && !frames.contains(where: { isPage($0.pane.id) }) { return }      // no page tile has ever shown here: nothing to do
     of(area).sync(frames)
   }
 
@@ -428,16 +581,23 @@ final class CloudPanes {
     let now = Date()
     let band = Theme.paneNameBand
     var seen = Set<String>()
+    let local = c.conn.isLocal
+    // 48-cloud.js paintCloudPanes: a pane whose tile went, or became another session or another account's (a web tile:
+    // whose row got another address), is dropped
+    for (id, have) in Array(panes) where have.key != (meta.tile(id).map { CloudPanes.keyFor($0, local: local) } ?? "") { drop(id) }
     for pf in f {
       let id = pf.pane.id
-      guard let t = meta.tile(id), t.kind == "cloud", !t.str("cloudId").isEmpty else { continue }
+      guard let t = meta.tile(id) else { continue }
+      let key = CloudPanes.keyFor(t, local: local)
+      if key.isEmpty { continue }
       seen.insert(id)
-      // 48-cloud.js paintCloudPanes: a pane whose tile became another session or another account's is dropped
-      if let have = panes[id], have.cloudId != t.str("cloudId") || have.account != t.str("account") || have.url != t.str("cloudUrl") { drop(id) }
+      let own = t.kind == "web"
       var p = panes[id]
+      if own, let have = p { have.rename(OwnTiles.name(t, meta)) }
       if p == nil {
         if hiddenAll { continue }
-        let np = CloudPane(owner: self, id: id, cloudId: t.str("cloudId"), account: t.str("account"), url: t.str("cloudUrl"))
+        let np = CloudPane(owner: self, id: id, cloudId: own ? "" : t.str("cloudId"), account: own ? "" : t.str("account"),
+                           url: t.str(own ? "webUrl" : "cloudUrl"), key: key, ownId: own ? t.str("ownId") : "", name: own ? OwnTiles.name(t, meta) : "")
         panes[id] = np; p = np
         let chrome = area.subviews.first { $0 is PaneChromeView }
         area.addSubview(np.page, positioned: .below, relativeTo: chrome)            // below the chrome: its border and note draw over the page
@@ -445,11 +605,11 @@ final class CloudPanes {
       guard let pane = p else { continue }
       let page = CGRect(x: pf.frame.minX, y: pf.frame.minY + band, width: pf.frame.width, height: max(0, pf.frame.height - band))
       if pane.page.frame != page { pane.page.frame = page; pane.layoutHint() }
-      pane.page.isHidden = hiddenAll
+      pane.setHidden(hiddenAll)
       if !hiddenAll { pane.shownAt = now }
     }
-    for id in Array(panes.keys) where !seen.contains(id) { panes[id]?.page.isHidden = true }      // left the screen: not shown, its clock runs
-    if let sel = c.selected { if sel != lastSelected { lastSelected = sel; wantFocus = seen.contains(sel) || (meta.tile(sel).map { $0.kind == "cloud" } ?? false) } }
+    for id in Array(panes.keys) where !seen.contains(id) { panes[id]?.setHidden(true) }           // left the screen: not shown, its clock runs
+    if let sel = c.selected { if sel != lastSelected { lastSelected = sel; wantFocus = seen.contains(sel) || (meta.tile(sel).map { !CloudPanes.keyFor($0, local: local).isEmpty } ?? false) } }
     else { lastSelected = nil; wantFocus = false }
     // an old selection's page gives the keyboard back to the terminal area
     if let r = c.window.firstResponder, let owner = panes.first(where: { $0.value.web === r }), owner.key != c.selected, !wantFocus { c.window.makeFirstResponder(area) }
@@ -459,7 +619,7 @@ final class CloudPanes {
   }
   private func dropIdle(_ now: Date) {
     for (id, p) in panes where p.page.isHidden && now.timeIntervalSince(p.shownAt) > offscreenSeconds {
-      log("cloud pane closed (off screen \(Int(now.timeIntervalSince(p.shownAt))) s): \(id)")
+      log("\(p.own ? "web" : "cloud") pane closed (off screen \(Int(now.timeIntervalSince(p.shownAt))) s): \(id)")
       drop(id)
     }
   }
@@ -503,9 +663,19 @@ final class CloudPanes {
 
   // ---- F5, a tap on the pane's name, the tile's `reload` (48-cloud.js cloudRedraw): the page again — back to the session if it wandered
   /// false = no page here (the caller redraws the terminal, as the js does)
-  static func redraw(_ c: DeckWindowController, _ id: String) -> Bool { existing(c)?.redraw(id) ?? false }
+  static func redraw(_ c: DeckWindowController, _ id: String) -> Bool { existing(c)?.redraw(id) ?? isWeb(c, id) }
   static func redrawFromButton(_ c: DeckWindowController, _ id: String) { if redraw(c, id) { WalkAndFocus.flash(c, id) } }   // 30-tiles.js: cloudRedraw(t.id); deck.refreshTile(t.id)
   func redraw(_ id: String) -> Bool {
+    if let c = controller, CloudPanes.isWeb(c, id) {
+      guard let p = panes[id] else { return true }                     // (no terminal under it to attach again or nudge)
+      // a card (the first load was sent elsewhere, the view was not made): the pane is made again
+      guard let w = p.web else { log("web redraw \(id): built again"); drop(id); sync(frames); return true }
+      let at = p.canonUrl(w.url?.absoluteString ?? "")
+      let on = OwnRules.webMayGo(p.url, at)                            // back to the row's address if it is somewhere else
+      log("web redraw \(id): \(on ? "reload" : "load \(p.url)")\(test ? " (was at \(at))" : "")")
+      if on { w.reload() } else if let u = URL(string: p.realUrl(p.url)) { w.load(URLRequest(url: u)) }
+      return true
+    }
     guard let c = controller, let p = panes[id], let t = c.meta.tile(id), t.kind == "cloud", let w = p.web else { return false }
     let at = canon(w.url?.absoluteString ?? "")
     let same = !at.isEmpty && at.contains(CloudRules.suffix(t.str("cloudId")))
@@ -522,7 +692,7 @@ final class CloudPanes {
         let title = m.controller?.meta.tile(id)?.displayTitle ?? ""
         out.append(TestZone("cloud-pane", id, label: title, arg: p.isCard ? "card" : "web", frame: p.page.testFrame(p.page.bounds)))
         if !p.page.hint.isHidden { out.append(TestZone("cloud-hint", id, label: p.page.hint.text, frame: p.page.hint.testFrame(p.page.hint.bounds))) }
-        if let card = p.page.card { out.append(TestZone("cloud-link", id, label: "Open on claude.ai", frame: card.link.testFrame(card.link.bounds), activate: { [weak m] in m?.openOutsideTile(id) })) }
+        if let card = p.page.card, !card.link.isHidden { out.append(TestZone("cloud-link", id, label: card.linkTitle, frame: card.link.testFrame(card.link.bounds), activate: { [weak m] in m?.openOutsideTile(id) })) }
       }
     }
     out += CloudAccountMenu.zones()
@@ -532,7 +702,11 @@ final class CloudPanes {
     var o = ["m17 cloud panes=\(panes.count) web=\(panes.values.filter { $0.web != nil }.count) base='\(base)' grace=\(Int(offscreenSeconds * 1000))ms"]
     for (id, p) in panes.sorted(by: { $0.key < $1.key }) {
       let f = p.page.frame
-      o.append("m17 pane \(id) cloudId=\(p.cloudId) account=\(p.account) store=\(p.storeLabel) web=\(p.web == nil ? 0 : 1) card=\(p.isCard ? 1 : 0) hidden=\(p.page.isHidden ? 1 : 0) focused=\(p.focused ? 1 : 0) loaded=\(p.loaded ? 1 : 0) hint=\(p.hintOn ? "'" + p.page.hint.text + "'" : "-") url='\(canon(p.web?.url?.absoluteString ?? ""))' title='\(p.web?.title ?? "")' why='\(p.why)' frame=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))")
+      let read = !p.own || test                                        // (a web tile's page is read only in a test run)
+      let named = p.own ? p.key : p.cloudId
+      let at = read ? p.canonUrl(p.web?.url?.absoluteString ?? "") : ""
+      let title = read ? (p.web?.title ?? "") : ""
+      o.append("m17 pane \(id) cloudId=\(named) account=\(p.account) store=\(p.storeLabel) web=\(p.web == nil ? 0 : 1) card=\(p.isCard ? 1 : 0) hidden=\(p.page.isHidden ? 1 : 0) focused=\(p.focused ? 1 : 0) loaded=\(p.loaded ? 1 : 0) hint=\(p.hintOn ? "'" + p.page.hint.text + "'" : "-") url='\(at)' title='\(title)' why='\(p.why)' frame=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))")
     }
     for l in CloudPanes.lines { o.append("m17 log \(l)") }
     return o

@@ -118,6 +118,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -132,6 +133,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -145,6 +147,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -162,6 +165,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -175,6 +179,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -189,6 +194,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -202,6 +208,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -217,6 +224,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -232,6 +240,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -247,6 +256,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -261,6 +271,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -272,6 +283,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "forTile": [],
      "saved": null
     },
@@ -324,6 +336,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-6",
@@ -427,6 +440,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-6",
@@ -577,6 +591,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-6",
@@ -734,6 +749,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -838,6 +854,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -889,6 +906,7 @@
      "list": [],
      "writes": [],
      "changes": 4,
+     "said": [],
      "forTile": [],
      "saved": {
       "items": []
@@ -913,6 +931,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -961,6 +980,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -1061,6 +1081,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -1168,6 +1189,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -1283,6 +1305,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1354,6 +1377,7 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1433,6 +1457,7 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1504,6 +1529,7 @@
      ],
      "writes": [],
      "changes": 5,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1583,6 +1609,7 @@
      ],
      "writes": [],
      "changes": 5,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1654,6 +1681,7 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1733,6 +1761,7 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1804,6 +1833,7 @@
      ],
      "writes": [],
      "changes": 7,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1883,6 +1913,7 @@
      ],
      "writes": [],
      "changes": 7,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -1954,6 +1985,7 @@
      ],
      "writes": [],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2033,6 +2065,7 @@
      ],
      "writes": [],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2104,6 +2137,7 @@
      ],
      "writes": [],
      "changes": 9,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2183,6 +2217,7 @@
      ],
      "writes": [],
      "changes": 9,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2264,6 +2299,7 @@
       ]
      ],
      "changes": 11,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -2391,6 +2427,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -2519,6 +2556,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2610,6 +2648,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2702,6 +2741,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -2755,6 +2795,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -2803,6 +2844,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -2902,6 +2944,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -3009,6 +3052,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -3125,6 +3169,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3197,6 +3242,7 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3277,6 +3323,7 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3349,6 +3396,7 @@
      ],
      "writes": [],
      "changes": 5,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3429,6 +3477,7 @@
      ],
      "writes": [],
      "changes": 5,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3501,6 +3550,7 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3581,6 +3631,7 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3653,6 +3704,7 @@
      ],
      "writes": [],
      "changes": 7,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3733,6 +3785,7 @@
      ],
      "writes": [],
      "changes": 7,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -3815,6 +3868,7 @@
       ]
      ],
      "changes": 9,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -3935,6 +3989,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -4062,6 +4117,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -4154,6 +4210,7 @@
       ]
      ],
      "changes": 12,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -4322,6 +4379,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -4502,6 +4560,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -4623,6 +4682,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -4754,6 +4814,7 @@
       ]
      ],
      "changes": 15,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -4877,6 +4938,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -4925,6 +4987,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5024,6 +5087,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5132,6 +5196,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5251,6 +5316,7 @@
       ]
      ],
      "changes": 5,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5372,6 +5438,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5503,6 +5570,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -5588,6 +5656,7 @@
       ]
      ],
      "changes": 7,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5717,6 +5786,7 @@
       ]
      ],
      "changes": 9,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -5886,6 +5956,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -6072,6 +6143,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -6179,6 +6251,7 @@
       ]
      ],
      "changes": 11,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -6317,6 +6390,7 @@
       ]
      ],
      "changes": 11,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -6410,6 +6484,7 @@
       ]
      ],
      "changes": 12,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -6548,6 +6623,7 @@
       ]
      ],
      "changes": 12,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -6641,6 +6717,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -6778,6 +6855,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -6871,6 +6949,7 @@
       ]
      ],
      "changes": 14,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -7008,6 +7087,7 @@
       ]
      ],
      "changes": 14,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -7101,6 +7181,7 @@
       ]
      ],
      "changes": 15,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -7238,6 +7319,7 @@
       ]
      ],
      "changes": 15,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -7331,6 +7413,7 @@
       ]
      ],
      "changes": 16,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -7469,6 +7552,7 @@
       ]
      ],
      "changes": 16,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -7570,6 +7654,7 @@
       ]
      ],
      "changes": 18,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -7663,6 +7748,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -7711,6 +7797,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -7810,6 +7897,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -7957,6 +8045,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -8094,6 +8183,7 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -8175,6 +8265,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -8295,6 +8386,7 @@
       ]
      ],
      "changes": 7,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -8424,6 +8516,7 @@
       ]
      ],
      "changes": 7,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -8491,6 +8584,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -8571,6 +8665,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -8661,6 +8756,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -8762,6 +8858,7 @@
       ]
      ],
      "changes": 11,
+     "said": [],
      "forTile": [
       {
        "id": "id-4",
@@ -8912,6 +9009,7 @@
       ]
      ],
      "changes": 12,
+     "said": [],
      "forTile": [
       {
        "id": "id-4",
@@ -9070,6 +9168,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "forTile": [
       {
        "id": "id-4",
@@ -9238,6 +9337,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -9362,6 +9462,7 @@
       ]
      ],
      "changes": 14,
+     "said": [],
      "forTile": [
       {
        "id": "id-4",
@@ -9505,6 +9606,7 @@
       ]
      ],
      "changes": 15,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -9608,6 +9710,7 @@
       ]
      ],
      "changes": 15,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -9702,6 +9805,7 @@
       ]
      ],
      "changes": 16,
+     "said": [],
      "forTile": [
       {
        "id": "id-5",
@@ -9823,6 +9927,7 @@
       ]
      ],
      "changes": 16,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -9917,6 +10022,7 @@
       ]
      ],
      "changes": 17,
+     "said": [],
      "forTile": [
       {
        "id": "id-5",
@@ -10038,6 +10144,7 @@
       ]
      ],
      "changes": 17,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -10132,6 +10239,7 @@
       ]
      ],
      "changes": 18,
+     "said": [],
      "forTile": [
       {
        "id": "id-5",
@@ -10253,6 +10361,7 @@
       ]
      ],
      "changes": 18,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -10355,6 +10464,7 @@
       ]
      ],
      "changes": 20,
+     "said": [],
      "forTile": [
       {
        "id": "id-5",
@@ -10516,6 +10626,7 @@
       ]
      ],
      "changes": 21,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -10723,6 +10834,7 @@
       ]
      ],
      "changes": 22,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -10936,6 +11048,7 @@
       ]
      ],
      "changes": 22,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -11098,6 +11211,7 @@
       ]
      ],
      "changes": 23,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -11217,6 +11331,1873 @@
    ]
   },
   {
+   "name": "next-waits",
+   "steps": [
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "busy",
+      "recent": "\n> "
+     },
+     "list": [],
+     "writes": [],
+     "changes": 0,
+     "said": [],
+     "saved": null
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "next",
+      "text": "/compact keep the checkpoint"
+     },
+     "result": {
+      "id": "id-1",
+      "tileId": "t1",
+      "kind": "next",
+      "text": "/compact keep the checkpoint",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null,
+      "after": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 1,
+     "said": [],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "next",
+      "text": "carry on"
+     },
+     "result": {
+      "id": "id-2",
+      "tileId": "t1",
+      "kind": "next",
+      "text": "carry on",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 1000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null,
+      "after": "compact"
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": "compact"
+      }
+     ],
+     "writes": [],
+     "changes": 2,
+     "said": [],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": "compact"
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000,
+        "after": "compact"
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "now": 1000,
+     "tileId": "t1",
+     "spec": {
+      "kind": "timed",
+      "text": "at two",
+      "at": 2000
+     },
+     "result": {
+      "id": "id-3",
+      "tileId": "t1",
+      "kind": "timed",
+      "text": "at two",
+      "createdAt": 1000,
+      "state": "held",
+      "at": 2000,
+      "everyMin": null,
+      "startMin": null,
+      "endMin": null,
+      "trigger": null,
+      "sentAt": null,
+      "lastSentAt": null,
+      "note": null,
+      "after": null
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 3,
+     "said": [],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "held",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 1000,
+        "after": "compact"
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "held",
+        "tries": 0,
+        "note": null,
+        "at": 2000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 60000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 4,
+     "said": [],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1000,
+        "heldSince": 60000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 2000,
+        "heldSince": 60000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 3601000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 1 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 1 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 5,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 1 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 1 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 1 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 1 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 2000,
+        "heldSince": 60000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 7201005,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 2 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 2 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 6,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 2 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 2 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 2 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 2 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy",
+        "at": 2000,
+        "heldSince": 60000
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 21602001,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 6 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 6 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 7,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 6 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 6 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 6 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 6 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 57601000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 8,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    },
+    {
+     "op": "reload",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 8,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 57601005,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 9,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    },
+    {
+     "op": "tile",
+     "id": "t1",
+     "tile": {
+      "kind": "claude",
+      "sessionId": "s1",
+      "pty": true,
+      "exited": false,
+      "status": "idle",
+      "recent": "\n> ",
+      "busyOnEnter": true
+     },
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "the session is busy, for 16 h now",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [],
+     "changes": 9,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "the session is busy, for 16 h now",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    },
+    {
+     "op": "tick",
+     "now": 57602000,
+     "tileId": "t1",
+     "list": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 57602000,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "writes": [
+      [
+       "t1",
+       "\u001b[200~/compact keep the checkpoint\u001b[201~"
+      ],
+      [
+       "t1",
+       "\r"
+      ]
+     ],
+     "changes": 11,
+     "said": [
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a prompt for its next turn has waited 1 h: the session is busy. It goes in when the session's turn ends"
+      ],
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ],
+      [
+       "t1",
+       "the prompt that waited goes in now, after 16 h"
+      ]
+     ],
+     "forTile": [
+      {
+       "id": "id-1",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "/compact keep the checkpoint",
+       "createdAt": 1000,
+       "state": "sent",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": 57602000,
+       "lastSentAt": null,
+       "note": null,
+       "after": null
+      },
+      {
+       "id": "id-2",
+       "tileId": "t1",
+       "kind": "next",
+       "text": "carry on",
+       "createdAt": 1000,
+       "state": "due",
+       "at": 1000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "another special prompt is going in first",
+       "after": "compact"
+      },
+      {
+       "id": "id-3",
+       "tileId": "t1",
+       "kind": "timed",
+       "text": "at two",
+       "createdAt": 1000,
+       "state": "failed",
+       "at": 2000,
+       "everyMin": null,
+       "startMin": null,
+       "endMin": null,
+       "trigger": null,
+       "sentAt": null,
+       "lastSentAt": null,
+       "note": "not delivered: the session is busy for 6 hours after its time",
+       "after": null
+      }
+     ],
+     "saved": {
+      "items": [
+       {
+        "id": "id-1",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "/compact keep the checkpoint",
+        "createdAt": 1000,
+        "state": "sent",
+        "tries": 1,
+        "note": null,
+        "at": 1000,
+        "heldSince": 60000,
+        "waitSaid": true,
+        "sentAt": 57602000,
+        "doneAt": 57602000
+       },
+       {
+        "id": "id-2",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "next",
+        "text": "carry on",
+        "createdAt": 1000,
+        "state": "due",
+        "tries": 0,
+        "note": "another special prompt is going in first",
+        "at": 1000,
+        "after": "compact",
+        "heldSince": 60000,
+        "waitSaid": true
+       },
+       {
+        "id": "id-3",
+        "tileId": "t1",
+        "sessionId": "s1",
+        "kind": "timed",
+        "text": "at two",
+        "createdAt": 1000,
+        "state": "failed",
+        "tries": 0,
+        "note": "not delivered: the session is busy for 6 hours after its time",
+        "at": 2000,
+        "heldSince": 60000,
+        "doneAt": 21602001
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "gives-up",
    "steps": [
     {
@@ -11233,6 +13214,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -11282,6 +13264,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -11342,6 +13325,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -11384,6 +13368,12 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -11467,6 +13457,12 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "forTile": [
       {
        "id": "id-2",
@@ -11583,6 +13579,12 @@
      ],
      "writes": [],
      "changes": 4,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -11655,6 +13657,16 @@
      ],
      "writes": [],
      "changes": 5,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ],
+      [
+       "t1",
+       "a special prompt was dropped: the session was not running for 6 hours"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -11767,6 +13779,16 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ],
+      [
+       "t1",
+       "a special prompt was dropped: the session was not running for 6 hours"
+      ]
+     ],
      "forTile": [
       {
        "id": "id-2",
@@ -11924,6 +13946,16 @@
      ],
      "writes": [],
      "changes": 6,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ],
+      [
+       "t1",
+       "a special prompt was dropped: the session was not running for 6 hours"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -12027,6 +14059,16 @@
      ],
      "writes": [],
      "changes": 7,
+     "said": [
+      [
+       "t1",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ],
+      [
+       "t1",
+       "a special prompt was dropped: the session was not running for 6 hours"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -12092,6 +14134,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -12108,6 +14151,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -12159,6 +14203,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -12262,6 +14307,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -12364,6 +14410,7 @@
       ]
      ],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12447,6 +14494,7 @@
       ]
      ],
      "changes": 4,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12538,6 +14586,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12630,6 +14679,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12729,6 +14779,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12828,6 +14879,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -12928,6 +14980,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -13027,6 +15080,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -13127,6 +15181,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -13235,6 +15290,7 @@
       ]
      ],
      "changes": 10,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -13400,6 +15456,7 @@
       ]
      ],
      "changes": 11,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -13580,6 +15637,7 @@
       ]
      ],
      "changes": 13,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -13646,6 +15704,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -13662,6 +15721,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": null
     },
     {
@@ -13710,6 +15770,7 @@
      ],
      "writes": [],
      "changes": 1,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -13809,6 +15870,7 @@
      ],
      "writes": [],
      "changes": 2,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -13938,6 +16000,7 @@
      ],
      "writes": [],
      "changes": 3,
+     "said": [],
      "forTile": [
       {
        "id": "id-2",
@@ -14091,6 +16154,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -14239,6 +16303,7 @@
       ]
      ],
      "changes": 6,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -14361,6 +16426,7 @@
       ]
      ],
      "changes": 7,
+     "said": [],
      "forTile": [
       {
        "id": "id-1",
@@ -14485,6 +16551,7 @@
       ]
      ],
      "changes": 8,
+     "said": [],
      "forTile": [],
      "saved": {
       "items": [
@@ -14577,6 +16644,12 @@
       ]
      ],
      "changes": 9,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "forTile": [
       {
        "id": "id-2",
@@ -14705,6 +16778,12 @@
       ]
      ],
      "changes": 9,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "forTile": [
       {
        "id": "id-2",
@@ -14831,6 +16910,12 @@
       ]
      ],
      "changes": 9,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -14923,6 +17008,12 @@
       ]
      ],
      "changes": 9,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "forTile": [
       {
        "id": "id-2",
@@ -15034,6 +17125,12 @@
       ]
      ],
      "changes": 10,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "saved": {
       "items": [
        {
@@ -15077,6 +17174,12 @@
       ]
      ],
      "changes": 11,
+     "said": [
+      [
+       "t2",
+       "a timed prompt was dropped: the session is busy for 6 hours after its time"
+      ]
+     ],
      "saved": {
       "items": []
      }
@@ -15092,6 +17195,7 @@
      "list": [],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -15140,6 +17244,7 @@
      ],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -15197,6 +17302,7 @@
      ],
      "writes": [],
      "changes": 0,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -15255,6 +17361,7 @@
       ]
      ],
      "changes": 2,
+     "said": [],
      "saved": {
       "items": [
        {
@@ -15306,6 +17413,7 @@
       ]
      ],
      "changes": 2,
+     "said": [],
      "saved": "unreadable"
     },
     {
@@ -15322,6 +17430,7 @@
       ]
      ],
      "changes": 2,
+     "said": [],
      "saved": "unreadable"
     }
    ]

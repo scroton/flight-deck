@@ -97,6 +97,50 @@ inline std::string remoteDeskName(const json& meta) {
   auto r = meta.find("remoteDesk"); if (r == meta.end() || !r->is_object()) return "";
   auto n = r->find("name"); return n != r->end() && n->is_string() ? n->get<std::string>() : "";
 }
+// The computer whose deck a REMOTE desk's restart acts on (meta.pc, UTF-8, at most 24 characters; a deck of an earlier
+// build sends none): every place that offers the restart there says whose it is (2026-12-23: at home he meant to
+// restart the desk and armed the office deck's restart; nothing said it was not the desk's). "" on the deck's own window.
+inline std::string restartPcName(const json& meta, bool officeScreen) {
+  if (officeScreen || !meta.is_object()) return "";
+  auto p = meta.find("pc"); if (p == meta.end() || !p->is_string()) return "";
+  const std::string n = p->get<std::string>();
+  size_t chars = 0, at = 0;
+  for (; at < n.size(); at++) if ((static_cast<unsigned char>(n[at]) & 0xC0) != 0x80 && ++chars > 24) break;
+  return at < n.size() ? n.substr(0, at) + "\xE2\x80\xA6" : n;
+}
+// "the deck" on its own window; on a remote desk "the deck on <computer>", or "the deck this desk shows" with no name
+inline std::string restartDeckWords(const json& meta, bool officeScreen) {
+  if (officeScreen) return "the deck";
+  const std::string n = restartPcName(meta, false);
+  return n.empty() ? "the deck this desk shows" : "the deck on " + n;
+}
+// The strip on a remote desk: its first line (whose restart this is), its last line (how the desk itself is
+// restarted) and the confirm button, which names the computer (`named` false: "there", for a name the strip has no
+// room for). "" / the plain label on the deck's own window. UTF-8.
+inline std::string restartWhere(const json& meta, bool officeScreen) { return officeScreen ? std::string() : "This restarts " + restartDeckWords(meta, false) + ", not this desk."; }
+inline std::string restartSelf(bool officeScreen) { return officeScreen ? "" : "This desk alone: close it and open it again."; }
+inline std::string restartStopLabel(const json& meta, bool officeScreen, int n, bool named = true) {
+  const std::string pc = restartPcName(meta, officeScreen), k = std::to_string(n);
+  if (officeScreen) return "Stop " + k + " and restart";
+  return named && !pc.empty() ? "Stop " + k + " on " + pc + " and restart" : "Stop " + k + " there and restart";
+}
+
+// Where a tooltip goes, in screen pixels: under the pointer and clear of the cursor (`under` px below it), as a page's
+// title="" tip. A tip that would leave the monitor's WORK AREA there goes above the pointer (its bottom edge `above`
+// px over it), and one that would pass a side is moved in. 2026-12-23: on a maximized window the tips of the
+// sidebar's bottom icon row were put where the taskbar is, and showed under it or not at all. (w, h): the tip's size;
+// (wl, wt, wr, wb): the work area. With no room above either, it is kept inside the area (over the pointer if need be).
+struct TipAt { int x = 0, y = 0; bool above = false; };
+inline TipAt tipPlace(int px, int py, int w, int h, int under, int above, int wl, int wt, int wr, int wb) {
+  TipAt a; a.x = px; a.y = py + under;
+  if (a.y + h > wb) {
+    const int up = py - above - h;
+    if (up >= wt) { a.y = up; a.above = true; } else a.y = wb - h > wt ? wb - h : wt;
+  }
+  if (a.x + w > wr) a.x = wr - w;
+  if (a.x < wl) a.x = wl;
+  return a;
+}
 
 // 30-tiles.js pauseWords: a tile's pause as its second line says it (UTF-8), "" when it has none. "‖ pausing" /
 // "‖ paused", ", resume queued" / " until restart", "resuming", or "resume queued" (a Resume picked on a tile that was
@@ -378,6 +422,10 @@ struct SettingsAcct { EditBox kw, dir, label, labels; std::string id, email, key
 // One row of Settings > Accounts > What each account sees (core/deck/accountrules.hpp; 50-settings.js ruleRow): a thing
 // (kind + name; a feature's name is one of the deck's: `feature`), the way (hide = hidden from, keep = kept to), who, a note.
 struct SettingsRule { EditBox name, who, note; std::string kind = "variable", way = "hide", feature; };
+// One row of Settings > "Web pages on this computer" (name, url) or "Programs on this computer" (name, command, args - one
+// a line -, cwd, the tick `remote`): this PC's own two lists (core/deck/owntiles.hpp). id "" = a new row (the deck makes
+// it). A removed web row stays until Save, with its tick `forget` (delete what the site stored).
+struct SettingsOwn { EditBox name, url, command, args, cwd; std::string id; bool remote = false, removed = false, forget = true; };
 struct Settings {
   bool open = false; float scroll = 0, contentH = 0;
   bool newDriver = false;                        // the deck speaks the claim's words (newDriverWords): set-driver lists the four. Set BEFORE settingsFill
@@ -390,6 +438,8 @@ struct Settings {
   std::vector<std::unique_ptr<SettingsAcct>> accts;
   std::vector<std::unique_ptr<SettingsRule>> rules;   // the account rules table, as typed
   bool rulesSent = false;                        // getSettings sent `accountRules`: the table shows and is saved (a deck of an earlier build sends none)
+  bool own = false;                              // the deck runs in this process: the two blocks show and are saved. Set BEFORE settingsFill
+  std::vector<std::unique_ptr<SettingsOwn>> webs, progs;
   json ruleFeatures, accountWhy, ruleOwn;        // the features a rule can hide [{ id, name }]; each account's "why" view as SAVED; what the deck removes for every session
   std::vector<std::string> fontNames; std::string fontSource = "select";   // 20-terminals.js setupFontControls
   std::vector<std::string> fontHistory;          // fonts used before on this machine (localStorage deck.fonthistory). Set BEFORE settingsFill
@@ -467,6 +517,7 @@ bool parseTimeMs(const json& v, double& ms);                // an ISO time or a 
 //   "new-agy"     a Gemini (agy) square (meta allAccounts; id = "agy" for the install the deck found, else the Gemini account's id)
 //   "new-codex"   the Codex square (meta codexOption; id = "codex")
 //   "new-grok"    the Grok square (meta grokOption; id = "grok")
+//   "new-web"     a web page's square (meta webTiles; id = the row's)   "new-program" a program's (meta programTiles)
 //   "elsewhere" "past"                                the two links on the New terminal tile
 //   "tool"        a button of #sb-tools (id = the element id: collapse, search-btn, groups-btn, msgs-btn,
 //                 bars-btn, moveall-btn, drive-btn, restart-btn, settings-btn)

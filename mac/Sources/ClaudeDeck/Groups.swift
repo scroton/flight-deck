@@ -225,7 +225,7 @@ enum Groups {
   /// the tile menu's group rows (app.cpp:4729; Claude, cloud and Gemini tiles): each group (ticked = this tile's; a click on the
   /// ticked one leaves it), "No group" when there are groups, "New group…" (a prompt; the deck makes the group)
   static func tileRows(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {
-    guard ["claude", "cloud", "agy", "codex", "grok"].contains(t.kind) else { return [] }   // a Codex / Grok tile too (app.cpp openTileMenu)
+    guard ["claude", "cloud", "web", "program", "agy", "codex", "grok"].contains(t.kind) else { return [] }   // a Codex / Grok tile too (app.cpp openTileMenu), and the person's own
     let id = t.id
     var rows: [TileMenuRow] = []
     for g in meta.groups {

@@ -100,7 +100,7 @@ function applyMeta(meta) {
   // they are in (the hint in Settings). A deck of an earlier build sends neither: every prompt is then the built-in.
   state.prompts = meta.prompts && typeof meta.prompts === 'object' ? meta.prompts : null;
   state.promptsDir = typeof meta.promptsDir === 'string' ? meta.promptsDir : '';
-  if (typeof paintRestart === 'function') paintRestart(meta.restart);   // 82-restart.js
+  if (typeof paintRestart === 'function') paintRestart(meta.restart, meta.pc);   // 82-restart.js
   // a phone attaching or leaving changes who owns the active terminal's size
   const mirrorSig = JSON.stringify((meta.tiles || []).map(t => [t.id, t.mirror && t.mirror.cols, t.mirror && t.mirror.rows]));
   if (mirrorSig !== lastMirrorSig) {

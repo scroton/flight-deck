@@ -124,7 +124,7 @@ enum Registries {
     LocalExtras.register()   // M18
     Updater.register()       // the Mac updater's test step and dump (Updater.swift)
     //
-    // slot M19
+    OwnTiles.register()      // the person's own tiles: a web page, a program (OwnTiles.swift)
     //
     // slot M20
     //
@@ -298,19 +298,20 @@ enum BuiltinMenu {
     ]
   }
   static func sleep(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {
-    guard !t.isShell else { return [] }
+    guard !t.isShell, !OwnRules.isOwn(t.kind) else { return [] }
     let id = t.id
     return [TileMenuRow(t.asleep ? "Wake" : "Sleep") { [weak c] in
       c?.conn.call(c?.areaTile(id)?.asleep == true ? "wakeTile" : "sleepTile", [id]) { [weak c] in c?.report($0) }
     }]
   }
   static func refresh(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {
-    guard !t.isShell else { return [] }
+    guard !t.isShell, !OwnRules.isOwn(t.kind) else { return [] }   // (an own tile's: "Reload …" / "Start … again", OwnTiles.swift)
     return [TileMenuRow.call("Refresh", "refreshTile", [t.id], c)]
   }
   static func close(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {
     let id = t.id
-    return [TileMenuRow(t.isShell ? "Close" : "Close session\u{2026}") { [weak c] in c?.sidebar.list.askClose(id) }]
+    let words = t.kind == "web" ? "Remove the tile" : t.kind == "program" ? "Close the tile" : t.isShell ? "Close" : "Close session\u{2026}"
+    return [TileMenuRow(words) { [weak c] in c?.sidebar.list.askClose(id) }]
   }
 }
 
@@ -433,7 +434,7 @@ enum BuiltinEvents {
     c.relayout()
   }
   static func viewRedrawTiles(_ c: DeckWindowController, _ payload: Any?) {  // the deck's own redraw once the restore is over (core D::redrawTiles):
-    for id in payload as? [String] ?? [] where c.panes[id] != nil { c.redraw(id) }   // the same as clicking each pane's name
+    for id in payload as? [String] ?? [] where c.panes[id] != nil && !CloudPanes.isWeb(c, id) { c.redraw(id) }   // the same as clicking each pane's name (a web page is not loaded again)
   }
   static func tilesActivate(_ c: DeckWindowController, _ payload: Any?) {    // a clicked toast
     if let id = payload as? String { c.activate(id) }
@@ -577,12 +578,16 @@ enum BuiltinFace {
   }
   static func line2(_ c: TileFaceContext) -> CGFloat {
     let t = c.tile, l = c.list
-    var sub = t.isShell ? "terminal" : (c.meta.account(t.account)?.label ?? t.account)
+    let own = OwnRules.isOwn(t.kind)                           // a web page or a program of this Mac: no account
+    var sub = own ? "" : t.isShell ? "terminal" : (c.meta.account(t.account)?.label ?? t.account)
     let pw = Pause.words(t)                                    // Pause / Resume (Pause.swift; 30-tiles.js): the deck's word first
     if !pw.isEmpty { sub += " · " + pw }
     let words = statusWords(t)                                 // release 41 (audit B8): sidebar.cpp statusText's words
     if !words.isEmpty { sub += " · " + words }
-    if let w = t.inWindow, w != l.windowIndex { sub += " · in window \(w + 1)" }
+    if own {                                                   // what is wrong with it (meta ownProblem), else its status words
+      sub = t.str("ownProblem").isEmpty ? words : t.str("ownProblem")
+    }
+    if let w = t.inWindow, w != l.windowIndex { sub += (sub.isEmpty ? "" : " · ") + "in window \(w + 1)" }
     NSAttributedString(string: sub, attributes: [.font: Theme.subFont, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: c.inner.minX, y: c.y - 1))
     return 12
   }

@@ -1,0 +1,4 @@
+wait 1200; dump tiles; dump zones; zone tile w1; wait 2500; cloud dump; wait 300; shot webtile-lock-1;
+key ctrl+shift+p; wait 400; text New web page; wait 400; dump ozones; shot webtile-lock-2; key esc; wait 400;
+rzone tile w1; wait 600; menu Open Alpha; wait 500; key esc; wait 300;
+close

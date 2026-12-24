@@ -43,6 +43,9 @@ enum PaletteExtras {
       }
     }
 
+    // ---- the person's own web pages and programs: a "New" row each, and the selected one's own rows (OwnTiles.swift)
+    OwnTiles.paletteRows(meta: meta, selected: selected, controller: c0, row: row)
+
     // ---- this session: move to another Claude account, refresh with / without the browser, close (each asks on the tile)
     if let id = selected, let t = meta.tile(id) {
       func ask(_ q: TileStrip.Confirm) { c0.activate(id); TileStrip.confirms[id] = q; c0.sidebar.list.relayout() }   // the question is drawn on the selected tile
@@ -59,7 +62,7 @@ enum PaletteExtras {
           row("This session", "Open in \(AgentAccounts.label(meta, t.kind, aid))", "confirm on the tile") { ask(TileStrip.Confirm(kind: "move", account: aid)) }
         }
       }
-      if t.kind != "cloud" && !t.isShell {
+      if t.kind != "cloud" && !t.isShell && !OwnRules.isOwn(t.kind) {
         if t.kind == "claude" && t.raw["browser"] != nil {
           let on = t.bool("browser")
           row("This session", on ? "Refresh session without the browser" : "Refresh session with the browser", "confirm on the tile") { ask(TileStrip.Confirm(kind: "refresh", browser: on ? 0 : 1)) }
@@ -126,9 +129,12 @@ enum PaletteExtras {
     if !r.isEmpty {
       let n = r.arr("blockers").count
       let armed = r.bool("armed")
-      if armed { row("Deck", "Cancel quiet restart", n > 0 ? "waiting on \(n)" : "about to go") { [weak c] in if let c = c { RestartStrip.cancel(c) } } }
+      // a remote desk names whose restart it is (RestartStrip.deckWords; app.cpp's palette rows)
+      let local = c?.conn.isLocal ?? true
+      let dw = local ? "deck" : RestartStrip.deckWords(meta, remote: true)
+      if armed { row("Deck", local ? "Cancel quiet restart" : "Cancel quiet restart of " + dw, n > 0 ? "waiting on \(n)" : "about to go") { [weak c] in if let c = c { RestartStrip.cancel(c) } } }
       // Now past a blocker is confirmed on the strip, never straight from a keystroke
-      row("Deck", n > 0 ? "Restart deck now\u{2026}" : "Restart deck now", n > 0 ? "stops \(n); confirm on the strip" : "nothing running") { [weak c] in
+      row("Deck", "Restart " + dw + (n > 0 ? " now\u{2026}" : " now"), n > 0 ? "stops \(n); confirm on the strip" : "nothing running") { [weak c] in
         guard let c = c else { return }
         if n == 0 { RestartStrip.send(c, "restartNow", []); return }
         if !armed { RestartStrip.arm(c, RestartStrip.info(c.meta)) }

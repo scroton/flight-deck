@@ -431,6 +431,28 @@ What was built, where it differs from the plan under the next heading, and what 
 Also new in `WebPane` for both panes: `setRasterScale` (a forced scale for a parked window; a real window follows its
 monitor), `suspend` / `resume`, `reload`, `url`, `onUrl` (SourceChanged), `removeProfileFolder`, `userDataDir`.
 
+## Web tiles: the person's own pages in the same panes (2026-12-22; written, not yet built or run)
+
+A tile of kind `web` shows one https page from THIS computer's `settings.webTiles`. `CloudPanes` holds it beside the
+cloud panes; `core/deck/owntiles.hpp` has the address rules (the Mac's twin: `OwnRules` in `OwnTiles.swift`).
+
+- **Who may name the address**: a pane is made only while the deck runs in this process (`CloudPanes::setOwn`). The
+  meta of a remote deck never makes this PC open a page in a signed-in web view; a test's `--web-base` is cleared
+  outside a test, and `--cloud-base` now too.
+- **The profile**: `web-<the row's id>` in the same `web-cloud` folder (one browser process). Two rows share no
+  sign-in, two tiles of one row do. A removed row's profile is deleted through `ICoreWebView2Profile8::Delete` on a
+  hidden view that is sent nowhere; what fails is kept in config.json `webForget` and tried at the next start. NOT
+  PROVEN that this deletes it.
+- **Narrower than a cloud pane**: no password saving, no clipboard read, no popup; the top document stays on the row's
+  host and subdomains, a server redirect included.
+- **Reload**: never because the pane moved, grew or was zoomed, never for one click on its name. F5 and the button.
+- **Hidden**: muted at once and asked to suspend again on each tick until it does (`TrySuspend` is refused while a
+  page plays sound). Closed after the same 15 minutes.
+- **The debug port** cannot run script in such a page: `cloud eval` / `click` / `text` / `key` are refused on it
+  outside a test run.
+- SmartScreen is off for every web view of the deck (above); for these pages that is a stated weakness, said in the
+  user guide and the Settings hint.
+
 ## The same component for the cloud panes (48-cloud.js): what it would take (the plan it was built from)
 A cloud tile's pane is the session's claude.ai page in an Electron `<webview>` with a persistent, per-account
 partition. With `WebPane`:

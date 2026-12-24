@@ -655,6 +655,70 @@ texts do. One more for Codex and Grok: a `codex.prep.<variant>` or `grok.prep.<v
 whose last line is `CHECKPOINT READY`, or the compaction that follows it is dropped. A Grok prompt is typed as one line
 on Windows (its line breaks become spaces), so write a `grok.` text that still reads well that way.
 
+### 3.7 Your own tiles: a web page, a program
+
+Two more kinds of tile hold what you choose, on the native Windows and Mac decks (the Electron deck has neither; it
+leaves such a tile out):
+
+- a **web page tile** shows one web page in the pane, for example a calendar page;
+- a **program tile** runs a command on this computer and shows it as a terminal, for example `htop`.
+
+The deck ships with none. You list them in Settings, under Tiles, in two folded blocks: **Web pages on this computer**
+and **Programs on this computer**. Each list is kept on this computer only and holds up to 24 rows.
+
+**Adding, renaming, removing**
+
+- `+ add a web page` / `+ add a program`, fill the row in, **Save**. A row that cannot be kept (an address that does
+  not start with `https://`) is named in the panel and nothing is saved.
+- Each row gets a new-session square of its own, after the account squares, and a palette row: "New web page:
+  <name>" or "Run <name>". A square opens another tile each time.
+- Renaming a row, or changing its address, keeps the row: a web page stays signed in, and its open tiles take the new
+  name.
+- Removing a web page: the row reads "removed when you save", with the tick **Also delete what the site stored on this
+  computer** (on). With the tick, saving deletes the page's cookies and storage, so you are signed out; if the deck
+  cannot delete them then, it tries again at its next start. Without it they stay on disk, and a page you add again
+  starts signed out.
+- Removing a program is immediate at Save. A tile whose row is gone stays, says "removed in Settings", and you close
+  it.
+
+**What a web page tile may do**
+
+- Every row has its own sign-in, kept on this computer; two tiles of one row share it. You sign in on the page. The
+  deck puts nothing into the page and reads nothing from it.
+- No microphone, no camera, no notifications. On Windows the page also cannot read your clipboard by script and no
+  password is saved for it.
+- The page stays on its own address and that address's subdomains. Every other link, and every new window, opens in
+  your default browser. A site whose sign-in runs on another company's address cannot be signed in to here.
+- Off screen: on Windows it is paused and muted; on the Mac its sound and video are stopped. After 15 minutes off
+  screen it is closed, and loads afresh when you show it. No sleep, nothing to wake.
+- F5 (Mac: Cmd+R) and the tile's **reload** load it again. A click on the pane's name only selects it, and zooming or
+  moving the pane loads nothing. **browser** opens the page's address in your browser. Closing the tile never asks and
+  keeps the sign-in.
+- On Windows the browser's download warnings are off in these pages: open unknown files in your browser instead. On a
+  Mac a download the page itself starts may not be saved.
+- On macOS 13 you sign in again after each start of the deck (macOS 14 and later keep it).
+
+**What a program tile gets**
+
+- **Program** is one program: a full path, `~/...`, or a bare name found on the PATH (on Windows `node` means
+  `node.exe`). It is not a command line. **Arguments** go one per line, without quotes. **Folder** blank = where a
+  terminal tile starts.
+- A script is not a program: put what runs it in **Program** (`node`) and the file in **Arguments**. For a shell line,
+  use `powershell.exe` with the arguments `-NoProfile`, `-Command` and the line (Mac: `/bin/sh`, `-c`, the line).
+- It runs as you, without a console window. It gets two variables of the deck's, `CLAUDE_DECK_TILE` (its tile) and
+  `CLAUDE_DECK_STATE` (the file of section 5.7), and no inherited `CLAUDE_*`.
+- It starts again with the deck. When it ends, the tile says so with the exit code, and Enter starts it again; the deck
+  never restarts it by itself. **refresh** ends it and starts it with the row as it is now. **close** ends it at once
+  (it asks first once you have typed in it). It is not asked to quit first, so a program must save as it goes.
+- It never sleeps and never holds up a restart when quiet. Its window title names the tile; a bell marks the tile.
+- The list is plain text in the settings file: do not put a password or a token there.
+
+**Not on your phone or another computer.** A web page tile is never part of what a phone, the browser desk or another
+computer's deck gets: not listed, not drawn, no placeholder. A program tile is left out in the same way, unless its row
+has the tick **Also on the phone and remote desks** (off by default). With it, they see a plain terminal tile: they can
+read it, type in it, restart and close it, but never create one, and nobody but this computer can change either list.
+This is about what is shown; it is not a protection (whoever holds the deck's link can open a terminal there).
+
 ---
 
 ## 4. Where things live

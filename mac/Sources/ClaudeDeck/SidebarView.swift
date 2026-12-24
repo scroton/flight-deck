@@ -720,7 +720,9 @@ extension SidebarView: TestZoneProviding {
       out.append(TestZone(kind, id, label: label, frame: b.testFrame(b.bounds), activate: { b.performClick(nil) }))    // an NSButton tracks the mouse in a loop: a synthetic mouse-down would never return
     }
     let squares = Providers.squares(in: accounts)             // (they sit in the lines of `accounts`, 2026-12-22)
-    for b in squares { button(b, "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "") }
+    for b in squares {                                         // the person's own squares are `new-web` / `new-program`, id = the row's
+      button(b, OwnRules.isOwn(b.provider) ? "new-" + b.provider : "new-acct", b.identifier?.rawValue ?? "", b.toolTip ?? "")
+    }
     out += squares.flatMap { Array($0.testZones().dropFirst()) }   // release 41: square-menu <zone>
     out += TileStrip.newWindowZones(squares.map { $0 as NSButton })     // M05
     out += TileStrip.zones(list, visible: visible)                                                 // M05: tile-action / tile-close / confirm-* / tile-pin

@@ -39,7 +39,7 @@ The window messages are accepted only after `call deskInit` (below) registered t
 | `init` | `meta`, `home`, `platform`, `build`, `assets` | the hello on connect (the phone's boot; a desk ignores it and calls `deskInit`) |
 | `meta` | `meta`, `build`, `assets` | the whole-deck snapshot, on the ~2 s tick — accounts, tiles, settings, groups, usage, triggers. Per client: a desk's copy has `mirror` set per pane to what THAT desk must render at (null when it drives), and — under the remote-desk rule of 2026-11-18 — `inWindow` null on every tile (a remote desk is told of no window on the deck's box holding a session; `shownBy` never names a desk) |
 | `data` | `id`, `d`, `replay?` | pty bytes for a tile the client attached; `replay:true` is the scrollback window sent on attach |
-| `exit` | `id`, `exitCode` | a tile's process ended |
+| `exit` | `id`, `exitCode` | a tile's process ended (never for a `program` tile: the deck says it in the tile itself, below) |
 | `reset` | `id` | clear the tile's screen (a wake, a refresh, a move) |
 | `ok` | `rid`, `result` | reply to a `call` |
 | `err` | `rid`, `error` | a `call` failed (`error` is the message) |
@@ -332,6 +332,40 @@ screen, a held prompt of kind `typed` waits for its idle prompt as `next` does, 
 prompt, never a second, never Esc or Ctrl+C. Its pause file is `<start folder>/.flight-deck/pause/<its session>.md`.
 Past and Elsewhere rows may have `kind` "grok" (Elsewhere: a session `~/.grok/active_sessions.json` names with the pid of
 a running grok this deck did not start). Connections, auditors, ask pages and the model menu are not for this kind.
+
+**The person's own tiles: a web page, a program (2026-12-22; the core's `owntiles.{hpp,cpp}` and `deck_own.cpp`; NOT in
+main.js).** Two kinds whose content is a row of THIS computer's settings: `web` (one https page, drawn by the shell in a
+web view; no process in the core) and `program` (a command, drawn as a terminal). Everything here is for the deck's OWN
+windows only; what a remote gets is the last paragraph.
+
+- `getSettings()` / `saveSettings()` carry two lists (no key = an empty list): `webTiles` `[{ id, name, url }]` and
+  `programTiles` `[{ id, name, command, args, cwd, remote }]`, at most 24 rows each. A save sends the whole list; a row
+  with `id` `""` is new and gets one (`[a-z0-9]{1,32}`), which never changes: it names the page's sign-in profile. `url` is
+  https; `command` is one program (a full path, `~/...` or a bare name on the PATH), never a command line; `args` is a list;
+  `cwd` `""` = where a terminal tile starts; `remote` counts only as a literal `true`. A row that may not be kept refuses
+  the whole save (`err`, naming the row: `"Calendar": the address must start with https://`) and nothing is changed. Both
+  lists are per PC: never in the shared layout file.
+- **meta**, each only when its list has a row: `webTiles` / `programTiles`, `[{ id, name }]`: the squares and palette rows.
+- `newTile({ kind: 'web' | 'program', ownId, cols?, rows? })`: `ownId` is a row's id; anything else in the spec is ignored.
+  Refused when there is no such row.
+- **meta.tiles[]**: `ownId`; kind `web` also `webUrl` (its row's address now, `""` when the row is gone); either may have
+  `ownProblem`, a short text ("removed in Settings", "not started"). `title` is the person's own name for it, else (a
+  program) the title the program gives its window, else the row's name; never empty. `cwd` is always `""`. `status`: `web`
+  'idle', always, and `fresh` true (it closes without a question); `program` 'shell' while it runs, else 'off'. Neither
+  sleeps, pauses, takes a held prompt, or holds up a restart when quiet.
+- `refreshTile` on a `web` tile only answers (the view reloads its page itself); on a `program` tile it ends the program and
+  starts it again from its row as it is now. `restartTile` starts a program that ended; so does `input` of exactly `"\r"`.
+- A `program` tile that ends sends **no `exit` frame**: the deck writes a line of its own into the terminal (`data`, also in
+  the replay) with the exit code and "Press Enter to start it again"; one that could not be started says why the same way.
+  A bell in its output sets `attention`, unless a focused window shows the tile.
+
+**What a remote gets of them (a phone, a desk, a native shell linked to this deck):** of a `web` tile nothing, ever; of a
+`program` tile nothing unless its row's `remote` is true. Nothing = not in any `meta` (nor its group's name when only such
+tiles are in it), no `data` / `reset`, not in a desk's layout; a `call` that names it answers "no such session" and any other
+frame about it is dropped. A `program` tile with `remote: true` is sent as kind `shell`, without `ownId` and `ownProblem`: it is
+attached, typed into, refreshed and closed like any terminal. No remote gets `webTiles` / `programTiles`, in the meta or in
+`getSettings`; both are taken out of what it saves; and its `newTile` of either kind is refused. A shell opens a `web` tile
+only while it runs the deck itself, whatever a deck it is linked to may send.
 
 **The user's own prompts (2026-12-16; main.js with `lib/prompts.js`; the core's `prompts.{hpp,cpp}`).** Every prompt the
 deck or a view sends by itself has an id, `<provider>.<name>[.<variant>]`, lower case: provider `claude` | `gemini` |

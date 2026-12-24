@@ -42,10 +42,22 @@
 // stand-in (`--cloud-base http://127.0.0.1:<port>`, loopback only), every address under https://claude.ai is
 // mapped onto it, anything that is not that stand-in is refused and logged, and the rules above are evaluated on
 // the address as it would have been (so the rules themselves are what is tested).
+//
+// A WEB TILE (kind "web"; core/deck/owntiles.hpp) is a second kind of page pane, held by the same class: one https page
+// the person added in THIS computer's settings, drawn the same way. What differs:
+//   * WHOSE WORD the address is. A pane is made for it only while the deck runs in this process (setOwn): the meta of a
+//     remote deck can never make this PC open an address in a signed-in web view. The rule is checked again here:
+//     https only, and the top page stays on the row's own host and its subdomains, a server's redirect included
+//     (owntiles webMayGo). Everything else, and every new window, goes to the default browser. No popup, no hint.
+//   * The PROFILE is the row's, `web-<ownId>`, so two rows share no sign-in and two tiles of one row do.
+//   * No password saving, no clipboard read, muted while hidden, and asked again to suspend until it does.
+//   * Nothing is put into the page and nothing of it is read.
+// A test maps the row's origin onto `--web-base` the way https://claude.ai goes onto `--cloud-base`.
 #pragma once
 #include "gfx.hpp"
 #include "ui.hpp"
 #include "../web/webpane.hpp"
+#include "../../core/deck/owntiles.hpp"      // a web tile's address rules (inline, pure)
 #include <d2d1.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -60,6 +72,15 @@
 namespace deck { namespace cloud {
 
 using json = nlohmann::json;
+namespace ot = ::deck::core::owntiles;
+
+// ---- a web tile's row id as the core makes them, and the profile it names
+inline bool ownIdOk(const std::string& id) {
+  if (id.empty() || id.size() > 32) return false;
+  for (char c : id) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return false;
+  return true;
+}
+inline std::wstring webProfileName(const std::string& ownId) { return L"web-" + std::wstring(ownId.begin(), ownId.end()); }
 
 // ---- main.js hostOf / under / signInUrl / paneUrl, and 48-cloud.js cloudSuffix: pure (unit-tested in web-test)
 inline std::string hostOf(const std::string& url) {      // an https address's host, lower case; '' for anything else
@@ -151,11 +172,42 @@ class CloudPanes {
   ~CloudPanes() { *alive_ = false; for (auto& kv : panes_) if (kv.second->hintWnd) DestroyWindow(kv.second->hintWnd); panes_.clear(); }
 
   // parent = nullptr: no window (a headless --shot run): no web view, the card instead.
-  // dir: the persistent user-data folder (`<state>\web-cloud`). test + testBase: see the head of this file.
-  void init(HWND parent, const Deps& deps, const std::wstring& dir, bool test, const std::string& testBase) {
-    parent_ = parent; deps_ = deps; dir_ = dir; test_ = test; base_ = testBase;
-    while (!base_.empty() && base_.back() == '/') base_.pop_back();
-    if (test_ && !base_.empty() && base_.rfind("http://127.0.0.1:", 0) != 0) base_.clear();    // loopback, or nothing
+  // dir: the persistent user-data folder (`<state>\web-cloud`). test + testBase / testWebBase: see the head of this
+  // file. A stand-in is a test's: outside a test both are cleared whatever was passed, so no option of a live deck can
+  // put another address into a pane where a person types a password.
+  void init(HWND parent, const Deps& deps, const std::wstring& dir, bool test, const std::string& testBase, const std::string& testWebBase = std::string()) {
+    parent_ = parent; deps_ = deps; dir_ = dir; test_ = test; base_ = testBase; webBase_ = testWebBase;
+    for (std::string* b : { &base_, &webBase_ }) {
+      while (!b->empty() && b->back() == '/') b->pop_back();
+      if (!test_ || b->rfind("http://127.0.0.1:", 0) != 0) b->clear();    // a test's, loopback, or nothing
+    }
+  }
+  // Web tiles are this computer's: true only while the deck runs in this process (app.cpp localMode). While false a
+  // tile of kind "web" is not a page pane at all, whatever the meta says.
+  void setOwn(bool on) {
+    if (on == own_) return;
+    own_ = on;
+    if (on) return;
+    for (auto it = panes_.begin(); it != panes_.end();) { if (it->second->own) { drop(*it->second); it = panes_.erase(it); } else ++it; }
+  }
+  // ---- a removed web row's sign-in, deleted. Its panes are dropped, then a view of that profile is made, hidden and
+  // sent nowhere, only to ask the runtime to delete the profile. done(false) = not deleted (no window, no runtime, an
+  // old one): the app keeps the id and tries at its next start.
+  void forget(const std::string& ownId, std::function<void(bool)> done) {
+    if (!ownIdOk(ownId)) return;
+    const std::wstring profile = webProfileName(ownId);
+    for (auto it = panes_.begin(); it != panes_.end();) { if (it->second->own && it->second->profile == profile) { drop(*it->second); it = panes_.erase(it); } else ++it; }
+    if (!parent_ || dir_.empty()) { if (done) done(false); return; }
+    for (auto& f : forgets_) if (f->id == ownId) return;  // already under way
+    std::unique_ptr<Forget> f(new Forget()); f->id = ownId; f->done = std::move(done); f->web.reset(new web::WebPane());
+    Forget* fp = f.get();                                 // (the view is the entry's: it goes first, and its callbacks with it)
+    f->web->onReady = [this, fp](bool ok, const std::wstring&) { fp->ok = ok && fp->web->deleteProfile(); fp->finished = true; changed(); };
+    web::WebPaneOptions o = webOptions;
+    o.userDataDir = dir_; o.inPrivate = false; o.removeUserDataOnClose = false; o.profileName = profile; o.savePasswords = false; o.clipboardRead = false;
+    f->web->show(false);
+    forgets_.push_back(std::move(f));
+    if (!fp->web->create(parent_, web::Rect{ 0, 0, 1, 1 }, 1, o)) fp->finished = true;
+    changed();                                            // the next frame's sync() collects it
   }
   web::WebPaneOptions webOptions;                         // tests: a fixed runtime folder (--web-runtime)
   unsigned offscreenMs = CLOUD_OFFSCREEN_CLOSE_MS;        // tests shorten it (--web-grace)
@@ -164,20 +216,35 @@ class CloudPanes {
   void setMeta(const json& meta) {
     tiles_ = meta.is_object() && meta.contains("tiles") && meta["tiles"].is_array() ? meta["tiles"] : json::array();
     accounts_ = meta.is_object() && meta.contains("accounts") && meta["accounts"].is_array() ? meta["accounts"] : json::array();
+    webRows_ = meta.is_object() && meta.contains("webTiles") && meta["webTiles"].is_array() ? meta["webTiles"] : json::array();
     // 48-cloud.js paintCloudPanes: a pane whose tile went, or became another session or another account's, is dropped
+    // (a web tile whose row got another address is made again, on the same profile)
     for (auto it = panes_.begin(); it != panes_.end();) {
-      const json* t = cloudTile(it->first);
-      if (!t || str(*t, "cloudId") != it->second->cloudId || str(*t, "account") != it->second->account) { drop(*it->second); it = panes_.erase(it); } else ++it;
+      const json* t = pageTile(it->first);
+      if (!t || keyOf(*t) != it->second->key) { drop(*it->second); it = panes_.erase(it); } else ++it;
     }
   }
   // the tile is a cloud tile that has its session: its pane is the page, the terminal under it is not shown
   // (css `.term.cloud .xterm { visibility: hidden }`)
-  bool isCloud(const std::string& id) const { const json* t = cloudTile(id); return t && !str(*t, "cloudId").empty(); }
+  // True for a web tile of this computer too, its row gone or not (the card says so): everything the app does for a
+  // page pane (place, cover, focus, keys, idle close) it does for both kinds by asking this.
+  bool isCloud(const std::string& id) const { const json* t = pageTile(id); return t && !keyOf(*t).empty(); }
+  bool isWeb(const std::string& id) const { const json* t = pageTile(id); return t && str(*t, "kind") == "web"; }
+  // what a web tile is called in words: its row's name, the tile's title when the row is gone
+  std::string webName(const std::string& id) const {
+    for (auto& t : tiles_) {
+      if (str(t, "id") != id) continue;
+      const std::string own = str(t, "ownId");
+      for (auto& r : webRows_) if (str(r, "id") == own && !str(r, "name").empty()) return str(r, "name");
+      return str(t, "title").empty() ? "Web page" : str(t, "title");
+    }
+    return "Web page";
+  }
   bool has(const std::string& id) const { return panes_.count(id) > 0; }
   size_t count() const { return panes_.size(); }
   // the pane shows the card (the browser desk's `.cloud-card`) instead of a page: no window, no runtime, a test
   // without a stand-in page, or an address that is not claude.ai's
-  bool card(const std::string& id) const { auto it = panes_.find(id); return it == panes_.end() ? !canWeb() : it->second->noWeb; }
+  bool card(const std::string& id) const { auto it = panes_.find(id); return it == panes_.end() ? !canWeb(isWeb(id)) : it->second->noWeb; }
 
   // ---- every frame: where each cloud pane on show is. Builds a pane the first time it shows, keeps the page on
   // its rectangle, hides what left the screen, covers what the app draws over, drops what idled away.
@@ -185,8 +252,24 @@ class CloudPanes {
     g_ = &g; nameSize_ = nameSize; scale_ = g.scale;
     const ULONGLONG now = GetTickCount64();
     for (auto& kv : panes_) kv.second->seen = false;
+    for (size_t i = 0; i < forgets_.size();) {
+      if (!forgets_[i]->finished) { i++; continue; }
+      std::unique_ptr<Forget> f = std::move(forgets_[i]); forgets_.erase(forgets_.begin() + i);
+      if (f->web->browserPid()) { pid_ = f->web->browserPid(); pidAt_ = GetTickCount64(); }
+      f->web->destroy(0);
+      if (f->done) f->done(f->ok);
+    }
+    // what a web view's callback asked for, done here (a view is not destroyed from inside its own event)
+    for (auto& kv : panes_) {
+      Pane& p = *kv.second;
+      if (!p.web || (p.refused.empty() && !p.gone)) continue;
+      p.why = p.gone ? std::wstring(L"The page's browser stopped. F5 loads it again.")
+                     : L"This page sends you to " + widen(p.refused) + L". Put that address in Settings if that is the page you want.";
+      p.noWeb = true;
+      closeWeb(p);
+    }
     for (const View& v : views) {
-      const json* t = cloudTile(v.id); if (!t || str(*t, "cloudId").empty()) continue;
+      const json* t = pageTile(v.id); if (!t || keyOf(*t).empty()) continue;
       auto it = panes_.find(v.id);
       if (it == panes_.end()) { if (v.hidden) continue; it = panes_.emplace(v.id, build(v.id, *t)).first; }
       Pane& p = *it->second;
@@ -202,9 +285,11 @@ class CloudPanes {
     for (auto it = panes_.begin(); it != panes_.end();) {
       Pane& p = *it->second;
       if (!p.seen) { setHidden(p, true); placeHint(p); }
+      // a web tile's page that would not suspend (it was playing, or held a lock) is asked again while it stays hidden
+      if (p.own && p.hidden && p.web && !p.web->suspended() && now - p.suspendAt >= 1000) { p.suspendAt = now; p.web->suspend(); }
       // off screen (not in the layout, or hidden behind the ask pane / a minimised window) for the whole grace: closed
       if ((!p.seen || p.hidden) && now - p.shownAt > offscreenMs) {
-        if (deps_.log) deps_.log("cloud pane closed (off screen " + std::to_string((now - p.shownAt) / 1000) + " s): " + p.id);
+        if (deps_.log) deps_.log(std::string(p.own ? "web" : "cloud") + " pane closed (off screen " + std::to_string((now - p.shownAt) / 1000) + " s): " + p.id);
         drop(p); it = panes_.erase(it);
       } else ++it;
     }
@@ -222,6 +307,7 @@ class CloudPanes {
     const RectF page = Geo::page(g, pane, nameSize, inset);
     g.fill(page, Rgba::hex(0x262624));                    // css .term .cloud-pane { background: #262624 }
     if (!card(id)) return;
+    if (isWeb(id)) { drawWebCard(g, id, page, linkHover); return; }
     // 48-cloud.js buildCloudPane, the card of a view with no <webview>; css .cloud-card
     g.pushClip(page);
     const std::wstring fam = family(g);
@@ -274,7 +360,7 @@ class CloudPanes {
   void dropDeviceResources() { for (auto& kv : panes_) { kv.second->snapBmp.reset(); kv.second->snapRt = nullptr; } }
 
   // what the pane's own paint (drawBody) is drawn from, for the scene's key
-  std::string sig(const std::string& id) const { if (!isCloud(id)) return "t"; auto it = panes_.find(id); return std::string(card(id) ? "card" : "page") + (it != panes_.end() ? narrow(it->second->why) : std::string()); }
+  std::string sig(const std::string& id) const { if (!isCloud(id)) return "t"; auto it = panes_.find(id); return std::string(card(id) ? "card" : "page") + (it != panes_.end() ? narrow(it->second->why) : std::string()) + (isWeb(id) ? "web " + webName(id) : std::string()); }
   // the wanted state of every pane is the state it has (the app repaints until it is: a note or a menu came up)
   bool settled(const std::vector<View>& views) const { for (const View& v : views) { auto it = panes_.find(v.id); if (it != panes_.end() && it->second->web && !v.hidden && it->second->covered != v.covered) return false; } return true; }
 
@@ -300,13 +386,28 @@ class CloudPanes {
   // ---- F5, a tap on the pane's name, the tile's `reload` (48-cloud.js cloudRedraw): the page again — back to the
   // session if it wandered. false = no page here (the caller redraws the terminal, as the js does)
   bool redraw(const std::string& id) {
-    auto it = panes_.find(id); const json* t = cloudTile(id);
-    if (it == panes_.end() || !t || !it->second->web) return false;
+    auto it = panes_.find(id); const json* t = pageTile(id);
+    if (it == panes_.end() || !t) return false;
     Pane& p = *it->second;
-    const std::string at = canon(narrow(p.web->url()));
+    if (p.own) {
+      // a card (the browser stopped, the site sent the first load elsewhere, the view did not start): the pane is
+      // dropped and the next frame builds it again
+      if (!p.web || p.noWeb) {
+        if (!canWeb(true) || p.url.empty()) return false;
+        if (deps_.log) deps_.log("web redraw " + id + ": built again");
+        drop(p); panes_.erase(it); changed(); return true;
+      }
+      const std::string at = canon(p, narrow(p.web->url()));
+      const bool on = ot::webMayGo(p.url, at);            // back to the row's address if it is somewhere else
+      if (deps_.log) deps_.log("web redraw " + id + ": " + (on ? "reload" : "load " + p.url) + " (was at " + at + ")");
+      if (on) p.web->reload(); else p.web->navigate(widen(real(p, p.url)));
+      return true;
+    }
+    if (!p.web) return false;
+    const std::string at = canon(p, narrow(p.web->url()));
     const bool same = !at.empty() && at.find(cloudSuffix(str(*t, "cloudId"))) != std::string::npos;
     if (deps_.log) deps_.log("cloud redraw " + id + ": " + (same ? "reload" : "load " + p.url) + " (was at " + at + ")");
-    if (same) p.web->reload(); else p.web->navigate(widen(real(p.url)));
+    if (same) p.web->reload(); else p.web->navigate(widen(real(p, p.url)));
     return true;
   }
 
@@ -314,7 +415,7 @@ class CloudPanes {
   void parentMoved() { for (auto& kv : panes_) if (kv.second->web) kv.second->web->notifyParentMoved(); }
   // before the app exits. begin: every web view closes (nothing waits); shutdown: their one browser process is
   // waited for. The profile folder STAYS: it holds the sign-ins.
-  void beginShutdown() { for (auto& kv : panes_) { Pane& p = *kv.second; if (p.web) { if (p.web->browserPid()) { pid_ = p.web->browserPid(); pidAt_ = GetTickCount64(); } p.web->destroy(0); } if (p.hintWnd) { DestroyWindow(p.hintWnd); p.hintWnd = nullptr; } } }
+  void beginShutdown() { for (auto& f : forgets_) { if (f->web->browserPid()) { pid_ = f->web->browserPid(); pidAt_ = GetTickCount64(); } f->web->destroy(0); } forgets_.clear(); for (auto& kv : panes_) { Pane& p = *kv.second; if (p.web) { if (p.web->browserPid()) { pid_ = p.web->browserPid(); pidAt_ = GetTickCount64(); } p.web->destroy(0); } if (p.hintWnd) { DestroyWindow(p.hintWnd); p.hintWnd = nullptr; } } }
   // (the wait is for a browser process a view of ours had until a moment ago: one whose last view closed long ago
   // has gone by itself, and its process id may be another program's by now)
   bool shutdown(unsigned waitMs = 3000) { beginShutdown(); const bool gone = pid_ && GetTickCount64() - pidAt_ < 10000 ? web::WebPane::waitProcessGone(pid_, waitMs) : true; panes_.clear(); return gone; }
@@ -324,12 +425,12 @@ class CloudPanes {
   // ---- tests
   web::WebPane* webOf(const std::string& id) { auto it = panes_.find(id); return it == panes_.end() ? nullptr : it->second->web.get(); }
   std::string dumpState() const {
-    std::string o = "cloud panes " + std::to_string(panes_.size()) + " (web views " + std::to_string(webCount()) + "), folder " + narrow(dir_) + ", stand-in '" + base_ + "'\n";
+    std::string o = "cloud panes " + std::to_string(panes_.size()) + " (web views " + std::to_string(webCount()) + "), folder " + narrow(dir_) + ", stand-in '" + base_ + "'" + (webBase_.empty() ? std::string() : ", web stand-in '" + webBase_ + "'") + "\n";
     for (auto& kv : panes_) {
       const Pane& p = *kv.second; char b[240];
       snprintf(b, sizeof b, " page [%.0f,%.0f %.0fx%.0f] hidden %d covered %d still %zu bytes focused %d suspended %d memory target %d", p.page.x, p.page.y, p.page.w, p.page.h, p.hidden, p.covered, p.snap.size(), p.focused, p.web ? (int)p.web->suspended() : 0, p.web ? p.web->memoryTarget() : -1);
-      o += "  " + kv.first + " " + p.cloudId + " profile " + narrow(p.profile) + (p.web ? " web state " + std::to_string((int)p.web->state()) + " (2 = ready)" : " NO WEB VIEW (" + narrow(p.why) + ")") + b
-        + " url '" + (p.web ? narrow(p.web->url()) : std::string()) + "' hint " + (p.hint ? "'" + narrow(p.hintText) + "'" : std::string("-")) + (p.hintWnd && IsWindowVisible(p.hintWnd) ? " (its own window)" : "") + "\n";
+      o += "  " + kv.first + " " + (p.own ? p.key : p.cloudId) + " profile " + narrow(p.profile) + (p.web && !p.noWeb ? " web state " + std::to_string((int)p.web->state()) + " (2 = ready)" : " NO WEB VIEW (" + narrow(p.why) + ")") + b
+        + " url '" + (p.web ? narrow(p.web->url()) : std::string()) + "' hint " + (p.hint ? "'" + narrow(p.hintText) + "'" : std::string("-")) + (p.hintWnd && IsWindowVisible(p.hintWnd) ? " (its own window)" : "") + (p.own && p.web ? std::string(" muted ") + (p.web->muted() ? "1" : "0") : std::string()) + "\n";
     }
     return o;
   }
@@ -344,9 +445,16 @@ class CloudPanes {
     bool seen = false, hidden = false, covered = false, focused = false, focusBeforeCover = false;
     bool hint = false; std::wstring hintText; HWND hintWnd = nullptr; RECT hintPx = {};
     std::string snap; Com<ID2D1Bitmap> snapBmp; ID2D1RenderTarget* snapRt = nullptr; unsigned snapGen = 0;
+    std::string key;                                      // what the pane was made for (keyOf)
+    bool own = false;                                     // a web tile's: url is the row's address
+    std::string origin;                                   // ... its scheme, host and port
+    bool arrived = false, gone = false; std::string refused;   // the first load finished / the browser stopped / the host the first load was sent to
+    ULONGLONG suspendAt = 0;                              // when a hidden page was last asked to suspend
   };
-  HWND parent_ = nullptr; Deps deps_; std::wstring dir_; bool test_ = false; std::string base_;
-  json tiles_ = json::array(), accounts_ = json::array();
+  struct Forget { std::string id; std::unique_ptr<web::WebPane> web; std::function<void(bool)> done; bool finished = false, ok = false; };
+  std::vector<std::unique_ptr<Forget>> forgets_;
+  HWND parent_ = nullptr; Deps deps_; std::wstring dir_; bool test_ = false, own_ = false; std::string base_, webBase_;
+  json tiles_ = json::array(), accounts_ = json::array(), webRows_ = json::array();
   std::map<std::string, std::unique_ptr<Pane>> panes_;
   std::map<std::string, RectF> links_;
   std::shared_ptr<bool> alive_;
@@ -356,15 +464,63 @@ class CloudPanes {
   Com<ID2D1DCRenderTarget> hintRt_;
 
   static std::string str(const json& j, const char* k) { if (!j.is_object()) return ""; auto it = j.find(k); return it != j.end() && it->is_string() ? it->get<std::string>() : std::string(); }
-  const json* cloudTile(const std::string& id) const { for (auto& t : tiles_) if (str(t, "id") == id) return str(t, "kind") == "cloud" ? &t : nullptr; return nullptr; }
+  // the tile, when its pane may be a page: a cloud tile, or (this computer's own deck) a web tile
+  const json* pageTile(const std::string& id) const { for (auto& t : tiles_) if (str(t, "id") == id) return str(t, "kind") == "cloud" || (own_ && str(t, "kind") == "web") ? &t : nullptr; return nullptr; }
+  // what a pane is made for: '' = no page yet (a cloud session still being made)
+  static std::string keyOf(const json& t) {
+    if (str(t, "kind") == "web") return "web:" + str(t, "ownId") + "|" + str(t, "webUrl");
+    const std::string c = str(t, "cloudId");
+    return c.empty() ? std::string() : "cloud:" + c + "|" + str(t, "account");
+  }
   const json* acct(const std::string& id) const { for (auto& a : accounts_) if (str(a, "id") == id) return &a; return nullptr; }
   std::string acctEmail(const std::string& id) const { const json* a = acct(id); const std::string e = a ? str(*a, "email") : ""; return e.empty() ? id : e; }   // cloudAcctEmail
   std::string acctLabel(const std::string& id) const { const json* a = acct(id); return a ? str(*a, "label") : id; }
-  // a test's stand-in for claude.ai: an address as it really is <-> as it would have been
-  std::string real(const std::string& url) const { return !base_.empty() && url.rfind("https://claude.ai", 0) == 0 ? base_ + url.substr(17) : url; }
-  std::string canon(const std::string& url) const { return !base_.empty() && url.rfind(base_, 0) == 0 && (url.size() == base_.size() || url[base_.size()] == '/' || url[base_.size()] == '?') ? "https://claude.ai" + url.substr(base_.size()) : url; }
-  bool standIn(const std::string& url) const { return !base_.empty() && url.rfind(base_ + "/", 0) == 0; }
-  bool canWeb() const { return parent_ && !dir_.empty() && (!test_ || !base_.empty()); }
+  // a test's stand-in for claude.ai, or for a web tile's site: an address as it really is <-> as it would have been
+  const std::string& baseOf(const Pane& p) const { return p.own ? webBase_ : base_; }
+  std::string originFor(const Pane& p) const { return p.own ? p.origin : std::string("https://claude.ai"); }
+  std::string real(const Pane& p, const std::string& url) const {
+    if (!p.own) return !base_.empty() && url.rfind("https://claude.ai", 0) == 0 ? base_ + url.substr(17) : url;
+    if (webBase_.empty() || p.origin.empty() || ot::originOf(url) != p.origin) return url;
+    const size_t path = url.find_first_of("/?#", 8);
+    if (path == std::string::npos) return webBase_ + "/";
+    return webBase_ + (url[path] == '/' ? url.substr(path) : "/" + url.substr(path));
+  }
+  std::string canon(const Pane& p, const std::string& url) const {
+    const std::string& b = baseOf(p);
+    return !b.empty() && url.rfind(b, 0) == 0 && (url.size() == b.size() || url[b.size()] == '/' || url[b.size()] == '?') ? originFor(p) + url.substr(b.size()) : url;
+  }
+  bool standIn(const Pane& p, const std::string& url) const { const std::string& b = baseOf(p); return !b.empty() && url.rfind(b + "/", 0) == 0; }
+  bool canWeb(bool own = false) const { return parent_ && !dir_.empty() && (!test_ || !(own ? webBase_ : base_).empty()); }
+  // a web tile's card (no page here): its row's name, why, and the way out. No cloud mark.
+  void drawWebCard(Gfx& g, const std::string& id, const RectF& page, bool linkHover) {
+    auto it = panes_.find(id);
+    std::string url;
+    if (it != panes_.end()) url = it->second->url;
+    else if (const json* t = pageTile(id)) url = str(*t, "webUrl");
+    const std::wstring name = widen(webName(id));
+    std::wstring why = it != panes_.end() ? it->second->why : std::wstring();
+    if (why.empty()) why = L"The page shows here, in a deck window.";
+    g.pushClip(page);
+    const std::wstring fam = family(g);
+    const float x = page.x + 28; float y = page.y + 24;
+    Font fh; fh.family = fam; fh.size = 15; fh.weight = 600;
+    g.text(name, RectF(x, y, std::max(0.f, page.r() - 28 - x), 20), fh, Rgba::hex(0xd8d8d8), Align::Left, true);
+    y += 20 + 10;
+    Font ft; ft.family = fam; ft.size = 13.5f;
+    const float ch = g.textWidth(L"0", ft);
+    const float tw = std::max(40.f, std::min(46 * ch, page.w - 56));
+    y += g.textWrapped(why, RectF(x, y, tw, 400), ft, Rgba::hex(0x9a9a9a), 0, 18.9f) + 10;
+    if (ot::webUrlOk(url)) {
+      const std::wstring link = L"Open " + name + L" in the browser";
+      const float lw = std::ceil(g.textWidth(link, ft)) + 22, lh = 18 + 10;
+      const RectF lr(x, y, lw, lh);
+      if (linkHover) g.fill(lr, Rgba::hex(0x1c2a3a));
+      g.stroke(lr, Rgba::hex(0x3e6a9a), 1);
+      g.text(link, RectF(lr.x + 11, lr.y + 1, lw - 22 + 2, lh - 2), ft, Rgba::hex(0x9cc7f5), Align::Left, false);
+      links_[id] = lr;
+    } else links_.erase(id);
+    g.popClip();
+  }
   const std::wstring& family(Gfx& g) {
     if (!family_.empty()) return family_;
     family_ = L"Segoe UI";
@@ -381,13 +537,27 @@ class CloudPanes {
 
   std::unique_ptr<Pane> build(const std::string& id, const json& t) {
     auto up = std::make_unique<Pane>(); Pane& p = *up;
-    p.id = id; p.cloudId = str(t, "cloudId"); p.account = str(t, "account"); p.url = str(t, "cloudUrl");
-    p.profile = profileName(acctEmail(p.account)); p.shownAt = GetTickCount64();
-    // main.js guardWebview: only https://claude.ai/ in an account's own partition may be a pane
-    if (!pageUrlOk(p.url)) { p.noWeb = true; p.why = L"This session's address is not a claude.ai page."; if (deps_.log) deps_.log("cloud: refused a pane for " + p.url); return up; }
-    if (!canWeb()) {
+    p.id = id; p.key = keyOf(t); p.own = str(t, "kind") == "web"; p.shownAt = GetTickCount64();
+    const std::string tag = p.own ? "web" : "cloud";
+    if (p.own) {
+      const std::string ownId = str(t, "ownId");
+      p.url = str(t, "webUrl");
+      if (p.url.empty()) { p.noWeb = true; p.why = L"This page was removed in Settings."; return up; }
+      if (!ownIdOk(ownId) || !ot::webUrlOk(p.url)) {
+        p.noWeb = true; p.why = L"This address cannot be shown: it must start with https://";
+        if (deps_.log) deps_.log("web: refused a pane for " + p.url);
+        p.url.clear(); return up;
+      }
+      p.profile = webProfileName(ownId); p.origin = ot::originOf(p.url);
+    } else {
+      p.cloudId = str(t, "cloudId"); p.account = str(t, "account"); p.url = str(t, "cloudUrl");
+      p.profile = profileName(acctEmail(p.account));
+      // main.js guardWebview: only https://claude.ai/ in an account's own partition may be a pane
+      if (!pageUrlOk(p.url)) { p.noWeb = true; p.why = L"This session's address is not a claude.ai page."; if (deps_.log) deps_.log("cloud: refused a pane for " + p.url); return up; }
+    }
+    if (!canWeb(p.own)) {
       p.noWeb = true;
-      if (test_ && parent_) { p.why = L"(a test run: claude.ai is never loaded)"; if (deps_.log) deps_.log("cloud: NOT LOADED in a test (no stand-in page): " + p.url); }
+      if (test_ && parent_) { p.why = p.own ? L"(a test run: no web site is ever loaded)" : L"(a test run: claude.ai is never loaded)"; if (deps_.log) deps_.log(tag + ": NOT LOADED in a test (no stand-in page): " + p.url); }
       return up;
     }
     SHCreateDirectoryExW(nullptr, dir_.c_str(), nullptr);
@@ -395,40 +565,60 @@ class CloudPanes {
     web::WebPane& w = *p.web; Pane* pp = &p; std::shared_ptr<bool> alive = alive_;
     // each of these may arrive after the pane was dropped: `live` says whether pp still is this id's pane
     auto live = [this, alive, id, pp]() { if (!*alive) return false; auto it = panes_.find(id); return it != panes_.end() && it->second.get() == pp; };
-    w.onReady = [this, live, pp](bool ok, const std::wstring& why) {
+    w.onReady = [this, live, pp, tag](bool ok, const std::wstring& why) {
       if (!live()) return;
-      if (!ok) { pp->noWeb = true; pp->why = L"The page's web view did not start: " + why; }
-      if (deps_.log) deps_.log("cloud web view " + pp->id + (ok ? " ready, profile " + narrow(pp->profile) : " FAILED: " + narrow(why)));
+      // 0x8007012F (delete pending): the runtime never gives a deleted profile's name out again. A row gets that only when
+      // its id was a removed row's whose stored data was deleted (a settings file put back by hand): the deck names new rows itself
+      if (!ok) { pp->noWeb = true; pp->why = pp->own && why.find(L"0x8007012F") != std::wstring::npos
+                   ? std::wstring(L"What this page stored was deleted, and its place cannot be used again. Remove the row in Settings and add the page again.")
+                   : L"The page's web view did not start: " + why; }
+      if (deps_.log) deps_.log(tag + " web view " + pp->id + (ok ? " ready, profile " + narrow(pp->profile) : " FAILED: " + narrow(why)));
       changed();
     };
-    w.onLoaded = [this, live, pp](bool ok) { if (live() && deps_.log) deps_.log("cloud page " + pp->id + (ok ? " loaded: " : " did not load: ") + narrow(pp->web->url())); };
+    w.onLoaded = [this, live, pp, tag](bool ok) {
+      if (!live()) return;
+      if (ok) pp->arrived = true;
+      if (deps_.log) deps_.log(tag + " page " + pp->id + (ok ? " loaded: " : " did not load: ") + narrow(pp->web->url()));
+    };
+    if (p.own) w.onProcessGone = [this, live, pp]() { if (!live()) return; pp->gone = true; changed(); };
     // the top document going somewhere by itself (main.js will-navigate; a frame is the page's own business, and a
     // server redirect of a navigation already let through is not asked about there either)
     w.onNavigate = [this, live, pp](const std::wstring& wurl, bool main) {
       if (!live()) return false;
-      const std::string url = narrow(wurl), as = canon(url);
+      const std::string url = narrow(wurl), as = canon(*pp, url);
       const bool redirect = pp->web->navRedirected();
+      if (pp->own) {                                      // a web tile: the row's host, a redirect too; a frame by its scheme
+        const bool ok = main ? ot::webMayGo(pp->url, as) : ot::webFrameOk(as);
+        const bool here = standIn(*pp, url) || (!main && url.rfind("http", 0) != 0);   // (what a test may load)
+        if (test_ && deps_.log) deps_.log(std::string("web nav ") + (main ? "top " : "frame ") + as + (ok ? ": allowed by the rule" : ": refused by the rule") + (ok && !here ? " (not loaded: a test loads only its stand-in)" : ""));
+        if (!ok && main) {
+          outside(test_ ? as : url);
+          if (redirect && !pp->arrived) { const ot::WebParts to = ot::webParts(as); pp->refused = to.ok ? to.host : std::string("another address"); changed(); }
+        }
+        return test_ ? ok && here : ok;
+      }
       const bool ok = !main || redirect || paneUrl(as);
       if (test_) {                                        // a test loads its stand-in page and nothing else, whatever the rule says
-        if (deps_.log) deps_.log(std::string("cloud nav ") + (main ? "top " : "frame ") + as + (ok ? ": allowed by the rule" : ": refused by the rule") + (ok && !standIn(url) ? " (not loaded: a test loads only its stand-in)" : ""));
+        if (deps_.log) deps_.log(std::string("cloud nav ") + (main ? "top " : "frame ") + as + (ok ? ": allowed by the rule" : ": refused by the rule") + (ok && !standIn(*pp, url) ? " (not loaded: a test loads only its stand-in)" : ""));
         if (!ok) outside(as);
-        return ok && standIn(url);
+        return ok && standIn(*pp, url);
       }
       if (!ok) outside(url);
       return ok;
     };
     // a new window: only a sign-in page opens as one (the runtime's own popup, same profile); the rest goes outside
-    w.onPopup = [this, live](const std::wstring& wurl) {
-      if (!live()) return false;
-      const bool ok = signInUrl(canon(narrow(wurl)));
-      if (test_) { if (deps_.log) deps_.log("cloud popup " + canon(narrow(wurl)) + (ok ? ": a sign-in page, allowed as a popup (not opened: a test opens no window)" : ": not a sign-in page")); return false; }
+    w.onPopup = [this, live, pp](const std::wstring& wurl) {
+      if (!live() || pp->own) return false;               // a web tile opens no window at all
+      const bool ok = signInUrl(canon(*pp, narrow(wurl)));
+      if (test_) { if (deps_.log) deps_.log("cloud popup " + canon(*pp, narrow(wurl)) + (ok ? ": a sign-in page, allowed as a popup (not opened: a test opens no window)" : ": not a sign-in page")); return false; }
       return ok;
     };
-    w.onNewWindow = [this, live](const std::wstring& wurl) { if (!live()) return; const std::string as = canon(narrow(wurl)); if (signInUrl(as)) return; outside(test_ ? as : narrow(wurl)); };
+    w.onNewWindow = [this, live, pp](const std::wstring& wurl) { if (!live()) return; const std::string as = canon(*pp, narrow(wurl)); if (!pp->own && signInUrl(as)) return; outside(test_ ? as : narrow(wurl)); };
     w.onUrl = [this, live, pp](const std::wstring& wurl) {
       if (!live()) return;
-      const std::string as = canon(narrow(wurl));
+      const std::string as = canon(*pp, narrow(wurl));
       if (as.empty()) return;
+      if (pp->own) { if (deps_.log) deps_.log("web at " + pp->id + " " + as); changed(); return; }
       const bool si = signInPage(as);
       pp->hint = si;
       if (si) pp->hintText = widen(hintText(acctEmail(pp->account), acctLabel(pp->account)));
@@ -445,20 +635,29 @@ class CloudPanes {
     };
     web::WebPaneOptions o = webOptions;
     o.userDataDir = dir_; o.inPrivate = false; o.removeUserDataOnClose = false; o.profileName = p.profile; o.site = true; o.background = 0x262624;
+    if (p.own) { o.savePasswords = false; o.clipboardRead = false; }
     if (rasterScale > 0) w.setRasterScale(rasterScale);
     const RectF page = g_ ? Geo::page(*g_, p.pane, nameSize_, p.inset) : RectF();
     if (!w.create(parent_, web::Rect{ page.x, page.y, page.w, page.h }, scale_, o)) {
       p.noWeb = true;
       p.why = w.state() == web::WebState::NoRuntime ? std::wstring(L"This machine has no ") + web::runtimeDownloadName() + L": install it from Microsoft to see the page here."
                                                     : L"The page's web view did not start: " + w.error();
-      if (deps_.log) deps_.log("cloud: no web view: " + narrow(p.why));
+      if (deps_.log) deps_.log(tag + ": no web view: " + narrow(p.why));
       p.web.reset(); return up;
     }
     w.show(false);                                        // sync() shows it once it knows where it is
     p.hidden = true;
-    if (deps_.log) deps_.log("cloud pane built " + id + " -> " + real(p.url) + " (as " + p.url + "), profile " + narrow(p.profile));
-    w.navigate(widen(real(p.url)));
+    if (deps_.log) deps_.log(tag + " pane built " + id + " -> " + real(p, p.url) + " (as " + p.url + "), profile " + narrow(p.profile));
+    w.navigate(widen(real(p, p.url)));
     return up;
+  }
+  // the web view alone: the pane stays and draws its card
+  void closeWeb(Pane& p) {
+    if (!p.web) return;
+    if (p.focused && parent_) SetFocus(parent_);
+    if (p.web->browserPid()) { pid_ = p.web->browserPid(); pidAt_ = GetTickCount64(); }
+    p.web->destroy(0); p.web.reset();
+    p.focused = false; p.focusBeforeCover = false; p.covered = false; p.snap.clear(); p.snapBmp.reset(); p.snapGen++;
   }
   void drop(Pane& p) {
     if (p.web) { if (p.web->browserPid()) { pid_ = p.web->browserPid(); pidAt_ = GetTickCount64(); } p.web->destroy(0); p.web.reset(); }
@@ -473,6 +672,7 @@ class CloudPanes {
     if (on == p.hidden) return;
     p.hidden = on;
     if (!p.web) return;
+    if (p.own) { p.web->setMuted(on); if (on) p.suspendAt = GetTickCount64(); }   // (TrySuspend is refused while a page plays sound)
     if (on) {
       if (p.focused && parent_) SetFocus(parent_);
       p.covered = false; p.snap.clear(); p.snapBmp.reset(); p.snapGen++;

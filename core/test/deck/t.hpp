@@ -89,3 +89,5 @@ void testAskCards(const std::string& fixtures);                                 
 int askCardsEmit(const std::string& page, const std::string& steps, const std::string& out);   // askcards_test.cpp: deck-test <fx> <repo> askcards-emit ...
 void testHostingAndOptions(const std::string& fixtures);                        // hosting_test.cpp: core/deck/options + core/deck/hosting (sections options, hosting)
 void testOneDeck(const std::string& fixtures);                                  // onedeck_test.cpp: core/deck/onedeck (lib/onedeck.js), section onedeck
+void testOwnTiles();                                                             // owntiles_test.cpp: core/deck/owntiles (the web tile's and the program tile's rules), section owntiles
+void testOwnTilesScenarios();                                                    // owntiles_scenarios.cpp: the deck around them (section deck)

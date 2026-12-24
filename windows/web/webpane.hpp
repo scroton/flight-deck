@@ -48,6 +48,11 @@ struct WebPaneOptions {
   // browser's own error page. Everything else stays as above (no dev tools, no browser accelerator keys, no zoom,
   // no status bar, no host objects; permissions denied except reading the clipboard).
   bool site = false;
+  // Two of the things above that a WEB TILE (a site the person added, src/cloud.hpp) says no to: the browser offering
+  // to keep a password (it would sit in the deck's own folder), and reading the clipboard without a question (Ctrl+V
+  // does not need it). Both default to what every other view had.
+  bool savePasswords = true;           // with `site`: password saving and general autofill
+  bool clipboardRead = true;
 };
 
 enum class WebState { None, Creating, Ready, NoRuntime, Failed, Closed };
@@ -85,6 +90,8 @@ class WebPane {
   // true = the host took it (the page never sees it).
   std::function<bool(unsigned vk, bool ctrl, bool shift, bool alt)> onAccelerator;
   std::function<void(bool has)> onFocus;                                // the web view got / lost the keyboard
+  // The BROWSER process stopped: this view is closed for good and has to be made again (not a page's renderer).
+  std::function<void()> onProcessGone;
   // A request under a filter added with addResourceFilter: true = answer it with `out`, false = let it go to the network.
   std::function<bool(const std::wstring& url, WebResponse& out)> onResource;
 
@@ -115,6 +122,12 @@ class WebPane {
   void suspend();
   void resume();
   bool suspended() const;
+  // No sound from the page (ICoreWebView2_8; kept and applied when the view is made). muted(): what the runtime says.
+  void setMuted(bool on);
+  bool muted() const;
+  // This view's PROFILE deleted, cookies and storage with it (ICoreWebView2Profile8::Delete: the runtime closes every
+  // view of it). false = the view is not up, or the runtime is too old.
+  bool deleteProfile();
 
   // ---- content
   void navigate(const std::wstring& url);

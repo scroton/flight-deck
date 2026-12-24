@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -1589,7 +1589,7 @@ if (Want 'modelmenu') {
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'a shell tile''s menu has no Model or Effort' ($s0 -match '(?m)^ctx ' -and $s0 -notmatch '(?m)^  (Model|Effort)')
   Check 'a Claude tile''s menu has Model and Effort as submenus' ($a -match '(?m)^  Model \(sub\)' -and $a -match '(?m)^  Effort \(sub\)')
-  Check 'Model: Account default, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
+  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
@@ -2384,7 +2384,7 @@ if (Want 'pausebusy') {
   $do = (& $mk 'alpha') + (& $mk 'bravo') + (& $mk 'charlie') +
     "fakeset restart {'armed':false,'why':null,'blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-quiet; dump zones; " +
     "zone tool sendmany-btn; wait 300; shot shell-pb-open; dump ozones; ozone sm-quick busy; wait 100; shot shell-pb-busy; dump ozones; key esc; wait 200; " +
-    "fakeset restart {'armed':true,'why':'manual','blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-strip; dump zones; " +
+    "fakeset restart {'armed':true,'why':'manual','blockers':$rows,'shells':0,'update':null}; wait 300; shot shell-pb-strip; dump zones; dump restart; " +
     "zone restart pause; wait 300; shot shell-pb-paused; dump ozones; shot shell-pb-presend; ozone sm-send; wait 100; ozone sm-yes; wait 1200; shot shell-pb-sent; dump ozones"
   $log = Run 'pausebusy' $do $st $hm '' -Size '1400x900'
   $cut = { param($a, $b) $i = $log.IndexOf("n-shell-pb-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-pb-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
@@ -2394,6 +2394,8 @@ if (Want 'pausebusy') {
   $q = & $cut 'quiet' 'open'; $o = & $cut 'open' 'busy'; $b = & $cut 'busy' 'strip'; $s = & $cut 'strip' 'paused'; $p = & $cut 'paused' 'presend'
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'not armed: the strip has no "Pause these..." button' ($q -notmatch '(?m)^zone restart pause ')
+  # the deck's own window says nothing about whose restart it is (a remote desk does: remote-view.ps1 restartpc)
+  Check 'the deck''s own window: no line about whose restart it is, the confirm button as it was' ($log -match "(?m)^restart words where '' stop 'Stop 3 and restart' self ''")
   Check 'the panel: a row says what keeps its session active (the strip''s reason, "+1 more"); a quiet one says nothing' ((& $busy $o) -eq 'alpha=mid-turn (3m)  +1 more|charlie=recurring cron: a heartbeat')
   Check 'the quick picks have Busy' ($o -match '(?m)^  sm-quick busy ')
   Check 'Busy ticks just the active ones (alpha, charlie)' ((& $on $b) -eq 'alpha,charlie')
@@ -2589,6 +2591,220 @@ if (Want 'paneltext') {
   Check 'a drag from one text to the next on its row: both, a space between' ($sel.Count -ge 7 -and $sel[6].Text -eq 'Away after minutes') "got '$($sel[6].Text)'"
   Check 'a tile''s text is not selectable (as in the Electron deck)' ($log -match 'NO TEXT: 0\|cmd\|2' -and $sel.Count -ge 8 -and $sel[7].Active -eq '0')
   Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- web tiles (kind "web": a page this computer's settings name)
+# A LOCAL deck whose settings.json names three rows; a loopback stand-in (web-test/web-page.js) takes the rows' https
+# origins (--web-base). No real site is loaded, no browser opened (a test logs OPEN <address>). The REAL window, parked
+# off every screen (--window-shot): it has the web views. The page plays a faint tone for four seconds in one step.
+if (Want 'webtile') {
+  '== webtile: a web tile: its own profile per row, no reload on zoom / resize / name click, muted and suspended when hidden, other sites outside, a row removed'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'; $work = New-Temp 'web'
+  $loc = Join-Path $st 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+  $seed = @{ webTiles = @(
+      @{ id = 'aaaa1111'; name = 'Alpha'; url = 'https://a.example/app?row=a' },
+      @{ id = 'bbbb2222'; name = 'Bravo'; url = 'https://b.example/app?row=b' },
+      @{ id = 'cccc3333'; name = 'Away';  url = 'https://c.example/away' }) }
+  [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), (ConvertTo-Json -Depth 6 -Compress $seed))
+  $portFile = Join-Path $work 'page.port'
+  $node = (Get-Command node -ErrorAction Stop).Source
+  $page = Start-Process -FilePath $node -ArgumentList ('"{0}" "{1}" 8827' -f (Join-Path $root 'windows\web-test\web-page.js'), $portFile) -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput (Join-Path $work 'page.log') -RedirectStandardError (Join-Path $work 'page.err.log')
+  try {
+    Check 'the stand-in page server is up' (Wait-File $portFile 10)
+    $extra = '--web-base http://127.0.0.1:8827 --hang 240000 --web-warm 0'
+    $new = { param($name) "key ctrl+shift+p; wait 400; text New web page: $name; wait 400; key enter; wait 7000" }
+    $n = "cloud eval sel document.getElementById('n').textContent; wait 400"
+    $who = "cloud eval sel document.getElementById('login').textContent; wait 400"
+    $do = (@(
+      'wait 1500', (& $new 'Alpha'), 'dump tiles', $n,
+      'key f6; wait 1500; key f6; wait 1500; size 1100 720; wait 1500; size 1400 900; wait 1500; zone pane-name sel; wait 1500', 'cloud dump', $n,
+      'key f5; wait 2500', $n,
+      'zone tile-action sel reload; wait 2500', $n,
+      "cloud click sel document.getElementById('signin'); wait 2500", $who,
+      "cloud click sel document.getElementById('ask'); wait 2500", "cloud eval sel document.getElementById('perm').textContent; wait 400",
+      "cloud click sel document.getElementById('out'); wait 800", "cloud click sel document.getElementById('blank'); wait 800", 'cloud eval sel location.search; wait 400',
+      "cloud click sel document.getElementById('play'); wait 600",
+      (& $new 'Bravo'), 'cloud dump', $who,
+      'wait 6000; cloud dump',
+      (& $new 'Alpha'), $who,
+      (& $new 'Away'), 'cloud dump', 'shot shell-webtile-away',
+      'cloud age title:Bravo 960000; wait 7000; cloud dump',
+      'rzone tile title:Alpha; wait 500; menu Open Alpha; wait 500', 'shot shell-webtile') -join '; ')
+    $log = Run 'webtile' $do $st $hm $extra -WindowShot -After 1500
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'a palette row makes the tile; its page is the row''s, on the row''s own profile' ($log -match 'web pane built \S+ -> http://127\.0\.0\.1:8827/app\?row=a \(as https://a\.example/app\?row=a\), profile web-aaaa1111')
+    $evals = @([regex]::Matches($log, '(?m)^cloud eval \S+ "([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+    Check 'one load after it was made' ($evals.Count -ge 1 -and $evals[0] -eq '1') "got $($evals -join ' | ')"
+    Check 'zoom, resize and a click on its name load nothing again' ($evals.Count -ge 2 -and $evals[1] -eq '1')
+    Check 'F5 loads it again, and so does the button' ($evals.Count -ge 4 -and $evals[2] -eq '2' -and $evals[3] -eq '3')
+    Check 'signed in: the cookie of the row''s profile' ($evals.Count -ge 5 -and $evals[4] -eq 'signed in')
+    Check 'microphone, notifications and reading the clipboard are refused' ($evals.Count -ge 6 -and $evals[5] -match 'mic:refused' -and $evals[5] -match 'note:denied' -and $evals[5] -match 'clip:refused') "got $($evals[5])"
+    Check 'a link to another site and a new window go to the browser, the page stays' (($log -match '(?m)^OPEN https://example\.com/outside') -and ($log -match '(?m)^OPEN https://example\.org/new-window') -and ($evals.Count -ge 7 -and $evals[6] -eq '?row=a'))
+    Check 'a second row shares no cookie with the first' ($evals.Count -ge 8 -and $evals[7] -eq 'not signed in')
+    Check 'two tiles of one row share it' ($evals.Count -ge 9 -and $evals[8] -eq 'signed in')
+    Check 'hidden: muted at once' ($log -match '(?m)web:aaaa1111\|\S+ profile web-aaaa1111 .*hidden 1 .*muted 1')
+    Check 'hidden: suspended once the sound has ended' ($log -match '(?m)web:aaaa1111\|\S+ profile web-aaaa1111 .*hidden 1 .*suspended 1 .*muted 1')
+    Check 'a first load sent to another host: opened outside, the card says where' (($log -match '(?m)^OPEN https://elsewhere\.example/landing') -and ($log -match 'This page sends you to elsewhere\.example\.'))
+    Check 'closed after its time off screen' ($log -match 'web pane closed \(off screen')
+    Check 'the tile menu opens the row''s address in the browser' ($log -match '(?m)^OPEN https://a\.example/app\?row=a')
+    Check 'no real site was let load' ($log -notmatch 'web nav top https://(example\.com|example\.org|elsewhere\.example)\S*: allowed')
+    Check 'scene == whole frame in every shot' (NoMismatch $log)
+
+    $do = (@('wait 3000', 'dump tiles', 'zone tile title:Alpha; wait 6000', $who,
+      "call saveSettings [{'webTiles':[]}]; wait 2500", 'zone tile title:Alpha; wait 1500', 'cloud dump', 'shot shell-webtile-removed') -join '; ')
+    $log = Run 'webtile-again' $do $st $hm $extra -WindowShot -After 1500
+    Check 'a second run: the tiles are back' (($log -match '(?m)^exit 0') -and ([regex]::Matches($log, '(?m)^tile \S+ web ')).Count -ge 4) 'see the dump tiles lines of the log'
+    Check 'still signed in' ($log -match '(?m)^cloud eval \S+ "signed in"')
+    $prof = Join-Path $st 'web-cloud\EBWebView\WV2Profile_web-aaaa1111'
+    Check 'the row''s profile folder holds its cookies' ([bool](Get-ChildItem $prof -Recurse -File -Filter 'Cookies*' -ErrorAction SilentlyContinue))
+    Check 'the row removed: the card says so, no web view' ($log -match 'NO WEB VIEW \(This page was removed in Settings\.\)')
+    Check 'scene == whole frame in every shot' (NoMismatch $log)
+
+    # the sign-in deleted with a removed row (what Save does when its tick is on: `cloud forget`): the cookies leave the
+    # disk. Then, in a run of its own, the SAME id put back: the runtime never gives a deleted profile's name out again
+    # (0x8007012F, in every later run too), so the tile says so and is never signed in. (A real row never gets a removed
+    # row's id back: the deck gives each new row its own.)
+    $do = (@('wait 3000', "call saveSettings [{'webTiles':[]}]; wait 2500", 'cloud forget - aaaa1111; wait 8000') -join '; ')
+    $log = Run 'webtile-forget' $do $st $hm $extra -WindowShot -After 1500
+    Check 'the removed row''s profile is deleted' ($log -match '(?m)^web sign-in aaaa1111 deleted')
+    Check 'its cookies are gone from the disk' (-not (Get-ChildItem $prof -Recurse -File -Filter 'Cookies*' -ErrorAction SilentlyContinue))
+    $back = "call saveSettings [{'webTiles':[{'id':'aaaa1111','name':'Alpha','url':'https://a.example/app?row=a'}]}]; wait 6000"
+    $do = (@('wait 3000', $back, 'zone tile title:Alpha; wait 7000', $who, 'cloud dump') -join '; ')
+    $log = Run 'webtile-forgotten' $do $st $hm $extra -WindowShot -After 1500
+    Check 'the same id put back: never signed in, and the tile says its place cannot be used again' (($log -notmatch '(?m)^cloud eval \S+ "signed in"') -and ($log -match 'NO WEB VIEW \(What this page stored was deleted'))
+  } finally { try { if (-not $page.HasExited) { $page.Kill() } } catch { } }
+}
+
+# ---------------------------------------------------------------- the person's own programs (kind "program")
+# A LOCAL deck whose settings.json names two rows: a stand-in the test writes itself (it says READY, the CLAUDE_DECK
+# variables it was given, echoes each line, and ends with code 3 on `quit`), and a program that is not there. The
+# web rows are only for the squares, the Settings block and what a remote gets: no web tile is opened here.
+if (Want 'owntiles') {
+  '== owntiles: a program tile (start, keys, title, end, Enter again), squares and palette rows, the two Settings blocks, nothing of either on a remote'
+  $work = New-Temp 'own'; $standin = Join-Path $work 'standin.ps1'
+  [IO.File]::WriteAllText($standin, (@(
+    '[Console]::Title = ''stand-in (2)''',
+    '''READY''; Get-ChildItem env:CLAUDE_DECK* | ForEach-Object { ''ENV '' + $_.Name }',
+    'while (($l = [Console]::ReadLine()) -ne ''quit'') { "GOT $l" }',
+    'exit 3') -join "`r`n"))
+  function New-OwnState($seed) {
+    $d = New-Temp 'st'; $loc = Join-Path $d 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+    [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), (ConvertTo-Json -Depth 8 -Compress $seed)); $d
+  }
+  $hm = New-Temp 'home'
+
+  # empty lists: nothing new but the two folded headings, and Save sends two empty lists
+  $do = "wait 500; dump zones; key ctrl+shift+p; wait 300; dump ozones; key esc; zone tool settings-btn; wait 600; sscroll set-fold set-own-web; wait 250; dump ozones; dump settings; shot shell-own-empty"
+  $log = Run 'own-empty' $do (New-Temp 'st') $hm
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'empty lists: no square, no palette row' ($log -notmatch '(?m)^zone new-(web|program) ' -and $log -notmatch '(?m)^  new \| (New web page:|Run )')
+  Check 'empty lists: the two headings, folded' ($log -match 'box label set-own-web' -and $log -match 'box label set-own-prog' -and $log -notmatch 'own-web-add')
+  Check 'empty lists: Save would send two empty lists' ($log -match 'settings payload .*"programTiles":\[\]' -and $log -match 'settings payload .*"webTiles":\[\]')
+
+  $token = 'abcdef0123456789'   # (a made-up token of a throwaway deck on loopback)
+  $st = New-OwnState @{
+    phone = @{ enabled = $false; port = 8813; bind = 'localhost'; token = $token }
+    webTiles = @(@{ id = 'aaaa1111'; name = 'Alphaweb'; url = 'https://a.example/app' })
+    programTiles = @(
+      @{ id = 'dddd0001'; name = 'Standin'; command = 'powershell'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $standin); cwd = ''; remote = $false },
+      @{ id = 'dddd0002'; name = 'Nothing'; command = 'no-such-program-zz9'; args = @(); cwd = ''; remote = $false },
+      @{ id = 'dddd0003'; name = 'Phoneok'; command = 'cmd.exe'; args = @('/k', 'echo ticked'); cwd = ''; remote = $true }) }
+
+  # the square, the stand-in, its keys, title, end and Enter, the buttons, the menu, the palette, a missing program
+  $do = (@('wait 800', 'dump zones', 'zone new-program dddd0001; wait 7000', 'dump screen', 'dump tiles',
+    'text hello; key enter; wait 1500', 'dump screen', 'dump zones', 'rzone tile sel; wait 200', 'dump ozones', 'key esc',
+    'key ctrl+shift+p; wait 400', 'dump ozones', 'key esc',
+    'zone tile-action sel refresh; wait 300', 'shot shell-own-asks', 'zone confirm-yes sel; wait 7000', 'dump screen', 'shot shell-own-refreshed',
+    'text quit; key enter; wait 3000', 'shot shell-own-ended', 'dump screen', 'dump zones',
+    'text x; wait 500; key enter; wait 7000', 'shot shell-own-again', 'dump screen',
+    'key ctrl+shift+p; wait 400; text Run Nothing; wait 400; key enter; wait 4000', 'shot shell-own-missing', 'dump screen',
+    'key ctrl+shift+p; wait 400; text Run Phoneok; wait 400; key enter; wait 4000', 'dump tiles') -join '; ')
+  $log = Run 'own' $do $st $hm
+  $cut = { param($a, $b) $i = if ($a) { $log.IndexOf("n-shell-own-$a.png") } else { 0 }; $j = if ($b) { $log.IndexOf("n-shell-own-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $first = & $cut '' 'asks'; $ended = & $cut 'ended' 'again'; $again = & $cut 'again' 'missing'; $missing = & $cut 'missing' ''
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'a square per row, both kinds' ($first -match '(?m)^zone new-web aaaa1111 ' -and $first -match '(?m)^zone new-program dddd0001 ' -and $first -match '(?m)^zone new-program dddd0002 ')
+  Check 'the square sends newTile with the row''s id and nothing else' ($first -match 'call newTile \[\{"kind":"program","ownId":"dddd0001"\}\]')
+  Check 'the program runs in the tile' ($first -match '(?m)^  \|READY')
+  Check 'it gets the tile''s id and the state file, nothing else of the deck''s' (((@([regex]::Matches($first, '(?m)^  \|ENV (CLAUDE_\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) -join ',') -eq 'CLAUDE_DECK_STATE,CLAUDE_DECK_TILE')
+  Check 'what is typed reaches it' ($first -match '(?m)^  \|GOT hello')
+  Check 'its own title names the tile' ($first -match "(?m)^tile \S+ program 'stand-in \(2\)'")
+  Check 'the menu: group rows, no prompt rows' ($first -match '(?m)^  New group' -and $first -notmatch '(?m)^  (Special prompt|Prompts)')
+  Check 'the palette: a row per program and page, and the selected tile''s own words' ($first -match '(?m)^  new \| Run Standin \|' -and $first -match '(?m)^  new \| New web page: Alphaweb \|' -and $first -match '(?m)^  this session \| Start Standin again \|' -and $first -match '(?m)^  this session \| Close the tile \|')
+  Check 'refresh is sent, not blocked' ($log -match '(?m)^call refreshTile ' -and $log -notmatch 'BLOCKED refreshTile')
+  Check 'it ends: the deck says so in the tile, with the code' ($ended -match 'the program has ended \(exit code 3\)\. Press Enter to start it again\.')
+  Check 'no exit line of the shell''s own' ($log -notmatch 'process exited with code')
+  Check 'an ended program has the restart button' ($ended -match '(?m)^zone tile-action \S+ \(restart\)')
+  Check 'Enter starts it again (another key does not)' ($again -match '(?m)^  \|READY')
+  Check 'a program that is not there: the words, in the tile' ($missing -match '"no-such-program-zz9" was not found')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+
+  # a second run on the same state folder: the tiles are back and the program is started again. It serves on loopback,
+  # and a REMOTE window (this exe with --link) looks at it
+  $deck = Run 'own-serve' ('wait 3000; zone tile title:stand-in; wait 4000; dump screen; dump tiles; wait 20000') $st $hm ('--serve 8813 --assets "' + $root + '"') -NoWait
+  Start-Sleep -Seconds 9
+  $png = Shot 'own-remote'; Remove-Item $png, "$png.error.txt", "$png.log.txt" -ErrorAction SilentlyContinue
+  $rst = New-Temp 'st'
+  $rdo = 'wait 4000; dump tiles; dump zones; key ctrl+shift+p; wait 300; dump ozones; key esc'
+  $ra = "--link `"http://127.0.0.1:8813/?t=$token`" --no-save --verify-scene --state-dir `"$rst`" --after 1500 --size 1400x900 --shot `"$png`" --do `"$rdo`""
+  $rp = Start-Process -FilePath $exe -ArgumentList $ra -PassThru; Keep-Proc $rp
+  $rp.WaitForExit(60000) | Out-Null
+  $remote = if (Test-Path "$png.log.txt") { Get-Content "$png.log.txt" -Raw -Encoding UTF8 } else { '' }
+  $deck.WaitForExit(90000) | Out-Null
+  $log = Get-Content ((Shot 'own-serve') + '.log.txt') -Raw -Encoding UTF8
+  Check 'a second run: the program tiles are back and started' ($log -match '(?m)^  \|READY' -and ([regex]::Matches($log, '(?m)^tile \S+ program ')).Count -ge 3)
+  Check 'the remote got the ticked program, as a terminal' ($remote -match "(?m)^tile \S+ shell ")
+  Check 'the remote got no tile of kind web or program' ($remote -notmatch '(?m)^tile \S+ (web|program) ')
+  Check 'the remote got no other program''s name or title' ($remote -ne '' -and $remote -cnotmatch 'stand-in|Standin|Nothing|Alphaweb')
+  Check 'the remote draws no square and no palette row for either' ($remote -match '(?m)^palette ' -and $remote -notmatch '(?m)^zone new-(web|program) ' -and $remote -notmatch '(?m)^  new \| (New web page:|Run )')
+
+  # Settings: add, rename, remove, undo, a refused address, what Save would send
+  $do = (@('wait 1500', 'zone tool settings-btn; wait 600', 'sscroll set-fold set-own-web; wait 250', 'ozone set-fold set-own-web; wait 250', 'sscroll set-fold set-own-web; wait 250', 'dump ozones',
+    'ozone set-btn own-web-add; wait 250', 'ozone edit set:own:w:1:name; text Second', 'ozone edit set:own:w:1:url; text https://b.example/', 'wait 200', 'dump settings',
+    'ozone set-btn own-web-rm:0; wait 250', 'shot shell-own-removed', 'dump ozones', 'dump settings', 'ozone set-btn own-web-undo:0; wait 250', 'shot shell-own-undone', 'dump settings',
+    'sscroll set-fold set-own-prog; wait 250', 'ozone set-fold set-own-prog; wait 250', 'sscroll set-fold set-own-prog; wait 250', 'ozone set-check own-remote:0; wait 200', 'ozone set-btn own-prog-rm:1; wait 250', 'shot shell-own-programs', 'dump settings',
+    "call saveSettings [{'webTiles':[{'name':'X','url':'http://x.example/'}]}]; wait 500") -join '; ')
+  $log = Run 'own-settings' $do $st $hm
+  $cut = { param($a, $b) $i = if ($a) { $log.IndexOf("n-shell-own-$a.png") } else { 0 }; $j = if ($b) { $log.IndexOf("n-shell-own-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
+  $add = & $cut '' 'removed'; $rm = & $cut 'removed' 'undone'; $undo = & $cut 'undone' 'programs'; $pg = & $cut 'programs' ''
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'add: a new row with no id goes out' ($add -match 'settings payload .*\{"id":"","name":"Second","url":"https://b.example/"\}')
+  Check 'remove: the row is marked, its tick on, and leaves what Save sends' ($rm -match "(?m)^  own web 0 id 'aaaa1111' .* removed 1 forget 1" -and $rm -notmatch 'settings payload .*"id":"aaaa1111"')
+  Check 'undo: it is sent again, under its id' ($undo -match 'settings payload .*"id":"aaaa1111"')
+  Check 'programs: the tick, a removed row, the arguments as a list' ($pg -match 'settings payload .*"id":"dddd0001".*"remote":true' -and $pg -notmatch 'settings payload .*"id":"dddd0002"' -and $pg -match 'settings payload .*"args":\["-NoProfile","-ExecutionPolicy","Bypass","-File",')
+  Check 'an http address is refused by name' ($log -match '(?m)^err saveSettings .*the address must start with https://')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- a tip stays off the taskbar (2026-12-23)
+# On a maximized window the tips of the sidebar's bottom icon row were put 20 px under the pointer, which is where
+# the taskbar is: they showed under it or not at all. A tip is measured now and kept inside the work area of the
+# pointer's monitor: above the pointer where there is no room below. `dump tipat` makes the tip window as the app
+# does, measures it and says where it would go; it is never activated, so nothing shows.
+if (Want 'tipplace') {
+  '== tipplace: a tip goes under the pointer; where that would leave the screen''s work area (the taskbar under a maximized window), above it'
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  $txt = 'Grouped view and a new group'
+  $long = (1..40 | ForEach-Object { 'a long tip wraps' }) -join ' '
+  $do = "wait 600; dump tipat 500 300 0 0 1920 1040 $txt; dump tipat 500 1030 0 0 1920 1040 $txt; dump tipat 1915 300 0 0 1920 1040 $txt; " +
+    "dump tipat -500 -50 -1920 -1080 0 -40 $txt; dump tipat 500 300 0 0 1920 1040 $long; dump tipat 500 5 0 0 1920 30 $txt"
+  $log = Run 'tipplace' $do $st $hm
+  $t = @([regex]::Matches($log, '(?m)^tipat size (\d+)x(\d+) gap (\d+)/(\d+) at (-?\d+),(-?\d+) (above|under) shown (\d)') | ForEach-Object {
+    [pscustomobject]@{ W = [int]$_.Groups[1].Value; H = [int]$_.Groups[2].Value; U = [int]$_.Groups[3].Value; A = [int]$_.Groups[4].Value; X = [int]$_.Groups[5].Value; Y = [int]$_.Groups[6].Value; Where = $_.Groups[7].Value; Shown = [int]$_.Groups[8].Value } })
+  $t | ForEach-Object { "    | size $($_.W)x$($_.H) gap $($_.U)/$($_.A) at $($_.X),$($_.Y) $($_.Where)" }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'six places told' ($t.Count -eq 6)
+  if ($t.Count -eq 6) {
+    Check 'the tip is measured: it has the size of its words' ($t[0].W -gt 40 -and $t[0].H -gt 8 -and $t[0].U -gt 0 -and $t[0].A -gt 0)
+    Check 'room below: under the pointer, clear of the cursor' ($t[0].Where -eq 'under' -and $t[0].X -eq 500 -and $t[0].Y -eq 300 + $t[0].U)
+    Check 'the bottom row of a maximized window (the taskbar is 10 px under the pointer): above the pointer, all of it over the taskbar' ($t[1].Where -eq 'above' -and $t[1].X -eq 500 -and $t[1].Y -eq 1030 - $t[1].A - $t[1].H -and ($t[1].Y + $t[1].H) -lt 1030)
+    Check 'at the right edge: moved in, its right edge on the area''s' ($t[2].Where -eq 'under' -and $t[2].X -eq 1920 - $t[2].W -and $t[2].Y -eq 300 + $t[2].U)
+    Check 'a screen left of and above the main one (places below zero): the same' ($t[3].Where -eq 'above' -and $t[3].X -eq -500 -and $t[3].Y -eq -50 - $t[3].A - $t[3].H)
+    Check 'a long tip wraps, and is measured as it wraps' ($t[4].H -gt $t[0].H -and $t[4].Y -eq 300 + $t[4].U)
+    Check 'no room below nor above: kept inside the area all the same' ($t[5].Where -eq 'under' -and $t[5].Y -eq [Math]::Max(0, 30 - $t[5].H))
+    Check 'the measuring window never showed' (@($t | Where-Object { $_.Shown -ne 0 }).Count -eq 0)
+  }
 }
 
 # ---------------------------------------------------------------- nothing left behind

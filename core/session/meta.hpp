@@ -32,7 +32,7 @@ std::optional<std::string> cleanOsc(const std::optional<std::string>& oscTitle);
 // "never" wherever the JS field would be undefined / null / 0.
 struct TileState {
   std::string id;
-  std::string kind = "shell";                       // 'claude' | 'shell'
+  std::string kind = "shell";                       // 'claude' | 'cloud' | 'shell' | 'agy' | 'codex' | 'grok' | 'web' | 'program'
   std::optional<std::string> account, sessionId;
   bool pinned = false;
   std::optional<std::string> group, userTitle, knownTitle, oscTitle;
@@ -66,6 +66,9 @@ struct TileState {
   std::optional<std::string> cloudId, cloudTask;
   // a Gemini (agy) tile's turn as the last pass saw it (main.js t.agyLast): busy | waiting | idle | starting | none
   std::optional<std::string> agyLast;
+  // a web tile or a program tile (core/deck/owntiles.hpp): the name of its row in this computer's settings, its title
+  // when neither the person nor the program itself gave one
+  std::string ownName;
 };
 
 // What one pass needs from outside the tile.

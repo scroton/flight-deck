@@ -602,6 +602,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   /// after `saveSettings` answered: the font is remembered on this Mac; the panel says "Saved" and closes, or says the
   /// chosen font is not on this Mac and stays
   private func saved(_ s: JSONObject) {
+    extras.own?.saved()                                        // removed web pages: their sign-ins are deleted now
     if let ph = s["phoneStatus"] as? JSONObject { paintPhone(ph) }
     let fam = s.str("fontFamily").trimmingCharacters(in: .whitespaces)
     SettingsPanel.rememberFont(fam)

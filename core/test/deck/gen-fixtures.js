@@ -243,8 +243,9 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
     crypto.randomUUID = () => `id-${++n}`;
     const file = path.join(os.tmpdir(), `deck-fx-held-${process.pid}-${name}.json`);
     try { fs.rmSync(file, { force: true }); } catch { /* none */ }
-    const tiles = {}; const writes = []; const risen = {}; let changes = 0;
+    const tiles = {}; const writes = []; const risen = {}; let changes = 0; const said = [];
     const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '',
+      said: (t, line) => { said.push([t.id, line]); },   // the deck's log lines (a prompt that waits long, one that is dropped)
       write: (t, d) => { writes.push([t.id, d]); if (d === '\r' && t.busyOnEnter) t.status = 'busy'; },   // busyOnEnter: the send is confirmed
       noteInput: t => { t.noted = (t.noted || 0) + 1; if (t.stampInput) t.lastInputAt = clock; },   // stampInput: the deck's own typing is the tile's newest input
       turnOverAt: t => t.turnOverAt == null ? null : t.turnOverAt, compactedAt: t => t.compactedAt == null ? null : t.compactedAt, lastInputAt: t => t.lastInputAt || 0, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
@@ -263,7 +264,7 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
         else if (s.op === 'reload') q = new Q.HeldPrompts(deps);
         else if (s.op === 'file') fs.writeFileSync(file, s.text);
       } catch (e) { rec.error = String(e.message || e); }
-      rec.list = q.list(); rec.writes = writes.slice(); rec.changes = changes;
+      rec.list = q.list(); rec.writes = writes.slice(); rec.changes = changes; rec.said = said.slice();
       rec.forTile = s.tileId ? q.forTile(s.tileId) : undefined;
       rec.saved = null; if (fs.existsSync(file)) { try { rec.saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec.saved = 'unreadable'; } }
       out.push(rec);
@@ -360,6 +361,20 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'add', now: 100000, tileId: 't1', spec: { kind: 'next', text: '/compaction is not the command' } },
       { op: 'add', now: 100001, tileId: 't1', spec: { kind: 'next', text: 'so this one has no mark' } },
       { op: 'reload' }, { op: 'tick', now: 100002, tileId: 't1' },
+    ]),
+    scenario('next-waits', [   // 2026-12-23: a "next turn" prompt waits for its session's turn to end, however long; a timed one is late after 6 hours
+      { op: 'tile', id: 't1', tile: { ...idle, status: 'busy' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: '/compact keep the checkpoint' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'carry on' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'timed', text: 'at two', at: 2000 } },
+      { op: 'tick', now: 60000, tileId: 't1' },                                    // a minute: the plain reason
+      { op: 'tick', now: 1000 + H, tileId: 't1' },                                 // an hour: the note says so, and the log, once
+      { op: 'tick', now: 1000 + 2 * H + 5, tileId: 't1' },                         // two: the note, no second log line
+      { op: 'tick', now: 2000 + 6 * H + 1, tileId: 't1' },                         // the timed one is late and dropped; the two wait on
+      { op: 'tick', now: 1000 + 16 * H, tileId: 't1' },                            // fifteen hours on: still held
+      { op: 'reload' }, { op: 'tick', now: 1000 + 16 * H + 5, tileId: 't1' },      // the deck restarted: still held, the log line not said again
+      { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } },
+      { op: 'tick', now: 1000 + 16 * H + 1000, tileId: 't1' },                     // the turn ended: the first goes in
     ]),
     scenario('gives-up', [
       { op: 'tile', id: 't1', tile: { ...idle, status: 'busy' } },

@@ -152,6 +152,7 @@ selected tile's id in `call` and `event`.
 | `m21type` | `<text>` | type into the first-run box | FirstRun.swift |
 | `m21ok` / `m21local` / `m21cancel` | — | the box's Connect / Use this PC / Cancel | FirstRun.swift |
 | `m21paste` / `m21pastecancel` | `<link>` / — | answer the link sheet (a window that asks for a link) | FirstRun.swift |
+| `ownrule` | `<row url> <url>` | log what the web tile's address rules say (`own rule row= url= ok= may= frame=`, printed by `dump m17`). A web tile's page needs `--web-base http://127.0.0.1:<port>`; its pane is in `dump m17`, its Settings rows in `dump m09` (`m09 own web …`, `m09 own program …`) | OwnTiles.swift |
 | `mfx1sidebar` | `<width>` | the sidebar's width in points (the least is `Theme.sidebarMinWidth`) | FixupSteps.swift |
 
 ## Dumps

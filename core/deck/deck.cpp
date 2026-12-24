@@ -104,7 +104,8 @@ Entry* D::windowHolding(const std::string& id) {
 void D::sendToEntry(Entry* e, const std::string& name, const json& payload) { if (e) send(e->client, { { "t", "event" }, { "name", name }, { "payload", payload } }); }
 void D::deskEvent(const std::string& name, const json& payload) { for (auto& c : clients) if (c->remote && c->desk) send(c->id, { { "t", "event" }, { "name", name }, { "payload", payload } }); }
 void D::toWindows(const json& frame) { for (auto& c : clients) if (!c->remote) send(c->id, frame); }
-void D::toAll(const json& frame) { for (auto& c : clients) send(c->id, frame); }
+// (a frame about a tile that never leaves this computer goes to its windows only: deck_own.cpp localOnly)
+void D::toAll(const json& frame) { const bool local = localOnlyId(js::str(js::get(frame, "id"))); for (auto& c : clients) if (!c->remote || !local) send(c->id, frame); }
 json D::layoutJson(const layout::LayoutMap& l) const { json o = json::object(); for (const auto& kv : l) o[kv.first] = kv.second; return o; }
 json D::windowsState() {
   std::vector<Entry*> w = winEntries();
@@ -124,12 +125,14 @@ void D::saveState(const json& extra) {
   if (!data.is_object()) data = json::object();
   for (auto it = extra.begin(); it != extra.end(); ++it) data[it.key()] = it.value();
   data["groups"] = groups;
+  if (ownGroups.empty()) data.erase("ownGroups"); else data["ownGroups"] = ownGroups;   // (deck_own.cpp localOnlyGroups)
   json list = json::array();
   for (const auto& tp : tiles) {
     const Tile& t = *tp;
     const bool claude = t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty();
     const bool cloudTile = t.s.kind == "cloud" && t.s.cloudId && !t.s.cloudId->empty();
-    if (!claude && !cloudTile && !agentKind(t.s.kind) && !(opt.persistShells && t.s.kind == "shell")) continue;
+    const bool own = owntiles::isOwnKind(t.s.kind);      // a web tile, a program tile: always kept
+    if (!claude && !cloudTile && !own && !agentKind(t.s.kind) && !(opt.persistShells && t.s.kind == "shell")) continue;
     json o = { { "id", t.s.id }, { "kind", t.s.kind }, { "account", optJ(t.s.account) }, { "sessionId", optJ(t.s.sessionId) }, { "cwd", t.s.cwd },
       { "pinned", t.s.pinned }, { "group", optJ(t.s.group) }, { "createdAt", numJ(t.createdAt) }, { "title", optJ(t.s.knownTitle) }, { "userTitle", optJ(t.s.userTitle) },
       { "asleep", t.s.asleep }, { "sleptAt", t.s.sleptAt != 0 ? numJ(t.s.sleptAt) : json() }, { "browser", t.s.browser ? json(*t.s.browser) : json() } };
@@ -141,6 +144,7 @@ void D::saveState(const json& extra) {
     if ((t.s.kind == "agy" || t.s.kind == "grok") && t.s.effort && !t.s.effort->empty()) o["effort"] = *t.s.effort;   // ...and a Gemini or Grok tile's own effort
     { const json p = pauses.saved(t.s.id); if (!p.is_null()) o["pause"] = p; }   // Pause / Pause until restart (pause.hpp)
     { const json a = auditors.saved(t.s.id); if (a.is_object()) for (auto it = a.begin(); it != a.end(); ++it) o[it.key()] = it.value(); }   // { auditor } | { child } (auditors.hpp)
+    if (own) { o["ownId"] = t.ownId; o["ownName"] = t.s.ownName; }                       // its row in Settings, by id: never an address or a command
     if (t.s.kind == "cloud") o["cloudId"] = optJ(t.s.cloudId);
     if (t.s.kind == "agy") { o["conversationId"] = t.agyConversation.empty() ? json() : json(t.agyConversation);   // null = never prompted: starts afresh
       o["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);                                         // its Gemini account's id
@@ -180,6 +184,7 @@ void D::loadSettings() {
   { const std::string m = driverrule::mode(js::get(settings, "driver"));
     if (opt.driverClaim) settings["driver"] = m.empty() ? js::get(defaults, "driver") : json(m);
     else settings["driver"] = m == "office" ? json("desk") : (m == "auto" || m == "phone") ? json(m) : js::get(defaults, "driver"); }
+  loadOwnLists();                             // the person's own web pages and programs (deck_own.cpp)
   if (!js::truthy(js::get(js::get(settings, "phone"), "token"))) { settings["phone"]["token"] = sm.random->hex(8); saveSettings(); }
   if (!sm.files->isFile(settingsFile())) saveSettings();
 }
@@ -841,8 +846,11 @@ json D::collectMeta() {
       { const json c2 = grok::contextOf(t.grokHasView ? &t.grokView : nullptr); if (c2.is_object()) ag.contextPct = c2["used"].get<double>(); }
       in.agy = &ag;
     }
+    const bool own = owntiles::isOwnKind(t.s.kind);
+    if (own && ownNamed(t)) titled = true;    // a renamed row renames its tiles
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
+    if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
     if (t.s.kind == "codex" || t.s.kind == "grok") t.meta[t.s.kind + "Account"] = t.agentAccount.empty() ? json() : json(t.agentAccount);   // its Codex / Grok account's id (2026-12-17)
@@ -884,7 +892,7 @@ json D::collectMeta() {
       // set while another KIND of screen drives this session's size: the size the pty is at — or is about to
       // be, mid-debounce — for the office's panes to render at; null: the office drives. And which kind that is.
       const json size = t.pty ? (t.hasPending ? json{ { "cols", t.pendCols }, { "rows", t.pendRows } } : json{ { "cols", t.pty->cols() }, { "rows", t.pty->rows() } }) : json();
-      t.meta["mirror"] = driverrule::officeMirror(js::get(settings, "driver"), whoLooks(t.s.id), size);
+      t.meta["mirror"] = localOnly(t) ? json() : driverrule::officeMirror(js::get(settings, "driver"), whoLooks(t.s.id), size);
       t.meta["sizeBy"] = sizeDriver(t.s.id);
     }
     if (fx.finishStartup && t.startup) t.startup->finish();
@@ -925,6 +933,10 @@ json D::collectMeta() {
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
   meta["cloudOption"] = opt.allowClaude && opt.allowCloudCreate && claudeFound();
+  // This computer's name, as presence has it: a remote desk says whose deck its restart button restarts (the user
+  // 2026-12-23: at home he meant to restart the desk and armed the office deck's restart). "" when the system gives
+  // none; a deck of an earlier build sends no key, and a view then says "the deck this desk shows".
+  meta["pc"] = sm.env->os() == "win32" ? sm.env->get("COMPUTERNAME") : sm.env->get("HOSTNAME");
   // Claude Code on this computer (deck_programs.cpp; release 41): false = no Claude square, palette row or "move every
   // session" in any view, and the new-session tile says what was found. Always sent; a deck of an earlier build sends
   // none (a view reads a missing key as true).
@@ -985,6 +997,7 @@ json D::collectMeta() {
   if (edition::kPublic) meta["edition"] = { { "name", edition::kProductName } };
   // ... and its pages show no "move every session" (2026-11-24 ask r4 Q6; the core refuses moveAll there anyway)
   if (edition::kPublic) meta["edition"]["moveAll"] = false;
+  ownDeckMeta(meta);                          // webTiles / programTiles: [{ id, name }], each only when its list has a row
   return meta;
 }
 json D::extras() {
@@ -1007,9 +1020,10 @@ json D::extras() {
 }
 // lib/phone.js sendMeta: a remote client is sent a meta when it differs from what that client last got, or
 // META_KEEPALIVE_MS after it; a frame the sink refused (a busy socket) is not remembered, so the next tick heals it.
-void D::sendRemoteMeta(const json& meta) {
+void D::sendRemoteMeta(const json& whole) {
   bool any = false; for (const auto& c : clients) if (c->remote) any = true;
   if (!any) return;
+  const json meta = forRemotes(whole);        // less the tiles that never leave this computer (deck_own.cpp)
   const json ex = extras();
   const double at = now();
   bool hasPhone = false, hasDesk = false; json phone, desk; std::string phoneKey;
@@ -1103,7 +1117,12 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   // kept, not started, and its pane says so (below)
   if ((spec.kind == "claude" || spec.kind == "cloud") && !claudeFound() && !existing) throw std::runtime_error(kNoClaude);
   // an unknown kind is never started as anything (a tile saved by a later build): refused by name
-  if (spec.kind != "claude" && spec.kind != "cloud" && spec.kind != "shell" && spec.kind != "agy" && spec.kind != "codex" && spec.kind != "grok") throw std::runtime_error("unknown tile kind: " + spec.kind);
+  if (spec.kind != "claude" && spec.kind != "cloud" && spec.kind != "shell" && spec.kind != "agy" && spec.kind != "codex" && spec.kind != "grok" && !owntiles::isOwnKind(spec.kind)) throw std::runtime_error("unknown tile kind: " + spec.kind);
+  // a web tile or a program tile: what it shows or runs is its row of this computer's settings, as the row is now
+  const bool own = owntiles::isOwnKind(spec.kind);
+  const std::string ownId = !own ? std::string() : spec.ownId ? *spec.ownId : existing ? existing->ownId : std::string();
+  const json ownAt = own ? ownRow(spec.kind, ownId) : json();
+  if (own && !existing && !ownAt.is_object()) throw std::runtime_error(spec.kind == "web" ? "this web page is not in Settings > Web pages on this computer" : "this program is not in Settings > Programs on this computer");
   const Account* acct = withAcct ? acctById(spec.account) : nullptr;
   if (withAcct && !acct) {
     if (existing && spec.account && !spec.account->empty()) existing->accountGone = true;   // kept, and it says so (meta accountGone)
@@ -1140,11 +1159,14 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const std::optional<bool> hadBrowser = s.browser;
   const std::optional<std::string> hadDesk = s.desk;
   s.kind = spec.kind;
+  tile->ownId = ownId; tile->ownProblem.clear(); tile->ownWatch = owntiles::StreamWatch();
+  if (own) ownNamed(*tile); else s.ownName.clear();        // (a row that is gone: the name it last had)
   s.account = acct ? std::optional<std::string>(acct->id) : std::nullopt;
   tile->accountGone = false; tile->accountDir = acct ? acct->dir : std::string();
   s.sessionId = spec.sessionId && !spec.sessionId->empty() ? spec.sessionId : std::nullopt;
   const std::string settingsCwd = js::truthy(js::get(settings, "cwd")) ? js::toString(js::get(settings, "cwd")) : std::string();
-  s.cwd = spec.cwd && !spec.cwd->empty() ? *spec.cwd
+  s.cwd = own ? std::string()                 // (a program's folder is its row's, looked up at each start: never in the meta or tiles.json)
+    : spec.cwd && !spec.cwd->empty() ? *spec.cwd
     : spec.kind == "agy" ? agy::startFolder(agy::settingsOf(js::get(settings, "agy")), home, *sm.files)   // ~/gemini, else home
     : spec.kind == "codex" ? codex::startFolder(js::get(settings, "codex"), home, *sm.files)             // Settings' folder, else ~/codex, else home
     : (!settingsCwd.empty() ? settingsCwd : home);
@@ -1242,9 +1264,20 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     adopt(); saveState(); pushMeta();
     return s.id;
   };
+  // a program tile that could not be started says why in its terminal, and stays (never a throw: Enter tries again)
+  auto notStarted = [&](const std::string& why, bool again) {
+    tile->pty.reset(); tile->pid = 0;
+    s.running = false; s.exited = true; s.exitCode.reset(); s.modes.reset();
+    tile->ownProblem = "not started";
+    logEvent("spawn", "tile " + id8(s.id) + " (program): not started: " + why);
+    adopt();
+    say(*tile, owntiles::deckLine(why + (again ? owntiles::kTryAgain : "")));
+    saveState(); pushMeta();
+    return s.id;
+  };
 
-  // A cloud tile that has its session runs nothing on this machine.
-  if (spec.kind == "cloud" && cloudId) {
+  // A cloud tile that has its session runs nothing on this machine. A web tile never does: the shell draws its page.
+  if ((spec.kind == "cloud" && cloudId) || spec.kind == "web") {
     tile->pty.reset(); tile->pid = 0; s.running = false; s.modes.reset();
     adopt(); saveState(); pushMeta();
     return s.id;
@@ -1284,6 +1317,11 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     // ...and where the deck keeps its state, so the deck-triggers skill (and anything else) finds this deck's folder
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+  } else if (spec.kind == "program") {
+    // the person's own command, from its row in Settings as it is now (deck_own.cpp)
+    const std::string why = programLaunch(*tile, ownAt, ps);
+    if (!why.empty()) return notStarted(why, ownAt.is_object());
+    if (ps.cwd.empty()) ps.cwd = sm.env->resolvePath(!settingsCwd.empty() ? settingsCwd : home);   // none named: where a terminal tile starts
   } else if (spec.kind == "agy") {
     ps.unicodeKeys = true;                    // (seams.hpp: agy loses the link marks and every other such character otherwise)
     // `agy` or `agy --conversation <id>`, the secret variables removed (agy.hpp launch). No account, no CLAUDE_CONFIG_DIR,
@@ -1475,7 +1513,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     if (!opt.allowClaude) { s.modes.reset(); return failed(launch.file, "starting Claude sessions is switched off in the native local deck (allowClaude)"); }
     ps.file = launch.file; ps.args = launch.args; ps.env = launch.env;
   }
-  ps.cwd = sm.env->resolvePath(s.cwd);        // node-pty: cwd = path.resolve(cwd)
+  if (spec.kind != "program") ps.cwd = sm.env->resolvePath(s.cwd);        // node-pty: cwd = path.resolve(cwd)
   ps.cols = startCols; ps.rows = startRows;
 
   s.modes.reset();                            // a new process starts with no modes
@@ -1483,6 +1521,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const uint64_t gen = nextGen++;
   std::string err;
   std::unique_ptr<Pty> p = sm.ptys->spawn(ps, gen, &err);
+  if (!p && spec.kind == "program") return notStarted(owntiles::programName(ps.file) + " could not be started: " + err, true);
   if (!p) return failed(ps.file, err);
   tile->pid = p->pid();
   ownPids.insert((double)tile->pid);          // this deck's own process, ever: never "elsewhere" (the same-session guard)
@@ -1764,6 +1803,7 @@ SpawnSpec D::respawnSpec(const Tile& t, const json& opts) const {
   // a kind this deck does not know is never started as a Claude session (spawnTile refuses it by name)
   sp.kind = t.s.kind == "shell" ? "shell" : t.s.kind == "agy" ? "agy" : t.s.kind == "codex" ? "codex" : t.s.kind == "grok" ? "grok" : t.s.kind == "claude" || t.s.kind.empty() ? "claude" : t.s.kind;
   sp.cwd = t.s.cwd;
+  if (owntiles::isOwnKind(sp.kind)) sp.ownId = t.ownId;                                       // its row, read again at the start
   if (sp.kind == "codex" && !t.codexSession.empty()) sp.codexSession = t.codexSession;        // its session, resumed
   if (sp.kind == "grok" && !t.grokSession.empty()) sp.grokSession = t.grokSession;            // its session, resumed (or a new one when it never made its folder)
   if (sp.kind == "agy" && !t.agyConversation.empty()) sp.conversationId = t.agyConversation;   // its conversation, resumed
@@ -1784,6 +1824,7 @@ void D::refreshTile(const std::string& id, const json& opts, std::function<void(
   if (!t) { done(); return; }
   // a cloud session runs nothing here to restart: its page reloads in the view, and the status is read again at once
   if (t->s.kind == "cloud") { if (t->s.cloudId && !t->s.cloudId->empty() && cloud) cloud->soon(*t->s.cloudId); pushMeta(); done(); return; }
+  if (t->s.kind == "web") { pushMeta(); done(); return; }      // (its page reloads in the view, which asked)
   killPty(*t, [this, id, opts, done] {
     Tile* tile = tileById(id);
     if (tile) {
@@ -1796,7 +1837,7 @@ void D::refreshTile(const std::string& id, const json& opts, std::function<void(
 }
 void D::restartTile(const std::string& id) {
   Tile* t = tileById(id);
-  if (!t || t->pty) return;
+  if (!t || t->pty || t->s.kind == "web") return;
   if (t->s.kind == "cloud" && t->s.cloudId && !t->s.cloudId->empty()) return;      // nothing here to restart (refreshTile reads it again)
   resetTile(id);
   if (t->s.kind == "cloud") {                  // retry a run that made no session
@@ -1808,7 +1849,12 @@ void D::restartTile(const std::string& id) {
 }
 void D::sleepTile(const std::string& id, const std::string& why, std::function<void(bool)> done) {
   Tile* t = tileById(id);
-  if (!t || t->s.asleep || !t->pty) { done(false); return; }
+  if (!t || t->s.asleep || !t->pty || t->s.kind == "program") { done(false); return; }   // (a program tile never sleeps, whoever asks)
+  // Only a session's tile sleeps: Claude, Gemini, Codex, Grok. A plain terminal (or any other kind) has nothing to come
+  // back to: its program would be ended here, and wakeTile would start a Claude session in its tile. The idle and the
+  // memory sleeps never pick one (sleepWhy); the two direct ways, the `sleepTile` call and `deck-ctl sleep`, came
+  // straight here (2026-12-22).
+  if (t->s.kind != "claude" && !agentKind(t->s.kind)) { logEvent("sleep", id8(id) + " (" + t->s.kind + "): not put to sleep (" + why + "): only a session's tile can sleep"); done(false); return; }
   // a Gemini, Codex or Grok tile (release 41): never mid-turn, at a question, with a job running, text unsent, or a
   // session its wake could not resume - whoever asks (deck_more.cpp agentSleepRefusal)
   if (agentKind(t->s.kind)) {
@@ -1881,6 +1927,7 @@ void D::setTileGroup(const std::string& id, const json& group) {
   if (group.is_string() && !js::trim(group.get<std::string>()).empty()) g = js::sliceUnits(js::trim(group.get<std::string>()), 40);
   if (g && std::find(groups.begin(), groups.end(), *g) == groups.end()) groups.push_back(*g);
   t->s.group = g;
+  if (g && localOnly(*t)) ownGroups.insert(*g);
   saveState(); pushMeta();
 }
 json D::setGroups(const json& names) {
@@ -1891,21 +1938,26 @@ json D::setGroups(const json& names) {
   }
   for (auto& t : tiles) if (t->s.group && std::find(clean.begin(), clean.end(), *t->s.group) == clean.end()) t->s.group.reset();
   groups = clean;
+  for (auto it = ownGroups.begin(); it != ownGroups.end();) { if (std::find(clean.begin(), clean.end(), *it) == clean.end()) it = ownGroups.erase(it); else ++it; }
   saveState(); pushMeta();
   return groups;
 }
 
 // ---------------------------------------------------------------- input / size (main.js writeTile, resizeTile, nudgeTile, R10)
+// (a tile that never leaves this computer is the office's whatever the driver setting says: with "the phone drives" no
+// phone could ever give it a size or a key, and the office would be locked out of it)
 bool D::remoteDrives(const std::string& id) const {
+  if (localOnlyId(id)) return false;
   const std::string mode = driver();
   return mode == "phone" || (mode == "auto" && watching(id));
 }
 // The claim: which KIND of screen drives this tile's size. The rule is driverrule.hpp; here is only what it needs
 // to know about one session: is a phone attached to it, does a remote desk show it in a pane on a visible tab.
 driverrule::Who D::whoLooks(const std::string& id) const { driverrule::Who w; w.phone = phoneWatching(id); w.remote = remoteShows(id); return w; }
-std::string D::sizeDriver(const std::string& id) const { return driverrule::driverOf(js::get(settings, "driver"), whoLooks(id)); }
+std::string D::sizeDriver(const std::string& id) const { return localOnlyId(id) ? std::string("office") : driverrule::driverOf(js::get(settings, "driver"), whoLooks(id)); }
 // R10: the office is read-only on a tile another screen drives
 bool D::officeLocked(const std::string& id) const {
+  if (localOnlyId(id)) return false;
   return opt.driverClaim ? driverrule::inputLocked(js::get(settings, "driver"), whoLooks(id), "office") : remoteDrives(id);
 }
 std::string D::refusedReason(const std::string& id) const {
@@ -1915,6 +1967,7 @@ std::string D::refusedReason(const std::string& id) const {
 }
 // a size (a resize, a redraw's nudge) from a screen of kind `from`: does it reach the pty
 bool D::sizeAccepted(const std::string& id, const char* from) const {
+  if (localOnlyId(id)) return std::string(from) == "office";
   if (opt.driverClaim) return driverrule::acceptsSize(js::get(settings, "driver"), whoLooks(id), from);
   const bool office = std::string(from) == "office";
   if (office && remoteDrives(id)) return false;
@@ -2025,6 +2078,7 @@ void D::presenceTick() {
 void D::writeTile(const std::string& id, const std::string& data) {
   Tile* t = tileById(id);
   if (!t) return;
+  if (t->s.kind == "program" && !t->pty) { programKey(*t, data); return; }   // it has ended, or never started: Enter starts it again
   if (t->s.asleep) { wakeTile(id, "typed into"); return; }   // the keystroke itself is dropped
   if (t->pty) personWrite(*t, data);        // (its kind's new-line keys: deck_keys.cpp)
   // a Gemini, Codex or Grok tile: text typed into its prompt and not sent keeps it awake (agentsleep.hpp; release 41)
@@ -2234,7 +2288,7 @@ json D::deskOpen(Client& c, const json& opts) {
   const json st = tilesStore->read();
   layout::LayoutMap saved = cleanLayout(js::get(st, "deskLayout"));
   saved.erase(std::remove_if(saved.begin(), saved.end(), [&](const std::pair<std::string, layout::Cells>& kv) {
-    if (!tileById(kv.first)) return true;
+    if (!tileById(kv.first) || localOnlyId(kv.first)) return true;
     // the remote-desk rule: it comes back WHOLE, also the sessions a real window holds (both show them). Before it: minus
     // any tile a real window holds, so connecting from afar never pulled a pane off the desktop.
     if (opt.remoteDeskIsAWindow) for (Entry* w : winEntries()) if (holds(w->layout, kv.first)) return true;
@@ -2244,7 +2298,7 @@ json D::deskOpen(Client& c, const json& opts) {
   c.entry = e.get();
   entries.push_back(std::move(e));
   takeLayoutMap(c.entry, saved);                // persists, publishes
-  const json meta = deskMetaFor(remoteMeta(collectMeta(), true), c);
+  const json meta = deskMetaFor(remoteMeta(forRemotes(collectMeta()), true), c);
   return { { "home", home }, { "meta", meta }, { "platform", publicPlatform() }, { "layout", layoutJson(c.entry->layout) }, { "windowIndex", c.entry->index }, { "grid", gridJson() } };
 }
 void D::deskGone(Client& c) {
@@ -2264,6 +2318,9 @@ static layout::LayoutMap rawLayout(const json& in) {
   return out;
 }
 json D::applySettingsCall(const json& s) {
+  // the person's own web pages and programs are looked at before anything changes: a row that may not be kept refuses the
+  // whole save, by its name (deck_own.cpp)
+  if (const std::string no = ownListsRefusal(s); !no.empty()) throw std::runtime_error(no);
   const layout::Grid before = grid();
   const json phoneBefore = js::get(settings, "phone");
   // The driver's words in (setDriver, saveSettings). With the claim: the four, and 'desk' as 'office'. Without:
@@ -2300,7 +2357,10 @@ json D::applySettingsCall(const json& s) {
     for (Entry* w : winEntries()) { json payload = gridJson(); payload["layout"] = layoutJson(w->layout); sendToEntry(w, "grid:changed", payload); }
     deskEvent("grid:changed", gridJson());       // the remote desk is a window too (it re-reads its layout on init)
   }
-  saveSettings(); refreshAccounts(); pushMeta();
+  takeOwnLists(s);
+  saveSettings(); refreshAccounts();
+  dropFromRemotes();                           // a program whose tick went off, or whose row is gone: no remote has it open any more
+  pushMeta();
   if (asks && askKindFound()) asks->writeDeckFile();   // sessions read the new threshold / picker mode at their next ask (a guest writes nothing)
   const json& phoneAfter = js::get(settings, "phone");
   bool phoneChanged = false;
@@ -2412,6 +2472,9 @@ void D::restore() {
   groups.clear();
   const json& gs = js::get(st, "groups");
   if (gs.is_array()) for (const json& g : gs) if (g.is_string() && !js::trim(g.get<std::string>()).empty()) groups.push_back(g);
+  ownGroups.clear();                           // before any tile is back: the first meta a remote gets already leaves them out
+  const json& ogs = js::get(st, "ownGroups");
+  if (ogs.is_array()) for (const json& g : ogs) if (g.is_string()) ownGroups.insert(g.get<std::string>());
   // R7: every window comes back with its layout. Older state files have one `bounds` and one `layout`.
   const json& ws = js::get(st, "windows");
   json saved = (ws.is_array() && !ws.empty()) ? ws
@@ -2547,6 +2610,30 @@ void D::restore() {
         Tile* raw = base->get();
         try { tiles.push_back(std::move(*base)); spawnTile(sp, raw); }
         catch (...) { for (size_t i = 0; i < tiles.size(); i++) if (tiles[i].get() == raw) { tiles.erase(tiles.begin() + (long long)i); break; } }
+        if (--restorePending == 0) restoringUntil = now() + 2000;
+      });
+      continue;
+    }
+    // a web tile or a program tile (owntiles.hpp): back with its row, and a program started again; one whose row was
+    // removed comes back too, and says so. Never asleep.
+    if (owntiles::isOwnKind(js::str(js::get(s, "kind")))) {
+      if (!js::get(s, "id").is_string()) continue;
+      std::shared_ptr<std::unique_ptr<Tile>> base = std::make_shared<std::unique_ptr<Tile>>(new Tile());
+      Tile& b = **base;
+      b.s.id = js::get(s, "id").get<std::string>(); b.createdAt = js::get(s, "createdAt").is_number() && js::truthy(js::get(s, "createdAt")) ? js::get(s, "createdAt").get<double>() : now();
+      b.s.kind = js::str(js::get(s, "kind"));
+      b.s.pinned = js::truthy(js::get(s, "pinned"));
+      if (js::truthy(js::get(s, "group"))) b.s.group = js::toString(js::get(s, "group"));
+      if (js::truthy(js::get(s, "userTitle"))) b.s.userTitle = js::toString(js::get(s, "userTitle"));
+      b.ownId = js::str(js::get(s, "ownId")); b.s.ownName = js::str(js::get(s, "ownName"));
+      if (b.s.group && localOnly(b)) ownGroups.insert(*b.s.group);   // (it is queued: its group is this computer's before it is back)
+      SpawnSpec sp; sp.kind = b.s.kind; sp.ownId = b.ownId;
+      queued++; restorePending++;
+      queueSpawn([this, base, sp] {
+        Tile* raw = base->get();
+        try { tiles.push_back(std::move(*base)); spawnTile(sp, raw); }
+        catch (...) { for (size_t i = 0; i < tiles.size(); i++) if (tiles[i].get() == raw) { tiles.erase(tiles.begin() + (long long)i); break; } }
+        dropFromRemotes();                     // (a remote may have asked for it by its id while it still waited here)
         if (--restorePending == 0) restoringUntil = now() + 2000;
       });
       continue;
@@ -2691,8 +2778,18 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   if (remote) {
     bool known = false; for (const char* a : REMOTE_ACTIONS) if (fn == a) known = true;
     if (!known) throw std::runtime_error("unknown action: " + fn);
+    // a tile that never leaves this computer (deck_own.cpp): for a remote there is none, whatever it asks of it
+    if (localOnlyId(idArg(0)) || localOnlyId(idArg(1))) throw std::runtime_error("no such session");
   }
   if (fn == "newTile") {
+    // a web tile or a program tile: { kind, ownId, cols, rows } and nothing else is read - the address or the command is
+    // its row's in this computer's settings. Only this computer's own windows make one.
+    if (owntiles::isOwnKind(js::str(js::get(arg(0), "kind")))) {
+      if (remote) throw std::runtime_error("these tiles are opened on the deck's own computer");
+      SpawnSpec sp; sp.kind = js::str(js::get(arg(0), "kind")); sp.ownId = js::str(js::get(arg(0), "ownId"));
+      reply(c, rid, spawnTile(paneSized(sp, arg(0)), nullptr));
+      return;
+    }
     // kind 'cloud' with a task makes a cloud session (main.js cloudSpec): checked before a tile exists
     if (js::get(arg(0), "kind") == "cloud") { reply(c, rid, spawnTile(paneSized(cloudSpec(arg(0)), arg(0)), nullptr)); return; }
     // a Gemini (agy) tile: only when agy is installed here and switched on (main.js newTileSpec)
@@ -2766,7 +2863,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "setTileModel") { std::string why; const json r = setTileModel(idArg(0), arg(1), why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "reorder") { reorderPinned(arg(0)); reply(c, rid, nullptr);
   } else if (fn == "setGroup") { setTileGroup(idArg(0), arg(1)); reply(c, rid, nullptr);
-  } else if (fn == "setGroups") { reply(c, rid, setGroups(arg(0)));
+  } else if (fn == "setGroups") { reply(c, rid, remote ? setGroupsFromRemote(arg(0)) : setGroups(arg(0)));
   } else if (fn == "pasteImage") {
     // a picture pasted on a remote (main.js savePastedImage): saved here, its path answered for the remote to paste
     std::string err; const std::string file = savePastedImage(idArg(0), arg(1), arg(2), err);
@@ -2793,11 +2890,16 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   // here. The native deck asks no view: it keeps the tile's screen itself while the trust watch runs (trustscreen.hpp,
   // trustLook). An answer that comes anyway - from a page that serves both decks - is taken and dropped.)
   } else if (fn == "screenProbeReply") { reply(c, rid, nullptr);
-  } else if (fn == "getSettings") { reply(c, rid, getSettings(!remote || c.desk));
+  } else if (fn == "getSettings") {
+    json out = getSettings(!remote || c.desk);
+    if (remote) eraseOwnLists(out);                             // this computer's web pages and programs are shown to no remote
+    reply(c, rid, out);
   } else if (fn == "saveSettings") {
     json s = arg(0).is_object() ? arg(0) : json::object();
-    if (remote) s.erase("phone");                               // a remote never changes the phone block
-    reply(c, rid, applySettingsCall(s));
+    if (remote) { s.erase("phone"); eraseOwnLists(s); }         // a remote never changes the phone block, nor this computer's web pages and programs
+    json out = applySettingsCall(s);
+    if (remote) eraseOwnLists(out);
+    reply(c, rid, out);
   } else if (fn == "setDriver") { applySettingsCall({ { "driver", arg(0) } }); reply(c, rid, js::get(settings, "driver"));   // old and new words (applySettingsCall)
   } else if (fn == "holdAdd") {
     // main.js holdAddDeclaring: a triggered prompt's trigger is created (off) when it is new
@@ -2869,6 +2971,8 @@ void D::handle(ClientId cid, const json& m) {
   const std::string t = js::str(js::get(m, "t"));
   const std::string id = js::str(js::get(m, "id"));
   const bool windowLike = c.remote ? c.desk : true;          // carries several panes (attachedSet)
+  // a remote's frame about a tile that never leaves this computer (deck_own.cpp): as if there were no such tile
+  if (c.remote && (t == "attach" || t == "input" || t == "resize") && localOnlyId(id)) return;
   if (t == "call") {
     const json rid = js::get(m, "rid");
     const std::string fn = js::str(js::get(m, "fn"));
@@ -2909,14 +3013,15 @@ void D::handle(ClientId cid, const json& m) {
     if (c.remote ? !c.desk : !c.inited) return;
     std::vector<std::string> ids;
     const json& list = js::get(m, "ids");
-    if (list.is_array()) for (const json& x : list) if (x.is_string()) ids.push_back(x.get<std::string>());
+    if (list.is_array()) for (const json& x : list) if (x.is_string() && !(c.remote && localOnlyId(x.get<std::string>()))) ids.push_back(x.get<std::string>());
     const bool hidden = js::truthy(js::get(m, "hidden"));
     if (c.remote) { c.shownSet = std::set<std::string>(ids.begin(), ids.end()); c.hidden = hidden; }
     if (c.entry) entryShown(c.entry, ids, hidden);
   } else if (t == "layout") {
     if ((c.remote ? !c.desk : !c.inited) || !c.entry) return;
     const json before = layoutJson(c.entry->layout);
-    takeLayout(c.entry, js::get(m, "layout").is_object() ? js::get(m, "layout") : json::object());
+    const json asked = js::get(m, "layout").is_object() ? js::get(m, "layout") : json::object();
+    takeLayout(c.entry, c.remote ? remoteLayout(asked) : asked);
     if (!c.remote && layoutJson(c.entry->layout) != before) noteReal("changed the layout");   // a remote desk's layout is not shared
   } else if (t == "leaving") {
     // a stepping walk has a session another window holds shown here, uncommitted: that window wears the mark
@@ -2925,7 +3030,7 @@ void D::handle(ClientId cid, const json& m) {
     // is no pane here to mark as being left (an older page may still send it; it tells nobody), and a window's
     // walk marks nothing on a remote.
     if (!opt.remoteDeskIsAWindow && c.remote) return;
-    for (Entry* other : (opt.remoteDeskIsAWindow ? allEntries() : winEntries())) if (other != c.entry) sendToEntry(other, "layout:leaving", { { "id", js::get(m, "id") }, { "on", js::truthy(js::get(m, "on")) } });
+    for (Entry* other : (opt.remoteDeskIsAWindow ? allEntries() : winEntries())) if (other != c.entry && !(other->remote && localOnlyId(id))) sendToEntry(other, "layout:leaving", { { "id", js::get(m, "id") }, { "on", js::truthy(js::get(m, "on")) } });
   }
 }
 
@@ -3238,7 +3343,7 @@ ClientId Deck::addRemote(bool viaDesk) {
   d->clients.push_back(std::move(c));
   // lib/phone.js onSocket: the hello carries a whole meta, so the tick right after it need not repeat it
   const json ex = d->extras();
-  const json meta = remoteMeta(d->collectMeta(), false);
+  const json meta = remoteMeta(d->forRemotes(d->collectMeta()), false);
   json hello = { { "t", "init" }, { "home", d->home }, { "meta", meta }, { "platform", d->publicPlatform() } };
   for (auto it = ex.begin(); it != ex.end(); ++it) hello[it.key()] = it.value();
   if (d->send(id, hello)) if (Client* again = d->clientById(id)) { again->hasMetaKey = true; again->metaKey = metaKey(meta, js::get(ex, "assets"), js::get(ex, "build")); again->metaAt = d->now(); }
@@ -3277,14 +3382,17 @@ void Deck::onPtyData(uint64_t token, const char* bytes, size_t n) {
   t->s.modes.track(s);
   const std::string id = t->s.id;
   const json frame = { { "t", "data" }, { "id", id }, { "d", s } };
+  const bool local = d->localOnly(*t);                         // (a program tile that never leaves this computer: its windows only)
   for (size_t i = 0; i < d->clients.size(); i++) {
     Client* c = d->clients[i].get();
+    if (local && c->remote) continue;
     if (c->attachedSet.count(id) || (c->remote && c->hasAttached && c->attached == id)) d->send(c->id, frame);
   }
   if (Tile* again = d->tileByGen(token)) d->watchStartup(*again, token, s);
   if (Tile* again = d->tileByGen(token)) if (again->s.kind == "agy") d->agyWatch(*again, s);   // its permission prompt: waiting for its person
   if (Tile* again = d->tileByGen(token)) if (again->s.kind == "codex") d->codexWatch(*again, s);   // its setup screen
   if (Tile* again = d->tileByGen(token)) if (again->s.kind == "grok") d->grokWatch(*again, s);     // its first-run screens, its window title
+  if (Tile* again = d->tileByGen(token)) if (again->s.kind == "program") d->programWatch(*again, s);   // its title and its bell, also while no window shows it
 }
 void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
   if (d->down) return;
@@ -3307,7 +3415,8 @@ void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
       try { d->recoverRefusedMove(*t, *mvFrom, mvTo, t->replay.all()); recovered = true; } catch (const std::exception& e) { d->logEvent("move", std::string("recovery failed: ") + e.what()); }
     }
     if (t->s.kind == "agy" && *t->s.exitCode != 0) d->agyShowStderr(*t);   // an agy that ended with an error says why (its stderr is in a file)
-    if (!recovered) d->toAll({ { "t", "exit" }, { "id", t->s.id }, { "exitCode", *t->s.exitCode } });
+    if (t->s.kind == "program") d->programEnded(*t);          // said in the tile, with Enter to start it again: no exit frame
+    else if (!recovered) d->toAll({ { "t", "exit" }, { "id", t->s.id }, { "exitCode", *t->s.exitCode } });
     if (t->s.kind == "cloud") d->cloudCreated(*t);            // `claude --cloud "<task>"` has exited: did it make a session?
     if (t->s.kind == "agy") d->syncAgyUsage();               // the last running Gemini tile: its quota poller stops
     d->pushMeta();

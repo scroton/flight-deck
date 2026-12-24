@@ -281,6 +281,8 @@ static void testHeld(const std::string& fx) {
     d.noteInput = [&](const std::string& id) { auto it = tiles.find(id); if (it != tiles.end() && it->second.value("stampInput", false)) it->second["lastInputAt"] = clock; };
     d.triggerRisenAt = [&](const std::string& name) { auto it = risen.find(name); return it == risen.end() ? 0.0 : it->second; };
     d.onChange = [&] { changes++; };
+    json said = json::array();                               // the deck's log lines (gen-fixtures.js `said`)
+    d.said = [&](const std::string& id, const std::string& line) { said.push_back(json::array({ id, line })); };
     d.later = [](double, std::function<void()>) {};
     d.confirmMs = 0;
     std::unique_ptr<HeldPrompts> q(new HeldPrompts(d));
@@ -305,6 +307,7 @@ static void testHeld(const std::string& fx) {
       check(name + ": the list", q->list() == s["list"], q->list().dump());
       check(name + ": what was typed", writes == s["writes"], writes.dump());
       check(name + ": how often it said it changed", changes == s["changes"].get<int>(), std::to_string(changes));
+      if (s.contains("said")) check(name + ": what it said for the log", said == s["said"], said.dump());
       if (s.contains("forTile")) check(name + ": forTile", q->forTile(str(s["tileId"])) == s["forTile"]);
       if (s["saved"].is_object()) { const json saved = json::parse(hasFile ? file : "null", nullptr, false); check(name + ": the file", saved == s["saved"], saved.dump()); }
     }
@@ -444,7 +447,8 @@ int main(int argc, char** argv) {
   if (args.size() == 6 && args[2] == "askcards-emit") return askCardsEmit(args[3], args[4], args[5]);   // core/test/deck/askcards-read.js
   if (args.size() > 2) only = args[2];
   if (fake::posix()) {
-    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server, grok\n");
+    std::printf("deck-test: POSIX mode (darwin, '/' paths, $SHELL -l): deck, hosting, options, remoterule, driverrule, ruling, server, grok, owntiles\n");
+    if (want("owntiles")) testOwnTiles();                   // a program is looked for by its plain name there, a script is a program
     testScenarios(fx, repo);
     testHostingAndOptions(fx);
     testRemoteRules(fx);
@@ -472,6 +476,7 @@ int main(int argc, char** argv) {
   testPauseRules(fx);
   testPrompts(fx);
   if (want("skills")) testSkills();
+  if (want("owntiles")) testOwnTiles();
   testDiverge(fx);
   testTuiMode(fx);
   testCloud(fx);

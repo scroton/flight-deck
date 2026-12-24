@@ -2,9 +2,14 @@
  "now": 1795539600000,
  "models": [
   {
+   "id": "claude-opus-5-6",
+   "name": "Opus 5.6",
+   "alias": "opus"
+  },
+  {
    "id": "claude-opus-5-5",
    "name": "Opus 5.5",
-   "alias": "opus"
+   "alias": ""
   },
   {
    "id": "claude-sonnet-5-5",
@@ -32,7 +37,7 @@
  "model": [
   {
    "v": "opus",
-   "out": "claude-opus-5-5"
+   "out": "claude-opus-5-6"
   },
   {
    "v": "Sonnet",
@@ -45,6 +50,10 @@
   {
    "v": "FABLE",
    "out": "claude-fable-5-2"
+  },
+  {
+   "v": "claude-opus-5-6",
+   "out": "claude-opus-5-6"
   },
   {
    "v": "claude-opus-5-5",
@@ -142,6 +151,10 @@
   },
   {
    "v": "FABLE",
+   "out": "unknown"
+  },
+  {
+   "v": "claude-opus-5-6",
    "out": "unknown"
   },
   {

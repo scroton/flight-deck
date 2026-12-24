@@ -41,6 +41,20 @@ m14_expect m14-now-confirm "after the first click the button asks for the second
 m14_expect m14-now-confirm "restartNow is called once, by the second click" "^ +[0-9]+ call restartNow " 1
 m14_expect m14-now-confirm "and blocked, not sent" "^ +[0-9]+ BLOCKED restartNow" 1
 
+# (2b) whose restart it is (2026-12-23: on a remote desk he meant to restart the desk and armed the office deck's restart).
+# The deck's own window says nothing more; a REMOTE desk (m07_remote: a scratch deck on loopback, this client its desk) says
+# whose deck the restart is, on the strip, the confirm button and the tool button, with the computer's name when the deck gives one.
+m14_expect m14-strip "the deck's own window: no line about whose restart it is" "^m14 whose remote=0 pc='' where='' self=''" 1
+m07_remote m14-remote-whose "log:m14 whose remote=1" \
+  "fakeset pc ''; $M14_TILES; $M14_ARMED; wait 700; dump m14; zone restart now; wait 300; dump m14; zone restart cancel; wait 200; fakeset pc 'OFFICE-MAC'; wait 500; dump m14; zone restart now; wait 300; dump m14; zone restart cancel; wait 200; fakeset pc 'A-COMPUTER-WITH-A-NAME-MUCH-TOO-LONG-FOR-A-BUTTON'; wait 500; dump m14; dump calls; shot whose"
+m14_expect m14-remote-whose "no name from the deck: the strip says it is the deck this desk shows, not this desk" "^m14 whose remote=1 pc='' where='This restarts the deck this desk shows, not this desk.' self='This desk alone: close it and open it again.'" 2
+m14_expect m14-remote-whose "...and the confirm button says 'there'" "now=Stop 2 there and restart,cancel=Cancel confirming=1" 1
+m14_expect m14-remote-whose "a name from the deck: the strip names the computer" "^m14 whose remote=1 pc='OFFICE-MAC' where='This restarts the deck on OFFICE-MAC, not this desk.'" 2
+m14_expect m14-remote-whose "...the confirm button too" "now=Stop 2 on OFFICE-MAC and restart,cancel=Cancel confirming=1" 1
+m14_expect m14-remote-whose "...and the tool button's tip" "^m14 restartbtn supported=1 state=armed tip='Restart of the deck on OFFICE-MAC armed: " 2
+m14_expect m14-remote-whose "a name too long is cut to 24 characters" "^m14 whose remote=1 pc='A-COMPUTER-WITH-A-NAME-M[^A-Z']+' where=" 1
+m14_expect m14-remote-whose "nothing is sent by a test: restartNow blocked, never called for real" "^ +[0-9]+ call restartNow " 0
+
 # (3) the update offer: the title lists the files, Restart when quiet arms with why=update, Later is updateLater; no blockers, no Now
 run m14-offer "log:zone restart later" \
   --after 1200 \

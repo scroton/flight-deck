@@ -222,7 +222,7 @@ void D::initMore() {
 D::HView D::hibernateView(Tile& t, double at) {
   HView v;
   v.id = t.s.id; v.kind = t.s.kind; v.hasSession = t.s.sessionId && !t.s.sessionId->empty();
-  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || agentKind(t.s.kind) ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
+  v.status = t.s.asleep ? "asleep" : t.s.waking ? "starting" : (t.pty ? (t.s.kind == "shell" || t.s.kind == "program" || agentKind(t.s.kind) ? "shell" : (t.s.lastStatus && !t.s.lastStatus->empty() ? *t.s.lastStatus : "starting")) : "off");
   v.running = !!t.pty; v.resumable = isResumable(t, at); v.asleep = t.s.asleep; v.pinned = t.s.pinned;
   v.shownBy = shownBy(t);
   v.held = held ? (int)held->countFor(t.s.id) : 0;
@@ -1951,19 +1951,51 @@ json D::handleLinkRequest(const json& raw) {
 //   ctl.sleep / ctl.wake      as the tile's buttons
 //   ctl.rename <tile> <title>
 //   ctl.close <tile>          never the asking session's own tile; a tile that is working only with force
+//   ctl.compact               the asking session's OWN tile: the /compact line and the carry-on, held for its next turn.
+//                             Not behind the setting: it manages no other tile (2026-12-23, below)
 // <tile>: a tile id (8 characters of it are enough), a session id, or a tile's title (any case), when one tile answers to it.
 json D::handleCtlRequest(const json& raw, const json& parties) {
   const json who = linkRequester(raw, parties, now(), "deck-ctl");
   if (!js::truthy(js::get(who, "ok"))) return who;
   auto no = [](const std::string& e) { return json{ { "ok", false }, { "error", e } }; };
+  // ctl.compact (2026-12-23, D:/scratchdir/26-12-23 COMPACT SKIP REVIEW): a session cannot compact itself - Claude Code has
+  // no tool for it and runs /compact only when a turn ends - and a /compact queued by hand hours ahead waited on a turn
+  // that never ended. So the session saves its state (the prep-compact skill), asks this, and ENDS ITS TURN: the deck
+  // types the /compact line at its idle prompt and the carry-on once the compaction is done, exactly what Prepare for
+  // compaction holds after its first prompt. Its own tile only, the deck's own two texts only: not behind the setting.
+  if (js::str(js::get(raw, "op")) == "ctl.compact") {
+    const std::string me = js::str(who["from"]["id"]);
+    Tile* mine = nullptr;
+    for (auto& tp : tiles) if (tp->s.id == me) mine = &*tp;
+    if (!mine) return no("the deck does not know this tile");
+    if (mine->s.kind != "claude") return no("deck-ctl compact is for a Claude session's tile (this one is " + mine->s.kind + ")");
+    const std::string line = promptText("claude.compact"), on = promptText("claude.carry-on");
+    if (line.empty()) return no("the deck has no /compact line");
+    for (const json& h : held->forTile(me)) {
+      const std::string st = js::str(js::get(h, "state")), tx = js::str(js::get(h, "text"));
+      if (st != "sent" && st != "failed" && tx.rfind("/compact", 0) == 0)
+        return { { "ok", true }, { "note", "a /compact is already held for this tile: the deck types it when this turn has ended. End your turn, and begin no work until the summary appears." } };
+    }
+    json added = json::array();
+    try {
+      added.push_back(held->add(me, json{ { "kind", "next" }, { "text", line } }));
+      if (!on.empty() && js::get(raw, "carryOn") != json(false)) added.push_back(held->add(me, json{ { "kind", "next" }, { "text", on } }));
+    } catch (const std::exception& e) { return no(std::string("the deck did not hold it: ") + e.what()); }
+    logEvent("ctl", id8(me) + ": /compact held for its own tile" + (added.size() > 1 ? ", and the carry-on after it" : ""));
+    pushMeta();
+    return { { "ok", true }, { "note", std::string("the deck holds /compact for this tile") + (added.size() > 1 ? ", and the carry-on after it" : "") + ": it types it when this turn has ended. End your turn now, and begin no work until the summary appears." }, { "held", added } };
+  }
   if (js::get(settings, "sessionsMayManage") != json(true))
     return no("managing tiles from a session is off: the person at the deck turns it on in Settings > Tiles (\"Sessions may manage tiles\")");
   const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);
   auto statusOf = [](const Tile& t) { return t.s.asleep ? std::string("asleep") : js::str(js::get(t.meta, "status")); };
   auto titleOf = [](const Tile& t) { std::string s = t.s.userTitle ? *t.s.userTitle : js::str(js::get(t.meta, "title")); if (s.empty() && t.s.knownTitle) s = *t.s.knownTitle; return s; };
+  // (a tile that never leaves this computer - deck_own.cpp localOnly - answers to nothing here: what a session is told
+  // goes into its conversation, which a phone can read)
   if (op == "tiles") {
     json list = json::array();
     for (const auto& tp : tiles) { const Tile& t = *tp;
+      if (localOnly(t)) continue;
       list.push_back({ { "id", t.s.id }, { "kind", t.s.kind }, { "title", titleOf(t) }, { "account", t.s.account ? json(*t.s.account) : json() }, { "folder", t.s.cwd },
         { "session", t.s.sessionId ? json(*t.s.sessionId) : json() }, { "status", statusOf(t) }, { "asleep", t.s.asleep }, { "pinned", t.s.pinned },
         { "group", t.s.group ? json(*t.s.group) : json() }, { "mine", t.s.id == meId } }); }
@@ -1976,6 +2008,7 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   const std::string lw = lowerAscii(want);
   std::vector<Tile*> hits;
   for (auto& tp : tiles) { Tile& t = *tp;
+    if (localOnly(t)) continue;
     const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
     if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
     if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(titleOf(t)) == lw) hits.push_back(&t); }
@@ -1999,6 +2032,7 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   }
   if (op == "sleep") {
     if (mine) return no("that is this session's own tile");
+    if (t.s.kind != "claude" && !agentKind(t.s.kind)) return no(name + " is not a session (a plain terminal or another kind of tile): only a session's tile can sleep, its program would be ended with nothing to bring it back");
     // (the answer may come after this returns: nothing of this frame is captured)
     auto said = std::make_shared<int>(0);                  // 0 = not answered yet, 1 = asleep, 2 = refused
     sleepTile(id, "asked by the session in " + id8(meId), [said](bool r) { *said = r ? 1 : 2; });

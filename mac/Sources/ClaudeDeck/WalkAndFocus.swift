@@ -474,6 +474,7 @@ enum WalkAndFocus {
     let vis = shownIgnoringZoom(c)
     for id in due {
       guard c.panes[id] != nil, vis.contains(id) else { continue }
+      if CloudPanes.isWeb(c, id) { continue }                  // a web tile is not reloaded because its pane moved, grew or was zoomed
       if let z = c.zoomed, id != z, !c.layout.cells(of: id).isEmpty { s.redrawOwed.insert(id) }   // fell due behind the zoom: runs when the grid returns
       else { c.redraw(id) }
     }
@@ -505,6 +506,7 @@ enum WalkAndFocus {
     let s = c.m04
     s.nameClick?.invalidate(); s.nameClick = nil
     if doubleClick { c.toggleZoom(); return }
+    if CloudPanes.isWeb(c, id) { return }                      // one click only selects a web tile: a reload would lose what was typed (F5 and the button reload)
     s.nameClick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak c] _ in c?.redraw(id) }
   }
 

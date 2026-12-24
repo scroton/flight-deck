@@ -45,7 +45,8 @@ final class ProviderSquare: NSButton, TestZoneProviding {
 
   /// windows/src/ui.hpp Hit kinds: `new-agy` for a Gemini square, `new-codex` / `new-grok` for Codex's and Grok's, `new-acct` for a Claude one
   func testZones() -> [TestZone] {
-    let kind = provider == "gemini" ? "new-agy" : provider == "codex" ? "new-codex" : provider == "grok" ? "new-grok" : "new-acct"
+    var kind = provider == "gemini" ? "new-agy" : provider == "codex" ? "new-codex" : provider == "grok" ? "new-grok" : "new-acct"
+    if OwnRules.isOwn(provider) { kind = "new-\(provider)" }
     var out = [TestZone(kind, zoneId, label: toolTip ?? "", frame: testFrame(bounds), activate: { [weak self] in self?.performClick(nil) })]
     if let m = squareMenu() {   // release 41: `zone square-menu <zone>` pops a Gemini or Grok square's right-click menu
       out.append(TestZone("square-menu", zoneId, label: "right-click", frame: testFrame(bounds), activate: { [weak self] in if let s = self { AgentAccounts.pop(m, for: s) } }))
@@ -80,6 +81,11 @@ enum Providers {
   /// was written) do not override them, so the Mac shows one set whatever deck it is on; a provider the table does not know takes
   /// the meta's colours over Claude's
   static func colours(_ provider: String, _ meta: DeckMeta) -> (fill: NSColor, hover: NSColor, border: NSColor, text: NSColor) {
+    // the person's own tiles: a colour for each kind, away from the providers' (design: web #44546a, program #4a4a4a)
+    if OwnRules.isOwn(provider) {
+      let fill = Theme.rgb(provider == "web" ? 0x44546a : 0x4a4a4a)
+      return (fill: fill, hover: Theme.rgb(provider == "web" ? 0x50627b : 0x5a5a5a), border: fill, text: Theme.rgb(0xffffff))
+    }
     let tone = AgentTone.of(provider)
     var c = (fill: Theme.rgb(tone.square), hover: Theme.rgb(tone.squareHover), border: Theme.rgb(tone.square), text: Theme.rgb(0xffffff))
     if ["claude", "gemini", "codex", "grok"].contains(provider) { return c }
@@ -142,6 +148,7 @@ enum Providers {
     // switched on; deck_impl.hpp providersView, release 41). Claude's is claudeFound's, above.
     let notOffered = Set(meta.list("providers").compactMap { $0 as? JSONObject }.filter { ($0["offered"] as? Bool) == false }.map { $0.str("id") })
     if !notOffered.isEmpty { out = out.filter { $0.provider == "claude" || !notOffered.contains($0.provider) } }
+    out += OwnTiles.squares(meta)                                  // the person's own web pages and programs, after every provider's
     return out
   }
   /// meta `claudeFound` (release 41): false = Claude Code is not installed on this computer; a deck that does not say = true
@@ -210,6 +217,7 @@ enum Providers {
       switch kind {
       case "gemini": b.onClick = { Providers.newGemini(d as? DeckWindowController, account: id) }
       case "codex", "grok": b.onClick = { (d as? DeckWindowController)?.newTile(AgentAccounts.spec(kind, id)) }    // app.cpp 5685: that account (the deck refuses it when off or absent)
+      case "web", "program": b.onClick = { (d as? DeckWindowController)?.newTile(["kind": kind, "ownId": id]) }   // the row's id, nothing else
       default: b.onClick = { d?.sidebarNewSession(account: id) }
       }
       if claude, let a = meta.account(s.id) { TileStrip.decorate(accountButton: b, a) }   // M05: right-click = New … session in a new window

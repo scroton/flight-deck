@@ -12,7 +12,8 @@ namespace deck { namespace core {
 
 namespace js = deck::session::js;
 
-static const double HOLD_WINDOW = 6 * 3600 * 1000.0;
+static const double HOLD_WINDOW = 6 * 3600 * 1000.0;   // after a TIMED prompt's time, how long it keeps trying; and how long any one-shot waits for a session that is not running
+static const double WAIT_SAID = 3600 * 1000.0;         // a "next turn" prompt that has waited this long says so: in its note (by the hour) and once in the log
 static const double TURN_OVER_SETTLE = 3000.0;   // a busy session's own turn has been over this long before a held prompt goes in
 static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
@@ -262,7 +263,7 @@ void HeldPrompts::tick() {
     if (js::get(i, "answers").is_number() && num(js::get(i, "answers")) != t.askedAt) { fail(i, "not sent: the question was answered, or asked anew"); dirty = true; continue; }
     if (t.exited || !t.hasPty) {
       hold(i, "the session is not running");
-      if (oneShot(i) && now - at > HOLD_WINDOW) fail(i, "the session was not running");
+      if (oneShot(i) && now - at > HOLD_WINDOW) { fail(i, "the session was not running"); if (d_.said) d_.said(tileId, "a special prompt was dropped: the session was not running for 6 hours"); }
       dirty = true; continue;
     }
     std::string reason;
@@ -304,7 +305,20 @@ void HeldPrompts::tick() {
       if (js::get(i, "state") == "failed") { dirty = true; continue; }   // its series was dropped
     }
     if (!reason.empty()) {
-      if (oneShot(i) && now - at > HOLD_WINDOW) fail(i, "not delivered: " + reason + " for 6 hours after its time");
+      // A prompt with a TIME is late after HOLD_WINDOW and is dropped. "Next turn" and "as if typed" name no time: while
+      // their session runs they wait for it, however long (lib/queue.js tick; 2026-12-23: a run sat in ONE turn for 15.8
+      // hours; the /compact held for its next turn was dropped at 6 hours, unseen). The note says for how long it has
+      // waited, by the hour; the log says it once, when the first hour has passed.
+      const std::string kd = js::str(js::get(i, "kind"));
+      const bool waits = kd == "next" || kd == "typed";
+      if (oneShot(i) && !waits && now - at > HOLD_WINDOW) {
+        fail(i, "not delivered: " + reason + " for 6 hours after its time");
+        if (d_.said) d_.said(tileId, "a timed prompt was dropped: " + reason + " for 6 hours after its time");
+      } else if (waits) {
+        const long long h = (long long)std::floor((now - at) / WAIT_SAID);
+        hold(i, h >= 1 ? reason + ", for " + std::to_string(h) + " h now" : reason);
+        if (h >= 1 && !js::truthy(js::get(i, "waitSaid"))) { i["waitSaid"] = true; if (d_.said) d_.said(tileId, "a prompt for its next turn has waited " + std::to_string(h) + " h: " + reason + ". It goes in when the session's turn ends"); }
+      }
       else hold(i, reason);
       waiting.insert(tileId);
       dirty = true; continue;
@@ -321,6 +335,7 @@ void HeldPrompts::deliver(const std::string& id, double now) {
   json& i = *ip;
   const std::string tileId = js::str(js::get(i, "tileId"));
   i["state"] = "sending"; i["tries"] = (int)num(js::get(i, "tries")) + 1; i["note"] = nullptr;
+  if (js::truthy(js::get(i, "waitSaid")) && d_.said) d_.said(tileId, "the prompt that waited goes in now, after " + std::to_string((long long)std::floor((now - num(js::get(i, "at"))) / WAIT_SAID)) + " h");
   // a checkpoint asked for: the prompts behind it count its answer from now; the first of those in: the rest are free
   if (gateIs(i, "ask")) { i["askedAt"] = numJ(now); for (json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == id) x["askedAt"] = numJ(now); }
   else if (gateIs(i, "need")) for (json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == js::get(i, "askId")) x["free"] = true;
