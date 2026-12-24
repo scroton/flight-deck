@@ -17,7 +17,7 @@ deck-tile-model --default        # both back to the account's default
 deck-tile-model --effort default # only that field back (also --model default); --show = dry run
 ```
 
-Models: `opus` `sonnet` `haiku` `fable` (the Deck passes the full id: `claude-opus-5-5` `claude-sonnet-5-5` `claude-haiku-5-5` `claude-fable-5-2`). Efforts: `low` `medium` `high` `xhigh` `max`.
+Models: `opus` `sonnet` `haiku` `fable` (the Deck passes the full id: `claude-opus-5-6` `claude-sonnet-5-5` `claude-haiku-5-5` `claude-fable-5-2`; the Opus before it only by its full id, `claude-opus-5-5`). Efforts: `low` `medium` `high` `xhigh` `max`.
 
 - The Deck restarts THIS tile (the same session, resumed with `--model` / `--effort` for this session only) at its next idle, so it
   happens after your turn ends: the rest of this turn still runs on the OLD model, a running background task holds the restart

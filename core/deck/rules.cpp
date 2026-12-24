@@ -473,6 +473,9 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   }
   if (finiteNumber(s, "fontSize", &n)) next["fontSize"] = (int)clampRound(n, 9, 28);
   if (finiteNumber(s, "zoomFontSize", &n)) { const double z = deck::session::js::round(n); next["zoomFontSize"] = z <= 0 ? 0 : (int)std::max(9.0, std::min(40.0, z)); }
+  // the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23): typed once into a working Claude
+  // session whose context has passed this many THOUSAND tokens. 0 = never, and so is no key at all.
+  if (finiteNumber(s, "compactNudgeK", &n)) { const double z = deck::session::js::round(n); next["compactNudgeK"] = z <= 0 ? 0 : (int)std::max(20.0, std::min(2000.0, z)); }
   if (get(s, "cwd").is_string() && !trim(str(get(s, "cwd"))).empty()) next["cwd"] = trim(str(get(s, "cwd")));
   if (get(s, "autoTrust").is_boolean()) next["autoTrust"] = get(s, "autoTrust");
   if (get(s, "fontFamily").is_string()) next["fontFamily"] = sliceUnits(trim(str(get(s, "fontFamily"))), 80);

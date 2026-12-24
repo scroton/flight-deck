@@ -1046,6 +1046,54 @@ if (Want 'askfeed') {
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null }
 }
 
+# ---------------------------------------------------------------- 12a2. session launch pages (2026-12-24; core/deck/launchpages.hpp)
+# A page as the overnight-ask skill's launch_page.py registers it: one record in the launch pages' folder
+# (LAUNCH_PAGE_STATE_DIR, a temp one), its run folder with an ASK.md per session. The deck lists it in the asks tile and
+# the ask pane (native) draws a row per session. Start is the app's own new-tile call, which a test never sends
+# (BLOCKED, logged): what a Start makes is the core suite's (scenario "launch pages").
+if (Want 'launch') {
+  '== launch: a session launch page in the asks tile and the ask pane - its rows, Copy ask, Copy rename, Show the ask, the tick, Start, Dismiss'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $w = New-Temp 'launch'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'TOP RUN 9'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '0'), (Join-Path $run '1'), (Join-Path $run '2'), $askDir, $dl | Out-Null
+  [IO.File]::WriteAllText((Join-Path $run '0\ASK.md'), "I want you to act as TOP9 0 Control.`r`nDo the control work.`r`n", $u8)
+  [IO.File]::WriteAllText((Join-Path $run '1\ASK.md'), "Audit what the others push.`n", $u8)
+  $hm = New-Temp 'home'
+  New-Item -ItemType Directory -Force (Join-Path $hm '.claude-aa') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $hm '.claude-code-account-aliases'), "alias claudeaa='CLAUDE_CONFIG_DIR=`"`$HOME/.claude-aa`" claude'`n", $u8)
+  $lid = 'lp-aaaa1111bbbb'
+  $rec = @{ v = 1; id = $lid; run = $run; title = 'TOP RUN 9 (12-24)'; page = (Join-Path $run 'LAUNCH.html'); built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000)
+    sessions = @(@{ order = 1; dir = '0'; tile = 'TOP9 0 Control'; account = '.claude-aa'; model = 'Opus 5.5, high'; does = 'the control work of the run' },
+                 @{ order = 2; dir = '1'; tile = 'TOP9 1 Auditor'; account = 'claudeaa'; model = 'Mystery 9'; does = 'audits what the others push' },
+                 @{ order = 3; dir = '2'; tile = 'TOP9 2 Nobody'; account = '.claude-zz'; model = ''; does = 'its account is not in this deck' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$lid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $st = New-Temp 'st'
+  $do = "wait 2500; dump zones; zone asks launch:$lid; wait 900; ask dump; ask native; shot shell-launch-open; " +
+    "ask nclick ui launch-copy-rename 1; wait 300; dump clipboard; ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; " +
+    "ask nclick ui launch-show 1; wait 900; ask native; shot shell-launch-shown; ask nclick ui launch-copy-ask 2; wait 900; ask native; " +
+    "ask nclick ui launch-start 0; wait 600; ask native; ask nclick ui launch-start 2; wait 300; " +
+    "ask nclick ui launch-tick 0; wait 4600; ask native; dump zones; shot shell-launch-ticked; " +
+    "ask nclick ui launch-tick 1; wait 600; ask nclick ui launch-tick 2; wait 1500; ask dump; dump zones"
+  try {
+    $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
+    $log = Run 'launch' $do $st $hm '--allow-claude' -WindowShot
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'the asks tile has a row for the page' ($log -match ('(?m)^zone asks launch:' + $lid + ' '))
+    Check 'a click on the row opens that page alone in the ask pane' ($log -match "ask pane: mode 'launch:$lid' open 1 title 'Start sessions . TOP RUN 9 \(12-24\)'")
+    Check 'the pane draws a row per session: its name, its account and model, and whether it can be started' ($log -match '"name":"Start sessions: TOP RUN 9 \(12-24\)"' -and $log -match '"count":"0 of 3 started"' -and
+      $log -match '"canStart":true,"dir":"0","shown":false,"started":false,"state":"","tile":"TOP9 0 Control","who":"claudeaa . Opus 5\.5, high"' -and $log -match '"canStart":true,"dir":"1","shown":false,"started":false,"state":"","tile":"TOP9 1 Auditor","who":"claudeaa . Mystery 9"' -and
+      $log -match '"canStart":false,"dir":"2","shown":false,"started":false,"state":"No account in this deck''s Settings is kept in \.claude-zz[^"]*","tile":"TOP9 2 Nobody","who":"\.claude-zz"')
+    Check 'Copy rename puts the row''s /rename line on the clipboard' ($log -match "(?m)^clipboard '/rename TOP9 1 Auditor'\s*$")
+    Check 'Copy ask asks the deck for the ASK.md as it is now and puts it on the clipboard (one kind of line end)' ($log -match ('call launchAsk \["' + $lid + '","0"\]') -and $log -match "(?m)^clipboard 'I want you to act as TOP9 0 Control\.\r?\nDo the control work\.'\s*$" -and $log -match '"flash":"The ask of \\"TOP9 0 Control\\" is on the clipboard \(57 characters\)\."')
+    Check 'Show the ask shows it under its row' ($log -match '"ask":"Audit what the others push\.","canStart":true,"dir":"1","shown":true')
+    Check 'a row with no ASK.md: the pane says where it looked' ($log -match '"flash":"there is no ASK\.md at [^"]*TOP RUN 9[^"]*2[^"]*ASK\.md"')
+    Check 'Start sends the deck the row and nothing else (a test never starts a session: BLOCKED)' ($log -match ('BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]') -and $log -notmatch '"dir":"2"\}\}\]')
+    Check 'a tick by hand: the row is started' ($log -match ('call launchTick \["' + $lid + '","0",true\]') -and $log -match '"count":"1 of 3 started"' -and $log -match '"canStart":false,"dir":"0","shown":false,"started":true,"state":"Ticked by hand ')
+    Check 'every row ticked: the page leaves the list and the pane closes, saying so' ($log -match "(?s)call launchTick \[`"$lid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -notmatch ('(?s)call launchTick \["' + $lid + '","2",true\].*\nzone asks launch:'))
+    Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+  } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
+}
+
 # ---------------------------------------------------------------- 12b. the NATIVE ask pane (askcards.hpp, the default): a REAL page
 # A page built by the REAL ask_page.py (the ask-page skill, only read) from its own sample spec, in a TEMP skill state
 # (ASK_PAGE_STATE_DIR / _PAGES_DIR / _DOWNLOADS / _SETTINGS, APPDATA: never the real ones). The app's own ask pane
@@ -1589,7 +1637,7 @@ if (Want 'modelmenu') {
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'a shell tile''s menu has no Model or Effort' ($s0 -match '(?m)^ctx ' -and $s0 -notmatch '(?m)^  (Model|Effort)')
   Check 'a Claude tile''s menu has Model and Effort as submenus' ($a -match '(?m)^  Model \(sub\)' -and $a -match '(?m)^  Effort \(sub\)')
-  Check 'Model: Account default, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
+  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
@@ -2453,6 +2501,17 @@ if (Want 'gaps') {
   Check 'A2: "Away after" shows 30 minutes by default' ($log -match "(?m)^  edit set-away '30'")
   Check 'A2: what is typed is what Save sends (awayMinutes)' ($log -match '(?m)^settings payload .*"awayMinutes":"12"')
   Check 'A2: the deck keeps it (settings.json) and the panel shows it next time' (($sj -match '"awayMinutes":\s*12') -and ($log -match "(?m)^  edit set-away '12'"))
+  # the note "think about compacting" (core compactNudgeTick, 2026-12-23): its size in Settings > Tiles, 0 = never, saved as typed
+  $st2 = New-Temp 'st'
+  $log2 = Run 'gaps-nudge' ("click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll edit set:set-compact-nudge; wait 200; shot shell-gaps-nudge; dump ozones; " +
+    "ozone edit set:set-compact-nudge; key ctrl+a; text 400; wait 100; dump settings; ozone set-btn cancel; wait 200; call saveSettings [{'compactNudgeK':'400'}]; wait 600; " +
+    "zone tool settings-btn; wait 700; sscroll edit set:set-compact-nudge; wait 200; dump ozones; ozone set-btn cancel; wait 200; call saveSettings [{'compactNudgeK':'7'}]; wait 600") $st2 $hm
+  $sj2 = Get-Content (Join-Path $st2 'local\settings.json') -Raw -ErrorAction SilentlyContinue
+  Check 'compact note: the run ended cleanly, the field found' (($log2 -match '(?m)^exit 0') -and ($log2 -notmatch 'NO SETTING|NO ZONE'))
+  Check 'compact note: "think about compacting past" shows 0 (never) by default' ($log2 -match "(?m)^  edit set-compact-nudge '0'")
+  Check 'compact note: what is typed is what Save sends (compactNudgeK)' ($log2 -match '(?m)^settings payload .*"compactNudgeK":"400"')
+  Check 'compact note: the panel shows the kept size next time' ($log2 -match "(?m)^  edit set-compact-nudge '400'")
+  Check 'compact note: a size under 20 thousand is kept as 20 (settings.json)' ($sj2 -match '"compactNudgeK":\s*20\b')
   # the number people see (the repo's VERSION, release 41 = 0.9.0) and the build, Settings' last line
   $ver = ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim()
   Check "Settings ends with `"$($DeckEdition.Product) $ver, build <date>-<commit>`" (the repo's VERSION; the build of this exe)" ($log -match ("(?m)^  about '" + [regex]::Escape("$($DeckEdition.Product) $ver") + ", build \d{8}-[0-9a-f]{7}'"))

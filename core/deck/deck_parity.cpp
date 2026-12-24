@@ -99,6 +99,8 @@ void D::initParity() {
     setTimer(kAskBeatSeconds * 1000.0, [this] { askBeatTick(); }, kAskBeatSeconds * 1000.0);
   }
 
+  initLaunch();                                // session launch pages (deck_launch.cpp)
+
   // Cloud sessions' status (lib/cloud.js): each cloud tile's own session every 15 s, each account's live list every minute
   if (sm.http && sm.credentials && opt.cloudPolling) {
     cloud.reset(new CloudPoller(*sm.clock, sm.http, sm.credentials));

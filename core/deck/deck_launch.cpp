@@ -1,0 +1,140 @@
+// core/deck/deck_launch.cpp — session launch pages on Deck::Impl (launchpages.hpp says what they are): the look at
+// their folder, meta.launches, and what a row's buttons do - Start (a new tile on the row's account, named for the
+// row, its ask typed at its first prompt), the ask to copy or show, the tick by hand, the page dismissed.
+#include "deck_impl.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace deck { namespace core {
+
+using D = Deck::Impl;
+
+// s.length in UTF-16 units (what held.cpp counts)
+static size_t units(const std::string& s) { size_t n = 0; for (size_t i = 0; i < s.size();) { n += js::nextCodePoint(s, i) > 0xFFFF ? 2 : 1; } return n; }
+static const size_t kHeldMax = 20000;                 // held.cpp TEXT_MAX
+
+void D::initLaunch() {
+  if (opt.launchStateDir.empty()) return;
+  launches.reset(new LaunchFeed(sm.files, sm.clock, opt.launchStateDir, joinPath(stateDir, "launch-pages.json")));
+  { LaunchLook look = launchLookAt(*sm.files, *launches->lookPlan()); launches->apply(look); }
+  launches->seeTiles(launchTitles());
+  // with the ask pages' folder, at its pace, and like it beside the main thread when the shell has a quick worker
+  setTimer(kAskScanMs, [this] { launchScanTick(); }, kAskScanMs);
+}
+
+// title -> tile id, for the tiles the deck has now: a row whose tile exists is started
+std::map<std::string, std::string> D::launchTitles() const {
+  std::map<std::string, std::string> out;
+  for (const auto& t : tiles) {
+    std::string title = tileTitle(*t);
+    if (title.empty()) title = js::str(js::get(t->meta, "title"));
+    title = js::trim(title);
+    if (!title.empty() && !out.count(title)) out[title] = t->s.id;
+  }
+  return out;
+}
+
+void D::launchScanTick() {
+  if (!launches || launchLookOut) return;
+  const std::shared_ptr<LaunchLookPlan> plan = launches->lookPlan();
+  const std::shared_ptr<LaunchLook> look = std::make_shared<LaunchLook>();
+  Files* files = sm.files;
+  const double asked = now();
+  const auto then = [this, look] {
+    if (!launches) return;
+    bool changed = launches->apply(*look);
+    if (launches->seeTiles(launchTitles())) changed = true;
+    if (changed) pushMeta();
+  };
+  launchLookOut = lookBeside([files, plan, look] { *look = launchLookAt(*files, *plan); },
+    [this, then, asked](bool ran) { launchLookOut = false; slowLookSaid("the launch pages' folder", asked); if (ran) then(); });
+  if (!launchLookOut) { *look = launchLookAt(*files, *plan); then(); }
+}
+
+json D::launchView() const {
+  if (!launches) return json::array();
+  return launches->view([this](const std::string& name) -> json {
+    // the row names the folder Claude Code keeps the account in (".claude-demo"), or a word the deck knows it by
+    const std::string want = lowerAscii(js::trim(name));
+    if (want.empty()) return nullptr;
+    const Account* hit = nullptr;
+    for (const Account& a : accounts) if (lowerAscii(baseName(a.dir)) == want) { hit = &a; break; }
+    if (!hit) hit = accountById(accounts, want);
+    if (!hit) return nullptr;
+    return json{ { "id", hit->id }, { "label", hit->label }, { "abbr", hit->abbr } };
+  });
+}
+
+std::string D::launchStart(const json& spec) {
+  if (!launches) throw std::runtime_error("this deck lists no launch pages");
+  const json& l = js::get(spec, "launch");
+  const std::string id = js::str(js::get(l, "id")), dir = js::str(js::get(l, "dir"));
+  const LaunchPage* page = launches->page(id);
+  const LaunchRow* row = launches->row(id, dir);
+  if (!page || !row) throw std::runtime_error("that launch page, or that row of it, is not there any more");
+  if (!opt.allowClaude) throw std::runtime_error("starting Claude sessions is switched off in the native local deck (allowClaude)");
+  const LaunchRow r = *row;                            // (a look may replace the page while the tile starts)
+  { const auto titles = launchTitles(); const auto live = titles.find(r.tile);
+    if (live != titles.end()) throw std::runtime_error("a tile named \"" + r.tile + "\" is open already"); }
+  // the account: the folder the row names, or a word the deck knows it by
+  const Account* acct = nullptr;
+  { const std::string want = lowerAscii(js::trim(r.account));
+    for (const Account& a : accounts) if (lowerAscii(baseName(a.dir)) == want) { acct = &a; break; }
+    if (!acct && !want.empty()) acct = accountById(accounts, want); }
+  if (!acct) throw std::runtime_error(r.account.empty() ? "the row names no account" : "no account in this deck's Settings is kept in \"" + r.account + "\"");
+  std::string why;
+  std::string ask = launches->askText(id, dir, why);
+  if (ask.empty()) throw std::runtime_error(why);
+  const std::string askFile = launches->askPath(id, dir);
+  // an ask too long for one paste: the session is told where it is (held.cpp takes at most kHeldMax)
+  const bool pointer = units(ask) > kHeldMax;
+  if (pointer) ask = "Read the file " + askFile + " in full and do what it asks: it is this session's ask, too long to paste here.";
+  SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id;
+  if (!r.cwd.empty()) sp.cwd = r.cwd;
+  launchModel(r.model, sp.model, sp.effort);
+  { const json& c = js::get(spec, "cols"); const json& rw = js::get(spec, "rows");
+    if (c.is_number() && rw.is_number() && c.get<double>() >= 2 && c.get<double>() <= 1000 && rw.get<double>() >= 1 && rw.get<double>() <= 500) { sp.cols = (int)c.get<double>(); sp.rows = (int)rw.get<double>(); } }
+  const std::string tid = spawnTile(sp, nullptr);
+  Tile* t = tileById(tid);
+  if (!t) throw std::runtime_error("the session did not start");
+  t->s.userTitle = r.tile;                             // the tile's name at once; the session's own name is its /rename
+  if (!sp.model.empty()) t->s.model = sp.model;        // the row's model and effort are the tile's own from here on (tilemodel.hpp)
+  if (!sp.effort.empty()) t->s.effort = sp.effort;
+  try { if (held) held->add(tid, json{ { "kind", "next" }, { "text", ask } }); }
+  catch (const std::exception& e) { logEvent("launch", id8(tid) + ": \"" + r.tile + "\" was started, but its ask was not held for it: " + e.what()); }
+  launches->markStarted(id, dir, "deck", tid);
+  launches->seeTiles(launchTitles());
+  saveState();
+  logEvent("launch", id8(tid) + ": \"" + r.tile + "\" started on " + acct->id + " from the launch page \"" + page->title + "\"" + (sp.model.empty() ? "" : ", model " + sp.model) + (sp.effort.empty() ? "" : ", effort " + sp.effort)
+    + (pointer ? "; its ask is over " + std::to_string(kHeldMax) + " characters, so it is told to read " + askFile : "; its ask (" + std::to_string(units(ask)) + " characters) is typed at its first prompt"));
+  pushMeta();
+  return tid;
+}
+
+json D::launchAsk(const std::string& id, const std::string& dir) {
+  if (!launches) throw std::runtime_error("this deck lists no launch pages");
+  const LaunchRow* row = launches->row(id, dir);
+  if (!row) throw std::runtime_error("that launch page, or that row of it, is not there any more");
+  std::string why;
+  const std::string text = launches->askText(id, dir, why);
+  if (text.empty()) throw std::runtime_error(why);
+  return { { "text", text }, { "path", launches->askPath(id, dir) }, { "chars", (double)units(text) }, { "rename", "/rename " + row->tile } };
+}
+
+void D::launchTick(const std::string& id, const std::string& dir, bool on) {
+  if (!launches) return;
+  if (on) launches->markStarted(id, dir, "hand", std::string()); else launches->unmark(id, dir);
+  launches->seeTiles(launchTitles());
+  pushMeta();
+}
+
+void D::launchDismiss(const std::string& id) {
+  if (!launches) return;
+  const LaunchPage* p = launches->page(id);
+  if (p) logEvent("launch", "the launch page \"" + p->title + "\" was dismissed");
+  launches->dismiss(id);
+  pushMeta();
+}
+
+}}  // namespace deck::core

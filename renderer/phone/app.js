@@ -3203,7 +3203,7 @@ function endSessionBusyText() {
 function endSessionSpecs(busy) {
   return [busy ? { kind: 'typed', text: promptText('claude.end-busy', endSessionBusyText()) } : { kind: 'next', text: promptText('claude.end', '/end-session') }];
 }
-const TILE_MODELS = [['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
 const AGY_TILE_MODELS = [

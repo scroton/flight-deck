@@ -2241,6 +2241,23 @@ static void testAuditorsPure() {
   check("deliveries: typed and listed as sent", d.step({ v("c1", true, 0) }, T0 + 3 * S, wake).size() == 1 && d.forTile("c1")[0]["state"] == "sent" && d.forTile("c1")[0]["from"] == "auditor 1" && d.pendingFiles("a1").empty());
   Deliveries::Item f2 = f1; f2.target = "c2"; d.add(f2, false, T0);
   check("deliveries: un-child drops what waits for it", d.dropFor("c2") == 1 && d.dropFrom("zz") == 0);
+  // a connection's message: into a turn only once it has run LINK_MID_TURN_MS, with no Esc; nothing else goes in mid-turn
+  { Deliveries k; const double M = 60 * S;
+    auto b = [&](const std::string& id, double busyFor, bool paused = false) { Deliveries::View x = v(id, false, T0 - S); x.live = true; x.busyFor = busyFor; x.paused = paused; return x; };
+    Deliveries::Item m1; m1.kind = "link"; m1.target = "b1"; m1.name = "abc123"; m1.text = "hello"; const std::string mid = k.add(m1, false, T0).id;
+    Deliveries::Item ln; ln.kind = "line"; ln.target = "b2"; ln.text = "CHILD 1"; const std::string lid = k.add(ln, false, T0).id;
+    check("deliveries: a connection's message for a session at work waits while its turn is young", LINK_MID_TURN_MS == 10 * M && k.step({ b("b1", 9 * M + 59 * S), b("b2", 9 * M) }, T0 + S, wake).empty());
+    check("deliveries: ...never into a question (not busy), never while paused", k.step({ b("b1", 0), b("b2", 0) }, T0 + 2 * S, wake).empty() && k.step({ b("b1", 30 * M, true) }, T0 + 3 * S, wake).empty());
+    const std::vector<Deliveries::Item> tm = k.step({ b("b1", 10 * M), b("b2", 40 * M) }, T0 + 4 * S, wake);
+    check("deliveries: the turn has run 10 minutes: the message is typed, with no Esc, and says how long", tm.size() == 1 && tm[0].id == mid && !tm[0].esc && tm[0].midTurn == 10 * M);
+    check("deliveries: ...only a connection's message: a CHILD line still waits for the idle prompt", k.get(lid) && k.get(lid)->state == "queued");
+    Deliveries::Item m2 = m1; m2.text = "again"; const std::string mid2 = k.add(m2, false, T0 + 5 * S).id;
+    check("deliveries: the next one waits for the settle time (the status has not moved since the typing)", k.step({ b("b1", 11 * M) }, T0 + 60 * S, wake).empty());
+    const std::vector<Deliveries::Item> tn = k.step({ b("b1", 13 * M) }, T0 + 4 * S + AUDITOR_SETTLE_MAX_MS, wake);
+    check("deliveries: ...then it goes", tn.size() == 1 && tn[0].id == mid2 && tn[0].midTurn == 13 * M);
+    Deliveries::Item m3 = m1; m3.target = "b3"; k.add(m3, false, T0);
+    const std::vector<Deliveries::Item> ti = k.step({ v("b3", true, T0 - S) }, T0 + S, wake);
+    check("deliveries: an idle session gets its message at once, as before, not marked mid-turn", ti.size() == 1 && ti[0].midTurn == 0); }
   // URGENT: first in the queue, into a running turn with Esc; never while paused or before the session is up
   Deliveries dq; Deliveries::Item n1 = f1; n1.target = "c5"; const std::string nid = dq.add(n1, false, T0).id;
   Deliveries::Item u1 = f1; u1.target = "c5"; u1.name = "to-1.now.md"; u1.urgent = true; dq.add(u1, false, T0 + 1);
@@ -2511,6 +2528,26 @@ static void testLinks() {
   idle();
   const std::string ty2 = ptyOf(a, sy)->typed();
   check("links: the message reaches the other, starting with the tag and its sender", ty2.find(linkTag(lid) + " from Claude session " + sx + " (\"") != std::string::npos && ty2.find("which fixture?") != std::string::npos && ty2.find("spoof") == std::string::npos);
+  // a session that works on and on (2026-12-23): a message for it goes in between two of its steps once its turn has run
+  // ten minutes - as plain words, no Esc - and never while it has a question up
+  { fake::Pty* py = ptyOf(a, sy);
+    a.record(T_DIR, py->pid(), sy, "busy"); a.advance(2000);
+    const size_t n0 = py->writes.size();
+    a.files.put(dir + x + ".1764795600003-a1b2c6.request.json", json({ { "tile", x }, { "key", kx }, { "op", "send" }, { "link", lid }, { "text", "are you still on the fixture?" }, { "at", a.clock.t } }).dump());
+    a.advance(kLinksPollMs + 500); a.advance(5 * 60 * 1000);
+    check("links: a message for a session at work waits while its turn is young (5 minutes)", a.tile(y)["status"] == "busy" && py->writes.size() == n0, a.tile(y)["status"].dump() + " " + py->typed().substr(py->typed().size() > 200 ? py->typed().size() - 200 : 0));
+    a.advance(6 * 60 * 1000);
+    bool esc = false; for (size_t i = n0; i < py->writes.size(); i++) if (py->writes[i] == "\x1b") esc = true;
+    check("links: ...its turn has run ten minutes: typed between two of its steps, as a paste with no Esc", a.tile(y)["status"] == "busy" && py->writes.size() == n0 + 2 && py->writes[n0].rfind("\x1b[200~" + linkTag(lid) + " from Claude session " + sx, 0) == 0
+      && py->writes[n0].find("are you still on the fixture?") != std::string::npos && py->writes[n0 + 1] == "\r" && !esc, a.tile(y)["status"].dump() + " " + std::to_string(py->writes.size() - n0));
+    check("links: ...and the deck's log says it went in mid-turn", a.log.count("[link] " + lid + ": a message from " + x.substr(0, 8) + " typed into ") >= 1 && a.log.count("between two of its steps (it has worked 1") == 1, a.log.all().substr(a.log.all().size() > 500 ? a.log.all().size() - 500 : 0));
+    a.record(T_DIR, py->pid(), sy, "waiting"); a.advance(2000);
+    const size_t n1 = py->writes.size();
+    a.files.put(dir + x + ".1764795600004-a1b2c7.request.json", json({ { "tile", x }, { "key", kx }, { "op", "send" }, { "link", lid }, { "text", "and the second one?" }, { "at", a.clock.t } }).dump());
+    a.advance(kLinksPollMs + 500); a.advance(15 * 60 * 1000);
+    check("links: a session with a question up is never typed into, however long", py->writes.size() == n1, py->typed().substr(py->typed().size() > 200 ? py->typed().size() - 200 : 0));
+    idle(); a.advance(2500);   // (the deliveries are looked at every two seconds: AUDITOR_TICK_MS)
+    check("links: ...its message goes in at its idle prompt", ptyOf(a, sy)->typed().find("and the second one?") != std::string::npos, ptyOf(a, sy)->typed().substr(ptyOf(a, sy)->typed().size() > 200 ? ptyOf(a, sy)->typed().size() - 200 : 0)); }
   // closing a tile ends its links, and the other is told
   a.call(w, "closeTile", { y });
   a.advance(3000); idle();
@@ -2603,6 +2640,196 @@ static void testCtl() {
       && hx[1]["after"] == "compact" && str(hx[1]["text"]).rfind("Carry on:", 0) == 0 && str(comp["note"]).find("End your turn now") != std::string::npos, comp.dump().substr(0, 300) + hx.dump().substr(0, 400));
   const json comp2 = ask({ { "op", "ctl.compact" } }, kx);
   check("ctl compact: asked again while one waits: nothing is held twice", comp2["ok"] == true && str(comp2["note"]).find("already held") != std::string::npos && a.tile(x)["held"].size() == 2, comp2.dump());
+}
+
+// ---------------------------------------------------------------- session launch pages (launchpages.hpp; 2026-12-24)
+static void testLaunchPages() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch");
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\TOP RUN 9"), rec = P("C:\\launch\\lp-aaaa1111bbbb.json"), id = "lp-aaaa1111bbbb";
+  const std::string t0 = "TOP9 \xC2\xB7 0 Control", t1 = "TOP9 \xC2\xB7 1 Auditor", t2 = "TOP9 \xC2\xB7 2 Nobody";
+  auto record = [&](double built) {
+    return json{ { "v", 1 }, { "id", id }, { "run", run }, { "title", "TOP RUN 9 (12-24)" }, { "page", run + P("\\LAUNCH.html") }, { "built", built },
+      { "sessions", json::array({
+        { { "order", 1 }, { "dir", "0" }, { "tile", t0 }, { "account", ".claude-t" }, { "model", "Opus 5.5, high" }, { "does", "the control" } },
+        { { "order", 2 }, { "dir", "1" }, { "tile", t1 }, { "account", "claudeu" }, { "model", "Mystery 9" }, { "does", "audits" } },
+        { { "order", 3 }, { "dir", "2" }, { "tile", t2 }, { "account", ".claude-zz" }, { "does", "has no account here" } },
+        { { "order", 4 }, { "dir", ".." }, { "tile", "up" } }, { { "order", 5 }, { "dir", "a/b" }, { "tile", "deeper" } }, { { "order", 6 }, { "dir", "0" }, { "tile", "twice" } } }) } }.dump();
+  };
+  auto pages = [&](Rig& r) { return r.fresh()["launches"]; };
+  check("launch pages: none registered: meta.launches is []", pages(a) == json::array());
+  a.files.put(run + P("\\0\\ASK.md"), "\xEF\xBB\xBF" "I want you to act as TOP9 \xC2\xB7 0 Control.\r\nDo the control work.\r\n\r\n");
+  a.files.put(run + P("\\1\\ASK.md"), "Audit what the others push.\n");
+  const std::string rec0 = record(a.clock.t - 60000);
+  a.files.put(rec, rec0);
+  a.files.put(P("C:\\launch\\.lp-cccc.tmp"), "{"); a.files.put(P("C:\\launch\\notes.txt"), "x"); a.files.put(P("C:\\launch\\bad id!.json"), record(a.clock.t));
+  a.advance(4500);
+  { const json L = pages(a);
+    check("launch pages: a registered page is listed: its title, its run folder, three rows (a folder that is not one name, or named twice, is no row)",
+      L.size() == 1 && L[0]["id"] == id && L[0]["title"] == "TOP RUN 9 (12-24)" && L[0]["run"] == run && L[0]["total"] == 3 && L[0]["waiting"] == 3 && L[0]["started"] == 0 && L[0]["rows"].size() == 3, L.dump().substr(0, 400));
+    if (L.size() != 1 || L[0]["rows"].size() != 3) return;
+    const json& R = L[0]["rows"];
+    check("launch pages: a row's account is found by its folder's name or by a word the deck knows it by; an unknown one is null",
+      R[0]["acct"]["id"] == "claudet" && R[1]["acct"]["id"] == "claudeu" && R[2]["acct"].is_null(), R.dump().substr(0, 500));
+    check("launch pages: a row's model and effort as the deck's own ids; a model it does not know is none", R[0]["modelId"] == "claude-opus-5-5" && R[0]["effort"] == "high" && R[1]["modelId"].is_null() && R[1]["effort"].is_null()
+      && R[0]["rename"] == "/rename " + t0 && R[0]["started"].is_null() && R[0]["tileId"].is_null(), R[0].dump());
+  }
+  // the ask: read when asked for, one kind of line end, no mark, no trailing blank lines
+  { const json k = a.res(w, "launchAsk", { id, "0" });
+    check("launch pages: launchAsk gives the row's ASK.md as it is now", k["text"] == "I want you to act as TOP9 \xC2\xB7 0 Control.\nDo the control work." && k["chars"] == 59 && str(k["path"]) == run + P("\\0\\ASK.md") && k["rename"] == "/rename " + t0, k.dump());
+    check("launch pages: a row with no ASK.md: said so", str(a.call(w, "launchAsk", { id, "2" })["error"]).find("there is no ASK.md at ") == 0, a.call(w, "launchAsk", { id, "2" }).dump());
+    check("launch pages: a folder that is not a row of the page is not read", str(a.call(w, "launchAsk", { id, ".." })["error"]).find("not there any more") != std::string::npos && str(a.call(w, "launchAsk", { "lp-nope", "0" })["error"]).find("not there any more") != std::string::npos); }
+  // Start: a new tile on the row's account, named for the row, its model and effort the tile's own, its ask held for its first prompt
+  const size_t spawned0 = a.ptys.spawned.size();
+  const std::string x = str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "0" } } }, { "account", "claudeu" }, { "prompt", "ignored" } } })));
+  { const json t = a.tile(x);
+    const std::vector<std::string> args = a.ptys.spawned.size() == spawned0 + 1 ? a.ptys.spawned.back().args : std::vector<std::string>();
+    auto has = [&](const char* k, const char* v) { for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == k && args[i + 1] == v) return true; return false; };
+    check("launch pages: Start makes a tile on the ROW's account, named for the row, started with the row's model and effort (nothing else of the call is read)",
+      !x.empty() && t["account"] == "claudet" && t["title"] == t0 && t["modelPin"] == "claude-opus-5-5" && t["effortPin"] == "high" && has("--model", "claude-opus-5-5") && has("--effort", "high"), t.dump().substr(0, 400));
+    check("launch pages: ...its ask is held for its first prompt", t["held"].size() == 1 && t["held"][0]["kind"] == "next" && str(t["held"][0]["text"]).find("I want you to act as TOP9") == 0, t["held"].dump().substr(0, 200));
+    const json L = pages(a);
+    check("launch pages: ...the row is started (by the deck) and names its tile; two rows wait", L.size() == 1 && L[0]["waiting"] == 2 && L[0]["rows"][0]["started"]["how"] == "deck" && L[0]["rows"][0]["tileId"] == x, L.dump().substr(0, 300));
+    check("launch pages: ...the deck's log says what was started and where", a.log.count("[launch] " + x.substr(0, 8) + ": \"" + t0 + "\" started on claudet from the launch page \"TOP RUN 9 (12-24)\", model claude-opus-5-5, effort high; its ask (59 characters) is typed at its first prompt") == 1,
+      a.log.all().substr(a.log.all().size() > 400 ? a.log.all().size() - 400 : 0));
+    const std::string sx = str(t["sessionId"]);
+    a.transcript(T_DIR, sx, "", "hi"); a.advance(2100);
+    if (fake::Pty* px = ptyOf(a, sx)) {
+      a.record(T_DIR, px->pid(), sx, "idle"); a.feed(px, "\r\n\xE2\x9D\xAF ");
+      for (int i = 0; i < 80 && px->writes.empty(); i++) a.advance(100);
+      bool typed = false; for (const std::string& s : px->writes) if (s.find("\x1b[200~I want you to act as TOP9 \xC2\xB7 0 Control.\nDo the control work.\x1b[201~") == 0) typed = true;
+      check("launch pages: ...and typed at the session's first idle prompt, as a paste", typed && a.tile(x)["title"] == t0, px->typed().substr(0, 200));
+    } else check("launch pages: the started tile runs", false);
+  }
+  check("launch pages: a row whose tile is open is not started twice", str(a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "0" } } } } }))["error"]).find("is open already") != std::string::npos);
+  check("launch pages: a row whose account the deck does not have is refused, with the folder it named", str(a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "2" } } } } }))["error"]) == "no account in this deck's Settings is kept in \".claude-zz\"",
+    a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "2" } } } } })).dump());
+  // a tile with a row's name, however it came to be: the row is ticked by itself
+  const std::string y = a.claude(w, "claudeu");
+  a.call(w, "renameTile", { y, t1 });
+  a.advance(4500);
+  { const json L = pages(a);
+    check("launch pages: a tile with a row's name exists: that row is started (seen)", L.size() == 1 && L[0]["waiting"] == 1 && L[0]["rows"][1]["started"]["how"] == "seen" && L[0]["rows"][1]["tileId"] == y, L.dump().substr(0, 400)); }
+  // the last row by hand: every row started, the page leaves the list
+  a.call(w, "launchTick", { id, "2", true });
+  check("launch pages: every row started: the page leaves the list", pages(a) == json::array());
+  check("launch pages: the marks are the deck's own file, the registry is not written", a.files.getJson(P("C:\\state\\launch-pages.json"))["pages"][id]["started"].size() == 3 && a.files.get(rec) == rec0,
+    a.files.get(P("C:\\state\\launch-pages.json")).substr(0, 300));
+  a.call(w, "launchTick", { id, "2", false });
+  check("launch pages: unticked by hand: listed again, one to start", pages(a).size() == 1 && pages(a)[0]["waiting"] == 1);
+  a.call(w, "launchTick", { id, "1", false }); a.advance(100);
+  check("launch pages: a row whose tile is open cannot be unticked for long (the tick says what is)", pages(a)[0]["rows"][1]["started"]["how"] == "seen");
+  // dismissed: gone; built again after that: listed again
+  a.call(w, "launchDismiss", { id });
+  check("launch pages: dismissed: off the list", pages(a) == json::array());
+  a.advance(4500);
+  check("launch pages: ...and it stays off", pages(a) == json::array());
+  a.files.put(rec, record(a.clock.t + 1000)); a.advance(4500);
+  check("launch pages: the page built again after the dismissal: listed again, its rows as they were", pages(a).size() == 1 && pages(a)[0]["waiting"] == 1 && pages(a)[0]["started"] == 2, pages(a).dump().substr(0, 300));
+  a.deck->shutdown();
+
+  // another start of the deck: the list and the marks are there
+  { Rig b; b.opt.allowClaude = true; b.opt.launchStateDir = P("C:\\launch"); b.files.files = a.files.files; b.files.dirs = a.files.dirs; b.clock.t = a.clock.t + 60000;
+    const ClientId w2 = b.boot();
+    const json L = pages(b);
+    check("launch pages: after a restart of the deck the page and its marks are there", L.size() == 1 && L[0]["waiting"] == 1 && L[0]["rows"][0]["started"]["how"] == "deck" && L[0]["rows"][2]["started"].is_null(), L.dump().substr(0, 300));
+    // a page built more than a week ago is not listed; its record gone: nothing is kept of it
+    b.files.put(P("C:\\launch\\lp-old00000001.json"), json{ { "v", 1 }, { "id", "lp-old00000001" }, { "run", run }, { "title", "old" }, { "built", b.clock.t - 8 * 24 * 3600e3 }, { "sessions", json::array({ { { "dir", "0" }, { "tile", "old one" } } }) } }.dump());
+    b.files.put(P("C:\\launch\\lp-new00000001.json"), json{ { "v", 1 }, { "id", "lp-new00000001" }, { "run", run }, { "title", "newest" }, { "built", b.clock.t + 5000 }, { "sessions", json::array({ { { "dir", "1" }, { "tile", "new one" } } }) } }.dump());
+    b.advance(4500);
+    check("launch pages: newest first; a page built over a week ago is not listed", pages(b).size() == 2 && pages(b)[0]["title"] == "newest" && pages(b)[1]["id"] == id, pages(b).dump().substr(0, 300));
+    b.files.remove(rec); b.advance(4500);
+    check("launch pages: a record taken away (launch_page.py --forget): its page goes, and what the deck kept of it", pages(b).size() == 1 && !b.files.getJson(P("C:\\state\\launch-pages.json"))["pages"].contains(id), b.files.get(P("C:\\state\\launch-pages.json")).substr(0, 200));
+    (void)w2;
+    b.deck->shutdown(); }
+  // a deck with no launch folder named: nothing listed, the calls answer
+  { Rig c; c.opt.allowClaude = true; const ClientId w3 = c.boot();
+    check("launch pages: a deck with no launch folder: [] and a plain refusal", c.fresh()["launches"] == json::array() && str(c.call(w3, "launchAsk", { id, "0" })["error"]) == "this deck lists no launch pages");
+    c.deck->shutdown(); }
+// ---------------------------------------------------------------- the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23)
+static void testCompactNudge() {
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w), y = a.claude(w), z = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]), sz = str(a.tile(z)["sessionId"]);
+  a.transcript(T_DIR, sx, "the long job", "hi"); a.transcript(T_DIR, sy, "waits for its person", "hi"); a.transcript(T_DIR, sz, "another long job", "hi");
+  a.advance(2100);
+  fake::Pty* px = ptyOf(a, sx); fake::Pty* py = ptyOf(a, sy); fake::Pty* pz = ptyOf(a, sz);
+  auto status = [&](fake::Pty* p, const std::string& sid, const char* st) { a.record(T_DIR, p->pid(), sid, st); };
+  status(px, sx, "busy"); status(py, sy, "idle"); status(pz, sz, "busy"); a.advance(1500);
+  const std::string kNote = "A note from the deck, not from your user:";
+  auto notes = [&](fake::Pty* p) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(kNote) != std::string::npos) n++; return n; };
+  auto last = [&](fake::Pty* p) { for (size_t i = p->writes.size(); i-- > 0;) if (p->writes[i].find(kNote) != std::string::npos) return p->writes[i]; return std::string(); };
+  // no size set: nothing, however large
+  a.answer(T_DIR, sx, 450000); a.answer(T_DIR, sy, 450000); a.advance(4000);
+  check("compact note: no size set: nothing is typed, however large the context", notes(px) == 0 && notes(py) == 0 && a.tile(x)["held"].empty() && a.tile(x)["context"] == 100, a.tile(x).dump().substr(0, 300));
+  // the size, as Settings sends it (the box's text)
+  a.call(w, "saveSettings", json::array({ { { "compactNudgeK", "400" } } }));
+  a.advance(4000);
+  check("compact note: the size is kept as a number, in thousands of tokens", a.files.getJson(P("C:\\state\\settings.json"))["compactNudgeK"] == 400, a.files.getJson(P("C:\\state\\settings.json")).dump().substr(0, 200));
+  check("compact note: a working session past the size gets the note once, as if typed (a paste, no Esc), its context in it",
+    notes(px) == 1 && last(px).rfind("\x1b[200~" + kNote, 0) == 0 && last(px).find("about 450,000 tokens") != std::string::npos && last(px).find("{context}") == std::string::npos
+      && last(px).find("`deck-ctl compact`") != std::string::npos, px->typed());
+  check("compact note: the deck's log says so, with both sizes", a.log.count("[prompts] " + x.substr(0, 8) + ": its context is at 450,000 tokens, past the 400,000 set in Settings: the note to think about compacting is held") == 1, a.log.all().substr(a.log.all().size() > 700 ? a.log.all().size() - 700 : 0));
+  check("compact note: an idle session past the size gets none (it waits for its person)", notes(py) == 0 && a.tile(y)["held"].empty());
+  check("compact note: a working session under the size gets none", notes(pz) == 0);
+  // it grows on: nothing more for this fill
+  a.answer(T_DIR, sx, 520000); a.advance(5000);
+  check("compact note: the context grows on: still the one note for this fill", notes(px) == 1);
+  // the idle one is given work: now it gets its note
+  status(py, sy, "busy"); a.advance(4000);
+  check("compact note: the idle session begins a turn: its note goes in then", notes(py) == 1 && last(py).find("about 450,000 tokens") != std::string::npos, py->typed());
+  // a compaction (the context falls under half the size), then it fills again: but not within half an hour of the last note
+  a.answer(T_DIR, sx, 30000); a.advance(3000);
+  a.answer(T_DIR, sx, 410000); a.advance(5000);
+  check("compact note: compacted and past the size again within half an hour: no second note yet", notes(px) == 1);
+  a.advance(31 * 60 * 1000);
+  status(px, sx, "busy"); status(py, sy, "busy"); status(pz, sz, "busy"); a.advance(4000);
+  check("compact note: ...after half an hour: the note for the new fill, with the size it has now", a.tile(x)["status"] == "busy" && notes(px) == 2 && last(px).find("about 410,000 tokens") != std::string::npos, a.tile(x)["status"].dump() + " " + px->typed().substr(0, 200));
+  check("compact note: the session that was not compacted got nothing more in that time", notes(py) == 1);
+  // a /compact is already held for the tile: the compaction is on its way, no note
+  a.res(w, "holdAdd", { z, { { "kind", "next" }, { "text", "/compact keep the checkpoint" } } });
+  a.answer(T_DIR, sz, 430000); a.advance(5000);
+  check("compact note: a /compact is held for the tile: no note", notes(pz) == 0 && a.tile(z)["held"].size() == 1, a.tile(z)["held"].dump());
+  // the user's own words (prompts/claude.compact-nudge.txt), and a size changed while the deck runs: a session past the new size is told
+  a.files.put(P("C:\\state\\prompts\\claude.compact-nudge.txt"), "Context {context}: compact when it suits you.");
+  a.answer(T_DIR, sy, 30000); a.advance(6000);          // y was compacted (and the prompts folder is looked at)
+  a.answer(T_DIR, sy, 250000); a.advance(31 * 60 * 1000);
+  status(px, sx, "busy"); status(py, sy, "busy"); status(pz, sz, "busy"); a.advance(4000);
+  check("compact note: under the size: nothing", notes(py) == 1);
+  { size_t own = 0;
+    a.call(w, "saveSettings", json::array({ { { "compactNudgeK", 200 } } }));
+    a.advance(5000);
+    for (const std::string& s : py->writes) if (s == "\x1b[200~Context 250,000: compact when it suits you.\x1b[201~") own++;
+    check("compact note: the size lowered while the deck runs: the session now past it is told, in the user's own words", own == 1, py->typed().substr(py->typed().size() > 300 ? py->typed().size() - 300 : 0)); }
+  // turned off again
+  a.call(w, "saveSettings", json::array({ { { "compactNudgeK", 0 } } }));
+  { const size_t wx = px->writes.size(), wy = py->writes.size();
+    a.answer(T_DIR, sx, 30000); a.advance(3000); a.answer(T_DIR, sx, 600000); a.advance(32 * 60 * 1000);
+    check("compact note: the size set to 0: never again", px->writes.size() == wx && py->writes.size() == wy); }
+  a.call(w, "saveSettings", json::array({ { { "compactNudgeK", 400 } } }));
+  { const size_t n0 = notes(px) + [&] { size_t n = 0; for (const std::string& s : px->writes) if (s.find("compact when it suits you") != std::string::npos) n++; return n; }();
+    a.advance(8000);                          // (turned on again: x, at work and past it, is told once more - and that note has gone in before the deck stops)
+    size_t n1 = notes(px); for (const std::string& s : px->writes) if (s.find("compact when it suits you") != std::string::npos) n1++;
+    check("compact note: turned on again: a working session past the size is told", n1 == n0 + 1, a.tile(x)["held"].dump().substr(0, 300)); }
+  a.deck->shutdown();
+
+  // the deck restarts with a session already past the size: it had its note in the earlier run, none now; one that passes it later is told
+  Rig b; b.opt.allowClaude = true; b.files.files = a.files.files; b.clock.t = a.clock.t + 60000;
+  for (auto it = b.files.files.begin(); it != b.files.files.end();) { if (it->first.find(P("\\sessions\\")) != std::string::npos) it = b.files.files.erase(it); else ++it; }   // the old processes' records
+  b.make();
+  const ClientId w2 = b.deck->addWindow();
+  b.deck->start(); b.call(w2, "deskInit");
+  b.advance(4000);
+  fake::Pty* qx = ptyOf(b, sx); fake::Pty* qy = ptyOf(b, sy);
+  if (!qx || !qy) { check("compact note: the restarted deck runs both sessions again", false, b.tilesFile().dump().substr(0, 300)); return; }
+  b.record(T_DIR, qx->pid(), sx, "busy"); b.record(T_DIR, qy->pid(), sy, "busy"); b.advance(6000);
+  auto count = [&](fake::Pty* p, const char* part) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(part) != std::string::npos) n++; return n; };
+  check("compact note: after a restart of the deck a session already past the size gets no second note", b.tile(x)["status"] == "busy" && count(qx, "compact when it suits you") == 0, qx->typed().substr(0, 300));
+  b.answer(T_DIR, sy, 30000); b.advance(3000); b.answer(T_DIR, sy, 405000); b.advance(5000);
+  check("compact note: ...and one that passes it after the restart gets its note", count(qy, "Context 405,000: compact when it suits you.") == 1, qy->typed().substr(0, 300));
+  b.deck->shutdown();
 }
 
 // ---------------------------------------------------------------- a tile's own model and effort (tilemodel.hpp; 2026-11-24)
@@ -5317,7 +5544,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("links", testLinks); scenario("ctl", testCtl); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("launch pages", testLaunchPages); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)
   testAgentLinksScenarios();   // release 41: Gemini, Codex and Grok tiles asleep, connected, queued into, audited (agentlinks_scenarios.cpp)

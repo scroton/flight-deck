@@ -216,6 +216,16 @@ class CardsView {
     json o = { { "scroll", (int)scroll_ }, { "contentH", (int)contentH_ }, { "viewH", (int)area_.h }, { "pages", json::array() }, { "order", order_ } };
     const EditBox* fe = d_.focused ? d_.focused() : nullptr;
     o["focus"] = nullptr;
+    // the session launch pages on show: what each row says and offers
+    o["launches"] = json::array();
+    if (model_.is_object() && model_.contains("launches") && model_["launches"].is_array()) for (auto& L : model_["launches"]) {
+      if (b(L, "hidden")) continue;
+      json rows = json::array();
+      if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"])
+        rows.push_back({ { "dir", s(R, "dir") }, { "tile", s(R, "tile") }, { "who", s(R, "who") }, { "started", b(R, "started") }, { "canStart", b(R, "canStart") }, { "state", s(R, "state") },
+          { "shown", b(R, "shown") }, { "ask", R.contains("ask") && R["ask"].is_string() ? json(R["ask"].get<std::string>().substr(0, 80)) : json() } });
+      o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows } });
+    }
     for (auto& kv : pages_) {
       const NPage& p = kv.second;
       json pj = { { "key", kv.first }, { "st", p.st == Ready ? "ready" : p.st == Loading ? "loading" : p.st == Legacy ? "legacy" : "failed" }, { "err", p.err } };
@@ -463,6 +473,12 @@ class CardsView {
       secs_.back().bottom = y;
       fill(RectF(0, y, W, 1), K_LINE); y += 1;
     }
+    // the session launch pages (core/deck/launchpages.hpp): each its head and a row per session
+    if (M.is_object() && M.contains("launches") && M["launches"].is_array()) for (auto& L : M["launches"]) {
+      if (b(L, "hidden")) continue;
+      secTop["launch:" + s(L, "id")] = y;
+      y = launchSection(g, L, y, W);
+    }
     // the recently answered rows
     const json R = M.is_object() && M.contains("recent") ? M["recent"] : json();
     if (b(R, "show")) {
@@ -607,6 +623,103 @@ class CardsView {
     fill(RectF(0, y, 2, h), K_ACCENT);
     fill(RectF(0, y + h - 1, W, 1), K_LINE);
     return h;
+  }
+
+  // ---- a session launch page: "Start sessions: <title>", then a row per session - its tick, its name, its account and
+  // model, what it does, and Start / Copy ask / Copy rename / Show the ask. Every control is a "ui" target: what, the
+  // page's id, the row's folder (asks.hpp ui()).
+  float launchButton(Gfx& g, float x, float y, const std::string& label, const std::string& what, const std::string& id, const std::string& dir, const std::wstring& tip, bool off, bool primary, uint32_t on) {
+    auto t = plain(g, label, font(g, 12, primary ? 600 : 400), 20, 1000, false);
+    const float w = t->w + 20 + 2, h = 22;
+    const uint32_t bg = primary ? K_ACCENT : K_BTN, line = primary ? K_ACCENT : K_HBTN_LINE, ink = primary ? K_ACCENT_FG : K_FG;
+    const float a = off ? 0.4f : 1;
+    const int ti = target(RectF(x, y, w, h), "ui", what, id, dir, tip, off);
+    fill(RectF(x, y, w, h), mixc(on, bg, a), 1, off ? -1 : ti, bright(bg, 1.25f));
+    stroke(RectF(x, y, w, h), mixc(on, line, a), 1, 1, false, off ? -1 : ti, bright(line, 1.25f));
+    put(t, x + 11, y + (h - t->h) / 2, mixc(on, ink, a));
+    return w;
+  }
+  float launchSection(Gfx& g, const json& L, float y, float W) {
+    const std::string id = s(L, "id");
+    Sec sec; sec.top = y; secs_.push_back(sec); curSec_ = (int)secs_.size() - 1;
+    // the head: the name line, then Dismiss / Open the page, the count, the section's line of text
+    const size_t bgAt = prims_.size();
+    fill(RectF(0, y, W, 0), K_HEAD);
+    float x = 2 + 8;
+    const float rowTop = y + 4;
+    auto nm = plain(g, s(L, "name"), font(g, 13.5f, 600), 18.9f, std::max(40.f, (W - 18) * 0.6f), false, true);
+    put(nm, x, rowTop, K_FG); x += nm->w + 6;
+    auto meta = plain(g, s(L, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, W - 8 - x), false, true);
+    put(meta, x, rowTop + (nm->base - meta->base), K_FAINT);
+    float ry = rowTop + 19 + 4, rowH = 22;
+    x = 2 + 8;
+    x += launchButton(g, x, ry, "Dismiss", "launch-dismiss", id, "", L"Take this page off the list. The sessions already started stay as they are; building the page again lists it again.", false, false, K_HEAD) + 4;
+    if (b(L, "page")) x += launchButton(g, x, ry, "Open the page", "launch-open", id, "", L"The run's own LAUNCH.html, in the browser", false, false, K_HEAD) + 4;
+    auto cnt = plain(g, s(L, "count"), font(g, 12), 16.8f, 1000, false);
+    put(cnt, x + 6, ry + (22 - cnt->h) / 2, K_DIM); x += 6 + cnt->w + 10;
+    const std::string fl = s(L, "flash");
+    if (!fl.empty()) {
+      const float fw = W - 8 - x;
+      if (fw >= 160) { auto f = plain(g, fl, font(g, 12), 16.8f, fw, true); put(f, x, ry + std::max(0.f, (22 - f->h) / 2), K_GREEN); rowH = std::max(22.f, f->h); }
+      else { auto f = plain(g, fl, font(g, 12), 16.8f, W - 20, true); put(f, 10, ry + 22 + 4, K_GREEN); rowH = 22 + 4 + f->h; }
+    }
+    const float headH = 4 + 19 + 4 + rowH + 5 + 1;
+    prims_[bgAt].r.h = headH;
+    fill(RectF(0, y, 2, headH), K_GREEN);
+    fill(RectF(0, y + headH - 1, W, 1), K_LINE);
+    curSec_ = -1;
+    secs_.back().headH = headH;
+    y += headH + 4;
+    // the rows
+    std::vector<const json*> rows;
+    if (L.contains("rows") && L["rows"].is_array()) for (auto& r : L["rows"]) rows.push_back(&r);
+    for (size_t i = 0; i < rows.size(); i++) {
+      const json& R = *rows[i];
+      const std::string dir = s(R, "dir");
+      const bool started = b(R, "started");
+      if (i) y += 2;
+      const float top = y, x0 = 8, w = W - 16;
+      const size_t rowAt = prims_.size(); fill(RectF(x0, top, w, 0), K_LROW);
+      float cx = x0 + 8; float cy = top + 6;
+      // the tick: started or not (a click sets it by hand)
+      { const RectF box(cx, cy + 3, 13, 13);
+        const int ti = target(RectF(box.x - 3, box.y - 3, 19, 19), "ui", "launch-tick", id, dir, widen(s(R, "tickTip")));
+        if (started) fill(box, K_GREEN, 1, ti, bright(K_GREEN, 1.2f)); else fill(box, K_IN, 1, ti, K_LROW_HOVER);
+        stroke(box, started ? K_GREEN : K_BTN_LINE);
+        if (started) { auto ck = plain(g, "\xE2\x9C\x93", font(g, 10, 700), 13, 20, false); put(ck, box.x + (13 - ck->w) / 2, box.y + (13 - ck->h) / 2, K_ACCENT_FG); }
+        cx += 13 + 8; }
+      auto num = plain(g, s(R, "n"), font(g, 12), 18.9f, 60, false);
+      auto tile = plain(g, s(R, "tile"), font(g, 13.5f, 600), 18.9f, std::max(60.f, (x0 + w - 8 - cx) * 0.55f), false, true);
+      const float base = cy + tile->base;
+      put(num, cx, base - num->base, K_FAINT); cx += num->w + 6;
+      put(tile, cx, base - tile->base, started ? K_DIM : K_FG); cx += tile->w + 8;
+      auto who = plain(g, s(R, "who"), font(g, 11.5f), 18.9f, std::max(10.f, x0 + w - 8 - cx), false, true);
+      put(who, cx, base - who->base, started ? K_FAINT : K_DIM);
+      cy += 19 + 2;
+      const float tx = x0 + 8 + 13 + 8, tw = std::max(60.f, w - 16 - 21);
+      if (!s(R, "does").empty()) { auto d = plain(g, s(R, "does"), font(g, 12), 16.8f, tw, true); put(d, tx, cy, started ? K_FAINT : K_DIM); cy += d->h + 2; }
+      if (!s(R, "state").empty()) { auto d = plain(g, s(R, "state"), font(g, 11.5f), 16.1f, tw, true); put(d, tx, cy, b(R, "stateBad") ? K_DANGER : K_GREEN); cy += d->h + 2; }
+      cy += 4;
+      float bx = tx;
+      bx += launchButton(g, bx, cy, "Start", "launch-start", id, dir, widen(s(R, "startTip")), !b(R, "canStart"), true, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, "Copy ask", "launch-copy-ask", id, dir, L"The ask, as it is in its ASK.md now, onto the clipboard", false, false, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, "Copy rename", "launch-copy-rename", id, dir, widen(s(R, "rename")), false, false, K_LROW) + 4;
+      const bool shown = b(R, "shown");
+      launchButton(g, bx, cy, shown ? "Hide the ask" : "Show the ask", "launch-show", id, dir, L"", false, false, K_LROW);
+      cy += 22 + 6;
+      if (shown && R.contains("ask") && R["ask"].is_string()) {
+        auto t = plain(g, R["ask"].get<std::string>(), Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(60.f, tw - 14), true);
+        fill(RectF(tx, cy, tw, t->h + 10), K_BG); stroke(RectF(tx, cy, tw, t->h + 10), K_LINE);
+        put(t, tx + 7, cy + 5, K_FG); cy += t->h + 10 + 6;
+      }
+      y = cy;
+      prims_[rowAt].r.h = y - top;
+      stroke(RectF(x0, top, w, y - top), K_LINE);
+    }
+    y += 6;
+    secs_.back().bottom = y;
+    fill(RectF(0, y, W, 1), K_LINE); y += 1;
+    return y;
   }
 
   // ---- a page, as page.html draws itself embedded (edge to edge, its full height)

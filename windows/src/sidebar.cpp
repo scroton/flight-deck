@@ -1763,8 +1763,12 @@ struct SidebarPainter {
   float asksTile(float x, float y, float w, bool draw) {
     const json& asks = O(meta, "asks"); const json& log = O(meta, "askLog");
     const size_t n = asks.is_array() ? asks.size() : 0, nLog = log.is_array() ? log.size() : 0;
+    // session launch pages (meta.launches, core/deck/launchpages.hpp): a row each, above the sessions that ask
+    const json& launches = O(meta, "launches");
+    const size_t nL = launches.is_array() ? launches.size() : 0;
+    int toStart = 0; if (nL) for (auto& l : launches) toStart += (int)N(l, "waiting");
     const float rowH = 1 + 1 + LN(12) + 1 + 1;   // border + padding 1px + a 12px line
-    const size_t rowsN = n + (nLog ? 1 : 0);
+    const size_t rowsN = nL + n + (nLog ? 1 : 0);
     const float rowsFull = rowsN ? rowH * rowsN + (rowsN - 1) : 0, rowsH = std::min(132.f, rowsFull);
     const float tLH = lhMul(1.25f, 13);
     const float asc = std::max(baseIn(tLH, 13), std::max(A(12), 1 + baseIn(13, 11)));
@@ -1773,7 +1777,7 @@ struct SidebarPainter {
     const float h = 1 + kPadY + topH + 2 + rowsH + kPadY + 1;
     if (!draw) return h;
     bool asking = false; if (n) for (auto& s : asks) if (askUnsent(s)) { asking = true; break; }
-    const bool none = n == 0, hot = st.hoverPart == "asks";
+    const bool none = n == 0 && nL == 0, hot = st.hoverPart == "asks";
     const RectF box(x, y, w, h);
     // css .asks-tile.active (the tile is the selection: asksSelect): #262013, the amber border
     fill(box, st.asksFocus ? Rgba::hex(0x262013) : hot ? Rgba::hex(0x211d13) : Rgba::hex(0x1a1710));
@@ -1794,7 +1798,7 @@ struct SidebarPainter {
       tb(L"?", gr.x, base, 15, F(11, 700), asking ? Rgba::hex(0x1a1408) : gc, Align::Center, false);
     }
     tb(L"Asks", cx + 15 + 6, base, 60, F(13, none ? 500 : 600), none ? kDim : kFg, Align::Left, false);
-    const std::wstring count = guest ? (n ? fmt(L"%d waiting \u00b7 read-only", (int)n) : std::wstring(L"read-only")) : n ? fmt(L"%d waiting", (int)n) : std::wstring(L"nothing waiting");
+    const std::wstring count = guest ? (n ? fmt(L"%d waiting \u00b7 read-only", (int)n) : std::wstring(L"read-only")) : n ? fmt(L"%d waiting", (int)n) : nL ? fmt(L"%d to start", toStart) : std::wstring(L"nothing waiting");
     tbn(count, cx, base, cw, F(12, 600), none ? kFaint : kAmber, Align::Right);
     // .at-rows
     float ry = top + topH + 2;
@@ -1809,6 +1813,19 @@ struct SidebarPainter {
       return r;
     };
     const float tbase0 = 1 + 1 + A(12);
+    if (nL) for (auto& l : launches) {
+      const std::string lid = "launch:" + S(l, "id");
+      const RectF r = rowBox(lid);
+      const float b = ry + tbase0; float lx = cx + 1 + 2; const float rEdge = cx + cw - 1 - 2;
+      const Font smF = F(11);
+      tb(L"\u25B8", lx, b, 12, F(12, 600), kAmber, Align::Left, false); lx += 12 + 6;
+      double built = N(l, "built"); const std::wstring age = built > 0 ? fmtAge(now - built) : L"";
+      const float ageW = tw(age, smF, true);
+      tb(L"Start sessions: " + W(S(l, "title")) + fmt(L" (%d)", (int)N(l, "waiting")), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kFg, Align::Left, true);
+      tbn(age, rEdge - ageW, b, ageW + 2, smF, kFaint);
+      zone("asks", lid, r, W(S(l, "run")) + fmt(L" \u00b7 %d of %d started \u00b7 click: a row per session, each with Start, Copy ask and Copy rename", (int)N(l, "started"), (int)N(l, "total")));
+      ry += rowH + 1;
+    }
     if (n) for (auto& s : asks) {
       const std::string sid = S(s, "sessionId");
       const RectF r = rowBox(sid);
@@ -2367,7 +2384,8 @@ struct SidebarPainter {
     // ...and only where a kind of session that can use ask pages is on this computer (Claude, Gemini, Codex: meta
     // claudeFound / agyFound / codexFound; release 41), or a page is there all the same (a session outside the deck)
     const bool askKinds = O(meta, "claudeFound") != json(false) || O(meta, "agyFound") == json(true) || O(meta, "codexFound") == json(true) || O(meta, "grokFound") == json(true);
-    const bool anyAsk = (O(meta, "asks").is_array() && !O(meta, "asks").empty()) || (O(meta, "askLog").is_array() && !O(meta, "askLog").empty());
+    const bool anyAsk = (O(meta, "asks").is_array() && !O(meta, "asks").empty()) || (O(meta, "askLog").is_array() && !O(meta, "askLog").empty())
+      || (O(meta, "launches").is_array() && !O(meta, "launches").empty());   // (a session launch page is listed there too)
     const bool asksOn = !(showTile.is_boolean() && !showTile.get<bool>()) && (askKinds || anyAsk);
     float asksH = 0;
     if (asksOn) { asksH = asksTile(inX, y + 8, inW, false); }

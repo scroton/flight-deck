@@ -850,6 +850,7 @@ json D::collectMeta() {
     if (own && ownNamed(t)) titled = true;    // a renamed row renames its tiles
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
+    compactNudgeTick(t, at);                  // a working Claude session past settings.compactNudgeK: the note, once per fill
     if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
@@ -929,6 +930,7 @@ json D::collectMeta() {
   json meta = session::deckMeta(in, metas);
   // who serves the ask pages: 'off' (no feed), 'writer' (this deck writes deck.json), 'guest' (another deck's
   // heartbeat is fresh: this one shows the asks read-only and writes nothing)
+  meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
@@ -1489,7 +1491,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       in.transcriptExists = !in.sessionId.empty() && !findTranscript(acct->dir, in.sessionId).empty();
       in.browser = s.browser; in.desk = s.desk; in.cwd = s.cwd; in.freshUuid = sm.random->uuid();
       in.model = !spec.model.empty() ? spec.model : (s.model ? *s.model : std::string());   // a desk launch's model wins for its one start
-      in.effort = s.effort ? *s.effort : std::string(); in.prompt = spec.prompt;
+      in.effort = !spec.effort.empty() ? spec.effort : (s.effort ? *s.effort : std::string()); in.prompt = spec.prompt;
       in.remote = remoteFor(*tile);              // remote control: the tile's own, else its account's (2026-12-17)
       in.stripEnv = ruleHidden("claude", acct->id, envFor(sm.env->environment(), *acct)); in.isWin = sm.env->os() == "win32";   // what the account rules hide from this account
       launch = claudeLaunch(in);
@@ -2733,7 +2735,7 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
   "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink",
-  "deckSkills", "installDeckSkills", "codexAnswer" };   // (these two: a remote desk's, not a phone's - call() below)
+  "deckSkills", "installDeckSkills", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
 // core has no temp folder of its own). "" + why when refused.
@@ -2832,6 +2834,9 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
       reply(c, rid, spawnTile(paneSized(sp, arg(0)), nullptr));
       return;
     }
+    // a row of a session launch page (launchpages.hpp): { launch: { id, dir }, cols, rows } and nothing else is read - the
+    // account, the title and the ask are the row's
+    if (js::get(arg(0), "launch").is_object()) { reply(c, rid, launchStart(arg(0))); return; }
     const TileSpec ts = newTileSpec(arg(0));
     SpawnSpec sp; sp.kind = ts.kind;
     if (js::truthy(ts.account)) sp.account = js::toString(ts.account);
@@ -2947,6 +2952,10 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "askDraft") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->setDraft(idArg(0), arg(1)); reply(c, rid, true);
   } else if (fn == "askClear") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->clearDraft(idArg(0)); reply(c, rid, true);
   } else if (fn == "askDone") { reply(c, rid, doneAsk(idArg(0), arg(1)));
+  // ---- session launch pages (launchpages.hpp): a row's ask to copy or show, its tick, the page dismissed
+  } else if (fn == "launchAsk") { reply(c, rid, launchAsk(js::str(arg(0)), js::str(arg(1))));
+  } else if (fn == "launchTick") { launchTick(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2))); reply(c, rid, true);
+  } else if (fn == "launchDismiss") { launchDismiss(js::str(arg(0))); reply(c, rid, true);
   } else if (fn == "askOpenLink") { openAskLink(idArg(0)); reply(c, rid, true);        // ask:open-link (a window's; a browser desk opens links itself)
   // ---- the page viewer (lib/viewer.js)
   } else if (fn == "viewHtml") { reply(c, rid, viewHtml(arg(0)));

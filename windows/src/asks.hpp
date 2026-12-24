@@ -376,6 +376,9 @@ struct Deps {
   // the native pane's answer boxes are the app's text fields (ui::State::focusEdit): give one the keys / which has them
   std::function<void(EditBox*)> focusEdit;
   std::function<EditBox*()> focusedEdit;
+  // a row of a session launch page, started: the app's own new-tile path (newTile { launch: { id, dir } }; the tile is
+  // placed as any new tile is). done(false, why) = refused.
+  std::function<void(const std::string& id, const std::string& dir, std::function<void(bool ok, const std::string& why)> done)> launchStart;
 };
 
 struct Mark { bool has = false; std::string kind, text, title; };            // 49-asks.js askMarkInfo
@@ -455,6 +458,7 @@ class AskPane {
   // ---- the deck's state (every meta): state.asks, state.askLog, settings.asks, the tiles and accounts
   void setMeta(const json& meta) {
     asks_ = arr(meta, "asks"); askLog_ = arr(meta, "askLog");
+    launches_ = arr(meta, "launches");                    // session launch pages (core/deck/launchpages.hpp)
     tiles_ = arr(meta, "tiles"); accounts_ = arr(meta, "accounts");
     agyAccounts_ = arr(meta, "agyAccounts"); agyLabel_ = str(meta, "agyLabel");
     const json& st = obj(meta, "settings"); cfg_ = obj(st, "asks");
@@ -485,6 +489,7 @@ class AskPane {
   void asksBlur() { if (!asksFocused_) return; asksFocused_ = false; changed(); }
   // a click on the asks tile: row = the session id of the row clicked, RECENT, or '' for the tile itself
   void tileClick(const std::string& row) {
+    if (row.rfind("launch:", 0) == 0) { openPane(row); return; }   // a launch page's row: that page alone
     if (row.empty() && mode_ == "all" && isOpen()) { closePane(); return; }
     openPane("all", row);
   }
@@ -493,10 +498,24 @@ class AskPane {
   bool isOpen() const { return !mode_.empty(); }
   const std::string& mode() const { return mode_; }                 // '' closed, 'all', a session id, 'log:<page id>'
   std::string logModeId() const { return mode_.rfind("log:", 0) == 0 ? mode_.substr(4) : std::string(); }
+  // ---- session launch pages: mode 'launch:<page id>' shows one alone; 'all' shows them under the asks
+  std::string launchModeId() const { return mode_.rfind("launch:", 0) == 0 ? mode_.substr(7) : std::string(); }
+  const json& launches() const { return launches_; }
+  const json* launchById(const std::string& id) const { for (auto& l : launches_) if (str(l, "id") == id) return &l; return nullptr; }
+  const json* launchRow(const std::string& id, const std::string& dir) const {
+    const json* l = launchById(id); if (!l) return nullptr;
+    const json& rows = obj(*l, "rows"); if (rows.is_array()) for (auto& r : rows) if (str(r, "dir") == dir) return &r;
+    return nullptr;
+  }
 
   void openPane(const std::string& mode, const std::string& scrollTo = "") {
     if (mode.empty()) return;
-    if (mode != "all" && mode.rfind("log:", 0) != 0 && !askSession(mode)) { note("No questions from this session."); return; }
+    if (mode.rfind("launch:", 0) == 0) {
+      const json* l = launchById(mode.substr(7));
+      if (!l) { note("That launch page is not on the list any more."); return; }
+      launchTitle_ = str(*l, "title");
+    }
+    else if (mode != "all" && mode.rfind("log:", 0) != 0 && !askSession(mode)) { note("No questions from this session."); return; }
     mode_ = mode;
     if (mode.rfind("log:", 0) == 0) recentOpen_.insert(mode.substr(4));
     openT0_ = GetTickCount64(); firstPageMs_ = 0;
@@ -784,6 +803,12 @@ class AskPane {
   std::map<std::string, Frame> askFrames_, logFrames_;      // page id -> its frame (waiting / answered, read-only)
   std::map<std::string, Sec> sec_;                          // askSections: session id -> its header's state
   std::string mode_;                                        // askPaneMode
+  json launches_ = json::array();                           // meta.launches
+  std::set<std::string> launchShown_;                       // "<page id>\n<dir>": the rows whose ask is shown
+  std::map<std::string, std::string> launchText_;           // the same key -> the ask, as the deck read it
+  std::map<std::string, std::string> launchFlash_;          // page id -> its line of text
+  std::map<std::string, UINT_PTR> launchFlashT_;
+  std::string launchTitle_;                                 // the page the pane shows alone (said when it leaves the list)
   bool asksFocused_ = false; std::string asksPick_;
   std::set<std::string> recentOpen_, movedSeen_;
   int askReq_ = 0; unsigned serial_ = 0;
@@ -1176,7 +1201,15 @@ class AskPane {
       cancel(it->second.flashTimer); cancel(it->second.armTimer);
       it = sec_.erase(it);
     }
-    if (!mode_.empty() && mode_ != "all" && logModeId().empty() && !live.count(mode_)) {
+    // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
+    if (!launchModeId().empty() && !launchById(launchModeId())) {
+      const std::string was = launchTitle_;
+      closePane(); note((was.empty() ? std::string("That launch page") : "\"" + was + "\"") + " is off the list: every session of it is started, or it was dismissed.", 6000);
+      return;
+    }
+    // what was kept for pages that are gone
+    for (auto it = launchShown_.begin(); it != launchShown_.end();) { if (!launchById(it->substr(0, it->find('\n')))) { launchText_.erase(*it); it = launchShown_.erase(it); } else ++it; }
+    if (!mode_.empty() && mode_ != "all" && logModeId().empty() && launchModeId().empty() && !live.count(mode_)) {
       const std::string gone = mode_; const json* last = askLastLog(gone);
       // its page was pushed out by another session's newer one: follow it there (their answers came over with it)
       const json* heir = nullptr;
@@ -1224,11 +1257,14 @@ class AskPane {
         if (link_.valid() || !url.empty()) makeFrame(logFrames_, "log", id, str(e, "sessionId"), str(e, "name") + " round " + show(obj(e, "round")) + ", answered");
       }
     }
-    if (mode_ == "all") barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + std::to_string(asks_.size()) + " session" + plural((int)asks_.size()) + " waiting" : "Asks \xC2\xB7 nothing waiting";
+    if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); barTitle_ = "Start sessions \xC2\xB7 " + (l ? str(*l, "title") : launchTitle_); }
+    else
+    if (mode_ == "all") barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + std::to_string(asks_.size()) + " session" + plural((int)asks_.size()) + " waiting" : !launches_.empty() ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 nothing waiting";
     else if (!lid.empty()) { const json* e = nullptr; for (auto& x : askLog_) if (str(x, "id") == lid) { e = &x; break; } barTitle_ = e ? askLogName(*e) + " \xC2\xB7 answered " + askTime(obj(*e, "at")) + " \xC2\xB7 read-only" : "Answered"; }
     else { const json* s = askSession(mode_); barTitle_ = s ? askName(*s) + " asks" : "Asks"; }
     const std::string key = khZoom_ + " or " + khAsks_;   // both close every ask screen (asksZoom, asksKey; 2026-11-29)
-    barHint_ = !lid.empty() ? key + " closes \xC2\xB7 it shows here until the session asks again"
+    barHint_ = !launchModeId().empty() ? key + " closes \xC2\xB7 Start opens a tile on the row's account, named for it, and types its ask"
+      : !lid.empty() ? key + " closes \xC2\xB7 it shows here until the session asks again"
       : guest_ ? key + " closes \xC2\xB7 read-only: " + guestWhy_
       : key + " closes \xC2\xB7 Done sends that session its answers";
     render();
@@ -1331,7 +1367,41 @@ class AskPane {
       }
       out["recent"] = R;
     }
-    const bool emptyHidden = !asks_.empty() || !lid.empty() || !askLog_.empty();
+    // the session launch pages: one alone ('launch:<id>'), or all of them under the asks ('all')
+    {
+      const std::string one = launchModeId();
+      json Ls = json::array(); int k = 0;
+      for (auto& l : launches_) {
+        const std::string id = str(l, "id");
+        const bool vis = isOpen() && (mode_ == "all" || one == id);
+        const int total = (int)num(l, "total"), started = (int)num(l, "started");
+        json L = { { "id", id }, { "order", k++ }, { "hidden", !vis }, { "name", "Start sessions: " + str(l, "title") },
+          { "meta", join({ str(l, "run"), truthy(obj(l, "built")) ? "built " + askTime(obj(l, "built")) : "" }, " \xC2\xB7 ") },
+          { "count", std::to_string(started) + " of " + std::to_string(total) + " started" }, { "page", obj(l, "page").is_string() && !link_.valid() },
+          { "flash", launchFlash_.count(id) ? launchFlash_[id] : std::string() }, { "rows", json::array() } };
+        for (auto& r : arr(l, "rows")) {
+          const std::string dir = str(r, "dir"), key = id + "\n" + dir;
+          const json& mark = obj(r, "started"); const json& acct = obj(r, "acct");
+          const bool isStarted = mark.is_object(), open = obj(r, "tileId").is_string(), hasAcct = acct.is_object();
+          const std::string how = str(mark, "how");
+          const std::string acctName = hasAcct ? (!str(acct, "label").empty() ? str(acct, "label") : str(acct, "id")) : str(r, "account");
+          std::string state, tip;
+          if (isStarted) state = (how == "deck" ? "Started here " : how == "seen" ? "A tile with this name was seen " : "Ticked by hand ") + askTime(obj(mark, "at")) + (open ? " \xC2\xB7 its tile is open" : "");
+          else if (!hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
+          if (isStarted) tip = "Started already. Untick it to start it again.";
+          else if (!hasAcct) tip = "The deck does not know the row's account";
+          else tip = "A new tile on " + acctName + ", named \"" + str(r, "tile") + "\"; its ask is typed at its first prompt" + (obj(r, "modelId").is_string() ? "; model " + str(r, "modelId") + (obj(r, "effort").is_string() ? ", effort " + str(r, "effort") : "") : !str(r, "model").empty() ? "; \"" + str(r, "model") + "\" is not a model the deck knows: the account's default" : "");
+          json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", join({ acctName, str(r, "model") }, " \xC2\xB7 ") }, { "does", str(r, "does") },
+            { "started", isStarted }, { "canStart", !isStarted && hasAcct && !guest_ }, { "state", state }, { "stateBad", !isStarted && !hasAcct }, { "startTip", tip },
+            { "tickTip", isStarted ? "Started. Click to untick it (a tile with this name ticks it again)" : "Not started. Click to tick it by hand" },
+            { "rename", str(r, "rename") }, { "shown", launchShown_.count(key) > 0 }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
+          L["rows"].push_back(R);
+        }
+        Ls.push_back(L);
+      }
+      out["launches"] = Ls;
+    }
+    const bool emptyHidden = !asks_.empty() || !lid.empty() || !askLog_.empty() || !launches_.empty();
     out["empty"] = emptyHidden ? json(nullptr) : json("No questions waiting. Sessions that ask on a page show up here and in the asks tile.");
     std::string s = out.dump(-1, ' ', false, json::error_handler_t::replace);
     if (s == lastRender_) return;
@@ -1439,7 +1509,48 @@ class AskPane {
   }
 
   // ---- the buttons
+  // ---- a launch page's buttons (askcards.hpp launchSection): `id` the page's, `dir` the row's folder
+  void launchFlash(const std::string& id, const std::string& text, int ms = 6000) {
+    launchFlash_[id] = text;
+    cancel(launchFlashT_[id]);
+    launchFlashT_[id] = after((UINT)ms, [this, id] { launchFlashT_[id] = 0; launchFlash_.erase(id); render(); changed(); });
+    render(); changed();
+  }
+  void launchUi(const std::string& what, const std::string& id, const std::string& dir) {
+    const json* l = launchById(id);
+    if (!l) return;
+    const json* r = dir.empty() ? nullptr : launchRow(id, dir);
+    const std::string tile = r ? str(*r, "tile") : std::string(), key = id + "\n" + dir;
+    std::shared_ptr<bool> alive = alive_;
+    if (what == "launch-dismiss") { if (deps_.call) deps_.call("launchDismiss", json::array({ id }), [this, alive, id](bool ok, const json&, const std::string& e) { if (*alive && !ok) launchFlash(id, e); }); return; }
+    if (what == "launch-open") { const std::string p = str(*l, "page"); if (!p.empty() && deps_.openLink) { std::string u = p; for (char& c : u) if (c == '\\') c = '/'; deps_.openLink(widen("file:///" + u)); } return; }
+    if (!r) return;
+    if (what == "launch-start") {
+      if (!deps_.launchStart) return;
+      launchFlash(id, "Starting \"" + tile + "\"\xE2\x80\xA6", 20000);
+      deps_.launchStart(id, dir, [this, alive, id, tile](bool ok, const std::string& why) {
+        if (!*alive) return;
+        launchFlash(id, ok ? "\"" + tile + "\" is starting: its ask is typed at its first prompt." : "\"" + tile + "\" was not started: " + why, ok ? 6000 : 12000);
+      });
+    }
+    else if (what == "launch-copy-rename") { if (deps_.writeClipboard) deps_.writeClipboard(str(*r, "rename")); launchFlash(id, "Copied: " + str(*r, "rename")); }
+    else if (what == "launch-copy-ask" || what == "launch-show") {
+      const bool copy = what == "launch-copy-ask";
+      if (!copy && launchShown_.count(key)) { launchShown_.erase(key); render(); changed(); return; }
+      if (!deps_.call) return;
+      deps_.call("launchAsk", json::array({ id, dir }), [this, alive, id, key, tile, copy](bool ok, const json& res, const std::string& e) {
+        if (!*alive) return;
+        if (!ok) { launchFlash(id, e, 12000); return; }
+        const std::string text = str(res, "text");
+        launchText_[key] = text;
+        if (copy) { if (deps_.writeClipboard) deps_.writeClipboard(text); launchFlash(id, "The ask of \"" + tile + "\" is on the clipboard (" + show(obj(res, "chars")) + " characters)."); }
+        else { launchShown_.insert(key); render(); changed(); }
+      });
+    }
+    else if (what == "launch-tick") { if (deps_.call) deps_.call("launchTick", json::array({ id, dir, !obj(*r, "started").is_object() }), [](bool, const json&, const std::string&) {}); }
+  }
   void ui(const std::string& what, const std::string& sid, const std::string& id) {
+    if (what.rfind("launch-", 0) == 0) { launchUi(what, sid, id); return; }
     if (guest_ && (what == "done" || what == "discard" || what == "discard-yes")) { askFlash(sid, guestLine(), 6000, true); return; }
     if (what == "done") done(sid);
     else if (what == "copy") copy(sid);

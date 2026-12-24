@@ -159,6 +159,11 @@ inline std::string auditorPromptText(const std::string& raw) {
 const size_t AUDITOR_TEXT_MAX = 100000;
 const double AUDITOR_SETTLE_MS = 2000, AUDITOR_EMPTY_MAX_MS = 30000, AUDITOR_SETTLE_MAX_MS = 120000;
 const int AUDITOR_KEEP_SENT = 5;
+// A connection's message (kind "link") does not wait for ever (2026-12-23, of a session that worked 15.8 hours in one
+// turn: five sessions' messages for it, one stamped 01:50, were typed in at 13:11). When its target has worked this long
+// without ending its turn (View::busyFor), it is typed as plain words with NO Esc: Claude Code hands them to the session
+// between two tool calls, and the turn goes on. Never into a question, never while paused. lib/auditors.js has the same.
+const double LINK_MID_TURN_MS = 10 * 60000.0;
 inline std::string auditorRefusedNote(const std::string& stamp, const std::string& string, int n, const std::string& why = std::string()) {
   return "REFUSED " + stamp + " by the Claude Deck: " + (why.empty() ? string + " has no child " + std::to_string(n) : why) + ".";
 }
@@ -296,9 +301,10 @@ struct Auditors {
 struct Deliveries {
   // about: the child a CHILD line is about; urgent: a to-<n>.now.md file; esc: set by step() when it is typed into a running turn
   // noQueue: Codex's own queue refused it once (a connection's message for a busy Codex tile, release 41): typed at idle
-  struct Item { std::string id, state, kind, target, text, from, fromName, name, file, firstLine, about; int n = 0; double at = 0, sentAt = 0; bool urgent = false, esc = false, noQueue = false; };
+  struct Item { std::string id, state, kind, target, text, from, fromName, name, file, firstLine, about; int n = 0; double at = 0, sentAt = 0, midTurn = 0; bool urgent = false, esc = false, noQueue = false; };   // midTurn: a link typed into a turn that had run this long (ms)
   // ready: idle after its own start; live: up after its own start, idle or not (what an urgent item needs)
-  struct View { std::string id; bool running = false, ready = false, live = false, asleep = false, paused = false; double statusAt = 0; };
+  // busyFor: ms its status has been busy without a stop, 0 = it is not busy (a Claude tile only: deck_more.cpp)
+  struct View { std::string id; bool running = false, ready = false, live = false, asleep = false, paused = false; double statusAt = 0, busyFor = 0; };
   std::vector<Item> items; uint64_t seqNo = 0; std::map<std::string, double> last;
 
   Item& add(Item it, bool hold, double now) { it.id = "m" + std::to_string(++seqNo); it.state = hold ? "hold" : "queued"; it.at = now; it.sentAt = 0; items.push_back(it); return items.back(); }
@@ -338,7 +344,10 @@ struct Deliveries {
       if (it.urgent) {
         if (!(v->running && (v->ready || v->live) && !v->paused && settled)) continue;
         it.esc = !v->ready;                        // a running turn (or a question) is interrupted; an idle prompt needs no Esc
-      } else if (!(v->running && v->ready && !v->paused && settled)) continue;
+      } else if (!(v->running && v->ready && !v->paused && settled)) {
+        if (!(it.kind == "link" && v->running && !v->paused && settled && v->busyFor >= LINK_MID_TURN_MS)) continue;
+        it.midTurn = v->busyFor;                   // between two steps of a turn that has run this long: plain words, no Esc
+      }
       it.state = "sent"; it.sentAt = now; last[it.target] = now;
       type.push_back(it);
     }

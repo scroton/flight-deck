@@ -353,7 +353,7 @@ void testGrok(const std::string&) {
     for (const std::string& id : prompts::ids()) {
       if (id.compare(0, 5, "grok.") != 0) continue;
       const std::string t = prompts::builtin(id);
-      const bool blankOk = id.find("-busy") != std::string::npos;
+      const bool blankOk = id.find("-busy") != std::string::npos || id == "grok.compact-nudge";   // (the note to think about compacting is Claude's alone)
       if (blankOk != t.empty()) ok = false;
       for (const char c : t) if ((unsigned char)c < 0x20 && c != '\n') ok = false;
       if (t.find("Codex") != std::string::npos || t.find("codex") != std::string::npos) ok = false;

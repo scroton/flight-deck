@@ -10,7 +10,7 @@
 //   deck-tile-model --show                             print the request, write nothing (also: --dry-run)
 //   deck-tile-model --help
 //
-// models: opus, sonnet, haiku, fable (or the full id: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2)
+// models: opus, sonnet, haiku, fable (or the full id: claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2)
 // efforts: low, medium, high, xhigh, max
 //
 // The Deck gives every tile's process CLAUDE_DECK_TILE and CLAUDE_DECK_STATE (the state file's path); this writes
@@ -23,7 +23,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MODELS = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+const MODELS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+const OLDER = ['claude-opus-5-5'];   // still taken by its full id (lib/tilemodel.js: the Opus before the newest)
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULT_WORDS = ['default', 'account', 'account-default', 'none', 'clear'];
 const USAGE = 'usage: deck-tile-model [--model opus|sonnet|haiku|fable|default] [--effort low|medium|high|xhigh|max|default] [--default] [--show]';
@@ -48,7 +49,7 @@ function model(v) {
   const s = String(v).trim().toLowerCase();
   if (DEFAULT_WORDS.includes(s)) return 'default';
   if (MODELS[s]) return MODELS[s];
-  if (Object.values(MODELS).includes(s)) return s;
+  if (Object.values(MODELS).includes(s) || OLDER.includes(s)) return s;
   throw new Error(`unknown model "${v}" (${Object.keys(MODELS).join(', ')}, default)`);
 }
 function effort(v) {
@@ -104,4 +105,4 @@ function main(argv, env) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
-module.exports = { main, parse, model, effort, MODELS, EFFORTS };
+module.exports = { main, parse, model, effort, MODELS, OLDER, EFFORTS };

@@ -109,6 +109,9 @@ struct DeckOptions {
   // must hand in a temp folder, never the owner's own.
   std::string askStateDir;
   std::vector<std::string> askDownloads;
+  // SESSION LAUNCH PAGES (launchpages.hpp): the folder the overnight-ask skill's launch_page.py registers each page in.
+  // EMPTY = none are listed (meta.launches is []). The deck only reads it.
+  std::string launchStateDir;
   // The on-call's desk requests (lib/deskopen.js): <stateDir>/desk-open is read every 1.5 s. The folder is the
   // deck's own; a request is still refused unless settings.deskOpen is on and (to start a session) allowClaude.
   bool deskOpenInbox = true;

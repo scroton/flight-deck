@@ -2296,6 +2296,16 @@ class App {
       web::WebPane::openExternal(url);
     };
     d.writeClipboard = [this](const std::string& t) { setClipboard(widen(t)); };
+    // a launch page's Start (core/deck/launchpages.hpp): the deck makes the tile from the row - its account, its name,
+    // its ask; here it is placed like any new tile, where there is room, and the pane stays open for the next row
+    d.launchStart = [this](const std::string& id, const std::string& dir, std::function<void(bool, const std::string&)> done) {
+      const json spec = { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", dir } } } };
+      call("newTile", json::array({ sizedForNewPane(spec) }), [this, done](bool ok, const json& r) {
+        if (!ok) { done(false, errText(r)); return; }
+        if (r.is_string()) { pendingLaunch.push_back(r.get<std::string>()); adoptPendingNew(); }
+        done(true, std::string());
+      });
+    };
     // the native pane's answer boxes are text fields like the app's others (focusEdit: the caret, the keys, the IME)
     d.focusEdit = [this](EditBox* e) { focusEdit(e); };
     d.focusedEdit = [this]() -> EditBox* { return st.focusEdit; };
@@ -5273,7 +5283,7 @@ class App {
   // tile runs now (the transcript's model / effort); "(this tile)" marks the override; "Account default" clears it.
   std::vector<ui::MenuItem> modelMenuItems(const json& t) {
     struct Mdl { const char* id; const wchar_t* name; };
-    static const Mdl models[] = { { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
+    static const Mdl models[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
     static const char* efforts[] = { "low", "medium", "high", "xhigh", "max" };
     const std::string id = str(t, "id");
     auto none = orSay(id);
@@ -6249,7 +6259,18 @@ class App {
     });
   }
   std::string pendingNewWindow;                         // a new session that goes into a window of its own once the meta lists it
+  std::vector<std::string> pendingLaunch;               // a launch page's Start: placed once the meta lists them; the pane stays open
   void adoptPendingNew() {
+    for (size_t i = 0; i < pendingLaunch.size();) {
+      const std::string lid = pendingLaunch[i];
+      if (!tile(lid)) { i++; continue; }
+      pendingLaunch.erase(pendingLaunch.begin() + (long long)i);
+      ensureTerm(lid);
+      // into a free place when there is one; with none it waits in the sidebar (nothing on show is replaced unasked)
+      if (L::isEmpty(layout)) { activate(lid, true); continue; }
+      const L::Cells region = newRegion();
+      if (!region.empty()) { layout = L::place(layout, lid, L::legalize(L::norm(region, grid), grid), grid).layout; emptySlot.clear(); applyLayout(); persistLayout(); }
+    }
     if (pendingNew.empty() || !tile(pendingNew)) return;
     std::string id = pendingNew; pendingNew.clear(); ensureTerm(id);
     if (id == pendingNewWindow) {

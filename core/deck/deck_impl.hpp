@@ -29,6 +29,7 @@
 #include "startup.hpp"
 #include "trustscreen.hpp"
 #include "tilemodel.hpp"
+#include "launchpages.hpp"
 #include "links.hpp"
 #include "diverge.hpp"
 #include "statefile.hpp"
@@ -126,6 +127,9 @@ struct Tile {
   bool tailBusy = false; uint64_t tailJob = 0;
   bool hasPending = false; int pendCols = 0, pendRows = 0; int resizeTimer = 0;
   bool nudging = false;                    // nudgeTile's one-column kick is under way (its 100 ms): the size heal leaves it be
+  // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
+  // note goes in when it passes), 2 = said for this fill; and when it was last held. Memory only.
+  int compactNote = 0; double compactNoteAt = 0;
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
   bool resumable = false; double resumableAt = 0;
@@ -225,7 +229,7 @@ struct SpawnSpec {
   std::string moveDir;                     // a move away from an account that is not in Settings: the folder the tile last ran in
   bool hasBrowser = false; std::optional<bool> browser;
   bool hasDesk = false; std::optional<std::string> desk;
-  std::string model, prompt;               // this start only
+  std::string model, effort, prompt;       // this start only
   std::optional<std::string> cloudId, task; // kind 'cloud': the session it holds, or the task `claude --cloud` makes one from
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
   std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
@@ -509,6 +513,16 @@ struct Deck::Impl {
   std::set<std::string> shellHostSeen; std::map<std::string, int> shellConsoleFails;
   // ask pages (lib/asks.js), the page viewer (lib/viewer.js), the on-call's desks (lib/deskopen.js), cloud sessions (lib/cloud.js)
   std::unique_ptr<AskFeed> asks; bool asksSeenInit = false; json asksSeen;
+  // session launch pages (launchpages.hpp, deck_launch.cpp): listed with the asks
+  std::unique_ptr<LaunchFeed> launches; bool launchLookOut = false;
+  void initLaunch();
+  void launchScanTick();
+  std::map<std::string, std::string> launchTitles() const;
+  json launchView() const;
+  std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask
+  json launchAsk(const std::string& id, const std::string& dir);
+  void launchTick(const std::string& id, const std::string& dir, bool on);
+  void launchDismiss(const std::string& id);
   Viewer viewer;
   struct HtmlHit { uint64_t size = 0; double mtime = 0, at = 0; json list; };
   std::map<std::string, HtmlHit> sessionHtmlCache; std::deque<std::string> sessionHtmlOrder;
@@ -959,6 +973,8 @@ struct Deck::Impl {
   void endLinksOf(const std::string& id);
   json handleLinkRequest(const json& raw);
   json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
+  void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
+  double compactNudgeBoot = -1;                // ...what that setting was when this deck first looked (-1 = not looked yet)
   json linksView(const std::string& id);
   void startDeskInbox();                    // after the restore: a desk is placed in a window
   void armExitWatchdog();

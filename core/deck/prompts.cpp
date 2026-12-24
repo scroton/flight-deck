@@ -33,6 +33,10 @@ static std::string claudePrepBusy(const std::string& variant) {
 // End session (2026-12-08): the end-session skill, one prompt
 static const char* const kClaudeEnd = "/end-session";
 static const char* const kClaudeEndBusy = "Asked while you are working: run the end-session skill now (the same as /end-session). Do what it says, then end your turn.";
+// The note "think about compacting" (2026-12-23: "send them something like 'think about compacting' after 400 and then
+// it can do that when it's convenient for the session"): typed once into a working Claude session whose context has
+// passed settings.compactNudgeTokens (deck_more.cpp compactNudgeTick, which fills {context}). lib/prompts.js CLAUDE_COMPACT_NUDGE.
+static const char* const kClaudeCompactNudge = "A note from the deck, not from your user: this session's context is now about {context} tokens, past the size the deck is set to mention. Think about compacting. Nothing is forced and it is not urgent: choose the moment yourself, at a point that suits the work (a step finished, nothing half-written). Then save your state to a file as the prep-compact skill says, run `deck-ctl compact`, and end your turn: the deck types /compact once the turn has ended, and the carry-on after the compaction. If your user is working with you right now, tell them in one line and go on. No answer to this note is needed: carry on with what you were doing.";
 
 // ---------------------------------------------------------------- Gemini's three lists, for its OWN texts
 // Each phrase stands word for word in gemini_prompts.hpp (prompts_test.cpp: every pause and resume text but the ones
@@ -54,7 +58,7 @@ const std::vector<std::string>& ids() {
     for (const std::string& p : providers()) {
       for (const char* name : { "pause", "resume" }) for (const std::string& k : pauseKinds()) o.push_back(p + "." + name + "." + k);
       for (const char* name : { "prep", "prep-busy" }) for (const std::string& v : prepVariants()) o.push_back(p + "." + name + "." + v);
-      for (const char* name : { "compact", "carry-on", "end", "end-busy" }) o.push_back(p + "." + name);
+      for (const char* name : { "compact", "carry-on", "end", "end-busy", "compact-nudge" }) o.push_back(p + "." + name);
       for (const std::string& l : listNames()) o.push_back(p + ".list." + l);
     }
     return o;
@@ -136,6 +140,7 @@ static std::string sourceOf(const std::string& id) {
     if (name == "carry-on") return kClaudeCarryOn;
     if (name == "end") return kClaudeEnd;
     if (name == "end-busy") return kClaudeEndBusy;
+    if (name == "compact-nudge") return kClaudeCompactNudge;
   }
   // A Gemini (agy) tile: its own texts (gemini_prompts.hpp; the public edition's holds only neutral prep / end texts). Where it has none of its
   // own, what such a tile is sent today: pause / resume fall back to Claude's with its phrases swapped (pause.hpp
@@ -342,6 +347,7 @@ std::string readme() {
     "  - Two placeholders are filled in when the prompt is sent, in the pause and resume prompts:\n"
     "      {pauseFile}     the full path of the file the session writes its state to when it pauses\n"
     "      {restartedAt}   when the deck started (the resume prompts)\n"
+    "    And one in compact-nudge: {context}, the session's context in tokens at that moment.\n"
     "    The three lists below are filled in too, in every prompt. Nothing else is.\n"
     "  - A provider with no built-in for a prompt (no file in defaults" + sep + ") gets that prompt, and its menu row, once\n"
     "    you write a file for it.\n"
@@ -382,6 +388,8 @@ std::string readme() {
     "  carry-on                               the prompt after the compaction (not sent for park)\n"
     "  end                                    End session's prompt\n"
     "  end-busy                               the words typed into a session that is BUSY, in place of end\n"
+    "  compact-nudge                          the note typed once into a WORKING session whose context has passed the size\n"
+    "                                         set in Settings, Tiles: think about compacting (the session chooses when)\n"
     "  list.stop, list.note, list.restore     the three lists\n"
     "\n"
     "Every id (those marked * have a built-in text, in defaults" + sep + "):\n";
