@@ -2747,6 +2747,8 @@ static void testLaunchPages() {
   { Rig c; c.opt.allowClaude = true; const ClientId w3 = c.boot();
     check("launch pages: a deck with no launch folder: [] and a plain refusal", c.fresh()["launches"] == json::array() && str(c.call(w3, "launchAsk", { id, "0" })["error"]) == "this deck lists no launch pages");
     c.deck->shutdown(); }
+}
+
 // ---------------------------------------------------------------- the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23)
 static void testCompactNudge() {
   Rig a; a.opt.allowClaude = true;
