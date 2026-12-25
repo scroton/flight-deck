@@ -72,7 +72,7 @@ json D::launchView() const {
     if (!hit) hit = accountById(accounts, want);
     if (!hit) return nullptr;
     return json{ { "id", hit->id }, { "label", hit->label }, { "abbr", hit->abbr } };
-  });
+  }, &models);
 }
 
 std::string D::launchStart(const json& spec) {
@@ -101,7 +101,7 @@ std::string D::launchStart(const json& spec) {
   if (pointer) ask = "Read the file " + askFile + " in full and do what it asks: it is this session's ask, too long to paste here.";
   SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id;
   if (!r.cwd.empty()) sp.cwd = r.cwd;
-  launchModel(r.model, sp.model, sp.effort);
+  launchModel(r.model, sp.model, sp.effort, &models);
   sp.name = sessionName(r.tile);                       // the session's own name from its first moment (no /rename to type)
   { const json& c = js::get(spec, "cols"); const json& rw = js::get(spec, "rows");
     if (c.is_number() && rw.is_number() && c.get<double>() >= 2 && c.get<double>() <= 1000 && rw.get<double>() >= 1 && rw.get<double>() <= 500) { sp.cols = (int)c.get<double>(); sp.rows = (int)rw.get<double>(); } }

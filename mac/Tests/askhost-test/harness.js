@@ -287,7 +287,7 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
       const ordered = () => [...bs.querySelectorAll('.ap-bline')].sort((a, b) => (+a.style.order) - (+b.style.order)).map(e => e.dataset.id).join();
       check('board: its own mode: the bar says how many lines; no session section shows; no "nothing waiting"', !pane.hidden && title() === 'Board · 2 lines' && !!bs && !bs.hidden && pane.querySelector('.ap-empty').hidden && /Enter posts/.test(hint()), [title(), hint()]);
       check('board: the lines newest first, each with its id, who wrote it, the account and what it answers', ordered() === 'b-0002,b-0001'
-        && bl(0).querySelector('.ap-name').textContent + '|' + bl(1).querySelector('.ap-name').textContent === 'density refactor|the other one'
+        && bl(0).querySelector('.ap-name').textContent + '|' + bl(1).querySelector('.ap-name').textContent === 'the other one|density refactor'
         && /^codex · ts · .* · reply to b-0001$/.test(bs.querySelector('.ap-bline[data-id="b-0002"] .ap-meta').textContent)
         && bs.querySelector('.ap-bline[data-id="b-0002"]').classList.contains('reply') && bs.querySelector('.ap-bline[data-id="b-0001"] .ap-btext').textContent === 'starting the job density refactor', [ordered(), bs.querySelector('.ap-bline[data-id="b-0002"] .ap-meta').textContent]);
       check('board: Go to it only where the tile is still in the deck', !bs.querySelector('.ap-bline[data-id="b-0001"] .ap-bgo').hidden && bs.querySelector('.ap-bline[data-id="b-0002"] .ap-bgo').hidden);

@@ -599,7 +599,7 @@ final class AsksTileView: NSView {
     needsDisplay = true
   }
   static let maxLaunchRows = 4
-  private var rowCount: Int { min(model.asks.count, AsksTileView.maxRows) + min(model.launches.count, AsksTileView.maxLaunchRows) + (model.askLog.isEmpty ? 0 : 1) + (model.board == nil ? 0 : 1) }
+  private var rowCount: Int { min(model.asks.count, AsksTileView.maxRows) + min(model.launches.count, AsksTileView.maxLaunchRows) + (model.askLog.isEmpty ? 0 : 1) + (model.boardCount > 0 ? 1 : 0) }
   var wantedHeight: CGFloat { AsksTileView.pad * 2 + AsksTileView.topH + CGFloat(rowCount) * AsksTileView.rowH }
 
   // style.css .t-ask: min-width 15, height 13, padding 0 3, a 1 px border, 10 px bold; "?" before the count (not on a tick)
@@ -691,8 +691,8 @@ final class AsksTileView: NSView {
       age.draw(at: CGPoint(x: right - age.size().width, y: y))
       y += AsksTileView.rowH
     }
-    // the board (windows/src/sidebar.cpp asksTile): its row is always there, so the person can open and write on it
-    if model.board != nil {
+    // the board (windows/src/sidebar.cpp asksTile): its row is there once the board has a line; the palette opens an empty one
+    if model.boardCount > 0 {
       rows.append((AskModel.boardRow, CGRect(x: 0, y: y, width: b.width, height: AsksTileView.rowH)))
       let nb = model.boardCount
       NSAttributedString(string: nb > 0 ? "Board (\(nb))" : "Board", attributes: [.font: small, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: x0 + 2, y: y))

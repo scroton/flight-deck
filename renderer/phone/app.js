@@ -3205,6 +3205,12 @@ function endSessionSpecs(busy) {
 }
 const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// The deck's own list when it sends one (meta.models: its built-in rows, the published ones, the ones its sessions taught it, the
+// person's own; lib/tilemodel.js buildModels). A hidden row shows only where the tile has it. None sent: the rows above.
+const tileModels = t => {
+  const sent = (Array.isArray(state.models) ? state.models : []).filter(m => m && m.id && (!m.hidden || (t && (t.modelPin === m.id || String(t.model || '').toLowerCase() === m.id)))).map(m => [m.id, m.name || m.id]);
+  return sent.length ? sent : TILE_MODELS;
+};
 const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
 const AGY_TILE_MODELS = [
   ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'], ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'], ['gemini-4-neon-high', 'Gemini 4 Neon (High)'], ['gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'],
@@ -3697,7 +3703,7 @@ function renderSend() {
 // The tile's pin (setTileModel; lib/tilemodel.js) is passed as --model / --effort on every start; the footer sheet's /model and
 // /effort type into the running session and change the account's settings. The labels here say which is which.
 // An item that shows the desktop a tooltip (its note) asks to confirm here with that note.
-const modelPinName = t => t.modelPin ? (TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1] : '';
+const modelPinName = t => t.modelPin ? (tileModels(t).find(m => m[0] === t.modelPin) || [0, t.modelPin])[1] : '';
 const agyPinName = t => t.modelPin ? (AGY_TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1] : '';
 const noteOf = (t, base) => t.modelPending ? `${base}. A change is waiting for this tile to go idle.` : base;
 function modelSheet(id) {
@@ -3707,7 +3713,7 @@ function modelSheet(id) {
     const runs = String(t.model || '').toLowerCase();
     const row = (label, checked, v) => h.add(checked ? `\u2713 ${label}` : label, 'g2', () => h.confirm(`${v === null ? 'Account default' : label}: ${note}`, 'Set the model', () => call('setTileModel', id, { model: v }), 'model set for this tile'));
     row('Account default', !t.modelPin && !runs, null);
-    for (const [mid, name] of TILE_MODELS) { const pinned = t.modelPin === mid; row(pinned ? `${name} (this tile)` : name, pinned || (!t.modelPin && runs === mid), mid); }
+    for (const [mid, name] of tileModels(t)) { const pinned = t.modelPin === mid; row(pinned ? `${name} (this tile)` : name, pinned || (!t.modelPin && runs === mid), mid); }
   });
 }
 function effortSheet(id) {

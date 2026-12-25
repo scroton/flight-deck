@@ -543,13 +543,19 @@ function agyRemoteMenuItems(t) {
   ];
   return { label: `Remote control: ${t.agyRemote ? 'on' : 'off'}${own === null ? '' : ' (this tile)'}`, sub: rows, title: note };
 }
+// The deck's own list when it sends one (meta.models: its built-in rows, the published ones, the ones its sessions taught it, the
+// person's own; lib/tilemodel.js buildModels). A hidden row shows only where the tile has it. None sent: the rows above.
+const tileModels = t => {
+  const sent = (Array.isArray(state.models) ? state.models : []).filter(m => m && m.id && (!m.hidden || (t && (t.modelPin === m.id || String(t.model || '').toLowerCase() === m.id)))).map(m => [m.id, m.name || m.id]);
+  return sent.length ? sent : TILE_MODELS;
+};
 function modelMenuItems(t) {
   const note = t.modelPending ? `${MODEL_NOTE}. A change is waiting for this tile to go idle.` : MODEL_NOTE;
   const runs = String(t.model || '').toLowerCase(), runsEffort = String(t.effort || '').toLowerCase();
   const pickModel = v => deck.setTileModel(t.id, v === null ? { model: null } : { model: v });
   const pickEffort = v => deck.setTileModel(t.id, v === null ? { effort: null } : { effort: v });
   const mrows = [{ label: 'Account default', checked: !t.modelPin && !runs, title: note, run: () => pickModel(null) }];
-  for (const [id, name] of TILE_MODELS) {
+  for (const [id, name] of tileModels(t)) {
     const pinned = t.modelPin === id;
     mrows.push({ label: pinned ? `${name} (this tile)` : name, checked: pinned || (!t.modelPin && runs === id), title: note, run: () => pickModel(id) });
   }
@@ -558,6 +564,6 @@ function modelMenuItems(t) {
     const pinned = t.effortPin === e;
     erows.push({ label: pinned ? `${e} (this tile)` : e, checked: pinned || (!t.effortPin && runsEffort === e), title: note, run: () => pickEffort(e) });
   }
-  return ['-', { label: t.modelPin ? `Model: ${(TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: mrows, title: note },
+  return ['-', { label: t.modelPin ? `Model: ${(tileModels(t).find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: mrows, title: note },
     { label: t.effortPin ? `Effort: ${t.effortPin}` : 'Effort', sub: erows, title: note }];
 }

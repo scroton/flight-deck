@@ -1736,7 +1736,7 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
   json rest = change; if (rcAsked) rest.erase("remoteControl");
   // (Gemini, Codex, Grok: agentmodel.hpp - the program's own model names and efforts; release 41)
   const json p = t->s.kind != "claude" ? agentmodel::plan(t->s.kind, t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest)
-    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest);
+    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest, &models);
   if (!js::truthy(js::get(p, "ok"))) { why = js::str(js::get(p, "error")); return json(); }
   const std::string m = js::str(js::get(p, "model")), e = js::str(js::get(p, "effort"));
   auto withRc = [&](json r) { if (rcAsked) r["remoteControl"] = rc.own ? json(*rc.own) : json(); return r; };
@@ -1771,7 +1771,8 @@ json D::applyTileModelRequest(const json& req) {
 }
 void D::startTileModelInbox() {
   if (down) return;
-  tileModelInbox.reset(new TileModelInbox(*sm.files, *sm.clock, joinPath(stateDir, kTileModelDir), [this](const json& req) { return applyTileModelRequest(req); }));
+  tileModelInbox.reset(new TileModelInbox(*sm.files, *sm.clock, joinPath(stateDir, kTileModelDir), [this](const json& req) { return applyTileModelRequest(req); },
+    [this]() -> const ModelList* { return &models; }));
   tileModelInbox->start();
   setTimer(kTileModelPollMs, [this] { tileModelInboxTick(); }, kTileModelPollMs);
 }

@@ -2914,6 +2914,95 @@ static void testTileModel() {
   c.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- the deck's own model list grows (tilemodel.hpp buildModels,
+// deck_models.cpp; 2026-12-24: "is there a way to make the deck pull in new ones next time?" - "Both and can this be
+// something users can modify maybe?")
+static void testModelList() {
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  auto ids = [](const json& L) { std::string s; for (const json& m : L) s += std::string(s.empty() ? "" : " ") + str(m["id"]) + (m["hidden"] == true ? "(h)" : "") + (str(m["alias"]).empty() ? "" : ":" + str(m["alias"])); return s; };
+  auto row = [](const json& L, const char* id) { for (const json& m : L) if (m["id"] == id) return m; return json(); };
+  const std::string file = P("C:\\state\\models.json");
+  const std::string builtIn = "claude-opus-5-6:opus claude-opus-5-5 claude-sonnet-5-6:sonnet claude-sonnet-5-5 claude-haiku-5-5:haiku claude-fable-5-2:fable";
+  check("model list: a deck with nothing else: meta.models is this build's rows, and no file is written", ids(a.fresh()["models"]) == builtIn && !a.files.has(file), ids(a.fresh()["models"]));
+  // the edition's published list, as the shell fetched it
+  { const json r = a.res(w, "publishedModels", json::array({ json::array({ "claude-opus-5-7", "evil <b>row</b>", " CLAUDE-MYTHOS-5-2 ", 7, "claude-opus-5-7" }) }));
+    const json L = a.fresh()["models"];
+    check("model list: the published list: only ids of the shape are kept, each gets a row named by the deck; a row from that list alone does not take its family's word",
+      r["ok"] == true && r["changed"] == true && r["count"] == 2
+        && ids(L) == "claude-opus-5-7 claude-opus-5-6:opus claude-opus-5-5 claude-sonnet-5-6:sonnet claude-sonnet-5-5 claude-haiku-5-5:haiku claude-fable-5-2:fable claude-mythos-5-2:mythos"
+        && row(L, "claude-opus-5-7")["name"] == "Opus 5.7" && row(L, "claude-opus-5-7")["from"] == "published" && row(L, "claude-mythos-5-2")["name"] == "Mythos 5.2", r.dump() + " " + ids(L));
+    check("model list: ...kept in the deck's own file, and said in its log", a.files.getJson(file)["published"] == json::array({ "claude-opus-5-7", "claude-mythos-5-2" }) && a.files.getJson(file)["learned"] == json::array()
+      && a.log.count("[models] the published list names 2 models: new in the Model menu: Opus 5.7, Mythos 5.2") == 1, a.files.get(file) + a.log.all().substr(a.log.all().size() > 300 ? a.log.all().size() - 300 : 0));
+    check("model list: the same list again changes nothing", a.res(w, "publishedModels", json::array({ json::array({ "claude-opus-5-7", "claude-mythos-5-2" }) }))["changed"] == false && a.log.count("[models] the published list") == 1);
+    const ClientId far = a.deck->addRemote();
+    check("model list: a remote may not hand the deck a list", a.call(far, "publishedModels", json::array({ json::array({ "claude-opus-9-9" }) })).contains("error") && ids(a.fresh()["models"]) == ids(L)
+      && a.res(w, "publishedModels", json::array({ "nope" }))["ok"] == false, a.call(far, "publishedModels", json::array({ json::array() })).dump()); }
+  const std::string x = a.claude(w), y = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]);
+  a.transcript(T_DIR, sx, "one", "hi"); a.transcript(T_DIR, sy, "two", "hi");
+  a.advance(2100);
+  check("model list: an older model than this build's own (the one these sessions name) is not learned", ids(a.fresh()["models"]).find("claude-fable-5-1") == std::string::npos && a.files.getJson(file)["learned"] == json::array());
+  check("model list: a published row can be picked by its id; its family's word still means the newest row proven here",
+    a.res(w, "setTileModel", { x, { { "model", "claude-opus-5-7" } } })["model"] == "claude-opus-5-7" && a.res(w, "setTileModel", { x, { { "model", "opus" } } })["model"] == "claude-opus-5-6");
+  // a session of the deck runs it: learned, and the word moves
+  auto runs = [&](const std::string& sid, const char* model) {
+    // (its next answer, appended as Claude Code appends)
+    a.files.put(a.transcriptPath(T_DIR, sid), a.files.get(a.transcriptPath(T_DIR, sid))
+      + json{ { "type", "assistant" }, { "timestamp", "2027-01-15T08:01:05.000Z" }, { "message", { { "role", "assistant" }, { "model", model },
+          { "content", json::array({ { { "type", "text" }, { "text", "again" } } }) }, { "usage", { { "input_tokens", 1000 }, { "output_tokens", 10 } } } } } }.dump() + "\n");
+    a.advance(4000);
+  };
+  runs(sx, "claude-opus-5-7");
+  { const json L = a.fresh()["models"];
+    check("model list: a session of the deck runs the published model: it is proven here, and its family's word means it now",
+      ids(L) == "claude-opus-5-7:opus claude-opus-5-6 claude-opus-5-5 claude-sonnet-5-6:sonnet claude-sonnet-5-5 claude-haiku-5-5:haiku claude-fable-5-2:fable claude-mythos-5-2:mythos"
+        && a.files.getJson(file)["learned"] == json::array({ "claude-opus-5-7" }) && a.log.count("[models] " + x.substr(0, 8) + ": its session runs claude-opus-5-7, a row this deck had not seen run before") == 1
+        && a.res(w, "setTileModel", { y, { { "model", "opus" } } })["model"] == "claude-opus-5-7", ids(L) + a.files.get(file)); }
+  // a model no list names
+  runs(sy, "Claude-Sonnet-6-0");
+  { const json L = a.fresh()["models"];
+    check("model list: a session runs a model nothing names yet: it gets a row, named by the deck, and its family's word",
+      ids(L) == "claude-opus-5-7:opus claude-opus-5-6 claude-opus-5-5 claude-sonnet-6-0:sonnet claude-sonnet-5-6 claude-sonnet-5-5 claude-haiku-5-5:haiku claude-fable-5-2:fable claude-mythos-5-2:mythos"
+        && row(L, "claude-sonnet-6-0")["name"] == "Sonnet 6.0" && row(L, "claude-sonnet-6-0")["from"] == "learned"
+        && a.log.count("[models] " + y.substr(0, 8) + ": its session runs claude-sonnet-6-0, which this deck had no row for: \"Sonnet 6.0\" is in the Model menu now") == 1, ids(L) + a.log.all().substr(a.log.all().size() > 300 ? a.log.all().size() - 300 : 0));
+    a.advance(8000);
+    check("model list: ...said once, however often the tile is looked at", a.log.count("its session runs claude-sonnet-6-0") == 1 && a.files.getJson(file)["learned"] == json::array({ "claude-opus-5-7", "claude-sonnet-6-0" })); }
+  // the person's own rows (Settings, Tiles)
+  a.call(w, "saveSettings", json::array({ { { "claudeModels", "Big = claude-opus-5-6[1m]; -claude-opus-5-5; fast = claude-haiku-5-5; opus = claude-opus-5-6" } } }));
+  { const json L = a.fresh()["models"];
+    check("model list: the person's rows: a row of their own, a row hidden, a word of their own, and what a family's word means",
+      ids(L) == "claude-opus-5-7 claude-opus-5-6:opus claude-opus-5-5(h) claude-sonnet-6-0:sonnet claude-sonnet-5-6 claude-sonnet-5-5 claude-haiku-5-5:haiku claude-fable-5-2:fable claude-mythos-5-2:mythos claude-opus-5-6[1m]"
+        && row(L, "claude-opus-5-6[1m]")["name"] == "Big" && row(L, "claude-opus-5-6[1m]")["from"] == "yours" && row(L, "claude-haiku-5-5")["words"] == json::array({ "haiku", "fast" })
+        && a.files.getJson(P("C:\\state\\settings.json"))["claudeModels"] == "Big = claude-opus-5-6[1m]; -claude-opus-5-5; fast = claude-haiku-5-5; opus = claude-opus-5-6", ids(L));
+    check("model list: ...and the deck takes them: their word, their row's id, a hidden row's id; opus is what they said",
+      a.res(w, "setTileModel", { x, { { "model", "fast" } } })["model"] == "claude-haiku-5-5" && a.res(w, "setTileModel", { x, { { "model", "claude-opus-5-6[1m]" } } })["model"] == "claude-opus-5-6[1m]"
+        && a.res(w, "setTileModel", { x, { { "model", "claude-opus-5-5" } } })["model"] == "claude-opus-5-5" && a.res(w, "setTileModel", { x, { { "model", "OPUS" } } })["model"] == "claude-opus-5-6"); }
+  // a session's own request names a word: the deck's list says what it means, and its refusal names its words
+  { const std::string dir = P("C:\\state\\tile-model"), r1 = "tm-20261225T120000Z-abcd", r2 = "tm-20261225T120001Z-abce";
+    a.files.put(dir + P("\\") + r1 + ".request.json", json{ { "v", 1 }, { "kind", "tile-model" }, { "id", r1 }, { "tile", x }, { "model", "fast" } }.dump());
+    a.files.put(dir + P("\\") + r2 + ".request.json", json{ { "v", 1 }, { "kind", "tile-model" }, { "id", r2 }, { "tile", x }, { "model", "banana" } }.dump());
+    a.advance(2500);
+    const json k1 = a.files.getJson(dir + P("\\") + r1 + ".ack.json"), k2 = a.files.getJson(dir + P("\\") + r2 + ".ack.json");
+    check("model list: a session asks with a word of the list (deck-tile-model sends it as typed)", k1["ok"] == true && k1["model"] == "claude-haiku-5-5", k1.dump());
+    check("model list: ...and a word the deck does not know is refused with the words it takes", k2["ok"] == false && k2["error"] == "unknown model \"banana\" (opus, sonnet, haiku, fast, fable, mythos, or default)", k2.dump()); }
+  // a tile pinned to a learned row keeps its pin over a restart of the deck; the list is there again
+  a.call(w, "setTileModel", { y, { { "model", "claude-sonnet-6-0" } } });
+  const std::string before = ids(a.fresh()["models"]);
+  a.deck->shutdown();
+  { Rig b; b.opt.allowClaude = true; b.files.files = a.files.files; b.clock.t = a.clock.t + 60000;
+    for (auto it = b.files.files.begin(); it != b.files.files.end();) { if (it->first.find(P("\\sessions\\")) != std::string::npos) it = b.files.files.erase(it); else ++it; }
+    b.make();
+    const ClientId w2 = b.deck->addWindow();
+    b.deck->start(); b.call(w2, "deskInit");
+    b.advance(4000);
+    check("model list: after a restart of the deck the list is as it was, and a tile pinned to a learned row keeps its pin", ids(b.fresh()["models"]) == before && b.tile(y)["modelPin"] == "claude-sonnet-6-0", ids(b.fresh()["models"]) + " " + b.tile(y)["modelPin"].dump());
+    // a list that shrank takes its row away again; a row a session proved stays (it is learned)
+    b.res(w2, "publishedModels", json::array({ json::array() }));
+    check("model list: a published list that names less takes its rows away again; what a session proved stays", ids(b.fresh()["models"]).find("claude-mythos-5-2") == std::string::npos && ids(b.fresh()["models"]).find("claude-opus-5-7") != std::string::npos, ids(b.fresh()["models"]));
+    b.deck->shutdown(); }
+}
+
 // ---------------------------------------------------------------- a move userswitch refuses as DIVERGED (2026-11-27)
 // A refused move never leaves a dead tile: it starts the source session again on the source account, and a strip (meta
 // `diverged`) says what each copy holds; its three buttons: Stay, Move anyway (--force) and Use the target's copy (the
@@ -5547,7 +5636,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("launch pages", testLaunchPages); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testBoardScenarios();        // the board every session can post to and read (board_scenarios.cpp)
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)

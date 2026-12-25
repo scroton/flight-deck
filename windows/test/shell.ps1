@@ -244,12 +244,16 @@ if (Want 'update') {
   [IO.File]::WriteAllText((Join-Path $from 'SHA256SUMS'), ('0' * 64) + "  $($DeckEdition.Exe)`n")
   [IO.File]::WriteAllText((Join-Path $from 'SHA256SUMS.asc'), "-----BEGIN PGP SIGNATURE-----`nnot a signature`n-----END PGP SIGNATURE-----`n")
   $old = "$exe.old"; [IO.File]::WriteAllText($old, 'the exe before the update (a stand-in)')
+  # ...and the edition's published Claude models, fetched with the same look (update.hpp fetchModels): only ids are taken
+  [IO.File]::WriteAllText((Join-Path $from 'models.json'), '{"claude":["claude-opus-5-7","not an id <b>","claude-mythos-5-2"]}')
   $env:CLAUDE_DECK_UPDATE_FROM = $from
   $log = Run 'update-log' 'click 60 800; wait 800; tap ctrl+shift+P; wait 300; text Check for updates; wait 200; tap enter; wait 6000' $st $hm
   $env:CLAUDE_DECK_UPDATE_FROM = $null
   $dl = Get-Content (Join-Path $st 'local\deck.log') -Raw -ErrorAction SilentlyContinue
   Check 'update log: a bad signature is a line of the deck''s own log' ($dl -match '\[update\] (signature check FAILED|no gpg on this machine)')
   Check 'update log: an update applied at start is a line of it (the .old beside the exe removed)' (($dl -match '\[update\] applied at start') -and -not (Test-Path $old))
+  $mj = Get-Content (Join-Path $st 'local\models.json') -Raw -ErrorAction SilentlyContinue
+  Check 'the published model list came with the check: the deck keeps its two ids and says which rows are new' (($log -match 'call publishedModels \[\["claude-opus-5-7","not an id <b>","claude-mythos-5-2"\]\]') -and ($dl -match '\[models\] the published list names 2 models: new in the Model menu: Opus 5\.7, Mythos 5\.2') -and ($mj -match '"claude-opus-5-7"') -and ($mj -match '"claude-mythos-5-2"') -and ($mj -notmatch 'not an id'))
 }
 
 # ---------------------------------------------------------------- 9. the ask feed in local mode: the honest empty state
@@ -1137,6 +1141,11 @@ if (Want 'board') {
   Check 'the answer is posted as a reply to that line' ($log -match 'call boardPost \["and an answer","b-0001"\]' -and $log -match '"flash":"b-0004 is on the board\. The deck types it to the session that wrote b-0001, if that session is still here\.","lines":\[\{"id":"b-0004","meta":"[^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"and an answer","who":"You"\}')
   Check 'Post with an empty box posts nothing and says so' ($log -match '"flash":"Nothing typed\."' -and ([regex]::Matches($log, 'call boardPost ')).Count -eq 2)
   Check 'a second click on the board''s row closes the pane' ($log -match "(?s)Nothing typed.*ask pane: mode '' open 0")
+  # an empty board has no row in the asks tile (every tile of the sidebar stays where it was); the palette opens it
+  $st0 = New-Temp 'st'
+  $log0 = Run 'board-empty' 'wait 2500; dump zones; tap ctrl+shift+P; wait 300; text Open the board; wait 200; tap enter; wait 900; ask dump; ask native; shot shell-board-empty' $st0 $hm '--no-claude' -WindowShot
+  Check 'an empty board: no row in the asks tile' (($log0 -match '(?m)^exit 0') -and ($log0 -notmatch '(?m)^zone asks board '))
+  Check 'an empty board: the palette''s "Open the board" opens it, and it says nothing is on it yet' ($log0 -match "ask pane: mode 'board' open 1 title 'Board . nothing on it yet'")
   Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?5'))
 }
 
@@ -1686,6 +1695,22 @@ if (Want 'modelmenu') {
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
+  # the deck's OWN list (core/deck/tilemodel.hpp buildModels; 2026-12-24): the menu's rows are meta.models. Here the
+  # person's rows from Settings: a row of their own, another name for an id, a row taken out (shown only where the tile has it)
+  $st3 = New-Temp 'st'; New-Item -ItemType Directory -Force (Join-Path $st3 'local') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $st3 'local\settings.json'), '{"claudeModels":"Mine = my-model-1; -claude-haiku-5-5; Top = claude-opus-5-9"}')
+  $do3 = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'mm-s3'; faketile status 'idle'; faketile model 'claude-opus-5-6'; wait 300; " +
+    "rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-own1; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    "faketile modelPin 'claude-haiku-5-5'; wait 300; rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-own2; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    "zone tool settings-btn; wait 700; sscroll edit set:set-claude-models; wait 200; shot shell-modelmenu-own3; dump ozones; ozone edit set:set-claude-models; key ctrl+a; text fast = claude-haiku-5-5; wait 100; dump settings; ozone set-btn cancel; wait 200"
+  $log3 = Run 'modelmenu-own' $do3 $st3 $hm
+  $seg3 = { param($a, $b) $i = $log3.IndexOf("n-shell-modelmenu-$a.png"); $j = if ($b) { $log3.IndexOf("n-shell-modelmenu-$b.png") } else { $log3.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log3.Substring($i, $j - $i) } }
+  $o1 = & $seg3 'own1' 'own2'; $o2 = & $seg3 'own2' 'own3'; $o3 = & $seg3 'own3' ''
+  Check 'the deck''s own list: the run ended cleanly, the field found' (($log3 -match '(?m)^exit 0') -and ($log3 -notmatch 'NO SETTING|NO ZONE'))
+  Check 'the deck''s own list: a row of the person''s own, an id under their name with its family, the built-in rows; what the tile runs is ticked' ($o1 -match '(?m)^  Mine \[' -and $o1 -match '(?m)^  Top \[' -and $o1 -match '(?m)^  Opus 5\.6 \[x\]' -and $o1 -match '(?m)^  Sonnet 5\.6 \[' -and $o1 -match '(?m)^  Fable 5\.2 \[')
+  Check 'the deck''s own list: a row they took out is not in the menu' ($o1 -match '(?m)^  Opus 5\.5 \[' -and $o1 -notmatch '(?m)^  Haiku 5\.5')
+  Check 'the deck''s own list: ...but a tile that has it shows it, as its own' ($o2 -match '(?m)^  Haiku 5\.5 \(this tile\) \[x\]')
+  Check 'the deck''s own list: Settings shows the rows as typed, and what is typed is what Save sends (claudeModels)' ($o3 -match "(?m)^  edit set-claude-models 'Mine = my-model-1; -claude-haiku-5-5; Top = claude-opus-5-9'" -and $log3 -match '(?m)^settings payload .*"claudeModels":"fast = claude-haiku-5-5"')
   $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' 'r1'
   $r1 = & $seg 'r1' 'r2'; $r2 = & $seg 'r2' 'r3'; $r3 = & $seg 'r3' 'r4'; $r4 = & $seg 'r4' ''
   Check 'a Gemini tile''s menu has Model and (release 41: agy --effort) Effort as submenus' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -match '(?m)^  Effort \(sub\)')

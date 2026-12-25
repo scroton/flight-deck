@@ -851,6 +851,7 @@ json D::collectMeta() {
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
     compactNudgeTick(t, at);                  // a working Claude session past settings.compactNudgeK: the note, once per fill
+    learnModel(t);                            // a model its session runs that the deck has no row for gets one (deck_models.cpp)
     if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
@@ -932,6 +933,7 @@ json D::collectMeta() {
   // heartbeat is fresh: this one shows the asks read-only and writes nothing)
   meta["board"] = boardView();                // the board's newest lines (board.hpp)
   meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
+  meta["models"] = modelsJson(models);        // this deck's Claude models: the Model menus read them (tilemodel.hpp buildModels)
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
@@ -2344,6 +2346,7 @@ json D::applySettingsCall(const json& s) {
   // the account rows' order (Settings > Accounts, up / down): [{ provider, key }] -> settings.accountOrder
   if (s.is_object() && js::get(s, "accountOrder").is_array())
     settings["accountOrder"] = providers::orderFrom(s["accountOrder"], [this](const std::string& k) { const Account* a = accountById(accounts, k); return a ? a->id : std::string(); });
+  if (s.is_object() && s.contains("claudeModels")) rebuildModels(false);   // the person's own model rows (the meta after this save carries the list)
   rulesSaved(s);                              // the account rules and labels; the two lists of an earlier release kept the same (deck_rules.cpp)
   // a program path typed in Settings > Providers: the four looked for again at once (deck_programs.cpp)
   if (s.is_object() && js::get(s, "programs").is_object()) { agyRecheck(); codexRecheck(); grokRecheck(); claudeRecheck(); }
@@ -2673,7 +2676,7 @@ void D::restore() {
     if (js::get(s, "browser").is_boolean()) b.s.browser = js::get(s, "browser").get<bool>();
     { const json& rc = js::get(s, "remoteControl"); if (rc.is_boolean()) b.agyRemote = rc.get<bool>(); }   // its own remote control (2026-12-17)
     { const json& k = js::get(s, "titleKept"); if (js::get(k, "for").is_string() && js::get(k, "title").is_string()) { b.titleKeptFor = js::get(k, "for").get<std::string>(); b.titleKept = js::get(k, "title").get<std::string>(); } }
-    if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model")), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
+    if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model"), &models), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
     if (js::get(s, "desk").is_string() && !js::get(s, "desk").get<std::string>().empty()) b.s.desk = js::get(s, "desk").get<std::string>();
     // paused before the restart: a mark "until restart" resumes by itself; with settings.resumeAfterRestart (default on) every one does
     if (!shell && !isCloud) pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));
@@ -2957,6 +2960,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   // ---- session launch pages (launchpages.hpp): a row's ask to copy or show, its tick, the page dismissed
   } else if (fn == "launchAsk") { reply(c, rid, launchAsk(js::str(arg(0)), js::str(arg(1))));
   } else if (fn == "launchTick") { launchTick(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2))); reply(c, rid, true);
+  } else if (fn == "publishedModels") { reply(c, rid, setPublishedModels(arg(0)));   // the shell's, with its update check (never a remote's: not in REMOTE_ACTIONS)
   } else if (fn == "launchDismiss") { launchDismiss(js::str(arg(0))); reply(c, rid, true);
   } else if (fn == "askOpenLink") { openAskLink(idArg(0)); reply(c, rid, true);        // ask:open-link (a window's; a browser desk opens links itself)
   // ---- the page viewer (lib/viewer.js)
@@ -3243,6 +3247,7 @@ void Deck::start() {
   d->sm.files->makeDirs(d->stateDir);
   d->loadAccounts();
   d->loadSettings();
+  d->initModels();                             // the deck's own Claude model list, before any tile is restored (its pin is checked against it)
   // The four programs (deck_programs.cpp), after the settings: a path typed in Settings > Providers is looked at first.
   // agy (agy.hpp): found once here (a stat a place: its install, then the PATH), and looked for again when Settings
   // opens (agyRecheck). "" = no button, no palette entry, no settings section, no poller: the deck as it was before

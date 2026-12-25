@@ -1768,8 +1768,10 @@ struct SidebarPainter {
     const size_t nL = launches.is_array() ? launches.size() : 0;
     int toStart = 0; if (nL) for (auto& l : launches) toStart += (int)N(l, "waiting");
     const float rowH = 1 + 1 + LN(12) + 1 + 1;   // border + padding 1px + a 12px line
-    // the board (core/deck/board.hpp): its row is always there, so the person can open and write on it
-    const json& board = O(meta, "board"); const bool hasBoard = board.is_object();
+    // the board (core/deck/board.hpp): its row is there once the board has a line (as the two rows above are there when they
+    // have something); an empty board is opened from the palette, "Open the board". An always-there row would move every
+    // tile of every sidebar down a line for a thing most decks never use.
+    const json& board = O(meta, "board"); const bool hasBoard = board.is_object() && N(board, "count") > 0;
     const size_t rowsN = nL + n + (nLog ? 1 : 0) + (hasBoard ? 1 : 0);
     const float rowsFull = rowsN ? rowH * rowsN + (rowsN - 1) : 0, rowsH = std::min(132.f, rowsFull);
     const float tLH = lhMul(1.25f, 13);

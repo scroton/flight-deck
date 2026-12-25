@@ -46,6 +46,11 @@ namespace update {
 // only its own release key (the owner's copy and the public one have different ones)
 static const char* const kLatestApi = "https://api.github.com/repos/" DECK_EDITION_RELEASES_REPO "/releases/latest";
 static const char* const kFingerprint = DECK_EDITION_RELEASE_KEY;
+// The edition's published list of Claude model ids (core/deck/tilemodel.hpp buildModels; 2026-12-24): one small
+// file, `models.json`, on the release tagged `models` of the releases repo: { "claude": ["claude-opus-5-7", ...] }.
+// Replaced there without a deck release. The deck takes only ids of the shape claude-<family>-<n>-<n> from it and names
+// them itself, and a row from it does not take its family's word until a session here ran it.
+static const char* const kModelsUrl = "https://github.com/" DECK_EDITION_RELEASES_REPO "/releases/download/models/models.json";
 static const char* const kExeName = DECK_EDITION_EXE;
 static const char* const kLegacyExeName = DECK_EDITION_LEGACY_EXE;       // "" = the edition never had another name
 
@@ -257,6 +262,19 @@ inline bool swapExe(const std::wstring& exePath, const std::string& fresh, std::
   }
   if (!aside) { DeleteFileW(next.c_str()); why = "could not move the running exe aside"; return false; }
   if (!MoveFileExW(next.c_str(), exePath.c_str(), MOVEFILE_REPLACE_EXISTING)) { MoveFileExW(old.c_str(), exePath.c_str(), MOVEFILE_REPLACE_EXISTING); DeleteFileW(next.c_str()); why = "could not put the new exe in place"; return false; }
+  return true;
+}
+
+// The published model list: `ids` = its "claude" array. `from` = "" for GitHub, else a folder (tests: its models.json).
+// No such file there (HTTP 404, a folder without one) is not an error for the person: `why` says it for the log.
+inline bool fetchModels(const std::wstring& from, nlohmann::json& ids, std::string& why) {
+  std::string body, err;
+  if (from.empty()) { if (!httpGet(kModelsUrl, body, err, 1u << 16)) { why = err; return false; } }
+  else if (!readFile(from + L"\\models.json", body)) { why = "no models.json in that folder"; return false; }
+  if (body.compare(0, 3, "\xEF\xBB\xBF") == 0) body.erase(0, 3);
+  const nlohmann::json j = nlohmann::json::parse(body, nullptr, false);
+  if (!j.is_object() || !j.contains("claude") || !j["claude"].is_array()) { why = "it is not a list of models"; return false; }
+  ids = j["claude"];
   return true;
 }
 

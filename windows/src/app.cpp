@@ -3005,6 +3005,11 @@ class App {
     }
     const size_t askLog = meta.contains("askLog") && meta["askLog"].is_array() ? meta["askLog"].size() : 0;
     if (askLog) items.push_back(pi("asks", L"Recently answered", widen("the last " + std::to_string(askLog) + ", read-only"), [this] { openAsks("all", asks::AskPane::RECENT); }));
+    // the board (core/deck/board.hpp): always here, so its first line can be written before the asks tile has its row
+    if (meta.contains("board") && meta["board"].is_object()) {
+      const int nb = (int)meta["board"].value("count", 0.0);
+      items.push_back(pi("asks", L"Open the board", widen(nb ? std::to_string(nb) + (nb == 1 ? " line" : " lines") + " from the deck's sessions and you" : std::string("nothing on it yet: write the first line")), [this] { openAsks("board"); }));
+    }
     if (!deck::edition::kPublic && claudeFound()) items.push_back(pi("deck", L"Move every session\x2026", L"", [this] { openMoveMenu(); }));   // the public build has no move-all (core/deck/edition.hpp); nor a deck without Claude
     items.push_back(pi("deck", L"Send to several sessions\x2026", L"compact, pause, resume or a prompt, to the ones you tick", [this] { openSendMany(); }));   // 61-sendmany.js
     // Pause / Resume every session (main.js pauseAll / resumeAll; 88-palette.js)
@@ -4586,11 +4591,23 @@ class App {
     std::thread([exe, keys, from, byHand] {
       std::vector<std::string> lines;
       const update::Result r = update::check(exe, keys, from, [&lines](const std::string& l) { lines.push_back(l); });
-      shell().later([r, lines, byHand] {
+      // the edition's published Claude models, with the same look (update.hpp fetchModels): the deck's core keeps the ids
+      json modelIds; std::string modelsWhy;
+      const bool gotModels = update::fetchModels(from, modelIds, modelsWhy);
+      shell().later([r, lines, byHand, gotModels, modelIds, modelsWhy] {
         busy = false;
         App* a = nullptr; for (App* x : shell().apps) if (!x->closing && x->hwnd) { a = x; break; }
         if (!a) return;
         for (const auto& l : lines) a->appLog(l);   // every step, in the exe's own log (not only in a test)
+        // (a local deck's own list only: a remote desk's deck fetches its own)
+        if (!a->localMode) { }
+        else if (gotModels) a->call("publishedModels", json::array({ modelIds }), [](bool ok, const json& res) {
+          App* b = nullptr; for (App* x : shell().apps) if (!x->closing && x->hwnd) { b = x; break; }
+          if (!b) return;
+          if (!ok) { b->appLog("the published model list was not taken: " + (res.is_string() ? res.get<std::string>() : res.dump()), "models"); return; }
+          if (res.is_object() && res.value("changed", false)) b->note("The Model menu follows the published list of models now.", 5000);
+        });
+        else a->appLog("no published model list (" + modelsWhy + ")", "models");
         if (r.state == 2) { updateReadyFlag() = true; a->note("Updated" + (r.version.empty() ? std::string() : " to " + r.version) + ": restart " DECK_EDITION_PRODUCT " to use it (palette: Restart to finish the update).", 9000); }
         else if (r.state == 3) a->note("Updated the pages and tools beside " DECK_EDITION_PRODUCT + (r.version.empty() ? std::string() : " to " + r.version) + ". No restart needed.", 9000);
         else if (byHand) a->note(r.state == 1 ? std::string(DECK_EDITION_PRODUCT " is up to date.") : "No update: " + r.why, 6000);
@@ -5286,8 +5303,8 @@ class App {
   // The Model and Effort submenus of a Claude tile (35-groups.js modelMenuItems). Full ids, never aliases. The tick is what the
   // tile runs now (the transcript's model / effort); "(this tile)" marks the override; "Account default" clears it.
   std::vector<ui::MenuItem> modelMenuItems(const json& t) {
-    struct Mdl { const char* id; const wchar_t* name; };
-    static const Mdl models[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-6", L"Sonnet 5.6" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
+    struct Mdl { std::string id; std::wstring name; };
+    static const Mdl builtIn[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-6", L"Sonnet 5.6" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
     static const char* efforts[] = { "low", "medium", "high", "xhigh", "max" };
     const std::string id = str(t, "id");
     auto none = orSay(id);
@@ -5301,6 +5318,16 @@ class App {
     std::vector<ui::MenuItem> mrows, erows;
     mrows.push_back(mi(L"Account default", [setM] { setM({ { "model", nullptr } }); }, pinM.empty() && runM.empty()));
     std::wstring mName;
+    // the deck's own list (meta.models: its built-in rows, the published ones, the ones its sessions taught it, the person's
+    // own; core/deck/tilemodel.hpp buildModels). A hidden row shows only where this tile has it. A deck that sends none
+    // (a remote desk on an earlier build): the rows this build knows.
+    std::vector<Mdl> models;
+    if (meta.contains("models") && meta["models"].is_array()) for (const json& m : meta["models"]) {
+      const std::string mid = str(m, "id");
+      if (mid.empty() || (m.value("hidden", false) && pinM != mid && runM != mid)) continue;
+      models.push_back({ mid, widen(str(m, "name").empty() ? mid : str(m, "name")) });
+    }
+    if (models.empty()) for (const Mdl& m : builtIn) models.push_back(m);
     for (const Mdl& m : models) {
       const std::string mid = m.id; const bool pinned = pinM == mid;
       if (pinned) mName = m.name;

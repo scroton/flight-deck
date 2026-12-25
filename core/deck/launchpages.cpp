@@ -228,7 +228,7 @@ bool LaunchFeed::listed(const LaunchPage& p) const {
   for (const LaunchRow& r : p.rows) if (!it->second.started.count(r.dir)) return true;
   return false;                                        // every row is started
 }
-json LaunchFeed::view(const std::function<json(const std::string& account)>& account) const {
+json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models) const {
   std::vector<const LaunchPage*> list;
   for (const auto& kv : pages_) if (listed(kv.second)) list.push_back(&kv.second);
   std::stable_sort(list.begin(), list.end(), [](const LaunchPage* a, const LaunchPage* b) { return a->built > b->built; });
@@ -240,7 +240,7 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
       json mark = nullptr;
       if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) { mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++; } }
       const auto live = titles_.find(r.tile);
-      std::string model, effort; launchModel(r.model, model, effort);
+      std::string model, effort; launchModel(r.model, model, effort, models);
       rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", account ? account(r.account) : json() },
         { "model", r.model }, { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) }, { "does", r.does },
         { "started", mark }, { "tileId", live == titles_.end() ? json() : json(live->second) }, { "rename", "/rename " + r.tile } });
@@ -273,7 +273,7 @@ std::string LaunchFeed::askText(const std::string& id, const std::string& dir, s
   return out;
 }
 
-void launchModel(const std::string& text, std::string& model, std::string& effort) {
+void launchModel(const std::string& text, std::string& model, std::string& effort, const ModelList* models) {
   model.clear(); effort.clear();
   // the parts between commas, middots and slashes; each is a model (its name, id or word) or an effort
   std::vector<std::string> parts; std::string cur;
@@ -286,6 +286,9 @@ void launchModel(const std::string& text, std::string& model, std::string& effor
   flush();
   for (const std::string& p : parts) {
     if (model.empty()) {
+      if (models) {
+        for (const ModelRow& m : *models) { bool is = p == m.id || p == lowerAscii(m.name); for (const std::string& w : m.words) if (p == w) is = true; if (is) { model = m.id; break; } }
+      } else
       for (const ModelChoice& m : tileModels()) if (p == m.id || (m.alias[0] && p == m.alias) || p == lowerAscii(m.name)) { model = m.id; break; }
       if (!model.empty()) continue;
     }

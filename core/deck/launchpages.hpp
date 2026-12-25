@@ -25,6 +25,7 @@
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
 #pragma once
 #include "seams.hpp"
+#include "tilemodel.hpp"
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -65,7 +66,7 @@ class LaunchFeed {
   bool seeTiles(const std::map<std::string, std::string>& titles);
   // meta.launches: the pages to list, newest first. `account`: what the deck knows of a row's account ({ id, label, abbr }
   // or null: no such account here).
-  json view(const std::function<json(const std::string& account)>& account) const;
+  json view(const std::function<json(const std::string& account)>& account, const ModelList* models = nullptr) const;   // models: the deck's own list (none: the built-in rows)
   const LaunchPage* page(const std::string& id) const;
   const LaunchRow* row(const std::string& id, const std::string& dir) const;
   bool started(const std::string& id, const std::string& dir) const;
@@ -90,6 +91,6 @@ class LaunchFeed {
 
 // "Opus 5.6", "opus", "Opus 5.6, high", "claude-opus-5-6 · xhigh" -> the tile model's id and the effort ("" = none named
 // or not one the deck knows: the account's default)
-void launchModel(const std::string& text, std::string& model, std::string& effort);
+void launchModel(const std::string& text, std::string& model, std::string& effort, const ModelList* models = nullptr);
 
 }}  // namespace deck::core

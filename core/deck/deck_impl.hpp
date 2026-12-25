@@ -953,6 +953,15 @@ struct Deck::Impl {
   json applyTileModelRequest(const json& req);
   void tileModelTick();
   std::unique_ptr<TileModelInbox> tileModelInbox; int tileModelTimer = 0;
+  // THIS deck's Claude models (tilemodel.hpp buildModels; deck_models.cpp): the built-in rows, the edition's published
+  // ids, ids learned from the deck's own sessions, the person's rows (settings.claudeModels). meta.models.
+  ModelList models;
+  json modelsPublished = json::array(), modelsLearned = json::array();   // <state>/models.json
+  void initModels();
+  void rebuildModels(bool push);
+  void saveModels();
+  void learnModel(const Tile& t);
+  json setPublishedModels(const json& ids);
   // connected sessions (links.hpp; 2026-12-03): two Claude tiles told about each other, deck-link's requests
   Links links; std::unique_ptr<LinksInbox> linksInbox;
   // ...and a Codex or Grok tile's own links folder (<start folder>/.flight-deck/links: the one place its sandbox lets it

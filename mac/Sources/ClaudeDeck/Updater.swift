@@ -63,8 +63,24 @@ enum Updater {
     let ownVersion = AppVersion.version, ownTag = AppVersion.buildTag
     DispatchQueue.global(qos: .utility).async {
       let o = run(app: app, ownVersion: ownVersion, ownTag: ownTag)
-      DispatchQueue.main.async { [weak c] in busy = false; finish(c, o, byHand) }
+      let models = publishedModels()             // with the same look: the edition's published Claude models
+      DispatchQueue.main.async { [weak c] in
+        busy = false; finish(c, o, byHand)
+        // (a local deck's own list only: a remote desk's deck fetches its own; the core keeps what has the shape of an id)
+        if let c = c, c.conn.isLocal, let ids = models { c.conn.call("publishedModels", [ids]) }
+      }
     }
+  }
+  /// The edition's published list of Claude model ids (windows/src/update.hpp fetchModels; core/deck/tilemodel.hpp
+  /// buildModels; 2026-12-24): `models.json` on the release tagged `models` of the releases repo,
+  /// { "claude": ["claude-opus-5-7", ...] }. A test reads its folder's. No such file: nil, and nothing is said.
+  private static func publishedModels() -> [String]? {
+    var data: Data?
+    let folder = testFolder
+    if !folder.isEmpty { data = try? Data(contentsOf: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("models.json")) }
+    else if let u = URL(string: "https://github.com/\(String(cString: db_edition_releases_repo()))/releases/download/models/models.json") { data = http(u, cap: 1 << 16) }
+    guard let d = data, let j = JSON.parse(String(decoding: d, as: UTF8.self)) as? JSONObject, let ids = j["claude"] as? [Any] else { return nil }
+    return ids.compactMap { $0 as? String }
   }
   /// the setting's own checks: half a minute after the start, then every 6 hours (never in a test run)
   static func startAuto(_ window: @escaping () -> DeckWindowController?) {
