@@ -746,7 +746,7 @@ if (Want 'skills') {
   Check 'Settings asks the deck what is installed (deckSkills)' ($log -match '(?m)^.*call deckSkills \[\]')
   Check "Claude's line: two accounts, one skill there, and that one is not the deck's copy" ($log -match "(?m)^  skills Claude: 1 of $(2 * $nc) installed \($nc skills, 2 accounts\), 1 of them not the deck's copy")
   Check "Codex's line where its home folder is; none for a Gemini that is not on this PC" ($(if ($nx) { $log -match "(?m)^  skills Codex: 0 of $nx installed " } else { $log -notmatch '(?m)^  skills Codex' }) -and $log -notmatch '(?m)^  skills Gemini')
-  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 3 installed')
+  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 4 installed')
   Check 'the button is there, and a click asks the deck (installDeckSkills)' ($log -notmatch 'NO ZONE: hozone set-btn skills-install' -and $log -match 'call installDeckSkills \[\]')
   Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
   Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and

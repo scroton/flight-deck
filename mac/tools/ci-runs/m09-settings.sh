@@ -125,7 +125,7 @@ CODEX_HOME= run m09-skills "log:call deckSkills []" \
   --do "$M09_OPEN; wait 1000; dump m09; dump zones; shot m09-skills; zone set-btn skills-install; wait 1500; dump m09; dump calls; shot m09-skills-said"
 m09_has m09-skills "the block is shown (the deck ships skills)" "m09 skills available=1 busy=0 shown=1"
 m09_has m09-skills "Claude's line: two accounts, one skill there, and that one is not the deck's copy" "m09 skills line Claude: 1 of $((2 * m09_nc)) installed ($m09_nc skills, 2 accounts), 1 of them not the deck's copy"
-m09_has m09-skills "the commands' line" "m09 skills line Commands in ~/.local/bin: 0 of 3 installed"
+m09_has m09-skills "the commands' line" "m09 skills line Commands in ~/.local/bin: 0 of 4 installed"
 m09_hasnt m09-skills "no Gemini line (no agy on this deck)" "m09 skills line Gemini"
 m09_has m09-skills "the button is a zone" "zone set-btn skills-install "
 m09_has m09-skills "a click asks the deck (installDeckSkills)" "call installDeckSkills []"
