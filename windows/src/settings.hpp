@@ -290,6 +290,7 @@ void settingsFill(Settings& m, const json& s) {
   // Settings > Providers: the variables kept out of Claude sessions (settings.claude.stripEnv; none by default)
   { std::string strip; const json& cs = O(O(s, "claude"), "stripEnv"); if (cs.is_array()) for (auto& n : cs) if (n.is_string()) { if (!strip.empty()) strip += " "; strip += n.get<std::string>(); }
     E("set-claude-strip", W(strip)); }
+  m.checks["set-board-hint"] = boolOr(s, "boardHint", false);   // the board (core/deck/board.hpp): one line at an idle session's prompt when the board has lines it has not read
   E("set-compact-nudge", numStr(O(s, "compactNudgeK"), L"0"));   // deck_more.cpp compactNudgeTick: thousands of tokens, 0 = never
   m.checks["set-sessions-manage"] = boolOr(s, "sessionsMayManage", false);   // bin/deck-ctl (0.9.2): on = a session may list, end, sleep, wake, rename and close tiles
   m.checks["set-sessions-connect"] = boolOr(s, "sessionsMayConnect", true);   // core/deck/links.hpp: off = only the deck's Connect with… opens a connection
@@ -322,7 +323,7 @@ json settingsPayload(const Settings& m) {
       if (i != std::string::npos && i > 0) pages.push_back({ { "label", tr(l.substr(0, i)) }, { "file", tr(l.substr(i + 1)) } }); else pages.push_back({ { "label", "" }, { "file", l } }); } }
   json out = {
     { "aliasesExplicit", true }, { "fontSize", V("set-font") }, { "zoomFontSize", V("set-zoomfont") }, { "fontFamily", m.fontSource == "select" ? L("set-fontsel") : V("set-fontfamily") },
-    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "compactNudgeK", V("set-compact-nudge") },
+    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "boardHint", C("set-board-hint") }, { "compactNudgeK", V("set-compact-nudge") },
     { "effortStyle", L("set-effort") }, { "effortLook", [&] {
       json o = json::object();
       for (const char* lv : ::deck::core::kEffortLevels) { const std::string k = lv; auto c = m.colors.find("eff:" + k);
@@ -1187,6 +1188,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.");
     checkField(L"Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect");
     checkField(L"Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage");
+    checkField(L"Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint");
     hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");
     numField(L"Tell a working session to think about compacting past", { { "set-compact-nudge", L"thousand tokens of context (0 = never)", nullptr } });
     hint(L"A Claude session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge in the prompts folder. For a session with a 1M context, 400 is a sensible size.");

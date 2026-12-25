@@ -474,7 +474,7 @@ document.addEventListener('click', () => { groupsMenuOpen = false; });
 
 // The Model and Effort submenus of a Claude tile's right-click menu (the ids are the full ones, never aliases: a later alias change
 // must not move a tile silently; lib/tilemodel.js MODELS / EFFORTS are the same lists).
-const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
 // A Gemini tile's models: what `agy models` listed on 2026-12-06 (lib/agy.js MODELS is the same list). agy's ids carry the

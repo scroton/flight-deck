@@ -87,6 +87,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ap-lrow.open .ap-lchev::before { content: "\25BE"; }
 .ap-lbody { padding: 0 6px 6px; }
 .ap-lines { margin: 4px 0 0; padding: 4px 6px; background: var(--bg); border: 1px solid var(--tile-border); white-space: pre-wrap; font: 12px/1.4 "SF Mono", Menlo, Monaco, monospace; color: var(--fg); }
+.ap-board .ap-head { border-left-color: var(--fg-dim); }
+.ap-board textarea { display: block; width: 100%; min-height: 40px; margin-top: 4px; padding: 3px 6px; background: #111; color: var(--fg); border: 1px solid var(--btn-border); border-radius: 0; font: inherit; resize: vertical; }
+.ap-bline { border: 1px solid var(--tile-border); background: #121212; padding: 3px 6px 5px; margin-top: 2px; }
+.ap-bline.reply { margin-left: 16px; }
+.ap-bline.user { border-left: 2px solid var(--ask); }
+.ap-bhead { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ap-bid { color: var(--fg-faint); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.ap-btext { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.ap-bline button { height: 18px; padding: 0 8px; font-size: 11.5px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); margin-left: auto; flex: 0 0 auto; }
+.ap-bline button + button { margin-left: 0; }
+.ap-launch .ap-head { border-left-color: var(--green); }
+.ap-lnrows { gap: 2px; padding-top: 4px; }
+.ap-lnrow { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--tile-border); background: #121212; padding: 4px 6px 5px; }
+.ap-lnline { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ap-lnrow button { height: 22px; padding: 0 10px; font-size: 12px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); }
+.ap-lnrow button:hover:not(:disabled) { filter: brightness(1.25); }
+.ap-lnrow button:disabled { opacity: .4; cursor: default; }
+.ap-lnrow button.primary { background: var(--ask); border-color: var(--ask); color: var(--ask-ink); font-weight: 600; }
+.ap-lnrow button.ap-tick { flex: 0 0 auto; align-self: center; width: 14px; height: 14px; padding: 0; font-size: 10px; line-height: 12px; background: transparent; color: var(--green); }
+.ap-lnrow.started .ap-name { color: var(--fg-dim); }
+.ap-n { color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.ap-does { color: var(--fg-dim); font-size: 12px; }
+.ap-state { color: var(--fg-faint); font-size: 11.5px; }
+.ap-state.bad { color: var(--danger); }
 .ap-round.blocked { position: relative; }
 .ap-round.blocked::after { content: ""; position: absolute; inset: 0; cursor: not-allowed; }
 </style></head>
@@ -109,10 +133,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
     askClear: id => call('askClear', [id]),
     askDone: (sid, pages) => call('askDone', [sid, pages]),
     writeClipboard: text => { tell({ ev: 'clipboard', text }); return Promise.resolve(); },
+    boardPost: (text, replyTo) => call('boardPost', [text, replyTo || null]),   // the person's own line, or reply, on the board (core/deck/board.hpp)
+    // the session launch pages (core/deck/launchpages.hpp). Start is not a deck call from here: Swift makes the tile
+    // (the window's own new-tile path) from the page's id and the row's folder, and answers like a call.
+    launchAsk: (id, dir) => call('launchAsk', [id, dir]),
+    launchTick: (id, dir, on) => call('launchTick', [id, dir, on]),
+    launchDismiss: id => call('launchDismiss', [id]),
+    launchStart: (id, dir) => new Promise((res, rej) => { const r = ++rid; pending.set(r, { res, rej }); tell({ ev: 'launchStart', rid: r, id, dir }); }),
+    launchOpen: id => tell({ ev: 'launchOpen', id }),
   };
 
   // ---- the deck's state (Swift sends it with every meta: AskPane.statePayload)
-  const st = { asks: [], askLog: [], tiles: [], accounts: [], cfg: {}, kh: {}, guest: false, guestWhy: '', remote: false, base: 'deckask://pane' };
+  const st = { asks: [], askLog: [], launches: [], board: null, tiles: [], accounts: [], cfg: {}, kh: {}, guest: false, guestWhy: '', remote: false, base: 'deckask://pane' };
   const askFrames = new Map();     // page id -> a waiting page's frame { id, sid, kind: 'ask', frame, wrap, note, ready, legacy, prog, waiters }
   const logFrames = new Map();     // page id -> an answered page's read-only frame { ..., kind: 'log' }
   const askSections = new Map();   // session id -> { el, head, body }
@@ -183,9 +215,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
   const askOpen = () => !!askPaneMode;
   const logModeId = () => (askPaneMode && askPaneMode.startsWith('log:') ? askPaneMode.slice(4) : null);
+  const launchModeId = () => (askPaneMode && askPaneMode.startsWith('launch:') ? askPaneMode.slice(7) : null);
+  const launchById = id => st.launches.find(l => l.id === id) || null;
   function openAskPane(mode, scrollTo) {
     if (!mode) return;
-    if (mode !== 'all' && !mode.startsWith('log:') && !askSession(mode)) { askPaneMode = null; askPane.hidden = true; tell({ ev: 'closed', toTile: null }); tell({ ev: 'note', text: 'No questions from this session.', ms: 2500 }); return; }
+    if (mode.startsWith('launch:') && !launchById(mode.slice(7))) { askPaneMode = null; askPane.hidden = true; tell({ ev: 'closed', toTile: null }); tell({ ev: 'note', text: 'That launch page is not on the list any more.', ms: 2500 }); return; }
+    if (mode !== 'all' && mode !== 'board' && !mode.startsWith('log:') && !mode.startsWith('launch:') && !askSession(mode)) { askPaneMode = null; askPane.hidden = true; tell({ ev: 'closed', toTile: null }); tell({ ev: 'note', text: 'No questions from this session.', ms: 2500 }); return; }
     askPaneMode = mode;
     askPane.hidden = false;
     if (mode.startsWith('log:')) recentOpen.add(mode.slice(4));
@@ -275,7 +310,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
       for (const [id, fr] of askFrames) if (fr.sid === sid) dropFrame(askFrames, id);
       sec.el.remove(); askSections.delete(sid);
     }
-    if (askPaneMode && askPaneMode !== 'all' && !logModeId() && !live.has(askPaneMode)) {
+    // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
+    if (launchModeId() && !launchById(launchModeId())) {
+      const was = launchTitle;
+      closeAskPane(); paneNote(`${was ? `"${was}"` : 'That launch page'} is off the list: every session of it is started, or it was dismissed.`, 6000);
+      paintLaunches();                              // (its section goes)
+      return;
+    }
+    if (askPaneMode && askPaneMode !== 'all' && askPaneMode !== 'board' && !logModeId() && !launchModeId() && !live.has(askPaneMode)) {
       const gone = askPaneMode, last = askLastLog(gone);
       // its page was pushed out by another session's newer one: follow it there (their answers came over with it)
       const heir = st.asks.find(x => roundsOf(x).some(r => (r.replaces || []).some(p => p.sessionId === gone)));
@@ -321,14 +363,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
       paintAskHead(s.sessionId);
     });
     paintRecent(lid);
+    paintBoard();
+    paintLaunches();
     const empty = askPane.querySelector('.ap-empty');
-    empty.hidden = !!st.asks.length || !!lid || st.askLog.length > 0;
+    empty.hidden = !!st.asks.length || !!lid || st.askLog.length > 0 || st.launches.length > 0 || askPaneMode === 'board';
     empty.textContent = 'No questions waiting. Sessions that ask on a page show up here and in the asks tile.';
-    if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${st.asks.length} session${plural(st.asks.length)} waiting` : 'Asks · nothing waiting';
+    const nb = st.board ? (st.board.count || 0) : 0;
+    const lnid = launchModeId();
+    if (askPaneMode === 'board') bar.textContent = `Board · ${nb ? `${nb} line${plural(nb)}` : 'nothing on it yet'}`;
+    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${st.asks.length} session${plural(st.asks.length)} waiting` : st.launches.length ? 'Asks · sessions to start' : 'Asks · nothing waiting';
+    else if (lnid) { const l = launchById(lnid); if (l) launchTitle = l.title || ''; bar.textContent = `Start sessions · ${launchTitle}`; }
     else if (lid) { const e = st.askLog.find(x => x.id === lid); bar.textContent = e ? `${askLogName(e)} · answered ${askTime(e.at)} · read-only` : 'Answered'; }
     else { const s = askSession(askPaneMode); bar.textContent = s ? `${askName(s)} asks` : 'Asks'; }
     const key = `${askKh().zoom || 'Cmd+Shift+Enter'} or ${askKh().asks || 'Cmd+Shift+A'}`;   // both close every ask screen (asksZoom; 2026-11-29)
-    hint.textContent = lid ? `${key} closes · it shows here until the session asks again`
+    hint.textContent = askPaneMode === 'board' ? `${key} closes · Enter posts · a reply is typed to the session that wrote the line`
+      : lnid ? `${key} closes · Start opens a tile on the row's account, names it and its session, and types its ask`
+      : lid ? `${key} closes · it shows here until the session asks again`
       : st.guest ? `${key} closes · read-only: ${st.guestWhy || 'another deck is serving the ask pages'}`
         : `${key} closes · Done sends that session its answers`;
   }
@@ -543,10 +593,224 @@ button { font: inherit; color: inherit; cursor: pointer; }
   }
   for (const ev of ['wheel', 'mousedown', 'keydown']) window.addEventListener(ev, () => { scrollUntil = 0; }, { capture: true, passive: true });
 
+  // ---- the board (core/deck/board.hpp): its own mode. The lines newest first, a box to post or reply (Enter posts,
+  // Shift+Enter is a new line). As the Windows pane draws it (windows/src/asks.hpp render, the host's board()).
+  let boardSec = null, boardReplyTo = '', boardFlashText = '', boardFlashT = 0;
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  function boardFlash(text, ms = 6000) { boardFlashText = text; clearTimeout(boardFlashT); boardFlashT = setTimeout(() => { boardFlashText = ''; paintBoard(); }, ms); paintBoard(); }
+  async function boardSend() {
+    const box = boardSec && boardSec.querySelector('.ap-bbox');
+    const text = box ? box.value.trim() : '';
+    if (!text) { boardFlash('Nothing typed.', 3000); return; }
+    const to = boardReplyTo;
+    try {
+      const res = await deck.boardPost(text, to);
+      boardReplyTo = ''; box.value = '';
+      boardFlash(`${(res && res.id) || 'It'}${to ? ` is on the board. The deck types it to the session that wrote ${to}, if that session is still here.` : ' is on the board.'}`);
+    } catch (e) { boardFlash(String(e.message || e), 12000); }
+  }
+  function paintBoard() {
+    const B = askPaneMode === 'board' ? (st.board || { lines: [], count: 0 }) : null;
+    if (!B) { if (boardSec) boardSec.hidden = true; return; }
+    if (!boardSec) {
+      boardSec = document.createElement('section'); boardSec.className = 'ap-sess ap-board'; boardSec.style.order = '-1';
+      boardSec.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name">Board</span><span class="ap-meta"></span></div>'
+        + '<textarea class="ap-bbox" rows="2"></textarea>'
+        + '<div class="ap-row"><button type="button" class="ap-bpost primary">Post</button><button type="button" class="ap-boff" hidden>Not a reply</button><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-blines"></div>';
+      const box = boardSec.querySelector('.ap-bbox');
+      boardSec.querySelector('.ap-bpost').addEventListener('click', boardSend);
+      boardSec.querySelector('.ap-boff').addEventListener('click', () => { boardReplyTo = ''; paintBoard(); });
+      box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.isComposing) { ev.preventDefault(); boardSend(); } });
+      askList.appendChild(boardSec);
+      requestAnimationFrame(() => box.focus());
+    }
+    boardSec.hidden = false;
+    const lines = Array.isArray(B.lines) ? B.lines : [];
+    const nb = B.count || 0;
+    const box = boardSec.querySelector('.ap-bbox');
+    box.placeholder = boardReplyTo ? `Your answer to ${boardReplyTo}: it is typed to the session that wrote it. Enter posts.` : 'Write to every session in the deck. Enter posts, Shift+Enter is a new line.';
+    setText(boardSec.querySelector('.ap-meta'), nb ? `${nb} line${plural(nb)}${B.hint ? ' · idle sessions are told of new lines' : ' · sessions read it when they choose'}` : 'Nothing on it yet. Sessions post with deck-board; you can write here.');
+    setText(boardSec.querySelector('.ap-flash'), boardFlashText);
+    setText(boardSec.querySelector('.ap-bpost'), boardReplyTo ? `Reply to ${boardReplyTo}` : 'Post');
+    boardSec.querySelector('.ap-boff').hidden = !boardReplyTo;
+    const rowsEl = boardSec.querySelector('.ap-blines');
+    const want = new Set(lines.map(l => l.id));
+    for (const el of [...rowsEl.children]) if (!want.has(el.dataset.id)) el.remove();
+    lines.slice().reverse().forEach((L, i) => {
+      let row = null;
+      for (const el of rowsEl.children) if (el.dataset.id === L.id) { row = el; break; }
+      if (!row) {
+        row = document.createElement('div'); row.className = 'ap-bline'; row.dataset.id = L.id;
+        row.innerHTML = '<div class="ap-bhead"><span class="ap-bid"></span><span class="ap-name"></span><span class="ap-meta"></span><button type="button" class="ap-bgo">Go to it</button><button type="button" class="ap-breply"></button></div><div class="ap-btext"></div>';
+        row.querySelector('.ap-breply').addEventListener('click', () => { boardReplyTo = boardReplyTo === L.id ? '' : L.id; paintBoard(); boardSec.querySelector('.ap-bbox').focus(); });
+        row.querySelector('.ap-bgo').addEventListener('click', () => { if (L.tile) closeAskPane({ toTile: L.tile }); });
+        rowsEl.appendChild(row);
+      }
+      row.style.order = String(i);
+      row.classList.toggle('reply', !!L.replyTo); row.classList.toggle('user', !!L.user);
+      setText(row.querySelector('.ap-bid'), L.id);
+      setText(row.querySelector('.ap-name'), L.user ? 'You' : (L.title || '(no title)'));
+      setText(row.querySelector('.ap-meta'), [L.user || !L.kind || L.kind === 'claude' ? '' : L.kind, L.user ? '' : (L.account || ''), askTime(L.at), L.replyTo ? `reply to ${L.replyTo}` : ''].filter(Boolean).join(' · '));
+      setText(row.querySelector('.ap-btext'), L.text || '');
+      row.querySelector('.ap-bgo').hidden = !L.open;
+      setText(row.querySelector('.ap-breply'), boardReplyTo === L.id ? 'Replying' : 'Reply');
+    });
+  }
+  // ---- the session launch pages: 'launch:<page id>' shows one alone, 'all' shows them under the asks. The rows and
+  // buttons of the Windows pane (windows/src/asks.hpp render + launchUi, askcards.hpp launchSection), from meta.launches.
+  // Nothing of a run's own LAUNCH.html is loaded: a page out of a run folder must not be able to start a session.
+  const launchSecs = new Map();    // launch page id -> its section
+  const launchShown = new Set();   // '<page id>\n<dir>': the rows whose ask is shown
+  const launchText = new Map();    // the same key -> the ask, as the deck read it
+  const launchFlashes = new Map(); // page id -> { text, timer }
+  let launchSure = '', launchSureT = 0;   // 'dismiss\n<page id>' / 'all\n<page id>': that button was pressed once and asks "sure?"
+  let launchTitle = '';            // the page the pane shows alone (said when it leaves the list)
+  const joinDot = parts => parts.filter(Boolean).join(' · ');
+  const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  function launchFlash(id, text, ms = 6000) {
+    const was = launchFlashes.get(id); if (was) clearTimeout(was.timer);
+    launchFlashes.set(id, { text, timer: setTimeout(() => { launchFlashes.delete(id); paintLaunches(); }, ms) });
+    paintLaunches();
+  }
+  function setLaunchSure(v) {
+    launchSure = v; clearTimeout(launchSureT); launchSureT = 0;
+    if (v) launchSureT = setTimeout(() => { launchSureT = 0; launchSure = ''; paintLaunches(); }, 6000);
+    paintLaunches();
+  }
+  const launchCanStart = r => !(r.started && typeof r.started === 'object') && !!(r.acct && typeof r.acct === 'object') && !st.guest;
+  // every row that can be started, one after another; the first that is refused stops the rest and says why
+  async function launchStartAll(id, rows) {
+    let ok = 0;
+    for (let i = 0; i < rows.length; i++) {
+      launchFlash(id, `Starting "${rows[i].tile}" (${i + 1} of ${rows.length})…`, 20000);
+      try { await deck.launchStart(id, rows[i].dir); ok++; }
+      catch (e) { launchFlash(id, `"${rows[i].tile}" was not started: ${e.message || e}. ${ok ? `${ok} started before it; the` : 'The'} rest were left.`, 15000); return; }
+    }
+    launchFlash(id, `${ok} session${plural(ok)} starting: each ask is typed at its tile's first prompt.`, 8000);
+  }
+  async function launchUi(what, id, dir) {
+    const l = launchById(id);
+    if (!l) return;
+    // a "sure?" stands for one press: this press answers it, or (any other button) takes it back
+    const sure = launchSure;
+    if (sure && sure !== (what === 'launch-dismiss' ? 'dismiss\n' : what === 'launch-start-all' ? 'all\n' : '?\n') + id) setLaunchSure('');
+    if (what === 'launch-dismiss') {
+      if (sure !== 'dismiss\n' + id) { setLaunchSure('dismiss\n' + id); return; }
+      launchSure = ''; clearTimeout(launchSureT);
+      try { await deck.launchDismiss(id); } catch (e) { launchFlash(id, String(e.message || e)); }
+      return;
+    }
+    if (what === 'launch-start-all') {
+      const rows = (l.rows || []).filter(launchCanStart).map(r => ({ dir: r.dir, tile: r.tile }));
+      if (!rows.length) return;
+      if (sure !== 'all\n' + id) { setLaunchSure('all\n' + id); return; }
+      launchSure = ''; clearTimeout(launchSureT);
+      launchStartAll(id, rows);
+      return;
+    }
+    if (what === 'launch-open') { deck.launchOpen(id); return; }
+    const r = (l.rows || []).find(x => x.dir === dir);
+    if (!r) return;
+    const key = id + '\n' + dir, tile = r.tile || '';
+    if (what === 'launch-start') {
+      if (!launchCanStart(r)) return;
+      launchFlash(id, `Starting "${tile}"…`, 20000);
+      try { await deck.launchStart(id, dir); launchFlash(id, `"${tile}" is starting, named so: its ask is typed at its first prompt.`); }
+      catch (e) { launchFlash(id, `"${tile}" was not started: ${e.message || e}`, 12000); }
+    } else if (what === 'launch-copy-rename') { deck.writeClipboard(r.rename || ''); launchFlash(id, `Copied: ${r.rename || ''}`); }
+    else if (what === 'launch-copy-ask' || what === 'launch-show') {
+      const copy = what === 'launch-copy-ask';
+      if (!copy && launchShown.has(key)) { launchShown.delete(key); paintLaunches(); return; }
+      try {
+        const res = await deck.launchAsk(id, dir);
+        const text = String((res && res.text) || '');
+        launchText.set(key, text);
+        if (copy) { deck.writeClipboard(text); launchFlash(id, `The ask of "${tile}" is on the clipboard (${res && res.chars != null ? res.chars : text.length} characters).`); }
+        else { launchShown.add(key); paintLaunches(); }
+      } catch (e) { launchFlash(id, String(e.message || e), 12000); }
+    } else if (what === 'launch-tick') { try { await deck.launchTick(id, dir, !(r.started && typeof r.started === 'object')); } catch (e) { launchFlash(id, String(e.message || e)); } }
+  }
+  function paintLaunches() {
+    const one = launchModeId();
+    const want = new Set(st.launches.map(l => l.id));
+    for (const [id, el] of [...launchSecs]) if (!want.has(id)) { el.remove(); launchSecs.delete(id); }
+    for (const k of [...launchShown]) if (!want.has(k.slice(0, k.indexOf('\n')))) { launchShown.delete(k); launchText.delete(k); }
+    st.launches.forEach((L, k) => {
+      const id = L.id;
+      let el = launchSecs.get(id);
+      if (!el) {
+        el = document.createElement('section'); el.className = 'ap-sess ap-launch'; el.dataset.launch = id;
+        el.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div>'
+          + '<div class="ap-row"><button type="button" class="ap-all"></button><button type="button" class="ap-dismiss"></button><button type="button" class="ap-open">Open the page</button>'
+          + '<span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-lnrows"></div>';
+        el.querySelector('.ap-all').addEventListener('click', () => launchUi('launch-start-all', id, ''));
+        el.querySelector('.ap-dismiss').addEventListener('click', () => launchUi('launch-dismiss', id, ''));
+        el.querySelector('.ap-open').addEventListener('click', () => launchUi('launch-open', id, ''));
+        el.querySelector('.ap-all').title = 'Start every row that is not started yet, one after another: each a new tile on its row\'s account. Asks once more before it does.';
+        el.querySelector('.ap-dismiss').title = 'Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.';
+        el.querySelector('.ap-open').title = "The run's own LAUNCH.html, in the browser";
+        askList.appendChild(el); launchSecs.set(id, el);
+      }
+      el.style.order = String(50000 + k);
+      el.hidden = !(askOpen() && (askPaneMode === 'all' || one === id));
+      if (el.hidden) return;
+      const rows = Array.isArray(L.rows) ? L.rows : [];
+      const toStart = rows.filter(launchCanStart).length;
+      set(el.querySelector('.ap-name'), `Start sessions: ${L.title || ''}`);
+      set(el.querySelector('.ap-meta'), joinDot([L.run || '', L.built ? `built ${askTime(L.built)}` : '']));
+      set(el.querySelector('.ap-count'), `${L.started || 0} of ${L.total || 0} started`);
+      const fl = launchFlashes.get(id); set(el.querySelector('.ap-flash'), fl ? fl.text : '');
+      const all = el.querySelector('.ap-all'), allSure = launchSure === 'all\n' + id;
+      all.hidden = toStart < 2; set(all, toStart < 2 ? '' : allSure ? `Sure? Start ${toStart} sessions` : `Start all (${toStart})`); all.classList.toggle('primary', allSure);
+      set(el.querySelector('.ap-dismiss'), launchSure === 'dismiss\n' + id ? 'Sure? Dismiss' : 'Dismiss');
+      el.querySelector('.ap-open').hidden = !(typeof L.page === 'string' && L.page) || st.remote;
+      const rowsEl = el.querySelector('.ap-lnrows');
+      const dirs = new Set(rows.map(r => r.dir));
+      for (const r of [...rowsEl.children]) if (!dirs.has(r.dataset.dir)) r.remove();
+      rows.forEach((R, i) => {
+        let row = null;
+        for (const r of rowsEl.children) if (r.dataset.dir === R.dir) { row = r; break; }
+        if (!row) {
+          row = document.createElement('div'); row.className = 'ap-lnrow'; row.dataset.dir = R.dir;
+          row.innerHTML = '<div class="ap-lnline"><button type="button" class="ap-tick"></button><span class="ap-n"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
+            + '<div class="ap-does"></div><div class="ap-state"></div>'
+            + '<div class="ap-row"><button type="button" class="ap-start primary">Start</button><button type="button" class="ap-cask">Copy ask</button>'
+            + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button></div><pre class="ap-lines" hidden></pre>';
+          for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show']])
+            row.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; launchUi(what, id, R.dir); });
+          row.querySelector('.ap-cask').title = 'The ask, as it is in its ASK.md now, onto the clipboard';
+          rowsEl.appendChild(row);
+        }
+        row.style.order = String(i);
+        const key = id + '\n' + R.dir;
+        const mark = R.started && typeof R.started === 'object' ? R.started : null, acct = R.acct && typeof R.acct === 'object' ? R.acct : null;
+        const open = typeof R.tileId === 'string';
+        const acctName = acct ? (acct.label || acct.id || '') : (R.account || '');
+        let state = '';
+        if (mark) state = (mark.how === 'deck' ? 'Started here ' : mark.how === 'seen' ? 'A tile with this name was seen ' : 'Ticked by hand ') + askTime(mark.at) + (open ? ' · its tile is open' : '');
+        else if (!acct) state = `No account in this deck's Settings is kept in ${R.account || '(none named)'}: Start is off, Copy ask still works`;
+        const startTip = mark ? 'Started already. Untick it to start it again.' : !acct ? "The deck does not know the row's account"
+          : `A new tile on ${acctName}, named "${R.tile || ''}"; its ask is typed at its first prompt` + (typeof R.modelId === 'string' ? `; model ${R.modelId}${typeof R.effort === 'string' ? `, effort ${R.effort}` : ''}` : R.model ? `; "${R.model}" is not a model the deck knows, so the account's default` : '');
+        row.classList.toggle('started', !!mark);
+        const tick = row.querySelector('.ap-tick'); set(tick, mark ? '\u2713' : '');
+        tick.title = mark ? 'Started. Click to untick it (a tile with this name ticks it again)' : 'Not started. Click to tick it by hand';
+        set(row.querySelector('.ap-n'), `${R.order != null ? R.order : i + 1}.`); set(row.querySelector('.ap-name'), R.tile || ''); set(row.querySelector('.ap-meta'), joinDot([acctName, R.model || '']));
+        const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
+        const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', !mark && !acct);
+        const start = row.querySelector('.ap-start'); start.disabled = !launchCanStart(R); start.title = startTip;
+        row.querySelector('.ap-cren').title = R.rename || '';
+        const shown = launchShown.has(key);
+        set(row.querySelector('.ap-show'), shown ? 'Hide the ask' : 'Show the ask');
+        const pre = row.querySelector('.ap-lines'); pre.hidden = !(shown && launchText.has(key)); set(pre, shown && launchText.has(key) ? launchText.get(key) : '');
+      });
+    });
+  }
+
   // ---- Swift's messages
   function setState(m) {
     const wasGuest = st.guest;
-    for (const k of ['asks', 'askLog', 'tiles', 'accounts']) st[k] = Array.isArray(m[k]) ? m[k] : [];
+    st.board = m.board && typeof m.board === 'object' ? m.board : null;
+    for (const k of ['asks', 'askLog', 'launches', 'tiles', 'accounts']) st[k] = Array.isArray(m[k]) ? m[k] : [];
     st.cfg = m.cfg && typeof m.cfg === 'object' ? m.cfg : {};
     st.kh = m.kh && typeof m.kh === 'object' ? m.kh : {};
     st.guest = !!m.guest; st.guestWhy = String(m.guestWhy || '');

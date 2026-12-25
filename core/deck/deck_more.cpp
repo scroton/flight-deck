@@ -1924,6 +1924,7 @@ json D::handleLinkRequest(const json& raw) {
   json parties = json::array();
   for (const auto& t : tiles) if (t->s.kind == "claude" || agentKind(t->s.kind)) parties.push_back(linkParty(*t, live));
   if (js::get(raw, "op").is_string() && js::str(js::get(raw, "op")).rfind("ctl.", 0) == 0) return handleCtlRequest(raw, parties);   // bin/deck-ctl
+  if (js::get(raw, "op").is_string() && js::str(js::get(raw, "op")).rfind("board.", 0) == 0) return handleBoardRequest(raw, parties);   // bin/deck-board
   const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now(), kLinkKinds);
   if (!js::truthy(js::get(c, "ok"))) return c;
   const std::string op = js::str(c["op"]), fromId = js::str(c["from"]["id"]);

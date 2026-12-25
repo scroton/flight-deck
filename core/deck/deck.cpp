@@ -930,6 +930,7 @@ json D::collectMeta() {
   json meta = session::deckMeta(in, metas);
   // who serves the ask pages: 'off' (no feed), 'writer' (this deck writes deck.json), 'guest' (another deck's
   // heartbeat is fresh: this one shows the asks read-only and writes nothing)
+  meta["board"] = boardView();                // the board's newest lines (board.hpp)
   meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
@@ -1491,7 +1492,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       in.transcriptExists = !in.sessionId.empty() && !findTranscript(acct->dir, in.sessionId).empty();
       in.browser = s.browser; in.desk = s.desk; in.cwd = s.cwd; in.freshUuid = sm.random->uuid();
       in.model = !spec.model.empty() ? spec.model : (s.model ? *s.model : std::string());   // a desk launch's model wins for its one start
-      in.effort = !spec.effort.empty() ? spec.effort : (s.effort ? *s.effort : std::string()); in.prompt = spec.prompt;
+      in.effort = !spec.effort.empty() ? spec.effort : (s.effort ? *s.effort : std::string()); in.prompt = spec.prompt; in.name = spec.name;
       in.remote = remoteFor(*tile);              // remote control: the tile's own, else its account's (2026-12-17)
       in.stripEnv = ruleHidden("claude", acct->id, envFor(sm.env->environment(), *acct)); in.isWin = sm.env->os() == "win32";   // what the account rules hide from this account
       launch = claudeLaunch(in);
@@ -2734,7 +2735,7 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "moveTile", "divergedChoice", "restartTile", "refreshTile", "renameTile", "pin", "setGroup", "setGroups", "viewHtml", "sessionHtml", "transcript", "externalSessions", "pastSessions",
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
-  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink",
+  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink", "boardPost",
   "deckSkills", "installDeckSkills", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
@@ -2859,6 +2860,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "unchildTile") { std::string why; if (unchildTile(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorSend") { std::string why; if (auditorSend(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorDrop") { std::string why; if (auditorDrop(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
+  } else if (fn == "boardPost") { reply(c, rid, boardPost(js::str(arg(0)), arg(1).is_string() ? js::str(arg(1)) : std::string()));   // the person's own line, or reply, on the board
   } else if (fn == "connectTiles") { std::string why; const json r = connectTiles(idArg(0), idArg(1), arg(2).is_string() ? arg(2) : json(""), "user", why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "disconnectLink") { std::string why; if (disconnectLink(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), "user", std::string(), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "sleepTile") { sleepTile(idArg(0), "asked", [later](bool ok) { later(ok); });
@@ -3144,7 +3146,7 @@ std::string D::realChangeOf(const std::string& fn) {
     { "triggerDeclare", "a trigger" }, { "triggerSet", "set a trigger" }, { "triggerRemove", "removed a trigger" },
     { "pauseTile", "paused a tile" }, { "resumeTile", "resumed a tile" }, { "pauseAll", "paused every session" }, { "resumeAll", "resumed every session" },
     { "makeAuditor", "made an auditor" }, { "unmakeAuditor", "unmade an auditor" }, { "setAuditorChild", "set an auditor's child" }, { "unchildTile", "ended an auditor's child" },
-    { "connectTiles", "connected two sessions" }, { "disconnectLink", "closed a connection" },
+    { "connectTiles", "connected two sessions" }, { "disconnectLink", "closed a connection" }, { "boardPost", "wrote on the board" },
     { "adoptSession", "brought a session here" }, { "moveAll", "moved every session" }, { "bringHere", "brought a session here" }, { "openWindow", "opened a window" } };
   auto it = real.find(fn);
   return it == real.end() ? std::string() : it->second;
@@ -3277,6 +3279,7 @@ void Deck::start() {
     d->setTimer(onedeck::HEARTBEAT_MS, [this] { d->heartbeatTick(); }, onedeck::HEARTBEAT_MS);
   }
   d->startTileModelInbox();
+  d->initBoard();                              // before the links' inbox: a request for the board comes in through it
   d->startLinksInbox();
   d->startDeskInbox();                         // after the windows exist: a desk is placed in one
   d->skillsStart();                            // an installed deck's own skills, brought to this version (deck_skills.cpp)

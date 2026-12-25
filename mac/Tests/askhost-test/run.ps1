@@ -48,7 +48,11 @@ $url = 'file:///' + ($hostFile -replace '\\', '/')
 $bargs = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', "--user-data-dir=$udd",
   '--disable-features=IsolateSandboxedIframes,site-per-process,IsolateOrigins', '--disable-site-isolation-trials',
   '--virtual-time-budget=60000', '--dump-dom', $url)   # one renderer process: virtual time then covers the frames' messages too
+# the browser may write to stderr (seen 2026-12-25: "Failed to claim pipe name plugin_browser_pipe_Default_" while another
+# Edge runs); under 'Stop' Windows PowerShell 5.1 makes that line an error that ends the script, so it is 'Continue' here
+$eapWas = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $dom = & $browser @bargs 2>$null | Out-String
+$ErrorActionPreference = $eapWas
 $all = [regex]::Matches($dom, '<pre id="askhost-results">([\s\S]*?)</pre>'); $m = if ($all.Count) { $all[$all.Count - 1] } else { [regex]::Match('', 'x') }
 $code = 1
 if (-not $m.Success) {

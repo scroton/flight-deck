@@ -9,11 +9,11 @@ const T = require(path.join(__dirname, '..', '..', '..', 'lib', 'tilemodel.js'))
 
 const NOW = Date.parse('2026-11-24T17:00:00.000Z');
 const TILE = '0f3c9a52-1111-4222-8333-444455556666';
-const values = ['opus', 'Sonnet', ' haiku ', 'FABLE', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'default', 'account', 'none', 'clear', 'account-default', '', 'gpt-4', 'claude-opus-4-8', null,
+const values = ['opus', 'Sonnet', ' haiku ', 'FABLE', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'default', 'account', 'none', 'clear', 'account-default', '', 'gpt-4', 'claude-opus-4-8', null,
   'low', 'MEDIUM', 'high', 'xhigh', 'max', 'ultra', 'x'];
 const out = { now: NOW, models: T.MODELS, efforts: T.EFFORTS, model: [], effort: [], plan: [], step: [], requests: [], ids: [] };
 for (const v of values) { out.model.push({ v, out: T.cleanModel(v) === undefined ? 'unknown' : T.cleanModel(v) }); out.effort.push({ v, out: T.cleanEffort(v) === undefined ? 'unknown' : T.cleanEffort(v) }); }
-const curs = [{}, { model: 'claude-opus-5-5', effort: 'high' }, { model: 'claude-sonnet-5-5' }, { effort: 'low' }];
+const curs = [{}, { model: 'claude-opus-5-5', effort: 'high' }, { model: 'claude-sonnet-5-5' }, { model: 'claude-sonnet-5-6' }, { effort: 'low' }];
 const changes = [{ model: 'sonnet', effort: 'medium' }, { effort: 'low' }, { model: null }, { effort: null }, { default: true }, { model: 'nope' }, { effort: 'nope' }, { model: 'sonnet' }, {}, { default: true, model: 'haiku' }, { model: 'default', effort: 'default' }];
 for (const cur of curs) for (const change of changes) out.plan.push({ cur, change, out: T.plan(cur, change) });
 const v = o => ({ id: 'a', kind: 'claude', asleep: false, running: true, ready: true, background: 0, talking: false, lastKeyAt: 0, ...o });

@@ -31,6 +31,7 @@
 #include "tilemodel.hpp"
 #include "launchpages.hpp"
 #include "links.hpp"
+#include "board.hpp"
 #include "diverge.hpp"
 #include "statefile.hpp"
 #include "transcript_page.hpp"
@@ -230,6 +231,7 @@ struct SpawnSpec {
   bool hasBrowser = false; std::optional<bool> browser;
   bool hasDesk = false; std::optional<std::string> desk;
   std::string model, effort, prompt;       // this start only
+  std::string name;                        // this start only, a NEW Claude session's own name (claude --name; rules.hpp)
   std::optional<std::string> cloudId, task; // kind 'cloud': the session it holds, or the task `claude --cloud` makes one from
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
   std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
@@ -973,6 +975,15 @@ struct Deck::Impl {
   void endLinksOf(const std::string& id);
   json handleLinkRequest(const json& raw);
   json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
+  // ---- the board (board.hpp, deck_board.cpp): lines every session can post and read; a reply is typed to its line's author
+  Board board;
+  void initBoard();
+  void saveBoard();
+  json boardView();                                              // meta.board: the newest lines, for the pane
+  void boardDeliver(const BoardLine& reply);
+  json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
+  json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane
+  void boardTick();
   void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
   double compactNudgeBoot = -1;                // ...what that setting was when this deck first looked (-1 = not looked yet)
   json linksView(const std::string& id);

@@ -267,7 +267,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :DeckLauncherName" "$APP/Contents/Info.plist"
           test -x "$APP/Contents/Resources/bin/import-from-electron.sh"; /bin/bash -n "$APP/Contents/Resources/bin/import-from-electron.sh"
           /bin/bash "$APP/Contents/Resources/bin/import-from-electron.sh" --help | head -3
-          test -f "$APP/Contents/Resources/docs/DEBUG-PORT.md"; test -x "$APP/Contents/Resources/bin/deck-ctl"
+          test -f "$APP/Contents/Resources/docs/DEBUG-PORT.md"; test -x "$APP/Contents/Resources/bin/deck-ctl"; test -x "$APP/Contents/Resources/bin/deck-board"
           mkdir -p "$RUNNER_TEMP/setup-bundle"; STATE_DIR="$RUNNER_TEMP/setup-bundle" /bin/bash "$APP/Contents/Resources/setup/open-setup-session.sh" --dry-run --unattended | tail -3
           try() { # <name> <command ...>: alive after 12 s on an empty state folder
             n="$1"; shift; ST="$RUNNER_TEMP/state-$n"; mkdir -p "$ST"

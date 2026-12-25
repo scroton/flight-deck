@@ -41,6 +41,13 @@ struct AskModel {
   static var zoomKey: String { keyHelp.str("zoom").isEmpty ? "Cmd+Shift+Enter" : keyHelp.str("zoom") }
 
   var asks: [JSONObject] = [], askLog: [JSONObject] = [], tiles: [JSONObject] = [], accounts: [JSONObject] = []
+  /// meta.board: the board every session can post to and read (core/deck/board.hpp): { lines, count, newest, hint }; nil = a deck without one
+  var board: JSONObject?
+  static let boardRow = "board"                                    // the asks tile's row and the pane's mode for the board
+  var boardLines: [JSONObject] { (board?.arr("lines") ?? []).compactMap { $0 as? JSONObject } }
+  var boardCount: Int { board?.int("count") ?? 0 }
+  /// meta.launches: the session launch pages still to start (core/deck/launchpages.hpp), newest first
+  var launches: [JSONObject] = []
   var cfg: JSONObject = [:]
   var guest = false, guestWhy = ""
   var now: Double = 0
@@ -51,6 +58,8 @@ struct AskModel {
   mutating func apply(_ meta: JSONObject) {
     asks = meta.arr("asks").compactMap { $0 as? JSONObject }
     askLog = meta.arr("askLog").compactMap { $0 as? JSONObject }
+    board = meta["board"] as? JSONObject
+    launches = meta.arr("launches").compactMap { $0 as? JSONObject }
     tiles = meta.arr("tiles").compactMap { $0 as? JSONObject }
     accounts = meta.arr("accounts").compactMap { $0 as? JSONObject }
     cfg = meta.obj("settings").obj("asks")
@@ -61,7 +70,10 @@ struct AskModel {
     now = meta.double("now") ?? Date().timeIntervalSince1970 * 1000
     noAskKind = (meta["claudeFound"] as? Bool) == false && !meta.bool("agyFound") && !meta.bool("codexFound") && !meta.bool("grokFound")
   }
-  var asksUnused: Bool { noAskKind && asks.isEmpty && askLog.isEmpty }
+  var asksUnused: Bool { noAskKind && asks.isEmpty && askLog.isEmpty && launches.isEmpty && boardCount == 0 }
+  static let launchPrefix = "launch:"                              // the asks tile's row and the pane's mode for one launch page
+  func launch(_ id: String) -> JSONObject? { id.isEmpty ? nil : launches.first { $0.str("id") == id } }
+  var launchWaiting: Int { launches.reduce(0) { $0 + ($1.int("waiting") ?? 0) } }
   // Settings -> Asks (ASK_DEFAULTS: every one on)
   var showTile: Bool { (cfg["showTile"] as? Bool) != false }
   var showMarks: Bool { (cfg["showMarks"] as? Bool) != false }
@@ -139,6 +151,8 @@ protocol AskPaneHost: AnyObject {
   func askNote(_ text: String, seconds: Double)
   /// the asks tile and the marks need painting again
   func askChanged()
+  /// a launch page's Start: a new tile from `spec`, placed where there is room; `done` says whether the deck made it, and why not
+  func askNewTile(_ spec: JSONObject, done: @escaping (Bool, String) -> Void)
 }
 
 // ---------------------------------------------------------------------------------------------- the pane
@@ -148,7 +162,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// open in a minimised window: nobody can see it; closed after this, made again when the window comes back
   static let offscreenSeconds: TimeInterval = 120
   /// the deck calls a page's bridge needs (49-asks.js's `deck.*`); nothing else is passed on
-  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone"]
+  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss"]
 
   weak var host: AskPaneHost?
   let view = AskPaneContainer(frame: .zero)                  // over the terminal area; the web view fills it
@@ -199,7 +213,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   }
   private var statePayload: JSONObject {
     [
-      "op": "state", "asks": model.asks, "askLog": model.askLog,
+      "op": "state", "asks": model.asks, "askLog": model.askLog, "launches": model.launches, "board": model.board.map { $0 as Any } ?? NSNull(),
       "tiles": model.tiles.map { ["id": $0.str("id"), "kind": $0.str("kind"), "sessionId": $0.str("sessionId"), "title": $0.str("title"), "account": $0.str("account"), "status": $0.str("status")] },
       "accounts": model.accounts.map { ["id": $0.str("id"), "abbr": $0.str("abbr")] },
       "cfg": model.cfg, "kh": ["asks": AskModel.asksKey, "zoom": AskModel.zoomKey],
@@ -224,7 +238,9 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
 
   // ------------------------------------------------------------------ open / close (openAskPane / closeAskPane)
   func openPane(_ mode: String, scrollTo: String? = nil) {
-    if mode != "all" && !mode.hasPrefix("log:") && model.session(mode) == nil { host?.askNote("No questions from this session.", seconds: 2.5); return }
+    if mode.hasPrefix(AskModel.launchPrefix) {
+      if model.launch(String(mode.dropFirst(AskModel.launchPrefix.count))) == nil { host?.askNote("That launch page is not on the list any more.", seconds: 2.5); return }
+    } else if mode != "all" && mode != AskModel.boardRow && !mode.hasPrefix("log:") && model.session(mode) == nil { host?.askNote("No questions from this session.", seconds: 2.5); return }
     self.mode = mode
     idle?.invalidate(); idle = nil
     view.isHidden = false
@@ -286,6 +302,8 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// a click on the asks tile: `row` = a session id, AskModel.recent, or nil for the tile itself. Every session's
   /// asks at once, scrolled to the row clicked; the same click on the tile while that view is open closes it.
   func tileClick(row: String?) {
+    if row == AskModel.boardRow { if mode == AskModel.boardRow { closePane() } else { openPane(AskModel.boardRow) }; return }   // the board's row: the board alone
+    if let r = row, r.hasPrefix(AskModel.launchPrefix) { if mode == r { closePane() } else { openPane(r) }; return }   // a launch page's row: that page alone
     if row == nil && mode == "all" { closePane(); return }
     openPane("all", scrollTo: row)
   }
@@ -375,9 +393,30 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
       if !md.isEmpty, mode != nil { mode = md; host?.askChanged() }
     case "note":
       host?.askNote(m.str("text"), seconds: (m.double("ms") ?? 2500) / 1000)
+    case "launchStart":                                      // a launch page's Start: the window's own new-tile path
+      launchStart(m)
+    case "launchOpen":                                       // "Open the page": the run's own LAUNCH.html, in the browser
+      // the path is the one the deck's meta gave for that page, never one the document sends; a remote desk has no such file
+      let p = model.launch(m.str("id"))?.str("page") ?? ""
+      if schemes.remote == nil, !p.isEmpty { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
     case "clipboard":                                        // Copy all (deck.writeClipboard)
       NSPasteboard.general.clearContents(); NSPasteboard.general.setString(m.str("text"), forType: .string)
     default: break
+    }
+  }
+  /// Start on a launch page's row: the deck makes the tile from the row (newTile { launch: { id, dir } }: its account,
+  /// its name, its model, its ask held for its first prompt); the window places it like any new tile. Only these two
+  /// strings of the document's message are used.
+  private func launchStart(_ m: JSONObject) {
+    guard let rid = m.int("rid") else { return }
+    let id = m.str("id"), dir = m.str("dir")
+    guard !id.isEmpty, !dir.isEmpty, !model.guest, let h = host else { send(["op": "reply", "rid": rid, "ok": false, "error": "not started"]); return }
+    let asked = web
+    let launch: JSONObject = ["id": id, "dir": dir]
+    let spec: JSONObject = ["kind": "claude", "launch": launch]
+    h.askNewTile(spec) { [weak self] ok, why in
+      guard let me = self, me.web === asked else { return }
+      if ok { me.send(["op": "reply", "rid": rid, "ok": true, "value": NSNull()]) } else { me.send(["op": "reply", "rid": rid, "ok": false, "error": why]) }
     }
   }
   private func deckCall(_ m: JSONObject) {

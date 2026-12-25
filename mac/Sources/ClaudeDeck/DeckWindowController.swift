@@ -398,6 +398,20 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func askActivate(_ tileId: String) { activate(tileId) }
   func askPaneShown(_ on: Bool) { window.makeFirstResponder(on ? askPane.keyView : area) }
   func askNote(_ text: String, seconds: Double) { note(text, seconds: seconds) }
+  /// a launch page's Start (AskPane.launchStart): as newTile below, but the pane stays open and keeps the keyboard
+  func askNewTile(_ spec: JSONObject, done: @escaping (Bool, String) -> Void) {
+    conn.call("newTile", [spec]) { [weak self] r in
+      switch r {
+      case .success(let v):
+        if let me = self, let id = v as? String {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if me.meta.tile(id) != nil { WalkAndFocus.placeNew(me, id) } }
+        }
+        done(true, "")
+      case .failure(let e):
+        done(false, e.message)
+      }
+    }
+  }
   func askChanged() { sidebar.updateAsks(askPane.model, paneAll: askPane.mode == "all") }
 
   // ------------------------------------------------------------------ panels (Panels.swift)

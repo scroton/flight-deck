@@ -113,6 +113,7 @@ struct Options {
   std::wstring assets;          // --assets <folder>: where the pages the server serves live (default: looked for upwards from the exe)
   std::wstring home;            // --home <folder>: (tests) the local deck's home: accounts, the alias file, sessions and transcripts are looked for THERE, never in the user's own
   int allowClaude = -1;         // --allow-claude / --no-claude: the local deck may start Claude sessions (1) or not (0); -1 = the host's own
+  bool allowLaunchStart = false; // --allow-launch-start: in a scripted run, a launch page's Start is sent (it starts a REAL session: the owner's word only)
                                 // default (windows/host/localdeck.hpp: on in a real run, off under --state-dir). The last of the two wins.
   bool driverClaim = false;     // --driver-claim: (tests) the local deck runs with the driver as a claim (core DeckOptions::driverClaim, a proposal that is
                                 // OFF by default: its default lives in ONE line of core/deck/deck.hpp and the app follows it when this is not given)
@@ -539,6 +540,9 @@ class App {
     // (the person's own tiles: on a local test deck their rows come from the scratch settings - a web tile has no
     // process, a program tile runs what the test wrote there)
     if (fn == "newTile" && args.is_array() && !args.empty() && args[0].is_object()) { const std::string k = args[0].value("kind", std::string()); if (k == "web" || k == "program") return false; }
+    // (--allow-launch-start with --allow-claude: the one newTile a scripted run may send that starts a session - a launch
+    // page's row, and nothing else of the spec. For a real-session test the owner asked for; no suite passes it.)
+    if (fn == "newTile" && opt.allowLaunchStart && opt.allowClaude == 1 && args.is_array() && !args.empty() && args[0].is_object() && args[0].contains("launch") && args[0].value("kind", std::string()) == "claude") return false;
     return fn == "newTile" && blockedInTests(fn, args);
   }
   void call(const std::string& fn, json args, std::function<void(bool, const json&)> cb = nullptr) {
@@ -5283,7 +5287,7 @@ class App {
   // tile runs now (the transcript's model / effort); "(this tile)" marks the override; "Account default" clears it.
   std::vector<ui::MenuItem> modelMenuItems(const json& t) {
     struct Mdl { const char* id; const wchar_t* name; };
-    static const Mdl models[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
+    static const Mdl models[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-6", L"Sonnet 5.6" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
     static const char* efforts[] = { "low", "medium", "high", "xhigh", "max" };
     const std::string id = str(t, "id");
     auto none = orSay(id);
@@ -8659,6 +8663,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (a == L"--home") o.home = next();
     else if (a == L"--allow-claude") o.allowClaude = 1;
     else if (a == L"--no-claude") o.allowClaude = 0;
+    else if (a == L"--allow-launch-start") o.allowLaunchStart = true;
     else if (a == L"--driver-claim") o.driverClaim = true;
     else if (a == L"--register") o.registerMode = 1;
     else if (a == L"--unregister") o.registerMode = 2;

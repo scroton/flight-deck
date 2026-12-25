@@ -12,9 +12,14 @@
    "alias": ""
   },
   {
+   "id": "claude-sonnet-5-6",
+   "name": "Sonnet 5.6",
+   "alias": "sonnet"
+  },
+  {
    "id": "claude-sonnet-5-5",
    "name": "Sonnet 5.5",
-   "alias": "sonnet"
+   "alias": ""
   },
   {
    "id": "claude-haiku-5-5",
@@ -41,7 +46,7 @@
   },
   {
    "v": "Sonnet",
-   "out": "claude-sonnet-5-5"
+   "out": "claude-sonnet-5-6"
   },
   {
    "v": " haiku ",
@@ -58,6 +63,10 @@
   {
    "v": "claude-opus-5-5",
    "out": "claude-opus-5-5"
+  },
+  {
+   "v": "claude-sonnet-5-6",
+   "out": "claude-sonnet-5-6"
   },
   {
    "v": "claude-sonnet-5-5",
@@ -162,6 +171,10 @@
    "out": "unknown"
   },
   {
+   "v": "claude-sonnet-5-6",
+   "out": "unknown"
+  },
+  {
    "v": "claude-sonnet-5-5",
    "out": "unknown"
   },
@@ -247,7 +260,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "medium",
     "changed": true
    }
@@ -327,7 +340,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": null,
     "changed": true
    }
@@ -379,7 +392,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "medium",
     "changed": true
    }
@@ -480,7 +493,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "high",
     "changed": true
    }
@@ -540,7 +553,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "medium",
     "changed": true
    }
@@ -634,9 +647,9 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": null,
-    "changed": false
+    "changed": true
    }
   },
   {
@@ -683,6 +696,157 @@
   },
   {
    "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "model": "sonnet",
+    "effort": "medium"
+   },
+   "out": {
+    "ok": true,
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "changed": true
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "effort": "low"
+   },
+   "out": {
+    "ok": true,
+    "model": "claude-sonnet-5-6",
+    "effort": "low",
+    "changed": true
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "model": null
+   },
+   "out": {
+    "ok": true,
+    "model": null,
+    "effort": null,
+    "changed": true
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "effort": null
+   },
+   "out": {
+    "ok": true,
+    "model": "claude-sonnet-5-6",
+    "effort": null,
+    "changed": false
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "default": true
+   },
+   "out": {
+    "ok": true,
+    "model": null,
+    "effort": null,
+    "changed": true
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "model": "nope"
+   },
+   "out": {
+    "ok": false,
+    "error": "unknown model \"nope\" (opus, sonnet, haiku, fable, or default)"
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "effort": "nope"
+   },
+   "out": {
+    "ok": false,
+    "error": "unknown effort \"nope\" (low, medium, high, xhigh, max, or default)"
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "model": "sonnet"
+   },
+   "out": {
+    "ok": true,
+    "model": "claude-sonnet-5-6",
+    "effort": null,
+    "changed": false
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {},
+   "out": {
+    "ok": true,
+    "model": "claude-sonnet-5-6",
+    "effort": null,
+    "changed": false
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "default": true,
+    "model": "haiku"
+   },
+   "out": {
+    "ok": true,
+    "model": "claude-haiku-5-5",
+    "effort": null,
+    "changed": true
+   }
+  },
+  {
+   "cur": {
+    "model": "claude-sonnet-5-6"
+   },
+   "change": {
+    "model": "default",
+    "effort": "default"
+   },
+   "out": {
+    "ok": true,
+    "model": null,
+    "effort": null,
+    "changed": true
+   }
+  },
+  {
+   "cur": {
     "effort": "low"
    },
    "change": {
@@ -691,7 +855,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "medium",
     "changed": true
    }
@@ -785,7 +949,7 @@
    },
    "out": {
     "ok": true,
-    "model": "claude-sonnet-5-5",
+    "model": "claude-sonnet-5-6",
     "effort": "low",
     "changed": true
    }

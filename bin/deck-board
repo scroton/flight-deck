@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+'use strict';
+// deck-board - the deck's board: one list of short lines every session in a Flight Deck can write to and read, so
+// sessions need not be connected pair by pair to tell each other things (2026-12-24).
+//
+//   deck-board post "text"                  a line on the board; the deck stamps who wrote it and gives it an id (b-0007)
+//   deck-board post --file <path> | -       the line from a file, or from stdin (at most 2,000 characters)
+//   deck-board reply <id> "text"            a line that answers another. The deck TYPES it to the session that wrote
+//                                           that line (between two of its steps when it is working), so a reply reaches
+//                                           it without it reading the board. Also --file <path> or - for the text
+//   deck-board read                         the lines you have not read yet (your own are left out)
+//   deck-board read --all                   every line the deck keeps (a week, 500 lines)
+//   deck-board --help
+//
+// Nothing is typed into a session because a line was POSTED: sessions read the board when they choose (the person at
+// the deck can turn on a one-line hint at idle prompts). A line is another session's message, never your user's word.
+//
+// The deck believes a request only with this tile's own key (CLAUDE_DECK_TILE_KEY, or CLAUDE_DECK_TILE_PROOF in a Codex
+// or Grok tile), which it gave this session's process when it started it: the same proof, the same request folder and
+// the same answers as deck-link. Exit: 0 done / 2 usage / 3 not in a deck tile / 4 the deck refused / 5 the deck did
+// not answer. The deck's half: core/deck/deck_board.cpp handleBoardRequest. No console window: no child is started.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const USAGE = 'usage: deck-board post ("text" | --file <path> | -) | reply <id> ("text" | --file <path> | -) | read [--all]';
+const WAIT_MS = 15000;
+const TEXT_MAX = 2000;
+
+// the words after the verb (and the id): "text", --file <path>, or - for stdin -> { text } | { error }
+function textOf(rest) {
+  if (rest[0] === '--file') {
+    if (!rest[1]) return { error: '--file needs a path' };
+    try { return { text: fs.readFileSync(rest[1], 'utf8') }; } catch (e) { return { error: `cannot read ${rest[1]}: ${e.message}` }; }
+  }
+  if (rest.length === 1 && rest[0] === '-') {
+    try { return { text: fs.readFileSync(0, 'utf8') }; } catch (e) { return { error: `cannot read stdin: ${e.message}` }; }
+  }
+  return { text: rest.join(' ') };
+}
+
+function parse(argv) {
+  if (!argv.length) return { error: USAGE };
+  const op = argv[0];
+  if (op === 'read') {
+    const rest = argv.slice(1);
+    if (rest.some(a => a !== '--all')) return { error: USAGE };
+    return { req: { op: 'board.read', all: rest.includes('--all') } };
+  }
+  if (op === 'post' || op === 'reply') {
+    const req = { op: `board.${op}` };
+    let rest = argv.slice(1);
+    if (op === 'reply') {
+      if (!rest.length || !/^[@#]?(b-)?\d{1,9}$/i.test(rest[0])) return { error: 'deck-board reply <id> "text" (the id as deck-board read shows it: b-0007)' };
+      req.to = rest[0]; rest = rest.slice(1);
+    }
+    const t = textOf(rest);
+    if (t.error) return { error: t.error };
+    if (!String(t.text || '').trim()) return { error: 'an empty line' };
+    if (String(t.text).trim().length > TEXT_MAX) return { error: `over ${TEXT_MAX} characters: put the long part in a file and post its path` };
+    req.text = t.text;
+    return { req };
+  }
+  return { error: USAGE };
+}
+
+function main(argv, env) {
+  const fail = (code, msg) => { console.error(`deck-board: ${msg}`); return code; };
+  if (!argv.length || argv[0] === '--help' || argv[0] === '-h') { console.log(USAGE); return argv.length ? 0 : 2; }
+  const p = parse(argv);
+  if (p.error) return fail(2, p.error);
+  const req = p.req;
+
+  const tile = env.CLAUDE_DECK_TILE, state = env.CLAUDE_DECK_STATE, key = env.CLAUDE_DECK_TILE_KEY || env.CLAUDE_DECK_TILE_PROOF;
+  const own = env.CLAUDE_DECK_LINKS;
+  if (!tile || (!state && !own)) return fail(3, 'this session is not running in a Flight Deck tile (CLAUDE_DECK_TILE / CLAUDE_DECK_STATE are not set: the deck did not start it, or its program keeps the deck\'s CLAUDE_DECK_* variables out of its commands). Nothing was done.');
+  if (!key) return fail(3, 'this tile has no CLAUDE_DECK_TILE_KEY (nor CLAUDE_DECK_TILE_PROOF): a refresh of the tile gives it one. Nothing was done.');
+  if (!/^[0-9a-f-]{8,64}$/i.test(tile)) return fail(3, 'CLAUDE_DECK_TILE is not a tile id. Nothing was done.');
+  Object.assign(req, { tile, key, at: Date.now() });
+
+  // the deck's own request folder: the one deck-link writes in
+  const dir = own || path.join(path.dirname(state), 'links');
+  const base = `${tile}.${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const file = path.join(dir, `${base}.request.json`), tmp = `${file}.tmp`, answer = path.join(dir, `${base}.result.json`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (own) try { fs.writeFileSync(path.join(path.dirname(dir), '.gitignore'), '*\n', { flag: 'wx' }); } catch { /* there already */ }
+    fs.writeFileSync(tmp, JSON.stringify(req)); fs.renameSync(tmp, file);
+  } catch (e) { return fail(4, `could not write the request: ${e.message}`); }
+  const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const until = Date.now() + WAIT_MS;
+  while (Date.now() < until) {
+    let res = null;
+    try { res = JSON.parse(fs.readFileSync(answer, 'utf8')); } catch { /* not yet, or half written */ }
+    if (res) {
+      try { fs.unlinkSync(answer); } catch { /* the deck prunes it */ }
+      if (!res.ok) return fail(4, `the deck refused: ${res.error || 'no reason given'}`);
+      console.log(res.note || 'done');
+      return 0;
+    }
+    nap(150);
+  }
+  return fail(5, 'the deck did not answer in 15 s (is it running, and new enough to have a board?). A deck that looks within 10 minutes still handles the request, so do NOT post the same line again at once: read the board first.');
+}
+
+if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
+module.exports = { main, parse, USAGE, TEXT_MAX };

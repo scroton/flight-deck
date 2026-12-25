@@ -14,6 +14,15 @@ using D = Deck::Impl;
 static size_t units(const std::string& s) { size_t n = 0; for (size_t i = 0; i < s.size();) { n += js::nextCodePoint(s, i) > 0xFFFF ? 2 : 1; } return n; }
 static const size_t kHeldMax = 20000;                 // held.cpp TEXT_MAX
 
+// the row's name as the session's own (claude --name): one line, no control character, never read as an option
+static std::string sessionName(const std::string& tile) {
+  std::string s;
+  for (unsigned char c : js::trim(tile)) s += c < 0x20 || c == 0x7F ? ' ' : (char)c;
+  s = js::trim(s);
+  if (s.empty() || s[0] == '-' || s.size() > 200) return std::string();
+  return s;
+}
+
 void D::initLaunch() {
   if (opt.launchStateDir.empty()) return;
   launches.reset(new LaunchFeed(sm.files, sm.clock, opt.launchStateDir, joinPath(stateDir, "launch-pages.json")));
@@ -93,12 +102,13 @@ std::string D::launchStart(const json& spec) {
   SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id;
   if (!r.cwd.empty()) sp.cwd = r.cwd;
   launchModel(r.model, sp.model, sp.effort);
+  sp.name = sessionName(r.tile);                       // the session's own name from its first moment (no /rename to type)
   { const json& c = js::get(spec, "cols"); const json& rw = js::get(spec, "rows");
     if (c.is_number() && rw.is_number() && c.get<double>() >= 2 && c.get<double>() <= 1000 && rw.get<double>() >= 1 && rw.get<double>() <= 500) { sp.cols = (int)c.get<double>(); sp.rows = (int)rw.get<double>(); } }
   const std::string tid = spawnTile(sp, nullptr);
   Tile* t = tileById(tid);
   if (!t) throw std::runtime_error("the session did not start");
-  t->s.userTitle = r.tile;                             // the tile's name at once; the session's own name is its /rename
+  t->s.userTitle = r.tile;                             // the tile's name at once; the session's own name went with its start (--name)
   if (!sp.model.empty()) t->s.model = sp.model;        // the row's model and effort are the tile's own from here on (tilemodel.hpp)
   if (!sp.effort.empty()) t->s.effort = sp.effort;
   try { if (held) held->add(tid, json{ { "kind", "next" }, { "text", ask } }); }
@@ -107,6 +117,7 @@ std::string D::launchStart(const json& spec) {
   launches->seeTiles(launchTitles());
   saveState();
   logEvent("launch", id8(tid) + ": \"" + r.tile + "\" started on " + acct->id + " from the launch page \"" + page->title + "\"" + (sp.model.empty() ? "" : ", model " + sp.model) + (sp.effort.empty() ? "" : ", effort " + sp.effort)
+    + (sp.name.empty() ? "" : ", the session named so")
     + (pointer ? "; its ask is over " + std::to_string(kHeldMax) + " characters, so it is told to read " + askFile : "; its ask (" + std::to_string(units(ask)) + " characters) is typed at its first prompt"));
   pushMeta();
   return tid;

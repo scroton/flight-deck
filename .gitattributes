@@ -6,6 +6,7 @@ bin/userswitch text eol=lf
 bin/deck-link text eol=lf
 bin/deck-tile-model text eol=lf
 bin/deck-ctl text eol=lf
+bin/deck-board text eol=lf
 mac/pkg/* text eol=lf
 *.cmd text eol=crlf
 *.png binary

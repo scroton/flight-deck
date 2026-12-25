@@ -1069,9 +1069,11 @@ if (Want 'launch') {
   [IO.File]::WriteAllText((Join-Path $ldir "$lid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
   $st = New-Temp 'st'
   $do = "wait 2500; dump zones; zone asks launch:$lid; wait 900; ask dump; ask native; shot shell-launch-open; " +
+    "ask nclick ui launch-dismiss 0; wait 300; ask native; ask nclick ui launch-start-all 0; wait 300; ask native; shot shell-launch-sure; " +
     "ask nclick ui launch-copy-rename 1; wait 300; dump clipboard; ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; " +
     "ask nclick ui launch-show 1; wait 900; ask native; shot shell-launch-shown; ask nclick ui launch-copy-ask 2; wait 900; ask native; " +
     "ask nclick ui launch-start 0; wait 600; ask native; ask nclick ui launch-start 2; wait 300; " +
+    "ask nclick ui launch-start-all 0; wait 300; ask nclick ui launch-start-all 0; wait 900; ask native; " +
     "ask nclick ui launch-tick 0; wait 4600; ask native; dump zones; shot shell-launch-ticked; " +
     "ask nclick ui launch-tick 1; wait 600; ask nclick ui launch-tick 2; wait 1500; ask dump; dump zones"
   try {
@@ -1088,13 +1090,56 @@ if (Want 'launch') {
     Check 'Show the ask shows it under its row' ($log -match '"ask":"Audit what the others push\.","canStart":true,"dir":"1","shown":true')
     Check 'a row with no ASK.md: the pane says where it looked' ($log -match '"flash":"there is no ASK\.md at [^"]*TOP RUN 9[^"]*2[^"]*ASK\.md"')
     Check 'Start sends the deck the row and nothing else (a test never starts a session: BLOCKED)' ($log -match ('BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]') -and $log -notmatch '"dir":"2"\}\}\]')
+    Check 'Dismiss asks once more, and another button takes the question back (nothing was dismissed)' ($log -match '"dismiss":"Sure\? Dismiss"' -and $log -match '"dismiss":"Dismiss"' -and $log -notmatch 'launchDismiss')
+    Check 'Start all counts the rows that can be started, asks once more, then starts them through the same path as Start' ($log -match '"all":"Start all \(2\)"' -and $log -match '"all":"Sure\? Start 2 sessions"' -and
+      ([regex]::Matches($log, 'BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]')).Count -eq 2)
     Check 'a tick by hand: the row is started' ($log -match ('call launchTick \["' + $lid + '","0",true\]') -and $log -match '"count":"1 of 3 started"' -and $log -match '"canStart":false,"dir":"0","shown":false,"started":true,"state":"Ticked by hand ')
     Check 'every row ticked: the page leaves the list and the pane closes, saying so' ($log -match "(?s)call launchTick \[`"$lid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -notmatch ('(?s)call launchTick \["' + $lid + '","2",true\].*\nzone asks launch:'))
     Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+    # ---- the same page in the WEB pane (config.json askPane "web"): the host document draws the deck's own rows, and
+    # every button goes the same way as in the native pane
+    $st2 = New-Temp 'st'
+    $sel = "[...document.querySelectorAll('.ap-launch')].map(s => [s.querySelector('.ap-name').textContent, s.querySelector('.ap-count').textContent, s.querySelector('.ap-dismiss').textContent, s.querySelector('.ap-all').textContent, s.querySelectorAll('.ap-lnrow').length, s.querySelectorAll('.ap-start:not(:disabled)').length])"
+    $doW = "wait 2500; zone asks launch:$lid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-dismiss'); wait 600; ask eval - JSON.stringify($sel); wait 300; " +
+      "ask host document.querySelectorAll('.ap-launch .ap-cren')[1]; wait 700; dump clipboard; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-start'); wait 900; ask dump"
+    $logW = Run 'launch-web' $doW $st2 $hm '--allow-claude --ask-pane web' -WindowShot
+    Check 'the web pane: the run ended cleanly' ($logW -match '(?m)^exit 0')
+    Check 'the web pane draws the page: its name, its count, Dismiss, Start all, a row per session, Start on the two it can start' ($logW -match 'ask eval [^\n]*Start sessions: TOP RUN 9 \(12-24\)[^\n]*0 of 3 started[^\n]*Dismiss[^\n]*Start all \(2\)[^\n]*,3,2\]')
+    Check 'the web pane: Dismiss asks once more, and another button takes the question back' ($logW -match 'ask eval [^\n]*Sure\? Dismiss' -and $logW -notmatch 'launchDismiss' -and ([regex]::Matches($logW, 'ask eval [^\n]*0 of 3 started[^\n]{0,12}Dismiss')).Count -ge 2)
+    Check 'the web pane: Copy rename puts the /rename line on the clipboard' ($logW -match "(?m)^clipboard '/rename TOP9 1 Auditor'\s*$")
+    Check 'the web pane: Start sends the deck the row (BLOCKED in a test)' ($logW -match ('BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]'))
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }
 
 # ---------------------------------------------------------------- 12b. the NATIVE ask pane (askcards.hpp, the default): a REAL page
+# The deck's board (core/deck/board.hpp) in the ask pane: the asks tile's row, the lines newest first with who wrote each,
+# a line written from the pane (Enter posts), a reply. A scratch deck with a board file put there; no session is started.
+if (Want 'board') {
+  '== board: the asks tile has the board''s row; the pane shows its lines; a line and a reply are written from the pane'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  New-Item -ItemType Directory -Force (Join-Path $st 'local') | Out-Null
+  $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $seed = @{ v = 1; next = 3; seen = @{}; hinted = @{}
+    lines = @(@{ n = 1; at = ($nowMs - 600000); text = 'starting the job density refactor'; tile = 'gone-tile-1'; title = 'density refactor'; account = 'claudeaa'; kind = 'claude'; session = 's1' },
+              @{ n = 2; at = ($nowMs - 300000); text = 'stop, that one is mine'; tile = 'gone-tile-2'; title = 'the other one'; account = 'claudeaa'; kind = 'codex'; session = 's2'; replyTo = 1 }) }
+  [IO.File]::WriteAllText((Join-Path $st 'local\board.json'), ($seed | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $do = "wait 2500; dump zones; zone asks board; wait 900; ask dump; ask native; shot shell-board-open; ask nclick bbox; wait 300; text hello from the pane; wait 300; ask native; key enter; wait 1200; ask native; " +
+    "ask nclick ui board-reply 2; wait 400; ask native; text and an answer; wait 300; ask nclick ui board-post 0; wait 1200; ask native; shot shell-board-posted; ask nclick ui board-post 0; wait 500; ask native; zone asks board; wait 500; ask dump"
+  $log = Run 'board' $do $st $hm '--no-claude' -WindowShot
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the asks tile has a row for the board' ($log -match '(?m)^zone asks board ')
+  Check 'a click on the row opens the board alone in the ask pane' ($log -match "ask pane: mode 'board' open 1 title 'Board . 2 lines'")
+  Check 'the pane shows the lines newest first: who wrote each, its account, what it answers' ($log -match '"lines":\[\{"id":"b-0002","meta":"codex [^"]*claudeaa [^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"stop, that one is mine","who":"the other one"\},\{"id":"b-0001","meta":"claudeaa [^"]*","open":false,"replyTo":"","text":"starting the job density refactor","who":"density refactor"\}\]')
+  Check 'typing goes into the board''s box' ($log -match '"board":\{"box":"hello from the pane"')
+  Check 'Enter posts it as the person''s own line; the box is emptied and the pane says its id' ($log -match 'call boardPost \["hello from the pane",null\]' -and $log -match '"board":\{"box":"","flash":"b-0003 is on the board\.","lines":\[\{"id":"b-0003","meta":"[^"]*","open":false,"replyTo":"","text":"hello from the pane","who":"You"\}')
+  Check 'Reply on a line makes the box an answer to it' ($log -match '"board":\{"box":"","flash":"[^"]*","lines":\[[^\]]*\],"meta":"[^"]*","replyTo":"b-0001"\}')
+  Check 'the answer is posted as a reply to that line' ($log -match 'call boardPost \["and an answer","b-0001"\]' -and $log -match '"flash":"b-0004 is on the board\. The deck types it to the session that wrote b-0001, if that session is still here\.","lines":\[\{"id":"b-0004","meta":"[^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"and an answer","who":"You"\}')
+  Check 'Post with an empty box posts nothing and says so' ($log -match '"flash":"Nothing typed\."' -and ([regex]::Matches($log, 'call boardPost ')).Count -eq 2)
+  Check 'a second click on the board''s row closes the pane' ($log -match "(?s)Nothing typed.*ask pane: mode '' open 0")
+  Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?5'))
+}
+
 # A page built by the REAL ask_page.py (the ask-page skill, only read) from its own sample spec, in a TEMP skill state
 # (ASK_PAGE_STATE_DIR / _PAGES_DIR / _DOWNLOADS / _SETTINGS, APPDATA: never the real ones). The app's own ask pane
 # draws its cards (no web view), takes clicks and typing through the window's own handlers (`ask nclick`, `text`,
@@ -1637,7 +1682,7 @@ if (Want 'modelmenu') {
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'a shell tile''s menu has no Model or Effort' ($s0 -match '(?m)^ctx ' -and $s0 -notmatch '(?m)^  (Model|Effort)')
   Check 'a Claude tile''s menu has Model and Effort as submenus' ($a -match '(?m)^  Model \(sub\)' -and $a -match '(?m)^  Effort \(sub\)')
-  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
+  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.6, Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.6 \[' -and $b -notmatch '(?m)^  Sonnet 5\.6 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))

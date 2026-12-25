@@ -91,6 +91,7 @@ struct ClaudeLaunchInput {
   std::optional<std::string> desk;        // a desk the on-call opened: CLAUDE_ONCALL_KIND=<desk>-desk
   std::string model, prompt;              // model: the start's own (a desk's) else the tile's; prompt: this start only (a desk's first message)
   std::string effort;                     // the tile's own --effort (tilemodel.hpp); "" = the account's default
+  std::string name;                       // `--name <name>`, on a NEW session only (a launch page's Start: the session's own name, what /rename sets)
   // remote control (2026-12-17): true = `--remote-control`; false = `--settings {"remoteControlAtStartup":false}`, this start
   // only (the account's own settings.json may switch it on at every start: never edited); unset = as the account's settings say
   std::optional<bool> remote;

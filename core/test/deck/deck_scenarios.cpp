@@ -2688,10 +2688,11 @@ static void testLaunchPages() {
     auto has = [&](const char* k, const char* v) { for (size_t i = 0; i + 1 < args.size(); i++) if (args[i] == k && args[i + 1] == v) return true; return false; };
     check("launch pages: Start makes a tile on the ROW's account, named for the row, started with the row's model and effort (nothing else of the call is read)",
       !x.empty() && t["account"] == "claudet" && t["title"] == t0 && t["modelPin"] == "claude-opus-5-5" && t["effortPin"] == "high" && has("--model", "claude-opus-5-5") && has("--effort", "high"), t.dump().substr(0, 400));
+    check("launch pages: ...and the SESSION is named for the row at its start (claude --name: no /rename to type)", has("--name", t0.c_str()) && has("--session-id", str(t["sessionId"]).c_str()), js::toString(json(args)));
     check("launch pages: ...its ask is held for its first prompt", t["held"].size() == 1 && t["held"][0]["kind"] == "next" && str(t["held"][0]["text"]).find("I want you to act as TOP9") == 0, t["held"].dump().substr(0, 200));
     const json L = pages(a);
     check("launch pages: ...the row is started (by the deck) and names its tile; two rows wait", L.size() == 1 && L[0]["waiting"] == 2 && L[0]["rows"][0]["started"]["how"] == "deck" && L[0]["rows"][0]["tileId"] == x, L.dump().substr(0, 300));
-    check("launch pages: ...the deck's log says what was started and where", a.log.count("[launch] " + x.substr(0, 8) + ": \"" + t0 + "\" started on claudet from the launch page \"TOP RUN 9 (12-24)\", model claude-opus-5-5, effort high; its ask (59 characters) is typed at its first prompt") == 1,
+    check("launch pages: ...the deck's log says what was started and where", a.log.count("[launch] " + x.substr(0, 8) + ": \"" + t0 + "\" started on claudet from the launch page \"TOP RUN 9 (12-24)\", model claude-opus-5-5, effort high, the session named so; its ask (59 characters) is typed at its first prompt") == 1,
       a.log.all().substr(a.log.all().size() > 400 ? a.log.all().size() - 400 : 0));
     const std::string sx = str(t["sessionId"]);
     a.transcript(T_DIR, sx, "", "hi"); a.advance(2100);
@@ -2850,19 +2851,19 @@ static void testTileModel() {
   a.advance(1000);
   const size_t n0 = a.ptys.spawned.size();
   const json r1 = a.call(w, "setTileModel", { id, { { "model", "sonnet" }, { "effort", "medium" } } });
-  check("tile model: setTileModel answers with the full id and when it applies", r1["result"]["ok"] == true && r1["result"]["model"] == "claude-sonnet-5-5" && r1["result"]["effort"] == "medium" && r1["result"]["applies"] == "at the next idle (never mid-turn)", r1.dump());
+  check("tile model: setTileModel answers with the full id and when it applies", r1["result"]["ok"] == true && r1["result"]["model"] == "claude-sonnet-5-6" && r1["result"]["effort"] == "medium" && r1["result"]["applies"] == "at the next idle (never mid-turn)", r1.dump());
   json t = a.tile(id);
-  check("tile model: the meta shows the pin and the pending change", t["modelPin"] == "claude-sonnet-5-5" && t["effortPin"] == "medium" && t["modelPending"] == true, t.dump());
-  { const json saved = a.tilesFile()["tiles"][0]; check("tile model: tiles.json carries model and effort", saved["model"] == "claude-sonnet-5-5" && saved["effort"] == "medium", saved.dump()); }
+  check("tile model: the meta shows the pin and the pending change", t["modelPin"] == "claude-sonnet-5-6" && t["effortPin"] == "medium" && t["modelPending"] == true, t.dump());
+  { const json saved = a.tilesFile()["tiles"][0]; check("tile model: tiles.json carries model and effort", saved["model"] == "claude-sonnet-5-6" && saved["effort"] == "medium", saved.dump()); }
   a.advance(8000);
   check("tile model: a busy tile is NOT restarted", a.ptys.spawned.size() == n0 && !ptyOf(a, sid)->killed && ptyOf(a, sid)->typed().find('\x03') == std::string::npos && a.tile(id)["modelPending"] == true);
   a.clock.t += 10; a.record(T_DIR, ptyOf(a, sid)->pid(), sid, "idle");
   a.advance(2100); a.advance(3500);
   check("tile model: at the next idle the same session is resumed with --model <id> --effort <level>", a.ptys.spawned.size() == n0 + 1
-    && a.ptys.spawned.back().args == std::vector<std::string>{ "--resume", sid, "--model", "claude-sonnet-5-5", "--effort", "medium" }, js::toString(json(a.ptys.spawned.back().args)));
-  check("tile model: pending is over, the pin stays", a.tile(id)["modelPending"] == false && a.tile(id)["modelPin"] == "claude-sonnet-5-5");
+    && a.ptys.spawned.back().args == std::vector<std::string>{ "--resume", sid, "--model", "claude-sonnet-5-6", "--effort", "medium" }, js::toString(json(a.ptys.spawned.back().args)));
+  check("tile model: pending is over, the pin stays", a.tile(id)["modelPending"] == false && a.tile(id)["modelPin"] == "claude-sonnet-5-6");
   // refused values and a shell tile
-  check("tile model: an unknown model is refused", a.call(w, "setTileModel", { id, { { "model", "gpt-9" } } })["error"].get<std::string>().rfind("unknown model", 0) == 0 && a.tile(id)["modelPin"] == "claude-sonnet-5-5");
+  check("tile model: an unknown model is refused", a.call(w, "setTileModel", { id, { { "model", "gpt-9" } } })["error"].get<std::string>().rfind("unknown model", 0) == 0 && a.tile(id)["modelPin"] == "claude-sonnet-5-6");
   { const std::string sh = a.shell(w); check("tile model: a shell tile has none", a.call(w, "setTileModel", { sh, { { "model", "sonnet" } } })["error"] == "only a Claude, Gemini, Codex or Grok tile has a model"); }
   // the session's own request: the inbox, applied once, answered
   const std::string dir = P("C:\\state\\tile-model");
@@ -2871,7 +2872,7 @@ static void testTileModel() {
   const size_t n1 = a.ptys.spawned.size();
   a.advance(2000);
   { const json ack = json::parse(a.files.get(dir + P("\\") + rid1 + ".ack.json"));
-    check("tile model: a session's request is picked up and answered once", ack["ok"] == true && ack["effort"] == "low" && ack["model"] == "claude-sonnet-5-5" && ack["tileId"] == id && !a.files.has(dir + P("\\") + rid1 + ".request.json") && !a.files.has(dir + P("\\") + rid1 + ".taken.json"), ack.dump()); }
+    check("tile model: a session's request is picked up and answered once", ack["ok"] == true && ack["effort"] == "low" && ack["model"] == "claude-sonnet-5-6" && ack["tileId"] == id && !a.files.has(dir + P("\\") + rid1 + ".request.json") && !a.files.has(dir + P("\\") + rid1 + ".taken.json"), ack.dump()); }
   check("tile model: ...stored, pending (this tile is not idle after its start yet)", a.tile(id)["effortPin"] == "low" && a.tile(id)["modelPending"] == true && a.ptys.spawned.size() == n1);
   const std::string rid2 = "tm-20261124T120001Z-abce";
   a.files.put(dir + P("\\") + rid2 + ".request.json", json{ { "v", 1 }, { "kind", "tile-model" }, { "id", rid2 }, { "tile", "aaaaaaaa-0000-4000-8000-000000000000" }, { "model", "opus" } }.dump());
@@ -2879,7 +2880,7 @@ static void testTileModel() {
   check("tile model: a request for a tile this deck does not have is refused with the reason", json::parse(a.files.get(dir + P("\\") + rid2 + ".ack.json"))["error"] == "this deck has no such tile");
   a.clock.t += 10; a.record(T_DIR, ptyOf(a, sid)->pid(), sid, "idle");
   a.advance(2100); a.advance(3500);
-  check("tile model: the pending low is applied at idle", a.ptys.spawned.back().args == std::vector<std::string>{ "--resume", sid, "--model", "claude-sonnet-5-5", "--effort", "low" }, js::toString(json(a.ptys.spawned.back().args)));
+  check("tile model: the pending low is applied at idle", a.ptys.spawned.back().args == std::vector<std::string>{ "--resume", sid, "--model", "claude-sonnet-5-6", "--effort", "low" }, js::toString(json(a.ptys.spawned.back().args)));
   // back to the default: no flags on the next start
   a.call(w, "setTileModel", { id, { { "default", true } } });
   a.clock.t += 10; a.record(T_DIR, ptyOf(a, sid)->pid(), sid, "idle");
@@ -5548,6 +5549,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("launch pages", testLaunchPages); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
+  testBoardScenarios();        // the board every session can post to and read (board_scenarios.cpp)
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)
   testAgentLinksScenarios();   // release 41: Gemini, Codex and Grok tiles asleep, connected, queued into, audited (agentlinks_scenarios.cpp)
   testAgentAccountScenarios();

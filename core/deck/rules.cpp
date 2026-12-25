@@ -226,6 +226,9 @@ ClaudeLaunch claudeLaunch(const ClaudeLaunchInput& in) {
   if (in.browser) out.args.push_back(*in.browser ? "--chrome" : "--no-chrome");
   if (!in.model.empty()) { out.args.push_back("--model"); out.args.push_back(in.model); }
   if (!in.effort.empty()) { out.args.push_back("--effort"); out.args.push_back(in.effort); }
+  // claude --help: "-n, --name <name>  Set a display name for this session (shown in the prompt box, /resume picker, and
+  // terminal title)". Only where the session is made: a resumed one has its name already.
+  if (!in.name.empty() && out.args[0] == "--session-id") { out.args.push_back("--name"); out.args.push_back(in.name); }
   // remote control (code.claude.com/docs/en/remote-control: `--remote-control`; settings: `--settings` "applies above your
   // user, project, and local files ... for one session only", and a `false` from a higher source turns
   // remoteControlAtStartup off): never a file of the account's written
@@ -497,6 +500,7 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   // tiles managed by a session (bin/deck-ctl; deck_more.cpp handleCtlRequest): true = a session in a tile may list the
   // tiles and end, sleep, wake, rename or close another one. Off unless somebody turned it on.
   if (get(s, "sessionsMayManage").is_boolean()) next["sessionsMayManage"] = get(s, "sessionsMayManage");
+  if (get(s, "boardHint").is_boolean()) next["boardHint"] = get(s, "boardHint");   // the board (board.hpp): an idle session is told of new lines; off unless true
   // the public build's opt-in for the live usage bars (core/deck/edition.hpp; the private edition polls whatever it says)
   if (get(s, "usageLive").is_boolean()) next["usageLive"] = get(s, "usageLive");
   // and its opt-in for the cloud session list (the same token): ignored by the owner's deck, which always lists them

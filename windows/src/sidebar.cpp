@@ -1768,7 +1768,9 @@ struct SidebarPainter {
     const size_t nL = launches.is_array() ? launches.size() : 0;
     int toStart = 0; if (nL) for (auto& l : launches) toStart += (int)N(l, "waiting");
     const float rowH = 1 + 1 + LN(12) + 1 + 1;   // border + padding 1px + a 12px line
-    const size_t rowsN = nL + n + (nLog ? 1 : 0);
+    // the board (core/deck/board.hpp): its row is always there, so the person can open and write on it
+    const json& board = O(meta, "board"); const bool hasBoard = board.is_object();
+    const size_t rowsN = nL + n + (nLog ? 1 : 0) + (hasBoard ? 1 : 0);
     const float rowsFull = rowsN ? rowH * rowsN + (rowsN - 1) : 0, rowsH = std::min(132.f, rowsFull);
     const float tLH = lhMul(1.25f, 13);
     const float asc = std::max(baseIn(tLH, 13), std::max(A(12), 1 + baseIn(13, 11)));
@@ -1859,6 +1861,16 @@ struct SidebarPainter {
       tb(fmt(L"Recently answered (%d)", (int)nLog), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kDim, Align::Left, true);
       tbn(age, rEdge - ageW, b, ageW + 2, smF, kFaint);
       zone("asks", "__recent", r, L"The last pages you answered, every session, read-only");
+      ry += rowH + 1;
+    }
+    if (hasBoard) {
+      const RectF r = rowBox("board");
+      const float b = ry + tbase0, lx = cx + 1 + 2, rEdge = cx + cw - 1 - 2;
+      const json& bl = O(board, "lines"); const int nb = (int)N(board, "count");
+      const std::wstring age = bl.is_array() && !bl.empty() ? fmtAge(now - N(bl[bl.size() - 1], "at")) : std::wstring(); const Font smF = F(11); const float ageW = age.empty() ? 0 : tw(age, smF, true);
+      tb(nb ? fmt(L"Board (%d)", nb) : std::wstring(L"Board"), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kDim, Align::Left, true);
+      if (!age.empty()) tbn(age, rEdge - ageW, b, ageW + 2, smF, kFaint);
+      zone("asks", "board", r, L"The deck's board: what the sessions tell each other. Click to read it, write on it, or answer a line (a reply is typed to the session that wrote the line).");
     }
     clip = saveClip; clipOn = saveOn;
     if (rowsN) g.popClip();
@@ -2386,7 +2398,7 @@ struct SidebarPainter {
     const bool askKinds = O(meta, "claudeFound") != json(false) || O(meta, "agyFound") == json(true) || O(meta, "codexFound") == json(true) || O(meta, "grokFound") == json(true);
     const bool anyAsk = (O(meta, "asks").is_array() && !O(meta, "asks").empty()) || (O(meta, "askLog").is_array() && !O(meta, "askLog").empty())
       || (O(meta, "launches").is_array() && !O(meta, "launches").empty());   // (a session launch page is listed there too)
-    const bool asksOn = !(showTile.is_boolean() && !showTile.get<bool>()) && (askKinds || anyAsk);
+    const bool asksOn = !(showTile.is_boolean() && !showTile.get<bool>()) && (askKinds || anyAsk || N(O(meta, "board"), "count") > 0);
     float asksH = 0;
     if (asksOn) { asksH = asksTile(inX, y + 8, inW, false); }
 

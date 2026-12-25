@@ -203,7 +203,8 @@ enum AgentTiles {
   /// A Claude tile's own Model and Effort (app.cpp modelMenuItems; 35-groups.js modelMenuItems; core/deck/tilemodel.hpp), audit
   /// B3: "Account default", the models and the five efforts, the tile's own pin "(this tile)"; ticked is the pin, else what
   /// the tile runs. Passed as --model / --effort on every start, never the account's settings.
-  static let claudeModels: [(id: String, name: String)] = [("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"),
+  static let claudeModels: [(id: String, name: String)] = [("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-6", "Sonnet 5.6"),
+                                                           ("claude-sonnet-5-5", "Sonnet 5.5"),
                                                            ("claude-haiku-5-5", "Haiku 5.5"), ("claude-fable-5-2", "Fable 5.2")]
   static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
   static func claudeModelRows(_ t: Tile, _ c: DeckWindowController) -> [TileMenuRow] {

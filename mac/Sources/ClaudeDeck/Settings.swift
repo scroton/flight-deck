@@ -254,6 +254,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     hint("At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.")
     checkField("Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect", on(s, "sessionsMayConnect", true))   // M15
     checkField("Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage", on(s, "sessionsMayManage", false))   // 0.9.2
+    checkField("Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint", on(s, "boardHint", false))   // the board (core/deck/board.hpp)
     hint("A tile's menu has Connect with\u{2026}: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\u{2026} does.")
     numField("Tell a working session to think about compacting past", [("set-compact-nudge", "thousand tokens of context (0 = never)", num(s["compactNudgeK"], "0"))])   // 0.9.9 (the core's compactNudgeTick)
     hint("A Claude session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge in the prompts folder. For a session with a 1M context, 400 is a sensible size.")
@@ -541,6 +542,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["auditorAutoSend"] = on("set-auditor-autosend"); out["resumeAfterRestart"] = on("set-resume-after-restart")
     out["sessionsMayConnect"] = on("set-sessions-connect")   // M15
     out["sessionsMayManage"] = on("set-sessions-manage")    // 0.9.2 (bin/deck-ctl)
+    out["boardHint"] = on("set-board-hint")                 // the board
     out["compactNudgeK"] = val("set-compact-nudge")          // as typed; the core keeps 0 or 20..2000
     out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["driver"] = sel("set-driver")
     out["bars"] = bars

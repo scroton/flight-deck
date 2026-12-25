@@ -1,6 +1,6 @@
 {
   "name": "scrodeck",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "private": true,
   "description": "The three xterm.js files the native deck serves to a phone and a browser desk (renderer/).",
   "license": "MIT",
