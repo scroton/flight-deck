@@ -2816,9 +2816,15 @@ static void testCompactNudge() {
     a.advance(8000);                          // (turned on again: x, at work and past it, is told once more - and that note has gone in before the deck stops)
     size_t n1 = notes(px); for (const std::string& s : px->writes) if (s.find("compact when it suits you") != std::string::npos) n1++;
     check("compact note: turned on again: a working session past the size is told", n1 == n0 + 1, a.tile(x)["held"].dump().substr(0, 300)); }
+  // a session past the size that never had its note (it waits for its person): the deck's next run must still tell it
+  const std::string v = a.claude(w); const std::string sv = str(a.tile(v)["sessionId"]);
+  a.transcript(T_DIR, sv, "idle and large", "hi"); a.advance(2100);
+  if (fake::Pty* pv = ptyOf(a, sv)) { status(pv, sv, "idle"); a.answer(T_DIR, sv, 450000); a.advance(5000); check("compact note: an idle session past the size has no note yet", notes(pv) == 0 && a.tile(v)["held"].empty()); }
+  { const json tf = a.tilesFile(); json mx = json::object(), mv = json::object(); for (const json& t : tf["tiles"]) { if (t["id"] == x) mx = t; if (t["id"] == v) mv = t; }
+    check("compact note: the mark is kept with the tile (tiles.json): the one that had its note has it, the one that had none has none", mx.value("compactNoted", false) == true && !mv.contains("compactNoted"), mx.dump().substr(0, 200) + " " + mv.dump().substr(0, 200)); }
   a.deck->shutdown();
 
-  // the deck restarts with a session already past the size: it had its note in the earlier run, none now; one that passes it later is told
+  // the deck restarts: a session that had its note gets none now; one past the size that never had it gets it when it works; one that passes the size later is told
   Rig b; b.opt.allowClaude = true; b.files.files = a.files.files; b.clock.t = a.clock.t + 60000;
   for (auto it = b.files.files.begin(); it != b.files.files.end();) { if (it->first.find(P("\\sessions\\")) != std::string::npos) it = b.files.files.erase(it); else ++it; }   // the old processes' records
   b.make();
@@ -2829,7 +2835,14 @@ static void testCompactNudge() {
   if (!qx || !qy) { check("compact note: the restarted deck runs both sessions again", false, b.tilesFile().dump().substr(0, 300)); return; }
   b.record(T_DIR, qx->pid(), sx, "busy"); b.record(T_DIR, qy->pid(), sy, "busy"); b.advance(6000);
   auto count = [&](fake::Pty* p, const char* part) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(part) != std::string::npos) n++; return n; };
-  check("compact note: after a restart of the deck a session already past the size gets no second note", b.tile(x)["status"] == "busy" && count(qx, "compact when it suits you") == 0, qx->typed().substr(0, 300));
+  check("compact note: after a restart of the deck a session that had its note gets no second one", b.tile(x)["status"] == "busy" && count(qx, "compact when it suits you") == 0, qx->typed().substr(0, 300));
+  if (fake::Pty* qv = ptyOf(b, sv)) {
+    check("compact note: ...a session past the size that never had its note: nothing while it is idle", count(qv, "compact when it suits you") == 0);
+    b.record(T_DIR, qv->pid(), sv, "busy"); b.advance(6000);
+    check("compact note: ...and its note when it next works (the restart did not lose it)", count(qv, "Context 450,000: compact when it suits you.") == 1, qv->typed().substr(0, 300));
+    b.advance(40000);
+    check("compact note: ...once", count(qv, "compact when it suits you") == 1);
+  } else check("compact note: the restarted deck runs the idle session again", false);
   b.answer(T_DIR, sy, 30000); b.advance(3000); b.answer(T_DIR, sy, 405000); b.advance(5000);
   check("compact note: ...and one that passes it after the restart gets its note", count(qy, "Context 405,000: compact when it suits you.") == 1, qy->typed().substr(0, 300));
   b.deck->shutdown();

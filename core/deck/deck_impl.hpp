@@ -129,8 +129,9 @@ struct Tile {
   bool hasPending = false; int pendCols = 0, pendRows = 0; int resizeTimer = 0;
   bool nudging = false;                    // nudgeTile's one-column kick is under way (its 100 ms): the size heal leaves it be
   // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
-  // note goes in when it passes), 2 = said for this fill; and when it was last held. Memory only.
+  // note goes in when it passes), 2 = said for this fill; and when it was last held.
   int compactNote = 0; double compactNoteAt = 0;
+  bool compactNoted = false;               // ...2, kept with the tile (tiles.json `compactNoted`): a restart of the deck knows it
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
   bool resumable = false; double resumableAt = 0;
@@ -994,7 +995,6 @@ struct Deck::Impl {
   json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane
   void boardTick();
   void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
-  double compactNudgeBoot = -1;                // ...what that setting was when this deck first looked (-1 = not looked yet)
   json linksView(const std::string& id);
   void startDeskInbox();                    // after the restore: a desk is placed in a window
   void armExitWatchdog();

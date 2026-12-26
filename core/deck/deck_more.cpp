@@ -1958,9 +1958,11 @@ json D::handleLinkRequest(const json& raw) {
 //     a note typed there would begin a turn nobody asked for.
 //   - Once per fill: again only after the context has fallen under half the size (a compaction, a /clear), and never
 //     twice within kCompactNudgeGap.
-//   - A tile the deck restored at its start that is already past the size gets none: it had its note in the deck's
-//     earlier run (the mark is memory only). Unless the size was set or changed since this start: then every working
-//     tile past it is told.
+//   - The mark "it had its note for this fill" is kept with the tile (tiles.json `compactNoted`), so a restart of the
+//     deck neither repeats a note nor loses one: a session past the size that never had its note (it was idle, or the
+//     deck before the restart was an earlier build) gets it when it next works. (2026-12-25, the user's real-session test:
+//     until then the mark was memory only and a restored tile past the size was taken to have had its note.)
+//     Turning the size off forgets every mark: turned on again, every working tile past it is told.
 //   - Not while a /compact is held for the tile: the compaction is on its way.
 static const double kCompactNudgeGap = 30 * 60 * 1000.0;
 // 412345 -> "412,000": to the thousand, grouped
@@ -1973,17 +1975,17 @@ static std::string tokensSaid(double n) {
 void D::compactNudgeTick(Tile& t, double at) {
   const json& sv = js::get(settings, "compactNudgeK");
   const double size = sv.is_number() ? sv.get<double>() * 1000 : 0;
-  if (compactNudgeBoot < 0) compactNudgeBoot = size;
-  if (size <= 0) { t.compactNote = 0; compactNudgeBoot = 0; return; }   // off: turned on later, every tile is looked at anew, the restored ones too
+  auto mark = [&](bool on) { if (t.compactNoted != on) { t.compactNoted = on; saveState(); } };
+  if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
   if (t.s.kind != "claude" || !t.tail || !t.tail->facts().lastContextTokens) return;
   const double ctx = *t.tail->facts().lastContextTokens;
-  if (t.compactNote == 0) t.compactNote = (ctx >= size && t.createdAt < deckStartedAt && size == compactNudgeBoot) ? 2 : 1;
-  if (t.compactNote == 2) { if (ctx < size / 2) t.compactNote = 1; return; }
+  if (t.compactNote == 0) t.compactNote = t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
+  if (t.compactNote == 2) { if (ctx < size / 2) { t.compactNote = 1; mark(false); } return; }
   if (ctx < size || !t.pty || !held || js::str(js::get(t.meta, "status")) != "busy") return;
   if (t.compactNoteAt > 0 && at - t.compactNoteAt < kCompactNudgeGap) return;
   for (const json& h : held->forTile(t.s.id)) {
     const std::string st = js::str(js::get(h, "state"));
-    if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { t.compactNote = 2; return; }
+    if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { t.compactNote = 2; mark(true); return; }
   }
   std::string text = promptText("claude.compact-nudge");
   if (text.empty()) return;
@@ -1991,6 +1993,7 @@ void D::compactNudgeTick(Tile& t, double at) {
   t.compactNote = 2; t.compactNoteAt = at;
   try { held->add(t.s.id, json{ { "kind", "typed" }, { "text", text } }); }
   catch (const std::exception& e) { logEvent("prompts", id8(t.s.id) + ": the note to think about compacting was not held: " + e.what()); return; }
+  mark(true);
   logEvent("prompts", id8(t.s.id) + ": its context is at " + tokensSaid(ctx) + " tokens, past the " + tokensSaid(size) + " set in Settings: the note to think about compacting is held for it, typed between two of its steps");
 }
 // ---- A SESSION MANAGING THE DECK'S TILES (bin/deck-ctl, 0.9.2). 2026-12-19, of Alex's deck-cleaner skill, which
