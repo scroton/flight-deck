@@ -1552,6 +1552,8 @@ void D::auditorTick() {
     const bool free = !pauses.talking(t->s.id) && restoreRefresh.settled(t->s.id);
     v.ready = readyAfterStart(*t, live) && free;
     v.live = !!t->pty && l && l->alive && l->statusUpdatedAt > t->s.startedAt && free;   // up after its start, idle or not (an urgent file)
+    // how long a Claude session has been busy without a stop (auditors.hpp LINK_MID_TURN_MS: a connection's message then goes in mid-turn)
+    if (t->s.kind == "claude" && t->pty && !t->s.asleep && t->s.lastStatus && *t->s.lastStatus == "busy" && t->s.busySince > 0 && free) v.busyFor = std::max(0.0, at - t->s.busySince);
     // a Gemini tile: idle at its prompt by agy's statusLine and its screen; up = a status written since this start
     // (asleep since release 41: woken for what waits for it, as a Claude tile is)
     if (t->s.kind == "agy") { const agy::Status* a = agyLive(*t); v.running = !!t->pty; v.asleep = t->s.asleep && !t->s.waking; v.statusAt = a ? a->at : 0; v.ready = agyAtPrompt(*t) && free; v.live = !!a && free; }
@@ -1595,7 +1597,8 @@ void D::auditorTick() {
       const std::string sent = moveAuditorFile(it.from, it.name, "sent", std::string());
       logEvent("auditor", it.name + " from " + it.fromName + " typed into " + who + (it.esc ? " mid-turn (Esc)" : "") + (sent.empty() ? std::string() : " (" + sent + ")"));
       logAuditorFile(it.from, it.n, it.name, it.esc ? "delivered mid-turn (Esc)" : "delivered");
-    } else if (it.kind == "link") logEvent("link", it.name + ": " + (it.fromName.empty() ? std::string("a message") : it.fromName) + " typed into " + who);
+    } else if (it.kind == "link") logEvent("link", it.name + ": " + (it.fromName.empty() ? std::string("a message") : it.fromName) + " typed into " + who
+      + (it.midTurn > 0 ? " between two of its steps (it has worked " + std::to_string((long long)(it.midTurn / 60000)) + " min without ending its turn)" : std::string()));
     else logEvent("auditor", std::string(it.kind == "auditor" ? "the AUDITOR prompt" : "a CHILD line") + " typed into " + who);
     typePrompt(it.target, text, it.esc);
   }
@@ -1733,7 +1736,7 @@ json D::setTileModel(const std::string& id, const json& change, std::string& why
   json rest = change; if (rcAsked) rest.erase("remoteControl");
   // (Gemini, Codex, Grok: agentmodel.hpp - the program's own model names and efforts; release 41)
   const json p = t->s.kind != "claude" ? agentmodel::plan(t->s.kind, t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest)
-    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest);
+    : tileModelPlan(t->s.model ? *t->s.model : std::string(), t->s.effort ? *t->s.effort : std::string(), rest, &models);
   if (!js::truthy(js::get(p, "ok"))) { why = js::str(js::get(p, "error")); return json(); }
   const std::string m = js::str(js::get(p, "model")), e = js::str(js::get(p, "effort"));
   auto withRc = [&](json r) { if (rcAsked) r["remoteControl"] = rc.own ? json(*rc.own) : json(); return r; };
@@ -1768,7 +1771,8 @@ json D::applyTileModelRequest(const json& req) {
 }
 void D::startTileModelInbox() {
   if (down) return;
-  tileModelInbox.reset(new TileModelInbox(*sm.files, *sm.clock, joinPath(stateDir, kTileModelDir), [this](const json& req) { return applyTileModelRequest(req); }));
+  tileModelInbox.reset(new TileModelInbox(*sm.files, *sm.clock, joinPath(stateDir, kTileModelDir), [this](const json& req) { return applyTileModelRequest(req); },
+    [this]() -> const ModelList* { return &models; }));
   tileModelInbox->start();
   setTimer(kTileModelPollMs, [this] { tileModelInboxTick(); }, kTileModelPollMs);
 }
@@ -1921,6 +1925,7 @@ json D::handleLinkRequest(const json& raw) {
   json parties = json::array();
   for (const auto& t : tiles) if (t->s.kind == "claude" || agentKind(t->s.kind)) parties.push_back(linkParty(*t, live));
   if (js::get(raw, "op").is_string() && js::str(js::get(raw, "op")).rfind("ctl.", 0) == 0) return handleCtlRequest(raw, parties);   // bin/deck-ctl
+  if (js::get(raw, "op").is_string() && js::str(js::get(raw, "op")).rfind("board.", 0) == 0) return handleBoardRequest(raw, parties);   // bin/deck-board
   const json c = linkCheckRequest(raw, parties, links, js::get(settings, "sessionsMayConnect") != json(false), now(), kLinkKinds);
   if (!js::truthy(js::get(c, "ok"))) return c;
   const std::string op = js::str(c["op"]), fromId = js::str(c["from"]["id"]);
@@ -1939,6 +1944,57 @@ json D::handleLinkRequest(const json& raw) {
   if (!why.empty()) return { { "ok", false }, { "error", why } };
   if (!r["fresh"].get<bool>()) return { { "ok", true }, { "note", "already connected: link " + js::str(r["link"]["id"]) + " (deck-link list)" } };
   return { { "ok", true }, { "note", "connected: link " + js::str(r["link"]["id"]) + ". Each of you gets the CONNECTED message (who, how, the rules) at its next turn; yours comes when this turn ends." } };
+}
+// ---- THE NOTE "THINK ABOUT COMPACTING" (2026-12-23, ask page r59, of a session that worked a whole night in one
+// turn and was compacted three times by Claude Code itself at 967,000 tokens, never at a point of its own choosing: "is
+// there a way to have it send them something like 'think about compacting' after 400 and then it can do that when it's
+// convenient for the session? thats the best; using the compaction setup we set up, with the session choosing when").
+// settings.compactNudgeK (Settings > Tiles, in thousands of tokens; 0 or no key = never). A Claude tile whose context -
+// the input side of its newest answer, what the tile's context figure is made of - has passed it gets the prompt
+// claude.compact-nudge ONCE, held "as if typed": plain words that Claude Code takes between two tool calls, and that
+// held.cpp never types into a question. The session then chooses its moment, saves its state and asks with
+// `deck-ctl compact` (below); the deck forces nothing.
+//   - Only into a session that is WORKING. An idle one waits for its person, who sees the context figure on the tile:
+//     a note typed there would begin a turn nobody asked for.
+//   - Once per fill: again only after the context has fallen under half the size (a compaction, a /clear), and never
+//     twice within kCompactNudgeGap.
+//   - The mark "it had its note for this fill" is kept with the tile (tiles.json `compactNoted`), so a restart of the
+//     deck neither repeats a note nor loses one: a session past the size that never had its note (it was idle, or the
+//     deck before the restart was an earlier build) gets it when it next works. (2026-12-25, the user's real-session test:
+//     until then the mark was memory only and a restored tile past the size was taken to have had its note.)
+//     Turning the size off forgets every mark: turned on again, every working tile past it is told.
+//   - Not while a /compact is held for the tile: the compaction is on its way.
+static const double kCompactNudgeGap = 30 * 60 * 1000.0;
+// 412345 -> "412,000": to the thousand, grouped
+static std::string tokensSaid(double n) {
+  const long long k = (long long)(n / 1000 + 0.5);
+  std::string s = std::to_string(k);
+  for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert((size_t)i, ",");
+  return k > 0 ? s + ",000" : std::string("0");
+}
+void D::compactNudgeTick(Tile& t, double at) {
+  const json& sv = js::get(settings, "compactNudgeK");
+  const double size = sv.is_number() ? sv.get<double>() * 1000 : 0;
+  auto mark = [&](bool on) { if (t.compactNoted != on) { t.compactNoted = on; saveState(); } };
+  if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
+  if (t.s.kind != "claude" || !t.tail || !t.tail->facts().lastContextTokens) return;
+  const double ctx = *t.tail->facts().lastContextTokens;
+  if (t.compactNote == 0) t.compactNote = t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
+  if (t.compactNote == 2) { if (ctx < size / 2) { t.compactNote = 1; mark(false); } return; }
+  if (ctx < size || !t.pty || !held || js::str(js::get(t.meta, "status")) != "busy") return;
+  if (t.compactNoteAt > 0 && at - t.compactNoteAt < kCompactNudgeGap) return;
+  for (const json& h : held->forTile(t.s.id)) {
+    const std::string st = js::str(js::get(h, "state"));
+    if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { t.compactNote = 2; mark(true); return; }
+  }
+  std::string text = promptText("claude.compact-nudge");
+  if (text.empty()) return;
+  for (size_t p = text.find("{context}"); p != std::string::npos; p = text.find("{context}", p)) { const std::string n = tokensSaid(ctx); text.replace(p, 9, n); p += n.size(); }
+  t.compactNote = 2; t.compactNoteAt = at;
+  try { held->add(t.s.id, json{ { "kind", "typed" }, { "text", text } }); }
+  catch (const std::exception& e) { logEvent("prompts", id8(t.s.id) + ": the note to think about compacting was not held: " + e.what()); return; }
+  mark(true);
+  logEvent("prompts", id8(t.s.id) + ": its context is at " + tokensSaid(ctx) + " tokens, past the " + tokensSaid(size) + " set in Settings: the note to think about compacting is held for it, typed between two of its steps");
 }
 // ---- A SESSION MANAGING THE DECK'S TILES (bin/deck-ctl, 0.9.2). 2026-12-19, of Alex's deck-cleaner skill, which
 // reviews the open tiles, ends the finished sessions and closes them, and reached the Electron deck through Chrome's

@@ -244,12 +244,16 @@ if (Want 'update') {
   [IO.File]::WriteAllText((Join-Path $from 'SHA256SUMS'), ('0' * 64) + "  $($DeckEdition.Exe)`n")
   [IO.File]::WriteAllText((Join-Path $from 'SHA256SUMS.asc'), "-----BEGIN PGP SIGNATURE-----`nnot a signature`n-----END PGP SIGNATURE-----`n")
   $old = "$exe.old"; [IO.File]::WriteAllText($old, 'the exe before the update (a stand-in)')
+  # ...and the edition's published Claude models, fetched with the same look (update.hpp fetchModels): only ids are taken
+  [IO.File]::WriteAllText((Join-Path $from 'models.json'), '{"claude":["claude-opus-5-7","not an id <b>","claude-mythos-5-2"]}')
   $env:CLAUDE_DECK_UPDATE_FROM = $from
   $log = Run 'update-log' 'click 60 800; wait 800; tap ctrl+shift+P; wait 300; text Check for updates; wait 200; tap enter; wait 6000' $st $hm
   $env:CLAUDE_DECK_UPDATE_FROM = $null
   $dl = Get-Content (Join-Path $st 'local\deck.log') -Raw -ErrorAction SilentlyContinue
   Check 'update log: a bad signature is a line of the deck''s own log' ($dl -match '\[update\] (signature check FAILED|no gpg on this machine)')
   Check 'update log: an update applied at start is a line of it (the .old beside the exe removed)' (($dl -match '\[update\] applied at start') -and -not (Test-Path $old))
+  $mj = Get-Content (Join-Path $st 'local\models.json') -Raw -ErrorAction SilentlyContinue
+  Check 'the published model list came with the check: the deck keeps its two ids and says which rows are new' (($log -match 'call publishedModels \[\["claude-opus-5-7","not an id <b>","claude-mythos-5-2"\]\]') -and ($dl -match '\[models\] the published list names 2 models: new in the Model menu: Opus 5\.7, Mythos 5\.2') -and ($mj -match '"claude-opus-5-7"') -and ($mj -match '"claude-mythos-5-2"') -and ($mj -notmatch 'not an id'))
 }
 
 # ---------------------------------------------------------------- 9. the ask feed in local mode: the honest empty state
@@ -746,7 +750,7 @@ if (Want 'skills') {
   Check 'Settings asks the deck what is installed (deckSkills)' ($log -match '(?m)^.*call deckSkills \[\]')
   Check "Claude's line: two accounts, one skill there, and that one is not the deck's copy" ($log -match "(?m)^  skills Claude: 1 of $(2 * $nc) installed \($nc skills, 2 accounts\), 1 of them not the deck's copy")
   Check "Codex's line where its home folder is; none for a Gemini that is not on this PC" ($(if ($nx) { $log -match "(?m)^  skills Codex: 0 of $nx installed " } else { $log -notmatch '(?m)^  skills Codex' }) -and $log -notmatch '(?m)^  skills Gemini')
-  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 3 installed')
+  Check 'the commands'' line' ($log -match '(?m)^  skills Commands in ~/\.local/bin: 0 of 4 installed')
   Check 'the button is there, and a click asks the deck (installDeckSkills)' ($log -notmatch 'NO ZONE: hozone set-btn skills-install' -and $log -match 'call installDeckSkills \[\]')
   Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
   Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and
@@ -1046,7 +1050,105 @@ if (Want 'askfeed') {
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null }
 }
 
+# ---------------------------------------------------------------- 12a2. session launch pages (2026-12-24; core/deck/launchpages.hpp)
+# A page as the overnight-ask skill's launch_page.py registers it: one record in the launch pages' folder
+# (LAUNCH_PAGE_STATE_DIR, a temp one), its run folder with an ASK.md per session. The deck lists it in the asks tile and
+# the ask pane (native) draws a row per session. Start is the app's own new-tile call, which a test never sends
+# (BLOCKED, logged): what a Start makes is the core suite's (scenario "launch pages").
+if (Want 'launch') {
+  '== launch: a session launch page in the asks tile and the ask pane - its rows, Copy ask, Copy rename, Show the ask, the tick, Start, Dismiss'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $w = New-Temp 'launch'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'TOP RUN 9'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '0'), (Join-Path $run '1'), (Join-Path $run '2'), $askDir, $dl | Out-Null
+  [IO.File]::WriteAllText((Join-Path $run '0\ASK.md'), "I want you to act as TOP9 0 Control.`r`nDo the control work.`r`n", $u8)
+  [IO.File]::WriteAllText((Join-Path $run '1\ASK.md'), "Audit what the others push.`n", $u8)
+  $hm = New-Temp 'home'
+  New-Item -ItemType Directory -Force (Join-Path $hm '.claude-aa') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $hm '.claude-code-account-aliases'), "alias claudeaa='CLAUDE_CONFIG_DIR=`"`$HOME/.claude-aa`" claude'`n", $u8)
+  $lid = 'lp-aaaa1111bbbb'
+  $rec = @{ v = 1; id = $lid; run = $run; title = 'TOP RUN 9 (12-24)'; page = (Join-Path $run 'LAUNCH.html'); built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000)
+    sessions = @(@{ order = 1; dir = '0'; tile = 'TOP9 0 Control'; account = '.claude-aa'; model = 'Opus 5.5, high'; does = 'the control work of the run' },
+                 @{ order = 2; dir = '1'; tile = 'TOP9 1 Auditor'; account = 'claudeaa'; model = 'Mystery 9'; does = 'audits what the others push' },
+                 @{ order = 3; dir = '2'; tile = 'TOP9 2 Nobody'; account = '.claude-zz'; model = ''; does = 'its account is not in this deck' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$lid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $st = New-Temp 'st'
+  $do = "wait 2500; dump zones; zone asks launch:$lid; wait 900; ask dump; ask native; shot shell-launch-open; " +
+    "ask nclick ui launch-dismiss 0; wait 300; ask native; ask nclick ui launch-start-all 0; wait 300; ask native; shot shell-launch-sure; " +
+    "ask nclick ui launch-copy-rename 1; wait 300; dump clipboard; ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; " +
+    "ask nclick ui launch-show 1; wait 900; ask native; shot shell-launch-shown; ask nclick ui launch-copy-ask 2; wait 900; ask native; " +
+    "ask nclick ui launch-start 0; wait 600; ask native; ask nclick ui launch-start 2; wait 300; " +
+    "ask nclick ui launch-start-all 0; wait 300; ask nclick ui launch-start-all 0; wait 900; ask native; " +
+    "ask nclick ui launch-tick 0; wait 4600; ask native; dump zones; shot shell-launch-ticked; " +
+    "ask nclick ui launch-tick 1; wait 600; ask nclick ui launch-tick 2; wait 1500; ask dump; dump zones"
+  try {
+    $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
+    $log = Run 'launch' $do $st $hm '--allow-claude' -WindowShot
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'the asks tile has a row for the page' ($log -match ('(?m)^zone asks launch:' + $lid + ' '))
+    Check 'a click on the row opens that page alone in the ask pane' ($log -match "ask pane: mode 'launch:$lid' open 1 title 'Start sessions . TOP RUN 9 \(12-24\)'")
+    Check 'the pane draws a row per session: its name, its account and model, and whether it can be started' ($log -match '"name":"Start sessions: TOP RUN 9 \(12-24\)"' -and $log -match '"count":"0 of 3 started"' -and
+      $log -match '"canStart":true,"dir":"0","shown":false,"started":false,"state":"","tile":"TOP9 0 Control","who":"claudeaa . Opus 5\.5, high"' -and $log -match '"canStart":true,"dir":"1","shown":false,"started":false,"state":"","tile":"TOP9 1 Auditor","who":"claudeaa . Mystery 9"' -and
+      $log -match '"canStart":false,"dir":"2","shown":false,"started":false,"state":"No account in this deck''s Settings is kept in \.claude-zz[^"]*","tile":"TOP9 2 Nobody","who":"\.claude-zz"')
+    Check 'Copy rename puts the row''s /rename line on the clipboard' ($log -match "(?m)^clipboard '/rename TOP9 1 Auditor'\s*$")
+    Check 'Copy ask asks the deck for the ASK.md as it is now and puts it on the clipboard (one kind of line end)' ($log -match ('call launchAsk \["' + $lid + '","0"\]') -and $log -match "(?m)^clipboard 'I want you to act as TOP9 0 Control\.\r?\nDo the control work\.'\s*$" -and $log -match '"flash":"The ask of \\"TOP9 0 Control\\" is on the clipboard \(57 characters\)\."')
+    Check 'Show the ask shows it under its row' ($log -match '"ask":"Audit what the others push\.","canStart":true,"dir":"1","shown":true')
+    Check 'a row with no ASK.md: the pane says where it looked' ($log -match '"flash":"there is no ASK\.md at [^"]*TOP RUN 9[^"]*2[^"]*ASK\.md"')
+    Check 'Start sends the deck the row and nothing else (a test never starts a session: BLOCKED)' ($log -match ('BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]') -and $log -notmatch '"dir":"2"\}\}\]')
+    Check 'Dismiss asks once more, and another button takes the question back (nothing was dismissed)' ($log -match '"dismiss":"Sure\? Dismiss"' -and $log -match '"dismiss":"Dismiss"' -and $log -notmatch 'launchDismiss')
+    Check 'Start all counts the rows that can be started, asks once more, then starts them through the same path as Start' ($log -match '"all":"Start all \(2\)"' -and $log -match '"all":"Sure\? Start 2 sessions"' -and
+      ([regex]::Matches($log, 'BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]')).Count -eq 2)
+    Check 'a tick by hand: the row is started' ($log -match ('call launchTick \["' + $lid + '","0",true\]') -and $log -match '"count":"1 of 3 started"' -and $log -match '"canStart":false,"dir":"0","shown":false,"started":true,"state":"Ticked by hand ')
+    Check 'every row ticked: the page leaves the list and the pane closes, saying so' ($log -match "(?s)call launchTick \[`"$lid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -notmatch ('(?s)call launchTick \["' + $lid + '","2",true\].*\nzone asks launch:'))
+    Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+    # ---- the same page in the WEB pane (config.json askPane "web"): the host document draws the deck's own rows, and
+    # every button goes the same way as in the native pane
+    $st2 = New-Temp 'st'
+    $sel = "[...document.querySelectorAll('.ap-launch')].map(s => [s.querySelector('.ap-name').textContent, s.querySelector('.ap-count').textContent, s.querySelector('.ap-dismiss').textContent, s.querySelector('.ap-all').textContent, s.querySelectorAll('.ap-lnrow').length, s.querySelectorAll('.ap-start:not(:disabled)').length])"
+    $doW = "wait 2500; zone asks launch:$lid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-dismiss'); wait 600; ask eval - JSON.stringify($sel); wait 300; " +
+      "ask host document.querySelectorAll('.ap-launch .ap-cren')[1]; wait 700; dump clipboard; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-start'); wait 900; ask dump"
+    $logW = Run 'launch-web' $doW $st2 $hm '--allow-claude --ask-pane web' -WindowShot
+    Check 'the web pane: the run ended cleanly' ($logW -match '(?m)^exit 0')
+    Check 'the web pane draws the page: its name, its count, Dismiss, Start all, a row per session, Start on the two it can start' ($logW -match 'ask eval [^\n]*Start sessions: TOP RUN 9 \(12-24\)[^\n]*0 of 3 started[^\n]*Dismiss[^\n]*Start all \(2\)[^\n]*,3,2\]')
+    Check 'the web pane: Dismiss asks once more, and another button takes the question back' ($logW -match 'ask eval [^\n]*Sure\? Dismiss' -and $logW -notmatch 'launchDismiss' -and ([regex]::Matches($logW, 'ask eval [^\n]*0 of 3 started[^\n]{0,12}Dismiss')).Count -ge 2)
+    Check 'the web pane: Copy rename puts the /rename line on the clipboard' ($logW -match "(?m)^clipboard '/rename TOP9 1 Auditor'\s*$")
+    Check 'the web pane: Start sends the deck the row (BLOCKED in a test)' ($logW -match ('BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]'))
+  } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
+}
+
 # ---------------------------------------------------------------- 12b. the NATIVE ask pane (askcards.hpp, the default): a REAL page
+# The deck's board (core/deck/board.hpp) in the ask pane: the asks tile's row, the lines newest first with who wrote each,
+# a line written from the pane (Enter posts), a reply. A scratch deck with a board file put there; no session is started.
+if (Want 'board') {
+  '== board: the asks tile has the board''s row; the pane shows its lines; a line and a reply are written from the pane'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $st = New-Temp 'st'; $hm = New-Temp 'home'
+  New-Item -ItemType Directory -Force (Join-Path $st 'local') | Out-Null
+  $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $seed = @{ v = 1; next = 3; seen = @{}; hinted = @{}
+    lines = @(@{ n = 1; at = ($nowMs - 600000); text = 'starting the job density refactor'; tile = 'gone-tile-1'; title = 'density refactor'; account = 'claudeaa'; kind = 'claude'; session = 's1' },
+              @{ n = 2; at = ($nowMs - 300000); text = 'stop, that one is mine'; tile = 'gone-tile-2'; title = 'the other one'; account = 'claudeaa'; kind = 'codex'; session = 's2'; replyTo = 1 }) }
+  [IO.File]::WriteAllText((Join-Path $st 'local\board.json'), ($seed | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $do = "wait 2500; dump zones; zone asks board; wait 900; ask dump; ask native; shot shell-board-open; ask nclick bbox; wait 300; text hello from the pane; wait 300; ask native; key enter; wait 1200; ask native; " +
+    "ask nclick ui board-reply 2; wait 400; ask native; text and an answer; wait 300; ask nclick ui board-post 0; wait 1200; ask native; shot shell-board-posted; ask nclick ui board-post 0; wait 500; ask native; zone asks board; wait 500; ask dump"
+  $log = Run 'board' $do $st $hm '--no-claude' -WindowShot
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the asks tile has a row for the board' ($log -match '(?m)^zone asks board ')
+  Check 'a click on the row opens the board alone in the ask pane' ($log -match "ask pane: mode 'board' open 1 title 'Board . 2 lines'")
+  Check 'the pane shows the lines newest first: who wrote each, its account, what it answers' ($log -match '"lines":\[\{"id":"b-0002","meta":"codex [^"]*claudeaa [^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"stop, that one is mine","who":"the other one"\},\{"id":"b-0001","meta":"claudeaa [^"]*","open":false,"replyTo":"","text":"starting the job density refactor","who":"density refactor"\}\]')
+  Check 'typing goes into the board''s box' ($log -match '"board":\{"box":"hello from the pane"')
+  Check 'Enter posts it as the person''s own line; the box is emptied and the pane says its id' ($log -match 'call boardPost \["hello from the pane",null\]' -and $log -match '"board":\{"box":"","flash":"b-0003 is on the board\.","lines":\[\{"id":"b-0003","meta":"[^"]*","open":false,"replyTo":"","text":"hello from the pane","who":"You"\}')
+  Check 'Reply on a line makes the box an answer to it' ($log -match '"board":\{"box":"","flash":"[^"]*","lines":\[[^\]]*\],"meta":"[^"]*","replyTo":"b-0001"\}')
+  Check 'the answer is posted as a reply to that line' ($log -match 'call boardPost \["and an answer","b-0001"\]' -and $log -match '"flash":"b-0004 is on the board\. The deck types it to the session that wrote b-0001, if that session is still here\.","lines":\[\{"id":"b-0004","meta":"[^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"and an answer","who":"You"\}')
+  Check 'Post with an empty box posts nothing and says so' ($log -match '"flash":"Nothing typed\."' -and ([regex]::Matches($log, 'call boardPost ')).Count -eq 2)
+  Check 'a second click on the board''s row closes the pane' ($log -match "(?s)Nothing typed.*ask pane: mode '' open 0")
+  # an empty board has no row in the asks tile (every tile of the sidebar stays where it was); the palette opens it
+  $st0 = New-Temp 'st'
+  $log0 = Run 'board-empty' 'wait 2500; dump zones; tap ctrl+shift+P; wait 300; text Open the board; wait 200; tap enter; wait 900; ask dump; ask native; shot shell-board-empty' $st0 $hm '--no-claude' -WindowShot
+  Check 'an empty board: no row in the asks tile' (($log0 -match '(?m)^exit 0') -and ($log0 -notmatch '(?m)^zone asks board '))
+  Check 'an empty board: the palette''s "Open the board" opens it, and it says nothing is on it yet' ($log0 -match "ask pane: mode 'board' open 1 title 'Board . nothing on it yet'")
+  Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?5'))
+}
+
 # A page built by the REAL ask_page.py (the ask-page skill, only read) from its own sample spec, in a TEMP skill state
 # (ASK_PAGE_STATE_DIR / _PAGES_DIR / _DOWNLOADS / _SETTINGS, APPDATA: never the real ones). The app's own ask pane
 # draws its cards (no web view), takes clicks and typing through the window's own handlers (`ask nclick`, `text`,
@@ -1123,7 +1225,19 @@ if (Want 'askcards') {
       $log3 = Run 'askcards-guest' "wait 1500; ask open all; wait 1200; ask nclick pick 0 Q1 a; wait 300; ask nclick box 0 Q2; text nope; wait 400; ask native; ask dump; shot shell-askcards-guest" (New-Temp 'st') (New-Temp 'home') '' -After 600
       Check 'guest: drawn read-only (locked), a click and typing change nothing, no draft is sent' ($log3 -match ('"key":"ask:' + [regex]::Escape($gid) + '".*"locked":true') -and $log3 -match '"checked":\[\],"qid":"Q1","state":"open","text":""' -and $log3 -match '"checked":\[\],"qid":"Q2","state":"open","text":""' -and $log3 -notmatch 'fire askDraft')
       Check 'guest: the section says why, Done is off' ($log3 -match '"flash":"Read-only here: another deck is serving the ask pages' -and $log3 -match '"done":\{"disabled":true')
-      Check 'scene == whole frame (the native pane drawn by the scene as by a whole frame)' ((NoMismatch $log) -and (NoMismatch $log2) -and (NoMismatch $log3))
+      # a card's code block has a Copy of its own (2026-12-26: a card's line he had to paste into another tile had none)
+      $c = New-SkillPage
+      $fence = ([string][char]96) * 3
+      $cspec = Join-Path $c.dir 'code-spec.txt'
+      [IO.File]::WriteAllText($cspec, (@('SUMMARY', '- one card with a line to paste', '', 'Q the line to paste', 'Paste this in the other tile:', $fence, 'apply on production, dry run first: a.sql, b.sql', $fence, 'a*) I paste it -- it runs', 'b) Leave it -- nothing runs', '? Should it run?', '') -join "`n"))
+      $cb = Invoke-Skill $c @('build', $cspec, '--no-open', '--no-carry')
+      $env:ASK_PAGE_STATE_DIR = $c.env.ASK_PAGE_STATE_DIR; $env:ASK_PAGE_DOWNLOADS = $c.env.ASK_PAGE_DOWNLOADS
+      $log4 = Run 'askcards-code' "wait 1500; ask open all; wait 1200; clipset old text; ask nclick code 0; wait 400; dump clipboard; ask native; shot shell-askcards-codecopied; ask nclick code 1; wait 5600; ask native; shot shell-askcards-code-after" (New-Temp 'st') (New-Temp 'home') '' -After 600
+      Check 'a code block in a card has a Copy of its own: a click puts the block on the clipboard, as it is' ($cb.code -eq 0 -and $log4 -match "(?ms)^clipboard 'apply on production, dry run first: a\.sql, b\.sql\s*'" -and $log4 -match 'ask nclick code 0 at \d+,\d+')
+      Check '...one button a block (the card has one block: no second)' ($log4 -match 'ask nclick: NO SUCH TARGET code 1')
+      $nat4 = @([regex]::Matches($log4, '(?m)^.*ask native: .*$') | ForEach-Object { $_.Value })
+      Check '...the button reads Copied for a moment, then Copy again' ($nat4.Count -eq 2 -and $nat4[0] -match '"codeCopied":true' -and $nat4[1] -match '"codeCopied":false')
+      Check 'scene == whole frame (the native pane drawn by the scene as by a whole frame)' ((NoMismatch $log) -and (NoMismatch $log2) -and (NoMismatch $log3) -and (NoMismatch $log4))
     } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null }
   }
 }
@@ -1589,10 +1703,26 @@ if (Want 'modelmenu') {
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'a shell tile''s menu has no Model or Effort' ($s0 -match '(?m)^ctx ' -and $s0 -notmatch '(?m)^  (Model|Effort)')
   Check 'a Claude tile''s menu has Model and Effort as submenus' ($a -match '(?m)^  Model \(sub\)' -and $a -match '(?m)^  Effort \(sub\)')
-  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
+  Check 'Model: Account default, Opus 5.6, Opus 5.5 ticked (what it runs), Sonnet 5.6, Sonnet 5.5, Haiku 5.5, Fable 5.2' ($b -match '(?m)^  Account default \[' -and $b -match '(?m)^  Opus 5\.6 \[' -and $b -notmatch '(?m)^  Opus 5\.6 \[x\]' -and $b -match '(?m)^  Opus 5\.5 \[x\]' -and $b -match '(?m)^  Sonnet 5\.6 \[' -and $b -notmatch '(?m)^  Sonnet 5\.6 \[x\]' -and $b -match '(?m)^  Sonnet 5\.5 \[' -and $b -match '(?m)^  Haiku 5\.5 \[' -and $b -match '(?m)^  Fable 5\.2 \[' -and $b -notmatch '(?m)^  Account default \[x\]')
   Check 'Effort: Account default, low, medium, high ticked, xhigh, max' ($c -match '(?m)^  Account default \[' -and $c -match '(?m)^  low \[' -and $c -match '(?m)^  medium \[' -and $c -match '(?m)^  high \[x\]' -and $c -match '(?m)^  xhigh \[' -and $c -match '(?m)^  max \[')
   Check 'an override reads "Sonnet 5.5 (this tile)", ticked; the submenu says when it applies' ($d -match '(?m)^  Sonnet 5\.5 \(this tile\) \[x\]' -and $d -notmatch '(?m)^  Opus 5\.5 \[x\]' -and $d -match 'restarts this tile when it goes idle')
   Check 'the shots exist' ((Test-Path (Shot 'modelmenu-a')) -and (Test-Path (Shot 'modelmenu-b')) -and (Test-Path (Shot 'modelmenu-pending')))
+  # the deck's OWN list (core/deck/tilemodel.hpp buildModels; 2026-12-24): the menu's rows are meta.models. Here the
+  # person's rows from Settings: a row of their own, another name for an id, a row taken out (shown only where the tile has it)
+  $st3 = New-Temp 'st'; New-Item -ItemType Directory -Force (Join-Path $st3 'local') | Out-Null
+  [IO.File]::WriteAllText((Join-Path $st3 'local\settings.json'), '{"claudeModels":"Mine = my-model-1; -claude-haiku-5-5; Top = claude-opus-5-9"}')
+  $do3 = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'mm-s3'; faketile status 'idle'; faketile model 'claude-opus-5-6'; wait 300; " +
+    "rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-own1; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    "faketile modelPin 'claude-haiku-5-5'; wait 300; rzone tile sel; wait 150; menu Model; wait 150; shot shell-modelmenu-own2; dump ozones; key esc; wait 80; key esc; wait 80; " +
+    "zone tool settings-btn; wait 700; sscroll edit set:set-claude-models; wait 200; shot shell-modelmenu-own3; dump ozones; ozone edit set:set-claude-models; key ctrl+a; text fast = claude-haiku-5-5; wait 100; dump settings; ozone set-btn cancel; wait 200"
+  $log3 = Run 'modelmenu-own' $do3 $st3 $hm
+  $seg3 = { param($a, $b) $i = $log3.IndexOf("n-shell-modelmenu-$a.png"); $j = if ($b) { $log3.IndexOf("n-shell-modelmenu-$b.png") } else { $log3.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log3.Substring($i, $j - $i) } }
+  $o1 = & $seg3 'own1' 'own2'; $o2 = & $seg3 'own2' 'own3'; $o3 = & $seg3 'own3' ''
+  Check 'the deck''s own list: the run ended cleanly, the field found' (($log3 -match '(?m)^exit 0') -and ($log3 -notmatch 'NO SETTING|NO ZONE'))
+  Check 'the deck''s own list: a row of the person''s own, an id under their name with its family, the built-in rows; what the tile runs is ticked' ($o1 -match '(?m)^  Mine \[' -and $o1 -match '(?m)^  Top \[' -and $o1 -match '(?m)^  Opus 5\.6 \[x\]' -and $o1 -match '(?m)^  Sonnet 5\.6 \[' -and $o1 -match '(?m)^  Fable 5\.2 \[')
+  Check 'the deck''s own list: a row they took out is not in the menu' ($o1 -match '(?m)^  Opus 5\.5 \[' -and $o1 -notmatch '(?m)^  Haiku 5\.5')
+  Check 'the deck''s own list: ...but a tile that has it shows it, as its own' ($o2 -match '(?m)^  Haiku 5\.5 \(this tile\) \[x\]')
+  Check 'the deck''s own list: Settings shows the rows as typed, and what is typed is what Save sends (claudeModels)' ($o3 -match "(?m)^  edit set-claude-models 'Mine = my-model-1; -claude-haiku-5-5; Top = claude-opus-5-9'" -and $log3 -match '(?m)^settings payload .*"claudeModels":"fast = claude-haiku-5-5"')
   $g1 = & $seg 'g1' 'g2'; $g2 = & $seg 'g2' 'g3'; $g4 = & $seg 'g4' 'g5'; $g5 = & $seg 'g5' 'r1'
   $r1 = & $seg 'r1' 'r2'; $r2 = & $seg 'r2' 'r3'; $r3 = & $seg 'r3' 'r4'; $r4 = & $seg 'r4' ''
   Check 'a Gemini tile''s menu has Model and (release 41: agy --effort) Effort as submenus' ($g1 -match '(?m)^  Model \(sub\)' -and $g1 -match '(?m)^  Effort \(sub\)')
@@ -1761,7 +1891,7 @@ if (Want 'auditors') {
       "wait 9000; shot shell-aud-11; dump auditors; dump zones; dump tips; " +
       # Settings: the auto-send checkbox (Save itself is never sent from a test: it rewrites the alias file first, which
       # a test may not; the panel is cancelled and the same value saved by the deck call Save ends with)
-      "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; shot shell-aud-set1; dump ozones; ozone set-check set-auditor-autosend; wait 100; shot shell-aud-set2; dump ozones; " +
+      "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; sscroll set-check set-auditor-autosend; wait 250; shot shell-aud-set1; dump ozones; ozone set-check set-auditor-autosend; wait 100; shot shell-aud-set2; dump ozones; " +
       "ozone set-btn cancel; wait 200; call saveSettings [{'auditorAutoSend':false}]; wait 1000; " +
       # (the second file) waits on the child's tile: Send
       "wait 8000; shot shell-aud-12; dump auditors; dump zones; zone amail-send $C1; wait 5000; shot shell-aud-13; dump auditors; " +
@@ -2453,6 +2583,17 @@ if (Want 'gaps') {
   Check 'A2: "Away after" shows 30 minutes by default' ($log -match "(?m)^  edit set-away '30'")
   Check 'A2: what is typed is what Save sends (awayMinutes)' ($log -match '(?m)^settings payload .*"awayMinutes":"12"')
   Check 'A2: the deck keeps it (settings.json) and the panel shows it next time' (($sj -match '"awayMinutes":\s*12') -and ($log -match "(?m)^  edit set-away '12'"))
+  # the note "think about compacting" (core compactNudgeTick, 2026-12-23): its size in Settings > Tiles, 0 = never, saved as typed
+  $st2 = New-Temp 'st'
+  $log2 = Run 'gaps-nudge' ("click 60 800; wait 1400; zone tool settings-btn; wait 700; sscroll edit set:set-compact-nudge; wait 200; shot shell-gaps-nudge; dump ozones; " +
+    "ozone edit set:set-compact-nudge; key ctrl+a; text 400; wait 100; dump settings; ozone set-btn cancel; wait 200; call saveSettings [{'compactNudgeK':'400'}]; wait 600; " +
+    "zone tool settings-btn; wait 700; sscroll edit set:set-compact-nudge; wait 200; dump ozones; ozone set-btn cancel; wait 200; call saveSettings [{'compactNudgeK':'7'}]; wait 600") $st2 $hm
+  $sj2 = Get-Content (Join-Path $st2 'local\settings.json') -Raw -ErrorAction SilentlyContinue
+  Check 'compact note: the run ended cleanly, the field found' (($log2 -match '(?m)^exit 0') -and ($log2 -notmatch 'NO SETTING|NO ZONE'))
+  Check 'compact note: "think about compacting past" shows 0 (never) by default' ($log2 -match "(?m)^  edit set-compact-nudge '0'")
+  Check 'compact note: what is typed is what Save sends (compactNudgeK)' ($log2 -match '(?m)^settings payload .*"compactNudgeK":"400"')
+  Check 'compact note: the panel shows the kept size next time' ($log2 -match "(?m)^  edit set-compact-nudge '400'")
+  Check 'compact note: a size under 20 thousand is kept as 20 (settings.json)' ($sj2 -match '"compactNudgeK":\s*20\b')
   # the number people see (the repo's VERSION, release 41 = 0.9.0) and the build, Settings' last line
   $ver = ([IO.File]::ReadAllText((Join-Path $root 'VERSION'))).Trim()
   Check "Settings ends with `"$($DeckEdition.Product) $ver, build <date>-<commit>`" (the repo's VERSION; the build of this exe)" ($log -match ("(?m)^  about '" + [regex]::Escape("$($DeckEdition.Product) $ver") + ", build \d{8}-[0-9a-f]{7}'"))

@@ -29,7 +29,9 @@
 #include "startup.hpp"
 #include "trustscreen.hpp"
 #include "tilemodel.hpp"
+#include "launchpages.hpp"
 #include "links.hpp"
+#include "board.hpp"
 #include "diverge.hpp"
 #include "statefile.hpp"
 #include "transcript_page.hpp"
@@ -126,6 +128,10 @@ struct Tile {
   bool tailBusy = false; uint64_t tailJob = 0;
   bool hasPending = false; int pendCols = 0, pendRows = 0; int resizeTimer = 0;
   bool nudging = false;                    // nudgeTile's one-column kick is under way (its 100 ms): the size heal leaves it be
+  // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
+  // note goes in when it passes), 2 = said for this fill; and when it was last held.
+  int compactNote = 0; double compactNoteAt = 0;
+  bool compactNoted = false;               // ...2, kept with the tile (tiles.json `compactNoted`): a restart of the deck knows it
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
   bool resumable = false; double resumableAt = 0;
@@ -225,7 +231,8 @@ struct SpawnSpec {
   std::string moveDir;                     // a move away from an account that is not in Settings: the folder the tile last ran in
   bool hasBrowser = false; std::optional<bool> browser;
   bool hasDesk = false; std::optional<std::string> desk;
-  std::string model, prompt;               // this start only
+  std::string model, effort, prompt;       // this start only
+  std::string name;                        // this start only, a NEW Claude session's own name (claude --name; rules.hpp)
   std::optional<std::string> cloudId, task; // kind 'cloud': the session it holds, or the task `claude --cloud` makes one from
   std::optional<std::string> conversationId;  // kind 'agy': the conversation it resumes (agy --conversation <id>)
   std::optional<std::string> agyAccount;      // kind 'agy': its Gemini account's id; unset = what the tile had (a new tile: the only one)
@@ -509,6 +516,16 @@ struct Deck::Impl {
   std::set<std::string> shellHostSeen; std::map<std::string, int> shellConsoleFails;
   // ask pages (lib/asks.js), the page viewer (lib/viewer.js), the on-call's desks (lib/deskopen.js), cloud sessions (lib/cloud.js)
   std::unique_ptr<AskFeed> asks; bool asksSeenInit = false; json asksSeen;
+  // session launch pages (launchpages.hpp, deck_launch.cpp): listed with the asks
+  std::unique_ptr<LaunchFeed> launches; bool launchLookOut = false;
+  void initLaunch();
+  void launchScanTick();
+  std::map<std::string, std::string> launchTitles() const;
+  json launchView() const;
+  std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask
+  json launchAsk(const std::string& id, const std::string& dir);
+  void launchTick(const std::string& id, const std::string& dir, bool on);
+  void launchDismiss(const std::string& id);
   Viewer viewer;
   struct HtmlHit { uint64_t size = 0; double mtime = 0, at = 0; json list; };
   std::map<std::string, HtmlHit> sessionHtmlCache; std::deque<std::string> sessionHtmlOrder;
@@ -937,6 +954,15 @@ struct Deck::Impl {
   json applyTileModelRequest(const json& req);
   void tileModelTick();
   std::unique_ptr<TileModelInbox> tileModelInbox; int tileModelTimer = 0;
+  // THIS deck's Claude models (tilemodel.hpp buildModels; deck_models.cpp): the built-in rows, the edition's published
+  // ids, ids learned from the deck's own sessions, the person's rows (settings.claudeModels). meta.models.
+  ModelList models;
+  json modelsPublished = json::array(), modelsLearned = json::array();   // <state>/models.json
+  void initModels();
+  void rebuildModels(bool push);
+  void saveModels();
+  void learnModel(const Tile& t);
+  json setPublishedModels(const json& ids);
   // connected sessions (links.hpp; 2026-12-03): two Claude tiles told about each other, deck-link's requests
   Links links; std::unique_ptr<LinksInbox> linksInbox;
   // ...and a Codex or Grok tile's own links folder (<start folder>/.flight-deck/links: the one place its sandbox lets it
@@ -959,6 +985,19 @@ struct Deck::Impl {
   void endLinksOf(const std::string& id);
   json handleLinkRequest(const json& raw);
   json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
+  // ---- the board (board.hpp, deck_board.cpp): lines every session can post and read; a reply is typed to its line's author
+  Board board;
+  void initBoard();
+  void saveBoard();
+  json boardView();                                              // meta.board: the newest lines, for the pane
+  void boardDeliver(const BoardLine& reply);
+  void boardDeliverTo(const BoardLine& line);                    // a line with addressees: typed to each of them
+  std::vector<Tile*> boardFor(const json& names, const std::string& meId);   // --to: titles, ids, group:<name> -> the tiles; throws the words for the asker
+  void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
+  json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
+  json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane
+  void boardTick();
+  void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
   json linksView(const std::string& id);
   void startDeskInbox();                    // after the restore: a desk is placed in a window
   void armExitWatchdog();

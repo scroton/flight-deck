@@ -224,7 +224,7 @@ foreach ($set in 'skills', 'skills-gemini', 'skills-codex', 'skills-grok') {
 if (-not $skillCount) { throw 'no skill in skills\, skills-gemini\, skills-codex\ or skills-grok\: the package would ship none' }
 Add-File (Join-Path $Root 'skills\shipped.json') 'skills\shipped.json'   # their version (tools/gen-skills-version.js)
 # the two commands some of them run
-foreach ($s in 'deck-link', 'deck-tile-model', 'deck-ctl') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }   # (deck-ctl: 0.9.2, a session managing tiles)
+foreach ($s in 'deck-link', 'deck-tile-model', 'deck-ctl', 'deck-board') { Add-File (Join-Path $Root "bin\$s") "bin\$s" }   # (deck-ctl: 0.9.2, a session managing tiles)
 $readme = @"
 $($DeckEdition.Shortcut) $Version
 ===========================

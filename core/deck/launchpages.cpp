@@ -1,0 +1,299 @@
+// core/deck/launchpages.cpp - session launch pages: the registry folder's look, the list, the deck's own marks
+// (see launchpages.hpp).
+#include "launchpages.hpp"
+#include "tilemodel.hpp"
+#include "util.hpp"
+#include "../session/jsutil.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace deck { namespace core {
+
+namespace js = deck::session::js;
+
+namespace {
+bool endsWith(const std::string& s, const char* suf) { const size_t n = std::char_traits<char>::length(suf); return s.size() >= n && s.compare(s.size() - n, n, suf) == 0; }
+// a line of a record, as text: trimmed, spaces collapsed, at most `max` bytes (cut at a character's start)
+std::string line(const json& v, size_t max) {
+  std::string s = v.is_string() ? js::trim(js::collapseSpaces(v.get<std::string>())) : v.is_number() ? js::numberText(v.get<double>()) : std::string();
+  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); }
+  return s;
+}
+// a folder as the record names it: trimmed, '\' or '/' kept as written, no trailing separator
+std::string folder(const json& v) {
+  std::string s = v.is_string() ? js::trim(v.get<std::string>()) : std::string();
+  while (s.size() > 3 && (s.back() == '/' || s.back() == '\\')) s.pop_back();
+  return s.size() > 1000 ? std::string() : s;
+}
+bool absolutePath(const std::string& p) {
+  if (p.size() >= 3 && std::isalpha((unsigned char)p[0]) && p[1] == ':' && (p[2] == '/' || p[2] == '\\')) return true;
+  return !p.empty() && p[0] == '/';
+}
+std::string under(const std::string& dir, const std::string& name) {
+  const char sep = dir.find('\\') != std::string::npos && dir.find('/') == std::string::npos ? '\\' : '/';
+  return dir + sep + name;
+}
+bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
+  if (!j.is_object() || !js::get(j, "sessions").is_array()) return false;
+  LaunchPage p; p.id = id;
+  p.run = folder(js::get(j, "run"));
+  if (!absolutePath(p.run)) return false;
+  p.title = line(js::get(j, "title"), 200);
+  if (p.title.empty()) p.title = baseName(p.run);
+  p.page = folder(js::get(j, "page"));
+  const json& b = js::get(j, "built");
+  p.built = b.is_number() ? b.get<double>() : 0;
+  double n = 0;
+  for (const json& s : js::get(j, "sessions")) {
+    if (!s.is_object() || p.rows.size() >= kLaunchRowsMax) continue;
+    LaunchRow r;
+    r.dir = js::get(s, "dir").is_string() ? js::get(s, "dir").get<std::string>() : js::get(s, "dir").is_number() ? js::numberText(js::get(s, "dir").get<double>()) : std::string();
+    if (!launchDirOk(r.dir)) continue;
+    bool twice = false; for (const LaunchRow& x : p.rows) if (x.dir == r.dir) twice = true;
+    if (twice) continue;
+    r.tile = line(js::get(s, "tile"), 200);
+    if (r.tile.empty()) r.tile = r.dir;
+    r.account = line(js::get(s, "account"), 120);
+    r.model = line(js::get(s, "model"), 80);
+    r.does = line(js::get(s, "does"), 600);
+    r.cwd = folder(js::get(s, "cwd"));
+    if (!r.cwd.empty() && !absolutePath(r.cwd)) r.cwd.clear();
+    const json& o = js::get(s, "order");
+    r.order = o.is_number() ? o.get<double>() : ++n;
+    n = std::max(n, r.order);
+    p.rows.push_back(std::move(r));
+  }
+  if (p.rows.empty()) return false;
+  std::stable_sort(p.rows.begin(), p.rows.end(), [](const LaunchRow& a, const LaunchRow& b2) { return a.order < b2.order; });
+  out = std::move(p);
+  return true;
+}
+json num(double v) { return v == std::floor(v) ? json((int64_t)v) : json(v); }
+}  // namespace
+
+std::string launchStateDir(Files& /*files*/, Env& env) {
+  const std::string named = js::trim(env.get("LAUNCH_PAGE_STATE_DIR"));
+  if (!named.empty()) return env.resolvePath(named);
+  const std::string home = env.home();
+  if (home.empty()) return std::string();
+  return joinPath(joinPath(joinPath(home, ".local"), "state"), "launch-pages");
+}
+bool launchIdOk(const std::string& id) {
+  if (id.size() < 4 || id.size() > 64) return false;
+  for (unsigned char c : id) if (!(std::isalnum(c) || c == '_' || c == '-')) return false;
+  return true;
+}
+bool launchDirOk(const std::string& dir) {
+  if (dir.empty() || dir.size() > 80 || dir == "." || dir == "..") return false;
+  for (unsigned char c : dir) if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+  return true;
+}
+
+LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan) {
+  LaunchLook look;
+  if (plan.dir.empty()) return look;
+  const FileStat ds = files.stat(plan.dir);
+  look.dirThere = ds.exists && ds.isDir;
+  if (!look.dirThere) return look;
+  for (const std::string& n : files.list(plan.dir)) {
+    if (!endsWith(n, ".json") || n[0] == '.') continue;
+    const std::string id = n.substr(0, n.size() - 5);
+    if (!launchIdOk(id)) continue;
+    const std::string f = joinPath(plan.dir, n);
+    const FileStat st = files.stat(f);
+    if (!st.exists || st.isDir || st.size > kLaunchRecordMax) continue;
+    LaunchLook::File lf; lf.id = id; lf.mtimeMs = st.mtimeMs; lf.size = st.size;
+    const auto had = plan.known.find(id);
+    if (!(had != plan.known.end() && had->second.first == st.mtimeMs && had->second.second == st.size)) {
+      std::string text;
+      if (files.read(f, text)) { json j = parseState(text); if (!j.is_discarded()) { lf.fresh = true; lf.data = std::move(j); } }   // mid-write: the next look reads it
+    }
+    look.files.push_back(std::move(lf));
+  }
+  return look;
+}
+
+LaunchFeed::LaunchFeed(Files* files, Clock* clock, std::string dir, std::string stateFile)
+  : files_(files), clock_(clock), dir_(std::move(dir)), stateFile_(std::move(stateFile)) { load(); }
+
+void LaunchFeed::load() {
+  std::string text;
+  if (stateFile_.empty() || !files_->read(stateFile_, text)) return;
+  const json j = parseState(text);
+  if (j.is_discarded() || !js::get(j, "pages").is_object()) return;
+  for (auto it = js::get(j, "pages").begin(); it != js::get(j, "pages").end(); ++it) {
+    if (!launchIdOk(it.key()) || !it.value().is_object()) continue;
+    State st;
+    const json& d = js::get(it.value(), "dismissed");
+    st.dismissed = d.is_number() ? d.get<double>() : 0;
+    const json& s = js::get(it.value(), "started");
+    if (s.is_object()) for (auto r = s.begin(); r != s.end(); ++r) {
+      if (!launchDirOk(r.key()) || !r.value().is_object()) continue;
+      Mark m; const json& at = js::get(r.value(), "at");
+      m.at = at.is_number() ? at.get<double>() : 0; m.how = js::str(js::get(r.value(), "how")); m.tile = js::str(js::get(r.value(), "tile"));
+      st.started[r.key()] = std::move(m);
+    }
+    state_[it.key()] = std::move(st);
+  }
+}
+void LaunchFeed::save() {
+  if (stateFile_.empty()) return;
+  json pages = json::object();
+  for (const auto& kv : state_) {
+    if (kv.second.started.empty() && !kv.second.dismissed) continue;
+    json s = json::object();
+    for (const auto& m : kv.second.started) s[m.first] = { { "at", num(m.second.at) }, { "how", m.second.how }, { "tile", m.second.tile } };
+    json one = { { "started", s } };
+    if (kv.second.dismissed) one["dismissed"] = num(kv.second.dismissed);
+    pages[kv.first] = one;
+  }
+  files_->writeAtomic(stateFile_, json{ { "v", 1 }, { "pages", pages } }.dump(1, ' ', false, json::error_handler_t::replace));
+}
+
+std::shared_ptr<LaunchLookPlan> LaunchFeed::lookPlan() const {
+  auto p = std::make_shared<LaunchLookPlan>();
+  p->dir = dir_; p->known = known_;
+  return p;
+}
+bool LaunchFeed::apply(LaunchLook& look) {
+  bool changed = false;
+  std::map<std::string, std::pair<double, uint64_t>> now;
+  for (LaunchLook::File& f : look.files) {
+    now[f.id] = { f.mtimeMs, f.size };
+    if (!f.fresh) continue;
+    LaunchPage p;
+    if (parsePage(f.id, f.data, p)) { pages_[f.id] = std::move(p); changed = true; }
+    else if (pages_.erase(f.id)) changed = true;
+  }
+  // a record that is gone: its page goes, and (the folder itself being there) what the deck kept of it
+  bool forgot = false;
+  for (auto it = pages_.begin(); it != pages_.end();) {
+    if (look.dirThere && !now.count(it->first)) { if (state_.erase(it->first)) forgot = true; it = pages_.erase(it); changed = true; } else ++it;
+  }
+  if (look.dirThere) known_ = std::move(now);
+  if (forgot) save();
+  if (changed && !titles_.empty()) { const auto t = titles_; titles_.clear(); seeTiles(t); }
+  return changed;
+}
+bool LaunchFeed::seeTiles(const std::map<std::string, std::string>& titles) {
+  const bool same = titles == titles_;
+  titles_ = titles;
+  bool marked = false;
+  for (const auto& kv : pages_) {
+    State& st = state_[kv.first];
+    for (const LaunchRow& r : kv.second.rows) {
+      if (st.started.count(r.dir)) continue;
+      const auto t = titles_.find(r.tile);
+      if (t == titles_.end()) continue;
+      st.started[r.dir] = Mark{ clock_->nowMs(), "seen", t->second };
+      marked = true;
+    }
+  }
+  if (marked) save();
+  return marked || !same;
+}
+
+const LaunchPage* LaunchFeed::page(const std::string& id) const { const auto it = pages_.find(id); return it == pages_.end() ? nullptr : &it->second; }
+const LaunchRow* LaunchFeed::row(const std::string& id, const std::string& dir) const {
+  const LaunchPage* p = page(id);
+  if (p) for (const LaunchRow& r : p->rows) if (r.dir == dir) return &r;
+  return nullptr;
+}
+bool LaunchFeed::started(const std::string& id, const std::string& dir) const {
+  const auto it = state_.find(id);
+  return it != state_.end() && it->second.started.count(dir) > 0;
+}
+void LaunchFeed::markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId) {
+  if (!row(id, dir)) return;
+  state_[id].started[dir] = Mark{ clock_->nowMs(), how, tileId };
+  save();
+}
+void LaunchFeed::unmark(const std::string& id, const std::string& dir) {
+  const auto it = state_.find(id);
+  if (it == state_.end() || !it->second.started.erase(dir)) return;
+  // (a tile with the row's title is still there: the next look at the tiles ticks it again - the tick says what is)
+  save();
+}
+void LaunchFeed::dismiss(const std::string& id) {
+  if (!page(id)) return;
+  state_[id].dismissed = clock_->nowMs();
+  save();
+}
+bool LaunchFeed::listed(const LaunchPage& p) const {
+  const double now = clock_->nowMs();
+  if (p.built > 0 && now - p.built > kLaunchKeepMs) return false;
+  const auto it = state_.find(p.id);
+  if (it == state_.end()) return true;
+  if (it->second.dismissed && it->second.dismissed >= p.built) return false;
+  for (const LaunchRow& r : p.rows) if (!it->second.started.count(r.dir)) return true;
+  return false;                                        // every row is started
+}
+json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models) const {
+  std::vector<const LaunchPage*> list;
+  for (const auto& kv : pages_) if (listed(kv.second)) list.push_back(&kv.second);
+  std::stable_sort(list.begin(), list.end(), [](const LaunchPage* a, const LaunchPage* b) { return a->built > b->built; });
+  json out = json::array();
+  for (const LaunchPage* p : list) {
+    const auto st = state_.find(p->id);
+    json rows = json::array(); int started = 0;
+    for (const LaunchRow& r : p->rows) {
+      json mark = nullptr;
+      if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) { mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++; } }
+      const auto live = titles_.find(r.tile);
+      std::string model, effort; launchModel(r.model, model, effort, models);
+      rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", account ? account(r.account) : json() },
+        { "model", r.model }, { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) }, { "does", r.does },
+        { "started", mark }, { "tileId", live == titles_.end() ? json() : json(live->second) }, { "rename", "/rename " + r.tile } });
+    }
+    out.push_back({ { "id", p->id }, { "title", p->title }, { "run", p->run }, { "page", p->page.empty() ? json() : json(p->page) }, { "built", num(p->built) },
+      { "total", (int)p->rows.size() }, { "started", started }, { "waiting", (int)p->rows.size() - started }, { "rows", rows } });
+  }
+  return out;
+}
+
+std::string LaunchFeed::askPath(const std::string& id, const std::string& dir) const {
+  const LaunchPage* p = page(id);
+  if (!p || !row(id, dir)) return std::string();
+  return under(under(p->run, dir), "ASK.md");
+}
+std::string LaunchFeed::askText(const std::string& id, const std::string& dir, std::string& why) const {
+  why.clear();
+  const std::string f = askPath(id, dir);
+  if (f.empty()) { why = "no such row on that launch page"; return std::string(); }
+  const FileStat st = files_->stat(f);
+  if (!st.exists || st.isDir) { why = "there is no ASK.md at " + f; return std::string(); }
+  if (st.size > kLaunchAskMax) { why = "the ASK.md at " + f + " is too large to be an ask"; return std::string(); }
+  std::string text;
+  if (!files_->read(f, text)) { why = "the ASK.md at " + f + " could not be read"; return std::string(); }
+  if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+  std::string out; out.reserve(text.size());
+  for (char c : text) if (c != '\r') out += c;         // one kind of line end: it is typed as a paste
+  while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\t')) out.pop_back();
+  if (js::trim(out).empty()) { why = "the ASK.md at " + f + " is empty"; return std::string(); }
+  return out;
+}
+
+void launchModel(const std::string& text, std::string& model, std::string& effort, const ModelList* models) {
+  model.clear(); effort.clear();
+  // the parts between commas, middots and slashes; each is a model (its name, id or word) or an effort
+  std::vector<std::string> parts; std::string cur;
+  auto flush = [&] { const std::string t = js::trim(cur); if (!t.empty()) parts.push_back(lowerAscii(t)); cur.clear(); };
+  for (size_t i = 0; i < text.size(); i++) {
+    if (text[i] == ',' || text[i] == '/' || text[i] == ';') { flush(); continue; }
+    if (text.compare(i, 2, "\xC2\xB7") == 0) { flush(); i++; continue; }
+    cur += text[i];
+  }
+  flush();
+  for (const std::string& p : parts) {
+    if (model.empty()) {
+      if (models) {
+        for (const ModelRow& m : *models) { bool is = p == m.id || p == lowerAscii(m.name); for (const std::string& w : m.words) if (p == w) is = true; if (is) { model = m.id; break; } }
+      } else
+      for (const ModelChoice& m : tileModels()) if (p == m.id || (m.alias[0] && p == m.alias) || p == lowerAscii(m.name)) { model = m.id; break; }
+      if (!model.empty()) continue;
+    }
+    if (effort.empty()) for (const std::string& e : tileEfforts()) if (p == e || p == e + " effort") { effort = e; break; }
+  }
+}
+
+}}  // namespace deck::core

@@ -10,7 +10,7 @@ window.__reply = null;                        // m -> { ok, value | error }: the
 window.webkit = { messageHandlers: { deck: { postMessage: m => {
   const c = JSON.parse(JSON.stringify(m));    // what reaches Swift is a copy (WKScriptMessage.body)
   window.__msgs.push(c);
-  if (c.ev === 'call' && window.__reply) { const r = window.__reply(c); setTimeout(() => window.deckIn(Object.assign({ op: 'reply', rid: c.rid }, r)), 5); }
+  if ((c.ev === 'call' || c.ev === 'launchStart') && window.__reply) { const r = window.__reply(c); setTimeout(() => window.deckIn(Object.assign({ op: 'reply', rid: c.rid }, r)), 5); }
 } } } };
 // ---------------------------------------------------------------- PRELUDE END
 
@@ -266,6 +266,134 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     await waitFor(m => m.ev === 'call' && m.fn === 'askDone');
     await sleep(60);
     check('a refused Done: the deck\'s words, Done on again, the pane stays', sec6.querySelector('.ap-flash').textContent === 'none of these pages is that session\'s' && !sec6.querySelector('.ap-done').disabled && !pane.hidden, sec6.querySelector('.ap-flash').textContent);
+
+    // ---- the board (meta.board): its own mode; the lines newest first; a line and a reply written from the pane
+    {
+      deckIn({ op: 'close' });
+      const t0 = Date.now();
+      const BD = { count: 2, newest: 'b-0002', hint: false, lines: [
+        { id: 'b-0001', n: 1, at: t0 - 600000, user: false, tile: 'T1', title: 'density refactor', account: 'vv', kind: 'claude', replyTo: null, text: 'starting the job density refactor', open: true },
+        { id: 'b-0002', n: 2, at: t0 - 300000, user: false, tile: 'gone', title: 'the other one', account: 'ts', kind: 'codex', replyTo: 'b-0001', text: 'stop, that one is mine', open: false }] };
+      const posted = [];
+      window.__reply = m => {
+        if (m.fn === 'boardPost') { posted.push(m.args); return m.args[0] === 'refuse me' ? { ok: false, error: 'an empty line' } : { ok: true, value: { id: 'b-000' + (2 + posted.length) } }; }
+        return { ok: false, error: 'unexpected call ' + m.fn };
+      };
+      deckIn(Object.assign({}, base, { board: BD }));
+      deckIn({ op: 'open', mode: 'board' });
+      await sleep(80);
+      const bs = $('.ap-board'), box = bs && bs.querySelector('.ap-bbox');
+      const bl = n => bs.querySelectorAll('.ap-bline')[n];
+      const ordered = () => [...bs.querySelectorAll('.ap-bline')].sort((a, b) => (+a.style.order) - (+b.style.order)).map(e => e.dataset.id).join();
+      check('board: its own mode: the bar says how many lines; no session section shows; no "nothing waiting"', !pane.hidden && title() === 'Board · 2 lines' && !!bs && !bs.hidden && pane.querySelector('.ap-empty').hidden && /Enter posts/.test(hint()), [title(), hint()]);
+      check('board: the lines newest first, each with its id, who wrote it, the account and what it answers', ordered() === 'b-0002,b-0001'
+        && bl(0).querySelector('.ap-name').textContent + '|' + bl(1).querySelector('.ap-name').textContent === 'the other one|density refactor'
+        && /^codex · ts · .* · reply to b-0001$/.test(bs.querySelector('.ap-bline[data-id="b-0002"] .ap-meta').textContent)
+        && bs.querySelector('.ap-bline[data-id="b-0002"]').classList.contains('reply') && bs.querySelector('.ap-bline[data-id="b-0001"] .ap-btext').textContent === 'starting the job density refactor', [ordered(), bs.querySelector('.ap-bline[data-id="b-0002"] .ap-meta').textContent]);
+      check('board: Go to it only where the tile is still in the deck', !bs.querySelector('.ap-bline[data-id="b-0001"] .ap-bgo').hidden && bs.querySelector('.ap-bline[data-id="b-0002"] .ap-bgo').hidden);
+      mark();
+      bs.querySelector('.ap-bpost').click(); await sleep(40);
+      check('board: Post with an empty box posts nothing and says so', posted.length === 0 && bs.querySelector('.ap-flash').textContent === 'Nothing typed.');
+      box.value = 'hello from the pane';
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const c1 = await waitFor(m => m.ev === 'call' && m.fn === 'boardPost'); await sleep(60);
+      check('board: Enter posts the line as boardPost(text, null); the box is emptied and the pane says its id', !!c1 && JSON.stringify(c1.args) === '["hello from the pane",null]' && box.value === '' && bs.querySelector('.ap-flash').textContent === 'b-0003 is on the board.', [c1 && c1.args, bs.querySelector('.ap-flash').textContent]);
+      box.value = 'two\nlines';
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })); await sleep(40);
+      check('board: Shift+Enter posts nothing', posted.length === 1);
+      box.value = '';
+      bs.querySelector('.ap-bline[data-id="b-0001"] .ap-breply').click(); await sleep(30);
+      check('board: Reply makes the box an answer to that line', bs.querySelector('.ap-bpost').textContent === 'Reply to b-0001' && !bs.querySelector('.ap-boff').hidden && /^Your answer to b-0001/.test(box.placeholder) && bs.querySelector('.ap-bline[data-id="b-0001"] .ap-breply').textContent === 'Replying');
+      box.value = 'and an answer'; mark();
+      bs.querySelector('.ap-bpost').click();
+      const c2 = await waitFor(m => m.ev === 'call' && m.fn === 'boardPost'); await sleep(60);
+      check('board: the answer goes as boardPost(text, the line); after it the box is a new line again', !!c2 && JSON.stringify(c2.args) === '["and an answer","b-0001"]' && bs.querySelector('.ap-bpost').textContent === 'Post' && bs.querySelector('.ap-boff').hidden
+        && /^b-0004 is on the board\. The deck types it to the session that wrote b-0001/.test(bs.querySelector('.ap-flash').textContent), bs.querySelector('.ap-flash').textContent);
+      box.value = 'refuse me'; bs.querySelector('.ap-bpost').click(); await sleep(80);
+      check('board: a refused post: the deck\'s words, and the text stays in the box', bs.querySelector('.ap-flash').textContent === 'an empty line' && box.value === 'refuse me');
+      mark();
+      bs.querySelector('.ap-bline[data-id="b-0001"] .ap-bgo').click();
+      const gc = await waitFor(m => m.ev === 'closed');
+      check('board: Go to it closes the pane and names the tile to select', !!gc && gc.toTile === 'T1' && pane.hidden, gc);
+      deckIn({ op: 'open', mode: 'all' }); await sleep(60);
+      check('board: it is not part of the view of all asks', !!$('.ap-board') && $('.ap-board').hidden);
+      deckIn(Object.assign({}, base, { board: null })); deckIn({ op: 'open', mode: 'board' }); await sleep(60);
+      check('board: a deck with no line yet: the board opens empty and says so', !pane.hidden && title() === 'Board · nothing on it yet' && $('.ap-board .ap-blines').children.length === 0 && /Nothing on it yet/.test($('.ap-board .ap-meta').textContent), title());
+    }
+    // ---- the session launch pages (meta.launches): the deck's own rows, never the run's LAUNCH.html
+    {
+    deckIn({ op: 'close' });
+    const LP = { id: 'lp-aaaa1111bbbb', title: 'TOP RUN 9 (12-24)', run: '/Users/t/runs/TOP RUN 9', page: '/Users/t/runs/TOP RUN 9/LAUNCH.html', built: Date.now() - 120000, total: 3, started: 0, waiting: 3,
+      rows: [{ dir: '0', order: 1, tile: 'TOP9 0 Control', account: '.claude-aa', acct: { id: 'claudeaa', label: 'claudeaa', abbr: 'aa' }, model: 'Opus 5.6, high', modelId: 'claude-opus-5-6', effort: 'high', does: 'the control work', started: null, tileId: null, rename: '/rename TOP9 0 Control' },
+        { dir: '1', order: 2, tile: 'TOP9 1 Auditor', account: 'claudeaa', acct: { id: 'claudeaa', label: 'claudeaa', abbr: 'aa' }, model: 'Mystery 9', modelId: null, effort: null, does: 'audits', started: null, tileId: null, rename: '/rename TOP9 1 Auditor' },
+        { dir: '2', order: 3, tile: 'TOP9 2 Nobody', account: '.claude-zz', acct: null, model: '', modelId: null, effort: null, does: '', started: null, tileId: null, rename: '/rename TOP9 2 Nobody' }] };
+    const started = [];
+    window.__reply = m => {
+      if (m.ev === 'launchStart') { started.push(m.dir); return m.dir === '1' ? { ok: false, error: 'a tile named "TOP9 1 Auditor" is open already' } : { ok: true, value: null }; }
+      if (m.fn === 'launchAsk') return m.args[1] === '2' ? { ok: false, error: 'there is no ASK.md at /Users/t/runs/TOP RUN 9/2/ASK.md' } : { ok: true, value: { text: 'Audit what the others push.', chars: 27, rename: '/rename x' } };
+      if (m.fn === 'launchTick' || m.fn === 'launchDismiss') return { ok: true, value: null };
+      return { ok: false, error: 'unexpected call ' + m.fn };
+    };
+    deckIn(Object.assign({}, base, { launches: [LP] }));
+    mark();
+    deckIn({ op: 'open', mode: 'launch:lp-nope' });
+    check('launch: a page that is not listed does not open: closed, with a note', !!(await waitFor(m => m.ev === 'closed')) && pane.hidden);
+    deckIn({ op: 'open', mode: 'launch:lp-aaaa1111bbbb' });
+    await sleep(60);
+    const ls = $('.ap-launch');
+    const lrow = n => ls.querySelectorAll('.ap-lnrow')[n];
+    check('launch: the page alone: its title in the bar, its section, three rows', !pane.hidden && title() === 'Start sessions · TOP RUN 9 (12-24)' && !!ls && !ls.hidden && ls.querySelector('.ap-name').textContent === 'Start sessions: TOP RUN 9 (12-24)'
+      && ls.querySelector('.ap-count').textContent === '0 of 3 started' && ls.querySelectorAll('.ap-lnrow').length === 3, [title(), ls && ls.querySelector('.ap-count').textContent]);
+    check('launch: a row says its name, account and model; Start is off where the deck has no account', lrow(0).querySelector('.ap-name').textContent === 'TOP9 0 Control' && lrow(0).querySelector('.ap-meta').textContent === 'claudeaa · Opus 5.6, high'
+      && !lrow(0).querySelector('.ap-start').disabled && lrow(2).querySelector('.ap-start').disabled && /No account in this deck's Settings is kept in \.claude-zz/.test(lrow(2).querySelector('.ap-state').textContent), lrow(2).querySelector('.ap-state').textContent);
+    check('launch: Start all counts the rows that can be started; Dismiss as it is', ls.querySelector('.ap-all').textContent === 'Start all (2)' && ls.querySelector('.ap-dismiss').textContent === 'Dismiss' && !ls.querySelector('.ap-open').hidden);
+    mark();
+    ls.querySelector('.ap-dismiss').click(); await sleep(40);
+    check('launch: Dismiss asks once more and calls nothing yet', ls.querySelector('.ap-dismiss').textContent === 'Sure? Dismiss' && !since(0, m => m.fn === 'launchDismiss').length);
+    lrow(1).querySelector('.ap-cren').click(); await sleep(40);
+    const cpr = await waitFor(m => m.ev === 'clipboard');
+    check('launch: another button takes the question back; Copy rename puts the /rename line on the clipboard', ls.querySelector('.ap-dismiss').textContent === 'Dismiss' && !!cpr && cpr.text === '/rename TOP9 1 Auditor' && ls.querySelector('.ap-flash').textContent === 'Copied: /rename TOP9 1 Auditor', cpr);
+    lrow(1).querySelector('.ap-show').click();
+    await waitFor(m => m.ev === 'call' && m.fn === 'launchAsk'); await sleep(60);
+    check('launch: Show the ask asks the deck for it and shows it under its row', !lrow(1).querySelector('.ap-lines').hidden && lrow(1).querySelector('.ap-lines').textContent === 'Audit what the others push.' && lrow(1).querySelector('.ap-show').textContent === 'Hide the ask');
+    lrow(0).querySelector('.ap-cask').click();
+    const cpa = await waitFor(m => m.ev === 'clipboard'); await sleep(40);
+    check('launch: Copy ask puts the ask on the clipboard and says how long it is', !!cpa && cpa.text === 'Audit what the others push.' && /is on the clipboard \(27 characters\)/.test(ls.querySelector('.ap-flash').textContent), ls.querySelector('.ap-flash').textContent);
+    lrow(2).querySelector('.ap-cask').click(); await sleep(80);
+    check('launch: a row with no ASK.md: the deck\'s words', /^there is no ASK\.md at /.test(ls.querySelector('.ap-flash').textContent), ls.querySelector('.ap-flash').textContent);
+    mark();
+    lrow(0).querySelector('.ap-start').click();
+    const st0 = await waitFor(m => m.ev === 'launchStart'); await sleep(60);
+    check('launch: Start sends Swift the page and the row, nothing else; the pane stays', !!st0 && st0.id === 'lp-aaaa1111bbbb' && st0.dir === '0' && Object.keys(st0).sort().join() === 'dir,ev,id,rid' && !pane.hidden && /is starting, named so/.test(ls.querySelector('.ap-flash').textContent), st0);
+    lrow(2).querySelector('.ap-start').click(); await sleep(40);
+    check('launch: a row that cannot be started sends nothing', started.join() === '0');
+    ls.querySelector('.ap-all').click(); await sleep(40);
+    check('launch: Start all asks once more', ls.querySelector('.ap-all').textContent === 'Sure? Start 2 sessions' && started.join() === '0');
+    ls.querySelector('.ap-all').click(); await sleep(200);
+    check('launch: ...then starts the rows one after another, and stops at the first the deck refuses, with its words', started.join() === '0,0,1' && /"TOP9 1 Auditor" was not started: a tile named "TOP9 1 Auditor" is open already\. 1 started before it; the rest were left\./.test(ls.querySelector('.ap-flash').textContent), [started, ls.querySelector('.ap-flash').textContent]);
+    mark();
+    lrow(0).querySelector('.ap-tick').click();
+    const tk = await waitFor(m => m.ev === 'call' && m.fn === 'launchTick');
+    check('launch: the tick by hand calls launchTick(id, dir, true)', !!tk && JSON.stringify(tk.args) === '["lp-aaaa1111bbbb","0",true]', tk);
+    const LP2 = JSON.parse(JSON.stringify(LP)); LP2.started = 1; LP2.waiting = 2; LP2.rows[0].started = { at: Date.now(), how: 'deck' }; LP2.rows[0].tileId = 'T9';
+    deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
+    check('launch: a started row: ticked, Start off, said how; Start all is gone with one row left', lrow(0).querySelector('.ap-tick').textContent === '\u2713' && lrow(0).querySelector('.ap-start').disabled && /^Started here .* · its tile is open$/.test(lrow(0).querySelector('.ap-state').textContent)
+      && ls.querySelector('.ap-count').textContent === '1 of 3 started' && ls.querySelector('.ap-all').hidden, lrow(0).querySelector('.ap-state').textContent);
+    mark();
+    ls.querySelector('.ap-open').click();
+    const op = await waitFor(m => m.ev === 'launchOpen');
+    check('launch: Open the page names the page by its id only (Swift has the path)', !!op && op.id === 'lp-aaaa1111bbbb' && Object.keys(op).sort().join() === 'ev,id', op);
+    ls.querySelector('.ap-dismiss').click(); await sleep(30); ls.querySelector('.ap-dismiss').click();
+    const dm = await waitFor(m => m.ev === 'call' && m.fn === 'launchDismiss');
+    check('launch: Dismiss twice calls launchDismiss(id)', !!dm && JSON.stringify(dm.args) === '["lp-aaaa1111bbbb"]', dm);
+    mark();
+    deckIn(Object.assign({}, base, { launches: [] }));
+    const lc = await waitFor(m => m.ev === 'closed'), ln = await waitFor(m => m.ev === 'note'); await sleep(40);
+    check('launch: the page left the list: the pane closes and says so', !!lc && pane.hidden && !$('.ap-launch') && !!ln && /"TOP RUN 9 \(12-24\)" is off the list/.test(ln.text), ln);
+    deckIn(Object.assign({}, base, { launches: [LP], remote: true }));
+    deckIn({ op: 'open', mode: 'all' }); await sleep(60);
+    check('launch: with all the asks: listed under them, "sessions to start" in the bar; a remote desk has no Open the page', title() === 'Asks · sessions to start' && !$('.ap-launch').hidden && $('.ap-launch .ap-open').hidden && pane.querySelector('.ap-empty').hidden, title());
+    }
   } catch (e) {
     check('the driver ran to its end', false, String(e && e.stack || e));
   }

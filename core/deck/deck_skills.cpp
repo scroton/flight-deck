@@ -65,6 +65,8 @@ void Deck::Impl::skillsNext() {
   if (claudeFound()) commands.insert("deck-tile-model");
   // deck-ctl (0.9.2: a session managing the deck's tiles, deck_more.cpp handleCtlRequest): wherever deck-link is
   if (commands.count("deck-link")) commands.insert("deck-ctl");
+  // deck-board (the board every session can post to and read, deck_board.cpp): wherever deck-link is
+  if (commands.count("deck-link")) commands.insert("deck-board");
   const bool claude = claudeFound();
   const auto work = [res, files, root, what, targets, commands, claude] {
     skills::Shipped s = skills::shipped(root, *files);

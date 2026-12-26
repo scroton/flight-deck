@@ -106,6 +106,12 @@ struct Rig {
     if (pad) t += json{ { "type", "summary" }, { "pad", std::string(pad, 'x') } }.dump() + "\n";
     files.put(transcriptPath(dir, sessionId), t);
   }
+  // one more answer at that transcript's end, its context `tokens` (the input side of its usage)
+  void answer(const char* dir, const std::string& sessionId, double tokens, const std::string& text = "more") {
+    const std::string f = transcriptPath(dir, sessionId);
+    files.put(f, files.get(f) + json{ { "type", "assistant" }, { "timestamp", "2027-01-15T08:01:00.000Z" }, { "effort", "high" }, { "message", { { "role", "assistant" }, { "model", "claude-fable-5-1" },
+      { "content", json::array({ { { "type", "text" }, { "text", text } } }) }, { "usage", { { "input_tokens", 1000 }, { "cache_read_input_tokens", tokens - 1000 }, { "output_tokens", 10 } } } } } }.dump() + "\n");
+  }
 };
 
 inline bool hasEnv(const EnvList& env, const std::string& k, const std::string& v) { for (const auto& kv : env) if (kv.first == k) return kv.second == v; return false; }

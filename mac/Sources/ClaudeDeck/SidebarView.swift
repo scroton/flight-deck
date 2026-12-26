@@ -598,7 +598,8 @@ final class AsksTileView: NSView {
     toolTip = AsksTileView.tip(guest: m.guest)
     needsDisplay = true
   }
-  private var rowCount: Int { min(model.asks.count, AsksTileView.maxRows) + (model.askLog.isEmpty ? 0 : 1) }
+  static let maxLaunchRows = 4
+  private var rowCount: Int { min(model.asks.count, AsksTileView.maxRows) + min(model.launches.count, AsksTileView.maxLaunchRows) + (model.askLog.isEmpty ? 0 : 1) + (model.boardCount > 0 ? 1 : 0) }
   var wantedHeight: CGFloat { AsksTileView.pad * 2 + AsksTileView.topH + CGFloat(rowCount) * AsksTileView.rowH }
 
   // style.css .t-ask: min-width 15, height 13, padding 0 3, a 1 px border, 10 px bold; "?" before the count (not on a tick)
@@ -643,7 +644,8 @@ final class AsksTileView: NSView {
     NSAttributedString(string: "Asks", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: n > 0 ? .semibold : .medium), .foregroundColor: n > 0 ? Theme.fg : Theme.fgDim])
       .draw(at: CGPoint(x: glyph.maxX + 6, y: y))
     // a guest (another deck serves the pages): they show read-only (windows/src/sidebar.cpp, the same words)
-    let countText = model.guest ? (n > 0 ? "\(n) waiting · read-only" : "read-only") : (n > 0 ? "\(n) waiting" : "nothing waiting")
+    let toStart = model.launchWaiting
+    let countText = model.guest ? (n > 0 ? "\(n) waiting · read-only" : "read-only") : (n > 0 ? "\(n) waiting" : toStart > 0 ? "\(toStart) to start" : "nothing waiting")
     let count = NSAttributedString(string: countText,
                                    attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: n > 0 ? Theme.attention : Theme.fgFaint])
     count.draw(at: CGPoint(x: right - count.size().width, y: y + 1))
@@ -672,11 +674,32 @@ final class AsksTileView: NSView {
       if !whereText.isEmpty { wh.draw(at: CGPoint(x: x + min(nameW, name.size().width) + 6, y: y + 1)) }
       y += AsksTileView.rowH
     }
+    // the session launch pages (windows/src/sidebar.cpp asksTile): "Start sessions: <title> (N)", newest first
+    for l in model.launches.prefix(AsksTileView.maxLaunchRows) {
+      rows.append((AskModel.launchPrefix + l.str("id"), CGRect(x: 0, y: y, width: b.width, height: AsksTileView.rowH)))
+      let age = NSAttributedString(string: model.age(l["built"]), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgFaint])
+      age.draw(at: CGPoint(x: right - age.size().width, y: y))
+      let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
+      let name = NSAttributedString(string: "Start sessions: \(l.str("title")) (\(l.int("waiting") ?? 0))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
+      name.draw(with: CGRect(x: x0 + 2, y: y, width: max(20, right - age.size().width - 6 - (x0 + 2)), height: AsksTileView.rowH), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+      y += AsksTileView.rowH
+    }
     if let l = model.askLog.first {
       rows.append((AskModel.recent, CGRect(x: 0, y: y, width: b.width, height: AsksTileView.rowH)))
       NSAttributedString(string: "Recently answered (\(model.askLog.count))", attributes: [.font: small, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: x0 + 2, y: y))
       let age = NSAttributedString(string: model.age(l["at"]), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgFaint])
       age.draw(at: CGPoint(x: right - age.size().width, y: y))
+      y += AsksTileView.rowH
+    }
+    // the board (windows/src/sidebar.cpp asksTile): its row is there once the board has a line; the palette opens an empty one
+    if model.boardCount > 0 {
+      rows.append((AskModel.boardRow, CGRect(x: 0, y: y, width: b.width, height: AsksTileView.rowH)))
+      let nb = model.boardCount
+      NSAttributedString(string: nb > 0 ? "Board (\(nb))" : "Board", attributes: [.font: small, .foregroundColor: Theme.fgDim]).draw(at: CGPoint(x: x0 + 2, y: y))
+      if let last = model.boardLines.last {
+        let age = NSAttributedString(string: model.age(last["at"]), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgFaint])
+        age.draw(at: CGPoint(x: right - age.size().width, y: y))
+      }
     }
   }
   override func mouseDown(with event: NSEvent) {

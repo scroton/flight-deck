@@ -51,7 +51,7 @@ cp "$BIN" "$APP/Contents/MacOS/ClaudeDeck"
 for d in renderer lib assets; do [ -d "$REPO/$d" ] && cp -R "$REPO/$d" "$APP/Contents/Resources/$d"; done
 mkdir -p "$APP/Contents/Resources/node_modules"; cp -R "$REPO/node_modules/@xterm" "$APP/Contents/Resources/node_modules/@xterm"
 [ -f "$REPO/bin/userswitch" ] && cp "$REPO/bin/userswitch" "$APP/Contents/Resources/bin/userswitch"
-for c in deck-link deck-tile-model deck-ctl; do [ ! -f "$REPO/bin/$c" ] || { cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; chmod +x "$APP/Contents/Resources/bin/$c"; }; done   # (git on Windows keeps no x bit)
+for c in deck-link deck-tile-model deck-ctl deck-board; do [ ! -f "$REPO/bin/$c" ] || { cp "$REPO/bin/$c" "$APP/Contents/Resources/bin/$c"; chmod +x "$APP/Contents/Resources/bin/$c"; }; done   # (git on Windows keeps no x bit)
 # the command-line launcher (Alex, 2026-12-18: the native deck had none; windows/src/app.cpp installLauncher is its twin):
 # starts THIS app with whatever follows (flightdeck --debug). It only sits in the bundle: a link to it in ~/.local/bin is
 # made from the palette ("Install the command-line launcher"), never by itself. Its name is the Windows exe's, lower case.

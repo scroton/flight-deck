@@ -474,7 +474,7 @@ document.addEventListener('click', () => { groupsMenuOpen = false; });
 
 // The Model and Effort submenus of a Claude tile's right-click menu (the ids are the full ones, never aliases: a later alias change
 // must not move a tile silently; lib/tilemodel.js MODELS / EFFORTS are the same lists).
-const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const TILE_MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 const TILE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_NOTE = 'takes effect after a restart of this tile; the first answer re-reads its context (at its next idle, never mid-turn)';
 // A Gemini tile's models: what `agy models` listed on 2026-12-06 (lib/agy.js MODELS is the same list). agy's ids carry the
@@ -543,13 +543,19 @@ function agyRemoteMenuItems(t) {
   ];
   return { label: `Remote control: ${t.agyRemote ? 'on' : 'off'}${own === null ? '' : ' (this tile)'}`, sub: rows, title: note };
 }
+// The deck's own list when it sends one (meta.models: its built-in rows, the published ones, the ones its sessions taught it, the
+// person's own; lib/tilemodel.js buildModels). A hidden row shows only where the tile has it. None sent: the rows above.
+const tileModels = t => {
+  const sent = (Array.isArray(state.models) ? state.models : []).filter(m => m && m.id && (!m.hidden || (t && (t.modelPin === m.id || String(t.model || '').toLowerCase() === m.id)))).map(m => [m.id, m.name || m.id]);
+  return sent.length ? sent : TILE_MODELS;
+};
 function modelMenuItems(t) {
   const note = t.modelPending ? `${MODEL_NOTE}. A change is waiting for this tile to go idle.` : MODEL_NOTE;
   const runs = String(t.model || '').toLowerCase(), runsEffort = String(t.effort || '').toLowerCase();
   const pickModel = v => deck.setTileModel(t.id, v === null ? { model: null } : { model: v });
   const pickEffort = v => deck.setTileModel(t.id, v === null ? { effort: null } : { effort: v });
   const mrows = [{ label: 'Account default', checked: !t.modelPin && !runs, title: note, run: () => pickModel(null) }];
-  for (const [id, name] of TILE_MODELS) {
+  for (const [id, name] of tileModels(t)) {
     const pinned = t.modelPin === id;
     mrows.push({ label: pinned ? `${name} (this tile)` : name, checked: pinned || (!t.modelPin && runs === id), title: note, run: () => pickModel(id) });
   }
@@ -558,6 +564,6 @@ function modelMenuItems(t) {
     const pinned = t.effortPin === e;
     erows.push({ label: pinned ? `${e} (this tile)` : e, checked: pinned || (!t.effortPin && runsEffort === e), title: note, run: () => pickEffort(e) });
   }
-  return ['-', { label: t.modelPin ? `Model: ${(TILE_MODELS.find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: mrows, title: note },
+  return ['-', { label: t.modelPin ? `Model: ${(tileModels(t).find(m => m[0] === t.modelPin) || [0, t.modelPin])[1]}` : 'Model', sub: mrows, title: note },
     { label: t.effortPin ? `Effort: ${t.effortPin}` : 'Effort', sub: erows, title: note }];
 }

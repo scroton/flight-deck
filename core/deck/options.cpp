@@ -1,6 +1,7 @@
 // core/deck/options.cpp — see options.hpp.
 #include "options.hpp"
 #include "asks.hpp"
+#include "launchpages.hpp"
 #include "platform.hpp"
 #include "skills.hpp"
 #include "util.hpp"
@@ -72,6 +73,8 @@ DeckBuild buildDeckOptions(const HostOptions& in, Env& env, Files& files) {
   // the ask feed: the folders named outright, else — when it is on — where lib/asks.js locations() finds them
   if (!in.askStateDir.empty()) { o.askStateDir = in.askStateDir; o.askDownloads = in.askDownloads; }
   else if (in.asks) { const AskLocations loc = askLocations(files, env); o.askStateDir = loc.stateDir; o.askDownloads = loc.downloads; }
+  // session launch pages are listed where the asks are: a deck with an ask feed reads their folder too (launchpages.hpp)
+  if (!o.askStateDir.empty()) o.launchStateDir = launchStateDir(files, env);
   o.deskOpenInbox = in.deskOpenInbox;
   o.cloudPolling = in.cloudPolling; o.allowCloudCreate = in.allowCloudCreate;
   o.usagePolling = in.usagePolling;

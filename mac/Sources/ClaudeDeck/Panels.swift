@@ -138,6 +138,8 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
         row("Asks", "Answer \(am.name(s))", "\(am.openCount(s)) waiting") { [weak c] in c?.openAsks(sid) }
       }
       if !am.askLog.isEmpty { row("Asks", "Recently answered", "the last \(am.askLog.count), read-only") { [weak c] in c?.openAsks("all", scrollTo: AskModel.recent) } }
+      // the board (core/deck/board.hpp): always here, so its first line can be written before the asks tile has its row
+      if am.board != nil { row("Asks", "Open the board", am.boardCount > 0 ? "\(am.boardCount) line\(am.boardCount == 1 ? "" : "s") from the deck's sessions and you" : "nothing on it yet: write the first line") { [weak c] in c?.openAsks(AskModel.boardRow) } }
     }
     let help = meta.raw.obj("platform").obj("keyHelp")       // the deck's own key names, when the meta carries them
     row("Deck", "Settings", help.str("settings").isEmpty ? "Cmd+," : help.str("settings")) { [weak c] in c?.showPanel(.settings) }

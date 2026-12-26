@@ -10,7 +10,9 @@
 //   deck-tile-model --show                             print the request, write nothing (also: --dry-run)
 //   deck-tile-model --help
 //
-// models: opus, sonnet, haiku, fable (or the full id: claude-opus-5-6, claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2)
+// models: opus, sonnet, haiku, fable (the newest of its kind THAT DECK knows), or a full id (claude-opus-5-6, claude-sonnet-5-5, ...).
+//         The word goes to the Deck as typed: its own list says what it means (it learns newer models than this file names, and the
+//         person can add rows of their own in Settings), and it refuses what it does not know, with the words it takes.
 // efforts: low, medium, high, xhigh, max
 //
 // The Deck gives every tile's process CLAUDE_DECK_TILE and CLAUDE_DECK_STATE (the state file's path); this writes
@@ -23,8 +25,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MODELS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
-const OLDER = ['claude-opus-5-5'];   // still taken by its full id (lib/tilemodel.js: the Opus before the newest)
+// What the words meant when this file was written (lib/tilemodel.js MODELS; the usage line's words). NOT what is sent: see model().
+const MODELS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+const WORD_RE = /^[a-z0-9][a-z0-9._:\[\]-]{1,79}$/;     // a family word or a model id (lib/tilemodel.js USER_ID_RE)
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULT_WORDS = ['default', 'account', 'account-default', 'none', 'clear'];
 const USAGE = 'usage: deck-tile-model [--model opus|sonnet|haiku|fable|default] [--effort low|medium|high|xhigh|max|default] [--default] [--show]';
@@ -48,9 +51,8 @@ function parse(argv) {
 function model(v) {
   const s = String(v).trim().toLowerCase();
   if (DEFAULT_WORDS.includes(s)) return 'default';
-  if (MODELS[s]) return MODELS[s];
-  if (Object.values(MODELS).includes(s) || OLDER.includes(s)) return s;
-  throw new Error(`unknown model "${v}" (${Object.keys(MODELS).join(', ')}, default)`);
+  if (WORD_RE.test(s)) return s;                           // as typed: the Deck's list knows what it means, this file may be older
+  throw new Error(`"${v}" is not a model's word or id (${Object.keys(MODELS).join(', ')}, a full id, or default)`);
 }
 function effort(v) {
   const s = String(v).trim().toLowerCase();
@@ -105,4 +107,4 @@ function main(argv, env) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
-module.exports = { main, parse, model, effort, MODELS, OLDER, EFFORTS };
+module.exports = { main, parse, model, effort, MODELS, EFFORTS };

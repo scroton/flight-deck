@@ -154,7 +154,11 @@ class CardsView {
     const std::string r = id.substr(7); const size_t bar = r.find('|'); if (bar == std::string::npos) return nullptr;
     return boxOf(r.substr(0, bar), r.substr(bar + 1));
   }
-  bool owns(const EditBox* e) const { if (!e) return false; for (auto& kv : pages_) for (auto& b : kv.second.boxes) if (b.second.get() == e) return true; return false; }
+  // ---- the board's own box (asks.hpp boardUi): its text, emptied after a post, given the keys
+  std::wstring boardText() const { return boardBox_ ? boardBox_->text : std::wstring(); }
+  void boardClear() { if (boardBox_) { boardBox_->set(L""); dirty(); } }
+  void focusBoard() { if (d_.focusEdit) d_.focusEdit(boardBoxMade()); }
+  bool owns(const EditBox* e) const { if (!e) return false; if (boardBox_ && e == boardBox_.get()) return true; for (auto& kv : pages_) for (auto& b : kv.second.boxes) if (b.second.get() == e) return true; return false; }
   // a click that is not in a box: true = it was over the scroller
   bool click(float x, float y) {
     userActed();
@@ -167,6 +171,7 @@ class CardsView {
     else if (tg.kind == "link") { if (d_.openLink && !tg.c.empty()) d_.openLink(widen(tg.c)); }
     else if (tg.kind == "pick") pick(tg.a, tg.b, tg.c);
     else if (tg.kind == "copy") copyCard(tg.a, tg.b);
+    else if (tg.kind == "code") copyCode(tg.c);
     return true;
   }
   bool wheel(int delta) { userActed(); const float was = scroll_; scroll_ -= delta / 120.f * 100.f; clampScroll(); return scroll_ != was; }
@@ -194,6 +199,8 @@ class CardsView {
     userActed();
     if (vk == VK_TAB && !m.ctrl && !m.alt) { focusStep(m.shift ? -1 : 1, e); return true; }
     if (vk == VK_ESCAPE && !m.ctrl && !m.alt && !m.shift) { if (d_.focusEdit) d_.focusEdit(nullptr); return true; }
+    // the board's box: Enter posts (Shift+Enter is a new line)
+    if (boardBox_ && e == boardBox_.get() && vk == VK_RETURN && !m.shift && !m.ctrl && !m.alt) { if (d_.ui) d_.ui("board-post", "", ""); return true; }
     return false;
   }
   // the box with the keys stays in sight (a Tab to it, typing past the bottom)
@@ -216,6 +223,17 @@ class CardsView {
     json o = { { "scroll", (int)scroll_ }, { "contentH", (int)contentH_ }, { "viewH", (int)area_.h }, { "pages", json::array() }, { "order", order_ } };
     const EditBox* fe = d_.focused ? d_.focused() : nullptr;
     o["focus"] = nullptr;
+    // the session launch pages on show: what each row says and offers
+    o["launches"] = json::array();
+    if (model_.is_object() && model_.contains("launches") && model_["launches"].is_array()) for (auto& L : model_["launches"]) {
+      if (b(L, "hidden")) continue;
+      json rows = json::array();
+      if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"])
+        rows.push_back({ { "dir", s(R, "dir") }, { "tile", s(R, "tile") }, { "who", s(R, "who") }, { "started", b(R, "started") }, { "canStart", b(R, "canStart") }, { "state", s(R, "state") },
+          { "shown", b(R, "shown") }, { "ask", R.contains("ask") && R["ask"].is_string() ? json(R["ask"].get<std::string>().substr(0, 80)) : json() } });
+      o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows },
+        { "dismiss", s(L, "dismissLabel") }, { "all", s(L, "allLabel") } });
+    }
     for (auto& kv : pages_) {
       const NPage& p = kv.second;
       json pj = { { "key", kv.first }, { "st", p.st == Ready ? "ready" : p.st == Loading ? "loading" : p.st == Legacy ? "legacy" : "failed" }, { "err", p.err } };
@@ -241,11 +259,23 @@ class CardsView {
       secs.push_back({ { "name", s.value("name", std::string()) }, { "count", s.value("count", std::string()) }, { "flash", s.value("flash", std::string()) },
                        { "done", s.contains("done") ? s["done"] : json() }, { "confirm", s.contains("confirm") ? s["confirm"] : json() } });
     o["sections"] = secs;
+    // the board on show: its head, the box, the lines as they are drawn
+    o["board"] = nullptr;
+    if (model_.is_object() && model_.contains("board") && model_["board"].is_object()) {
+      const json& B = model_["board"];
+      json lines = json::array();
+      if (B.contains("lines") && B["lines"].is_array()) for (auto& L : B["lines"])
+        lines.push_back({ { "id", s(L, "id") }, { "who", s(L, "who") }, { "meta", s(L, "meta") }, { "replyTo", s(L, "replyTo") }, { "text", s(L, "text").substr(0, 120) }, { "open", b(L, "open") } });
+      o["board"] = { { "meta", s(B, "meta") }, { "flash", s(B, "flash") }, { "replyTo", s(B, "replyTo") }, { "box", narrow(boardText()) }, { "lines", lines } };
+      if (boardBox_ && fe == boardBox_.get()) o["focus"] = "board|post";
+    }
     o["targets"] = targets_.size();
+    o["codeCopied"] = !codeCopied_.empty();              // a code block's Copy was just clicked: its button reads "Copied"
     return o;
   }
-  // `what` = ui <what> [<n-th section>] | pick <n-th page> <qid> <k> | box <n> <qid> | copy <n> <qid> |
-  // link <n-th link> | lhead <n-th row>: the target scrolled into sight, its centre in the app's DIPs
+  // `what` = ui <what> [<n-th section>] | pick <n-th page> <qid> <k> | box <n> <qid> | bbox | copy <n> <qid> |
+  // link <n-th link> | lhead <n-th row> | code <n-th code block's Copy>: the target scrolled into sight, its centre in
+  // the app's DIPs
   bool targetCenter(const std::vector<std::string>& w, float& x, float& y) {
     if (!g_ || w.empty()) return false;
     if (dirty_) build(*g_);
@@ -256,7 +286,9 @@ class CardsView {
       const Target& t = targets_[i];
       if (w[0] == "ui" && t.kind == "ui" && t.a == arg(1)) { if (nth++ == num(2)) pick = (int)i; }
       else if (w[0] == "lhead" && t.kind == "lhead") { if (nth++ == num(1)) pick = (int)i; }
+      else if (w[0] == "bbox" && t.kind == "box" && t.a == "board") pick = (int)i;       // the board's own box
       else if (w[0] == "link" && t.kind == "link") { if (nth++ == num(1)) pick = (int)i; }
+      else if (w[0] == "code" && t.kind == "code") { if (nth++ == num(1)) pick = (int)i; }
       else if ((w[0] == "pick" || w[0] == "box" || w[0] == "copy") && t.kind == w[0]) {
         const int pi = num(1);
         if (pi < 0 || pi >= (int)order_.size() || t.a != order_[pi].get<std::string>() || t.b != arg(2)) continue;
@@ -312,7 +344,9 @@ class CardsView {
   std::map<uint32_t, Com<ID2D1SolidColorBrush>> brushes_;
   std::map<std::wstring, std::shared_ptr<TextBlock>> layCache_;
   Gfx* g_ = nullptr; RectF area_; float builtW_ = -1, scroll_ = 0, contentH_ = 0;
+  std::unique_ptr<EditBox> boardBox_;                      // the board's text box (made when the board is first shown)
   bool dirty_ = true; int hover_ = -1; unsigned gen_ = 0;
+  std::string codeCopied_; unsigned codeCopiedGen_ = 0;   // the code block whose Copy was just clicked (copyCode)
   std::string scrollTarget_; ULONGLONG scrollUntil_ = 0;
   std::wstring fam_;
   int curSec_ = -1;                                        // build: the sticky head the prims go to
@@ -463,6 +497,12 @@ class CardsView {
       secs_.back().bottom = y;
       fill(RectF(0, y, W, 1), K_LINE); y += 1;
     }
+    // the session launch pages (core/deck/launchpages.hpp): each its head and a row per session
+    if (M.is_object() && M.contains("launches") && M["launches"].is_array()) for (auto& L : M["launches"]) {
+      if (b(L, "hidden")) continue;
+      secTop["launch:" + s(L, "id")] = y;
+      y = launchSection(g, L, y, W);
+    }
     // the recently answered rows
     const json R = M.is_object() && M.contains("recent") ? M["recent"] : json();
     if (b(R, "show")) {
@@ -525,6 +565,8 @@ class CardsView {
       secs_.back().bottom = y;
       fill(RectF(0, y, W, 1), K_LINE); y += 1;
     }
+    // the board (core/deck/board.hpp), when the pane shows it: its head with the box, then the lines, newest first
+    if (M.is_object() && M.contains("board") && M["board"].is_object()) { secTop[std::string("board")] = y; y = boardSection(g, M["board"], y, W); }
     if (M.is_object() && M.contains("empty") && M["empty"].is_string()) {
       auto t = plain(g, M["empty"].get<std::string>(), font(g, 13), 18.2f, std::max(40.f, W - 32), true);
       put(t, 16, y + 16, K_DIM); y += 16 + t->h + 16;
@@ -535,6 +577,103 @@ class CardsView {
     if (scrollUntil_ && GetTickCount64() < scrollUntil_) { auto it = secTop.find(scrollTarget_); scroll_ = it != secTop.end() ? it->second : 0; }
     clampScroll();
     if (hover_ >= (int)targets_.size()) hover_ = -1;
+  }
+
+  // ---- the board: a head (its name, how many lines, the box, Post / Reply to <id>, Not a reply, the pane's line of
+  // text), then a block per line, newest first: its id, who wrote it, the rest, Go to it, Reply; then its text.
+  EditBox* boardBoxMade() {
+    if (!boardBox_) {
+      boardBox_.reset(new EditBox());
+      boardBox_->multiline = true; boardBox_->lineHeight = 18.2f; boardBox_->owner = "askbox";
+      EditBox* raw = boardBox_.get();
+      boardBox_->onChange = [this, raw] { userActed(); dirty(); if (g_) reveal(raw); };
+    }
+    return boardBox_.get();
+  }
+  float boardButton(Gfx& g, float x, float y, float h, const std::string& label, const std::string& what, const std::string& sid, const std::wstring& tip, bool primary, uint32_t on) {
+    auto t = plain(g, label, font(g, h >= 22 ? 12.f : 11.5f, primary ? 600 : 400), 20, 1000, false);
+    const float w = t->w + (h >= 22 ? 20 : 16) + 2;
+    const uint32_t bg = primary ? K_ACCENT : K_BTN, line = primary ? K_ACCENT : K_HBTN_LINE, ink = primary ? K_ACCENT_FG : K_FG;
+    const int ti = target(RectF(x, y, w, h), "ui", what, sid, "", tip);
+    fill(RectF(x, y, w, h), bg, 1, ti, bright(bg, 1.25f));
+    stroke(RectF(x, y, w, h), line, 1, 1, false, ti, bright(line, 1.25f));
+    put(t, x + (w - t->w) / 2, y + (h - t->h) / 2, ink);
+    (void)on;
+    return w;
+  }
+  float boardSection(Gfx& g, const json& B, float y, float W) {
+    Sec sec; sec.top = y; secs_.push_back(sec); curSec_ = (int)secs_.size() - 1;
+    const std::string replyTo = s(B, "replyTo");
+    // the head
+    const size_t bgAt = prims_.size();
+    fill(RectF(0, y, W, 0), K_HEAD);
+    const float rowTop = y + 4;
+    auto nm = plain(g, "Board", font(g, 13.5f, 600), 18.9f, 200, false);
+    put(nm, 10, rowTop, K_FG);
+    auto meta = plain(g, s(B, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, W - 8 - (10 + nm->w + 6)), false, true);
+    put(meta, 10 + nm->w + 6, rowTop + (nm->base - meta->base), K_FAINT);
+    float hy = rowTop + 19 + 4;
+    // the box: as tall as its text, 40 at least
+    {
+      EditBox* e = boardBoxMade();
+      e->placeholder = replyTo.empty() ? std::wstring(L"Write to every session in the deck. Enter posts, Shift+Enter is a new line.") : L"Your answer to " + widen(replyTo) + L": it is typed to the session that wrote it. Enter posts.";
+      const float ix = 10, iw = std::max(60.f, W - 20);
+      const std::wstring txt = e->text;
+      float th = 18.2f;
+      if (!txt.empty()) { auto t = text(g, txt + (txt.back() == L'\n' ? L" " : L""), {}, font(g, 13), 18.2f, std::max(10.f, iw - 2 - 12), true); th = t->h; }
+      const float h = std::max(40.f, th + 6 + 2);
+      fill(RectF(ix, hy, iw, h), K_IN); stroke(RectF(ix, hy, iw, h), K_BTN_LINE);
+      Prim pb; pb.k = Box; pb.r = RectF(ix + 1 + 6, hy + 1 + 3, iw - 2 - 12, h - 2 - 6); pb.box = e; pb.sec = curSec_; pb.c = 0; prims_.push_back(pb);
+      target(RectF(ix, hy, iw, h), "box", "board", "post", "");
+      hy += h + 4;
+    }
+    float x = 10, rowH = 22;
+    x += boardButton(g, x, hy, 22, replyTo.empty() ? std::string("Post") : "Reply to " + replyTo, "board-post", "", replyTo.empty() ? std::wstring(L"Put the line on the board. Sessions see it when they read the board.") : std::wstring(L"Put the answer on the board; the deck also types it to the session that wrote that line."), true, K_HEAD) + 4;
+    if (!replyTo.empty()) x += boardButton(g, x, hy, 22, "Not a reply", "board-reply-off", "", L"Write a new line instead of an answer", false, K_HEAD) + 4;
+    const std::string fl = s(B, "flash");
+    if (!fl.empty()) {
+      const float fw = W - 8 - (x + 6);
+      if (fw >= 160) { auto f = plain(g, fl, font(g, 12), 16.8f, fw, true); put(f, x + 6, hy + std::max(0.f, (22 - f->h) / 2), K_GREEN); rowH = std::max(22.f, f->h); }
+      else { auto f = plain(g, fl, font(g, 12), 16.8f, W - 20, true); put(f, 10, hy + 22 + 4, K_GREEN); rowH = 22 + 4 + f->h; }
+    }
+    const float headH = (hy - y) + rowH + 5 + 1;
+    prims_[bgAt].r.h = headH;
+    fill(RectF(0, y, 2, headH), K_DIM);
+    fill(RectF(0, y + headH - 1, W, 1), K_LINE);
+    curSec_ = -1;
+    secs_.back().headH = headH;
+    y += headH + 4;
+    // the lines
+    if (B.contains("lines") && B["lines"].is_array()) for (auto& L : B["lines"]) {
+      const bool reply = !s(L, "replyTo").empty(), user = b(L, "user");
+      const float lx = 8 + (reply ? 16.f : 0.f), lw = W - 16 - (reply ? 16.f : 0.f), top = y;
+      const size_t at = prims_.size(); fill(RectF(lx, top, lw, 0), K_LROW);
+      float cx = lx + 1 + 6;
+      const std::string id = s(L, "id");
+      auto idt = plain(g, id, font(g, 11.5f), 18.9f, 120, false);
+      auto who = plain(g, s(L, "who"), font(g, 13, 600), 18.9f, std::max(20.f, (lw - 14) * 0.45f), false, true);
+      const float base = top + 1 + 3 + who->base;
+      put(idt, cx, base - idt->base, K_FAINT); cx += idt->w + 6;
+      put(who, cx, base - who->base, user ? K_ACCENT : K_FG); cx += who->w + 6;
+      // the buttons at the right edge, then the meta in what is left
+      float rx = lx + lw - 1 - 6;
+      { auto t = plain(g, s(B, "replyTo") == id ? "Replying" : "Reply", font(g, 11.5f), 20, 1000, false); const float w = t->w + 16 + 2; rx -= w;
+        boardButton(g, rx, top + 1 + 2, 18, s(B, "replyTo") == id ? "Replying" : "Reply", "board-reply", id, L"Answer this line: your answer goes on the board and is typed to the session that wrote it", s(B, "replyTo") == id, K_LROW); rx -= 4; }
+      if (b(L, "open")) { auto t = plain(g, "Go to it", font(g, 11.5f), 20, 1000, false); const float w = t->w + 16 + 2; rx -= w;
+        boardButton(g, rx, top + 1 + 2, 18, "Go to it", "board-go", s(L, "tile"), L"Close the board and select the tile that wrote this line", false, K_LROW); rx -= 4; }
+      auto mt = plain(g, s(L, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, rx - 2 - cx), false, true);
+      put(mt, cx, base - mt->base, K_FAINT);
+      y = top + 1 + 3 + 19 + 2;
+      auto body = plain(g, s(L, "text"), font(g, 13), 18.2f, std::max(40.f, lw - 14), true);
+      put(body, lx + 1 + 6, y, K_FG); y += body->h + 5 + 1;
+      prims_[at].r.h = y - top;
+      stroke(RectF(lx, top, lw, y - top), K_LINE);
+      if (user) fill(RectF(lx, top, 2, y - top), K_ACCENT);
+      y += 2;
+    }
+    y += 6;
+    secs_.back().bottom = y;
+    return y;
   }
 
   // a button as the host document's head draws it (css .ap-head button): 22 high, 12px, 10 each side
@@ -609,6 +748,105 @@ class CardsView {
     return h;
   }
 
+  // ---- a session launch page: "Start sessions: <title>", then a row per session - its tick, its name, its account and
+  // model, what it does, and Start / Copy ask / Copy rename / Show the ask. Every control is a "ui" target: what, the
+  // page's id, the row's folder (asks.hpp ui()).
+  float launchButton(Gfx& g, float x, float y, const std::string& label, const std::string& what, const std::string& id, const std::string& dir, const std::wstring& tip, bool off, bool primary, uint32_t on) {
+    auto t = plain(g, label, font(g, 12, primary ? 600 : 400), 20, 1000, false);
+    const float w = t->w + 20 + 2, h = 22;
+    const uint32_t bg = primary ? K_ACCENT : K_BTN, line = primary ? K_ACCENT : K_HBTN_LINE, ink = primary ? K_ACCENT_FG : K_FG;
+    const float a = off ? 0.4f : 1;
+    const int ti = target(RectF(x, y, w, h), "ui", what, id, dir, tip, off);
+    fill(RectF(x, y, w, h), mixc(on, bg, a), 1, off ? -1 : ti, bright(bg, 1.25f));
+    stroke(RectF(x, y, w, h), mixc(on, line, a), 1, 1, false, off ? -1 : ti, bright(line, 1.25f));
+    put(t, x + 11, y + (h - t->h) / 2, mixc(on, ink, a));
+    return w;
+  }
+  float launchSection(Gfx& g, const json& L, float y, float W) {
+    const std::string id = s(L, "id");
+    Sec sec; sec.top = y; secs_.push_back(sec); curSec_ = (int)secs_.size() - 1;
+    // the head: the name line, then Dismiss / Open the page, the count, the section's line of text
+    const size_t bgAt = prims_.size();
+    fill(RectF(0, y, W, 0), K_HEAD);
+    float x = 2 + 8;
+    const float rowTop = y + 4;
+    auto nm = plain(g, s(L, "name"), font(g, 13.5f, 600), 18.9f, std::max(40.f, (W - 18) * 0.6f), false, true);
+    put(nm, x, rowTop, K_FG); x += nm->w + 6;
+    auto meta = plain(g, s(L, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, W - 8 - x), false, true);
+    put(meta, x, rowTop + (nm->base - meta->base), K_FAINT);
+    float ry = rowTop + 19 + 4, rowH = 22;
+    x = 2 + 8;
+    { const std::string all = s(L, "allLabel");
+      if (!all.empty()) x += launchButton(g, x, ry, all, "launch-start-all", id, "", L"Start every row that is not started yet, one after another: each a new tile on its row's account, named for it, its ask typed at its first prompt. Asks once more before it does.", false, b(L, "allSure"), K_HEAD) + 4; }
+    x += launchButton(g, x, ry, s(L, "dismissLabel").empty() ? std::string("Dismiss") : s(L, "dismissLabel"), "launch-dismiss", id, "", L"Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.", false, false, K_HEAD) + 4;
+    if (b(L, "page")) x += launchButton(g, x, ry, "Open the page", "launch-open", id, "", L"The run's own LAUNCH.html, in the browser", false, false, K_HEAD) + 4;
+    auto cnt = plain(g, s(L, "count"), font(g, 12), 16.8f, 1000, false);
+    put(cnt, x + 6, ry + (22 - cnt->h) / 2, K_DIM); x += 6 + cnt->w + 10;
+    const std::string fl = s(L, "flash");
+    if (!fl.empty()) {
+      const float fw = W - 8 - x;
+      if (fw >= 160) { auto f = plain(g, fl, font(g, 12), 16.8f, fw, true); put(f, x, ry + std::max(0.f, (22 - f->h) / 2), K_GREEN); rowH = std::max(22.f, f->h); }
+      else { auto f = plain(g, fl, font(g, 12), 16.8f, W - 20, true); put(f, 10, ry + 22 + 4, K_GREEN); rowH = 22 + 4 + f->h; }
+    }
+    const float headH = 4 + 19 + 4 + rowH + 5 + 1;
+    prims_[bgAt].r.h = headH;
+    fill(RectF(0, y, 2, headH), K_GREEN);
+    fill(RectF(0, y + headH - 1, W, 1), K_LINE);
+    curSec_ = -1;
+    secs_.back().headH = headH;
+    y += headH + 4;
+    // the rows
+    std::vector<const json*> rows;
+    if (L.contains("rows") && L["rows"].is_array()) for (auto& r : L["rows"]) rows.push_back(&r);
+    for (size_t i = 0; i < rows.size(); i++) {
+      const json& R = *rows[i];
+      const std::string dir = s(R, "dir");
+      const bool started = b(R, "started");
+      if (i) y += 2;
+      const float top = y, x0 = 8, w = W - 16;
+      const size_t rowAt = prims_.size(); fill(RectF(x0, top, w, 0), K_LROW);
+      float cx = x0 + 8; float cy = top + 6;
+      // the tick: started or not (a click sets it by hand)
+      { const RectF box(cx, cy + 3, 13, 13);
+        const int ti = target(RectF(box.x - 3, box.y - 3, 19, 19), "ui", "launch-tick", id, dir, widen(s(R, "tickTip")));
+        if (started) fill(box, K_GREEN, 1, ti, bright(K_GREEN, 1.2f)); else fill(box, K_IN, 1, ti, K_LROW_HOVER);
+        stroke(box, started ? K_GREEN : K_BTN_LINE);
+        if (started) { auto ck = plain(g, "\xE2\x9C\x93", font(g, 10, 700), 13, 20, false); put(ck, box.x + (13 - ck->w) / 2, box.y + (13 - ck->h) / 2, K_ACCENT_FG); }
+        cx += 13 + 8; }
+      auto num = plain(g, s(R, "n"), font(g, 12), 18.9f, 60, false);
+      auto tile = plain(g, s(R, "tile"), font(g, 13.5f, 600), 18.9f, std::max(60.f, (x0 + w - 8 - cx) * 0.55f), false, true);
+      const float base = cy + tile->base;
+      put(num, cx, base - num->base, K_FAINT); cx += num->w + 6;
+      put(tile, cx, base - tile->base, started ? K_DIM : K_FG); cx += tile->w + 8;
+      auto who = plain(g, s(R, "who"), font(g, 11.5f), 18.9f, std::max(10.f, x0 + w - 8 - cx), false, true);
+      put(who, cx, base - who->base, started ? K_FAINT : K_DIM);
+      cy += 19 + 2;
+      const float tx = x0 + 8 + 13 + 8, tw = std::max(60.f, w - 16 - 21);
+      if (!s(R, "does").empty()) { auto d = plain(g, s(R, "does"), font(g, 12), 16.8f, tw, true); put(d, tx, cy, started ? K_FAINT : K_DIM); cy += d->h + 2; }
+      if (!s(R, "state").empty()) { auto d = plain(g, s(R, "state"), font(g, 11.5f), 16.1f, tw, true); put(d, tx, cy, b(R, "stateBad") ? K_DANGER : K_GREEN); cy += d->h + 2; }
+      cy += 4;
+      float bx = tx;
+      bx += launchButton(g, bx, cy, "Start", "launch-start", id, dir, widen(s(R, "startTip")), !b(R, "canStart"), true, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, "Copy ask", "launch-copy-ask", id, dir, L"The ask, as it is in its ASK.md now, onto the clipboard", false, false, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, "Copy rename", "launch-copy-rename", id, dir, widen(s(R, "rename")), false, false, K_LROW) + 4;
+      const bool shown = b(R, "shown");
+      launchButton(g, bx, cy, shown ? "Hide the ask" : "Show the ask", "launch-show", id, dir, L"", false, false, K_LROW);
+      cy += 22 + 6;
+      if (shown && R.contains("ask") && R["ask"].is_string()) {
+        auto t = plain(g, R["ask"].get<std::string>(), Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(60.f, tw - 14), true);
+        fill(RectF(tx, cy, tw, t->h + 10), K_BG); stroke(RectF(tx, cy, tw, t->h + 10), K_LINE);
+        put(t, tx + 7, cy + 5, K_FG); cy += t->h + 10 + 6;
+      }
+      y = cy;
+      prims_[rowAt].r.h = y - top;
+      stroke(RectF(x0, top, w, y - top), K_LINE);
+    }
+    y += 6;
+    secs_.back().bottom = y;
+    fill(RectF(0, y, W, 1), K_LINE); y += 1;
+    return y;
+  }
+
   // ---- a page, as page.html draws itself embedded (edge to edge, its full height)
   float h2(Gfx& g, const std::string& t, float x, float y, float w, float top) {
     std::string up; for (char c : t) up += (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
@@ -677,10 +915,21 @@ class CardsView {
           fill(RectF(x, y, 2, t->h + 2), K_LINE); put(t, x + 2 + 8, y + 1, K_DIM); y += t->h + 2; pending = 3; break;
         }
         case ac::Block::Code: {
+          // a Copy of its own at the block's top right (2026-12-26: a card's line he had to paste into another
+          // tile had none, and the pane's text cannot be selected). The text wraps short of the button.
           gap(4);
-          auto t = plain(g, bl.code, Font{ L"Consolas", 12, 400, false }, 16.8f, w - 2 - 12, true);
-          fill(RectF(x, y, w, t->h + 10), K_IN); stroke(RectF(x, y, w, t->h + 10), K_LINE);
-          put(t, x + 7, y + 5, K_FG); y += t->h + 10; pending = 4; break;
+          const bool copied = !codeCopied_.empty() && codeCopied_ == bl.code;
+          auto ct = plain(g, copied ? "Copied" : "Copy", font(g, 11), 15.4f, 120, false);
+          const float bw = ct->w + 14, bh = 20;
+          auto t = plain(g, bl.code, Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(40.f, w - 2 - 12 - bw - 6), true);
+          const float h = std::max(t->h + 10, bh + 8);
+          fill(RectF(x, y, w, h), K_IN); stroke(RectF(x, y, w, h), K_LINE);
+          put(t, x + 7, y + 5, K_FG);
+          const RectF br(x + w - bw - 4, y + 4, bw, bh);
+          const int ti = target(br, "code", "", "", bl.code, L"Copy this block");
+          fill(br, K_BTN, 1, ti, bright(K_BTN, 1.18f)); stroke(br, K_BTN_LINE);
+          put(ct, br.x + 7, br.y + (bh - ct->h) / 2, copied ? K_DIM : K_FG);
+          y += h; pending = 4; break;
         }
         case ac::Block::Table: gap(4); y = table(g, bl, x, y, w); pending = 4; break;
       }
@@ -867,7 +1116,7 @@ class CardsView {
     EditBox* f = d_.focused ? d_.focused() : nullptr;
     for (auto& b2 : p.boxes) if (b2.second.get() == f && d_.focusEdit) d_.focusEdit(nullptr);
   }
-  EditBox* boxOf(const std::string& k, const std::string& qid) { auto it = pages_.find(k); if (it == pages_.end()) return nullptr; auto b2 = it->second.boxes.find(qid); return b2 == it->second.boxes.end() ? nullptr : b2->second.get(); }
+  EditBox* boxOf(const std::string& k, const std::string& qid) { if (k == "board") return boardBox_.get(); auto it = pages_.find(k); if (it == pages_.end()) return nullptr; auto b2 = it->second.boxes.find(qid); return b2 == it->second.boxes.end() ? nullptr : b2->second.get(); }
   void typed(const std::string& k, const std::string& qid, EditBox* e) {
     auto it = pages_.find(k); if (it == pages_.end() || it->second.st != Ready) return;
     NPage& p = it->second;
@@ -883,6 +1132,13 @@ class CardsView {
     if (!p.state->pick(qid, what, &focusBox)) return;
     syncBoxes(p); dirty(); changeSoon(p);
     if (focusBox && d_.focusEdit) { EditBox* e = boxOf(k, qid); if (e) { d_.focusEdit(e); reveal(e); } }   // See below: the note is the answer
+  }
+  // a code block's own Copy: the block as it is, and the button reads "Copied" for a moment
+  void copyCode(const std::string& code) {
+    if (d_.copy) d_.copy(code);
+    codeCopied_ = code; dirty();
+    const unsigned n = ++codeCopiedGen_;
+    if (d_.after) d_.after(5000, [this, n] { if (codeCopiedGen_ != n) return; codeCopied_.clear(); dirty(); });   // (as long as a card's Copy note stays)
   }
   void copyCard(const std::string& k, const std::string& qid) {
     auto it = pages_.find(k); if (it == pages_.end() || it->second.st != Ready) return;

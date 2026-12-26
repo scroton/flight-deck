@@ -113,6 +113,7 @@ struct Options {
   std::wstring assets;          // --assets <folder>: where the pages the server serves live (default: looked for upwards from the exe)
   std::wstring home;            // --home <folder>: (tests) the local deck's home: accounts, the alias file, sessions and transcripts are looked for THERE, never in the user's own
   int allowClaude = -1;         // --allow-claude / --no-claude: the local deck may start Claude sessions (1) or not (0); -1 = the host's own
+  bool allowLaunchStart = false; // --allow-launch-start: in a scripted run, a launch page's Start is sent (it starts a REAL session: the owner's word only)
                                 // default (windows/host/localdeck.hpp: on in a real run, off under --state-dir). The last of the two wins.
   bool driverClaim = false;     // --driver-claim: (tests) the local deck runs with the driver as a claim (core DeckOptions::driverClaim, a proposal that is
                                 // OFF by default: its default lives in ONE line of core/deck/deck.hpp and the app follows it when this is not given)
@@ -539,6 +540,9 @@ class App {
     // (the person's own tiles: on a local test deck their rows come from the scratch settings - a web tile has no
     // process, a program tile runs what the test wrote there)
     if (fn == "newTile" && args.is_array() && !args.empty() && args[0].is_object()) { const std::string k = args[0].value("kind", std::string()); if (k == "web" || k == "program") return false; }
+    // (--allow-launch-start with --allow-claude: the one newTile a scripted run may send that starts a session - a launch
+    // page's row, and nothing else of the spec. For a real-session test the owner asked for; no suite passes it.)
+    if (fn == "newTile" && opt.allowLaunchStart && opt.allowClaude == 1 && args.is_array() && !args.empty() && args[0].is_object() && args[0].contains("launch") && args[0].value("kind", std::string()) == "claude") return false;
     return fn == "newTile" && blockedInTests(fn, args);
   }
   void call(const std::string& fn, json args, std::function<void(bool, const json&)> cb = nullptr) {
@@ -2296,6 +2300,16 @@ class App {
       web::WebPane::openExternal(url);
     };
     d.writeClipboard = [this](const std::string& t) { setClipboard(widen(t)); };
+    // a launch page's Start (core/deck/launchpages.hpp): the deck makes the tile from the row - its account, its name,
+    // its ask; here it is placed like any new tile, where there is room, and the pane stays open for the next row
+    d.launchStart = [this](const std::string& id, const std::string& dir, std::function<void(bool, const std::string&)> done) {
+      const json spec = { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", dir } } } };
+      call("newTile", json::array({ sizedForNewPane(spec) }), [this, done](bool ok, const json& r) {
+        if (!ok) { done(false, errText(r)); return; }
+        if (r.is_string()) { pendingLaunch.push_back(r.get<std::string>()); adoptPendingNew(); }
+        done(true, std::string());
+      });
+    };
     // the native pane's answer boxes are text fields like the app's others (focusEdit: the caret, the keys, the IME)
     d.focusEdit = [this](EditBox* e) { focusEdit(e); };
     d.focusedEdit = [this]() -> EditBox* { return st.focusEdit; };
@@ -2991,6 +3005,11 @@ class App {
     }
     const size_t askLog = meta.contains("askLog") && meta["askLog"].is_array() ? meta["askLog"].size() : 0;
     if (askLog) items.push_back(pi("asks", L"Recently answered", widen("the last " + std::to_string(askLog) + ", read-only"), [this] { openAsks("all", asks::AskPane::RECENT); }));
+    // the board (core/deck/board.hpp): always here, so its first line can be written before the asks tile has its row
+    if (meta.contains("board") && meta["board"].is_object()) {
+      const int nb = (int)meta["board"].value("count", 0.0);
+      items.push_back(pi("asks", L"Open the board", widen(nb ? std::to_string(nb) + (nb == 1 ? " line" : " lines") + " from the deck's sessions and you" : std::string("nothing on it yet: write the first line")), [this] { openAsks("board"); }));
+    }
     if (!deck::edition::kPublic && claudeFound()) items.push_back(pi("deck", L"Move every session\x2026", L"", [this] { openMoveMenu(); }));   // the public build has no move-all (core/deck/edition.hpp); nor a deck without Claude
     items.push_back(pi("deck", L"Send to several sessions\x2026", L"compact, pause, resume or a prompt, to the ones you tick", [this] { openSendMany(); }));   // 61-sendmany.js
     // Pause / Resume every session (main.js pauseAll / resumeAll; 88-palette.js)
@@ -4572,11 +4591,23 @@ class App {
     std::thread([exe, keys, from, byHand] {
       std::vector<std::string> lines;
       const update::Result r = update::check(exe, keys, from, [&lines](const std::string& l) { lines.push_back(l); });
-      shell().later([r, lines, byHand] {
+      // the edition's published Claude models, with the same look (update.hpp fetchModels): the deck's core keeps the ids
+      json modelIds; std::string modelsWhy;
+      const bool gotModels = update::fetchModels(from, modelIds, modelsWhy);
+      shell().later([r, lines, byHand, gotModels, modelIds, modelsWhy] {
         busy = false;
         App* a = nullptr; for (App* x : shell().apps) if (!x->closing && x->hwnd) { a = x; break; }
         if (!a) return;
         for (const auto& l : lines) a->appLog(l);   // every step, in the exe's own log (not only in a test)
+        // (a local deck's own list only: a remote desk's deck fetches its own)
+        if (!a->localMode) { }
+        else if (gotModels) a->call("publishedModels", json::array({ modelIds }), [](bool ok, const json& res) {
+          App* b = nullptr; for (App* x : shell().apps) if (!x->closing && x->hwnd) { b = x; break; }
+          if (!b) return;
+          if (!ok) { b->appLog("the published model list was not taken: " + (res.is_string() ? res.get<std::string>() : res.dump()), "models"); return; }
+          if (res.is_object() && res.value("changed", false)) b->note("The Model menu follows the published list of models now.", 5000);
+        });
+        else a->appLog("no published model list (" + modelsWhy + ")", "models");
         if (r.state == 2) { updateReadyFlag() = true; a->note("Updated" + (r.version.empty() ? std::string() : " to " + r.version) + ": restart " DECK_EDITION_PRODUCT " to use it (palette: Restart to finish the update).", 9000); }
         else if (r.state == 3) a->note("Updated the pages and tools beside " DECK_EDITION_PRODUCT + (r.version.empty() ? std::string() : " to " + r.version) + ". No restart needed.", 9000);
         else if (byHand) a->note(r.state == 1 ? std::string(DECK_EDITION_PRODUCT " is up to date.") : "No update: " + r.why, 6000);
@@ -5272,8 +5303,8 @@ class App {
   // The Model and Effort submenus of a Claude tile (35-groups.js modelMenuItems). Full ids, never aliases. The tick is what the
   // tile runs now (the transcript's model / effort); "(this tile)" marks the override; "Account default" clears it.
   std::vector<ui::MenuItem> modelMenuItems(const json& t) {
-    struct Mdl { const char* id; const wchar_t* name; };
-    static const Mdl models[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
+    struct Mdl { std::string id; std::wstring name; };
+    static const Mdl builtIn[] = { { "claude-opus-5-6", L"Opus 5.6" }, { "claude-opus-5-5", L"Opus 5.5" }, { "claude-sonnet-5-6", L"Sonnet 5.6" }, { "claude-sonnet-5-5", L"Sonnet 5.5" }, { "claude-haiku-5-5", L"Haiku 5.5" }, { "claude-fable-5-2", L"Fable 5.2" } };
     static const char* efforts[] = { "low", "medium", "high", "xhigh", "max" };
     const std::string id = str(t, "id");
     auto none = orSay(id);
@@ -5287,6 +5318,16 @@ class App {
     std::vector<ui::MenuItem> mrows, erows;
     mrows.push_back(mi(L"Account default", [setM] { setM({ { "model", nullptr } }); }, pinM.empty() && runM.empty()));
     std::wstring mName;
+    // the deck's own list (meta.models: its built-in rows, the published ones, the ones its sessions taught it, the person's
+    // own; core/deck/tilemodel.hpp buildModels). A hidden row shows only where this tile has it. A deck that sends none
+    // (a remote desk on an earlier build): the rows this build knows.
+    std::vector<Mdl> models;
+    if (meta.contains("models") && meta["models"].is_array()) for (const json& m : meta["models"]) {
+      const std::string mid = str(m, "id");
+      if (mid.empty() || (m.value("hidden", false) && pinM != mid && runM != mid)) continue;
+      models.push_back({ mid, widen(str(m, "name").empty() ? mid : str(m, "name")) });
+    }
+    if (models.empty()) for (const Mdl& m : builtIn) models.push_back(m);
     for (const Mdl& m : models) {
       const std::string mid = m.id; const bool pinned = pinM == mid;
       if (pinned) mName = m.name;
@@ -6249,7 +6290,18 @@ class App {
     });
   }
   std::string pendingNewWindow;                         // a new session that goes into a window of its own once the meta lists it
+  std::vector<std::string> pendingLaunch;               // a launch page's Start: placed once the meta lists them; the pane stays open
   void adoptPendingNew() {
+    for (size_t i = 0; i < pendingLaunch.size();) {
+      const std::string lid = pendingLaunch[i];
+      if (!tile(lid)) { i++; continue; }
+      pendingLaunch.erase(pendingLaunch.begin() + (long long)i);
+      ensureTerm(lid);
+      // into a free place when there is one; with none it waits in the sidebar (nothing on show is replaced unasked)
+      if (L::isEmpty(layout)) { activate(lid, true); continue; }
+      const L::Cells region = newRegion();
+      if (!region.empty()) { layout = L::place(layout, lid, L::legalize(L::norm(region, grid), grid), grid).layout; emptySlot.clear(); applyLayout(); persistLayout(); }
+    }
     if (pendingNew.empty() || !tile(pendingNew)) return;
     std::string id = pendingNew; pendingNew.clear(); ensureTerm(id);
     if (id == pendingNewWindow) {
@@ -8638,6 +8690,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     else if (a == L"--home") o.home = next();
     else if (a == L"--allow-claude") o.allowClaude = 1;
     else if (a == L"--no-claude") o.allowClaude = 0;
+    else if (a == L"--allow-launch-start") o.allowLaunchStart = true;
     else if (a == L"--driver-claim") o.driverClaim = true;
     else if (a == L"--register") o.registerMode = 1;
     else if (a == L"--unregister") o.registerMode = 2;

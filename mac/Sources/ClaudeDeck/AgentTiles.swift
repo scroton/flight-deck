@@ -203,16 +203,27 @@ enum AgentTiles {
   /// A Claude tile's own Model and Effort (app.cpp modelMenuItems; 35-groups.js modelMenuItems; core/deck/tilemodel.hpp), audit
   /// B3: "Account default", the models and the five efforts, the tile's own pin "(this tile)"; ticked is the pin, else what
   /// the tile runs. Passed as --model / --effort on every start, never the account's settings.
-  static let claudeModels: [(id: String, name: String)] = [("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5"),
+  static let claudeModels: [(id: String, name: String)] = [("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-6", "Sonnet 5.6"),
+                                                           ("claude-sonnet-5-5", "Sonnet 5.5"),
                                                            ("claude-haiku-5-5", "Haiku 5.5"), ("claude-fable-5-2", "Fable 5.2")]
   static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
+  /// The deck's own list when it sends one (meta.models: its built-in rows, the published ones, the ones its sessions taught
+  /// it, the person's own; core/deck/tilemodel.hpp buildModels). A hidden row shows only where the tile has it.
+  static func claudeModelList(_ c: DeckWindowController, pin: String, runs: String) -> [(id: String, name: String)] {
+    let sent: [(id: String, name: String)] = c.meta.raw.arr("models").compactMap { $0 as? JSONObject }.compactMap { m in
+      let id = m.str("id")
+      if id.isEmpty || ((m["hidden"] as? Bool ?? false) && pin != id && runs != id) { return nil }
+      return (id, m.str("name").isEmpty ? id : m.str("name"))
+    }
+    return sent.isEmpty ? claudeModels : sent
+  }
   static func claudeModelRows(_ t: Tile, _ c: DeckWindowController) -> [TileMenuRow] {
     let pinM = t.str("modelPin"), pinE = t.str("effortPin"), runM = t.str("model").lowercased(), runE = t.str("effort").lowercased()
     let n = t.bool("modelPending") ? "restarts this tile when it goes idle (a change is waiting)" : "restarts this tile at its next idle; its next answer re-reads its context"
     let setM = setter(t.id, "model", c), setE = setter(t.id, "effort", c)
     var mrows = [TileMenuRow("Account default", checked: pinM.isEmpty && runM.isEmpty, tip: n, action: { setM(NSNull()) })]
     var mName = ""
-    for m in claudeModels {
+    for m in claudeModelList(c, pin: pinM, runs: runM) {
       let pinned = pinM == m.id
       if pinned { mName = m.name }
       let id = m.id

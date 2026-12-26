@@ -1,0 +1,96 @@
+// core/deck/launchpages.hpp — SESSION LAUNCH PAGES (2026-12-24: "Add a new thing to the Claude Deck: session
+// launch pages, shown in the same pane as the asks").
+//
+// When a session hands the user new sessions to start, the overnight-ask skill writes <run>/sessions.json and builds
+// <run>/LAUNCH.html (its tools/launch_page.py): one row per session - the tile's name, its account, what it does, its
+// ask (<run>/<dir>/ASK.md). The deck lists those next to the ask pages - "Start sessions: <title> (N)" - and shows
+// each as rows it draws ITSELF, with Start / Copy ask / Copy rename on every row. The run's own LAUNCH.html is never
+// loaded by the deck: a page out of a run folder is content, and nothing in it may start a session.
+//
+// HOW THE DECK FINDS THEM: a registration, not a search. An ask page is found by a look at ONE folder the skill
+// writes (asks.hpp: <state_dir>/<session id>.json); a launch page lives in a run folder that can be anywhere, so
+// launch_page.py writes a small record of each page it builds into one folder of its own:
+//   <dir>/<id>.json   { "v": 1, "id", "run", "title", "page", "built": <ms>,
+//                       "sessions": [{ "order", "dir", "tile", "account", "model", "does", "cwd"? }] }
+//   <dir> = LAUNCH_PAGE_STATE_DIR, else <home>/.local/state/launch-pages. The deck READS that folder (every
+//   kAskScanMs, with the ask pages' folder and like it beside the main thread) and never writes it.
+// The ask itself is not in the record: the deck reads <run>/<dir>/ASK.md at the moment it is copied or typed, so a
+// page whose asks changed needs no rebuild here. `dir` is one folder name (no separator, no ".."): nothing else is read.
+//
+// WHAT THE DECK KEEPS OF ITS OWN: <state>/launch-pages.json - which rows are started (by the deck's Start, by a tile
+// seen with the row's title, by hand) and which pages were dismissed. A page leaves the list when every row is started
+// or it is dismissed; a rebuild after a dismissal lists it again while a row is still to start. A record older than
+// kLaunchKeepMs is not listed.
+//
+// PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
+#pragma once
+#include "seams.hpp"
+#include "tilemodel.hpp"
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace deck { namespace core {
+
+constexpr double kLaunchKeepMs = 7 * 24 * 3600e3;   // a page built longer ago than this is not listed
+constexpr uint64_t kLaunchRecordMax = 256 * 1024;   // a record is a few KB; anything larger is not one
+constexpr size_t kLaunchRowsMax = 60;
+constexpr size_t kLaunchAskMax = 200 * 1024;        // an ASK.md is a few KB
+
+std::string launchStateDir(Files& files, Env& env);   // LAUNCH_PAGE_STATE_DIR, else <home>/.local/state/launch-pages
+bool launchIdOk(const std::string& id);               // [A-Za-z0-9_-]{4,64}
+bool launchDirOk(const std::string& dir);             // one folder name: no separator, no "..", 1 to 80 bytes
+
+// One look at the folder (any thread; nothing of the feed is touched): the names, a stat of each, a read of each that changed.
+struct LaunchLookPlan { std::string dir; std::map<std::string, std::pair<double, uint64_t>> known; };   // id -> (mtimeMs, size)
+struct LaunchLook {
+  struct File { std::string id; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; json data; };
+  bool dirThere = false;
+  std::vector<File> files;
+};
+LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan);
+
+struct LaunchRow { std::string dir, tile, account, model, does, cwd; double order = 0; };
+struct LaunchPage { std::string id, run, title, page; double built = 0; std::vector<LaunchRow> rows; };
+
+class LaunchFeed {
+ public:
+  LaunchFeed(Files* files, Clock* clock, std::string dir, std::string stateFile);
+  const std::string& dir() const { return dir_; }
+  std::shared_ptr<LaunchLookPlan> lookPlan() const;
+  bool apply(LaunchLook& look);                       // true = the list changed
+  // The tiles the deck has now, title -> tile id: a row whose tile exists is started ("seen"). True = something changed.
+  bool seeTiles(const std::map<std::string, std::string>& titles);
+  // meta.launches: the pages to list, newest first. `account`: what the deck knows of a row's account ({ id, label, abbr }
+  // or null: no such account here).
+  json view(const std::function<json(const std::string& account)>& account, const ModelList* models = nullptr) const;   // models: the deck's own list (none: the built-in rows)
+  const LaunchPage* page(const std::string& id) const;
+  const LaunchRow* row(const std::string& id, const std::string& dir) const;
+  bool started(const std::string& id, const std::string& dir) const;
+  void markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId);
+  void unmark(const std::string& id, const std::string& dir);
+  void dismiss(const std::string& id);
+  // <run>/<dir>/ASK.md, read now. "" + why when it cannot be given.
+  std::string askPath(const std::string& id, const std::string& dir) const;
+  std::string askText(const std::string& id, const std::string& dir, std::string& why) const;
+ private:
+  struct Mark { double at = 0; std::string how, tile; };
+  struct State { std::map<std::string, Mark> started; double dismissed = 0; };
+  bool listed(const LaunchPage& p) const;
+  void load();
+  void save();
+  Files* files_; Clock* clock_; std::string dir_, stateFile_;
+  std::map<std::string, LaunchPage> pages_;
+  std::map<std::string, std::pair<double, uint64_t>> known_;
+  std::map<std::string, State> state_;
+  std::map<std::string, std::string> titles_;         // as the last seeTiles had them
+};
+
+// "Opus 5.6", "opus", "Opus 5.6, high", "claude-opus-5-6 · xhigh" -> the tile model's id and the effort ("" = none named
+// or not one the deck knows: the account's default)
+void launchModel(const std::string& text, std::string& model, std::string& effort, const ModelList* models = nullptr);
+
+}}  // namespace deck::core

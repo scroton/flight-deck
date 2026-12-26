@@ -139,6 +139,7 @@ void D::saveState(const json& extra) {
     if (t.s.desk && !t.s.desk->empty()) o["desk"] = *t.s.desk;
     if (claude && !t.titleKept.empty() && t.s.sessionId && t.titleKeptFor == *t.s.sessionId) o["titleKept"] = { { "for", t.titleKeptFor }, { "title", t.titleKept } };   // keepBranchTitle
     if (t.s.kind == "claude") { o["model"] = optJ(t.s.model); o["effort"] = optJ(t.s.effort); }   // tilemodel.hpp: null = the account's default
+    if (t.s.kind == "claude" && t.compactNoted) o["compactNoted"] = true;   // it had its note "think about compacting" for this fill (deck_more.cpp compactNudgeTick)
     if (t.s.kind == "agy" && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Gemini tile's own model (agy.hpp storedModel); none = agy's default
     if ((t.s.kind == "codex" || t.s.kind == "grok") && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Codex or Grok tile's own model (agentmodel.hpp)
     if ((t.s.kind == "agy" || t.s.kind == "grok") && t.s.effort && !t.s.effort->empty()) o["effort"] = *t.s.effort;   // ...and a Gemini or Grok tile's own effort
@@ -850,6 +851,8 @@ json D::collectMeta() {
     if (own && ownNamed(t)) titled = true;    // a renamed row renames its tiles
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
+    compactNudgeTick(t, at);                  // a working Claude session past settings.compactNudgeK: the note, once per fill
+    learnModel(t);                            // a model its session runs that the deck has no row for gets one (deck_models.cpp)
     if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
@@ -929,6 +932,9 @@ json D::collectMeta() {
   json meta = session::deckMeta(in, metas);
   // who serves the ask pages: 'off' (no feed), 'writer' (this deck writes deck.json), 'guest' (another deck's
   // heartbeat is fresh: this one shows the asks read-only and writes nothing)
+  meta["board"] = boardView();                // the board's newest lines (board.hpp)
+  meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
+  meta["models"] = modelsJson(models);        // this deck's Claude models: the Model menus read them (tilemodel.hpp buildModels)
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
@@ -1489,7 +1495,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
       in.transcriptExists = !in.sessionId.empty() && !findTranscript(acct->dir, in.sessionId).empty();
       in.browser = s.browser; in.desk = s.desk; in.cwd = s.cwd; in.freshUuid = sm.random->uuid();
       in.model = !spec.model.empty() ? spec.model : (s.model ? *s.model : std::string());   // a desk launch's model wins for its one start
-      in.effort = s.effort ? *s.effort : std::string(); in.prompt = spec.prompt;
+      in.effort = !spec.effort.empty() ? spec.effort : (s.effort ? *s.effort : std::string()); in.prompt = spec.prompt; in.name = spec.name;
       in.remote = remoteFor(*tile);              // remote control: the tile's own, else its account's (2026-12-17)
       in.stripEnv = ruleHidden("claude", acct->id, envFor(sm.env->environment(), *acct)); in.isWin = sm.env->os() == "win32";   // what the account rules hide from this account
       launch = claudeLaunch(in);
@@ -2341,6 +2347,7 @@ json D::applySettingsCall(const json& s) {
   // the account rows' order (Settings > Accounts, up / down): [{ provider, key }] -> settings.accountOrder
   if (s.is_object() && js::get(s, "accountOrder").is_array())
     settings["accountOrder"] = providers::orderFrom(s["accountOrder"], [this](const std::string& k) { const Account* a = accountById(accounts, k); return a ? a->id : std::string(); });
+  if (s.is_object() && s.contains("claudeModels")) rebuildModels(false);   // the person's own model rows (the meta after this save carries the list)
   rulesSaved(s);                              // the account rules and labels; the two lists of an earlier release kept the same (deck_rules.cpp)
   // a program path typed in Settings > Providers: the four looked for again at once (deck_programs.cpp)
   if (s.is_object() && js::get(s, "programs").is_object()) { agyRecheck(); codexRecheck(); grokRecheck(); claudeRecheck(); }
@@ -2670,7 +2677,8 @@ void D::restore() {
     if (js::get(s, "browser").is_boolean()) b.s.browser = js::get(s, "browser").get<bool>();
     { const json& rc = js::get(s, "remoteControl"); if (rc.is_boolean()) b.agyRemote = rc.get<bool>(); }   // its own remote control (2026-12-17)
     { const json& k = js::get(s, "titleKept"); if (js::get(k, "for").is_string() && js::get(k, "title").is_string()) { b.titleKeptFor = js::get(k, "for").get<std::string>(); b.titleKept = js::get(k, "title").get<std::string>(); } }
-    if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model")), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
+    if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model"), &models), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
+    b.compactNoted = !shell && !isCloud && js::get(s, "compactNoted") == json(true);   // (compactNudgeTick: no second note for the same fill)
     if (js::get(s, "desk").is_string() && !js::get(s, "desk").get<std::string>().empty()) b.s.desk = js::get(s, "desk").get<std::string>();
     // paused before the restart: a mark "until restart" resumes by itself; with settings.resumeAfterRestart (default on) every one does
     if (!shell && !isCloud) pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));
@@ -2732,8 +2740,8 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "moveTile", "divergedChoice", "restartTile", "refreshTile", "renameTile", "pin", "setGroup", "setGroups", "viewHtml", "sessionHtml", "transcript", "externalSessions", "pastSessions",
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
-  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink",
-  "deckSkills", "installDeckSkills", "codexAnswer" };   // (these two: a remote desk's, not a phone's - call() below)
+  "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink", "boardPost",
+  "deckSkills", "installDeckSkills", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
 // core has no temp folder of its own). "" + why when refused.
@@ -2832,6 +2840,9 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
       reply(c, rid, spawnTile(paneSized(sp, arg(0)), nullptr));
       return;
     }
+    // a row of a session launch page (launchpages.hpp): { launch: { id, dir }, cols, rows } and nothing else is read - the
+    // account, the title and the ask are the row's
+    if (js::get(arg(0), "launch").is_object()) { reply(c, rid, launchStart(arg(0))); return; }
     const TileSpec ts = newTileSpec(arg(0));
     SpawnSpec sp; sp.kind = ts.kind;
     if (js::truthy(ts.account)) sp.account = js::toString(ts.account);
@@ -2854,6 +2865,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "unchildTile") { std::string why; if (unchildTile(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorSend") { std::string why; if (auditorSend(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorDrop") { std::string why; if (auditorDrop(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
+  } else if (fn == "boardPost") { reply(c, rid, boardPost(js::str(arg(0)), arg(1).is_string() ? js::str(arg(1)) : std::string()));   // the person's own line, or reply, on the board
   } else if (fn == "connectTiles") { std::string why; const json r = connectTiles(idArg(0), idArg(1), arg(2).is_string() ? arg(2) : json(""), "user", why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "disconnectLink") { std::string why; if (disconnectLink(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), "user", std::string(), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "sleepTile") { sleepTile(idArg(0), "asked", [later](bool ok) { later(ok); });
@@ -2947,6 +2959,11 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "askDraft") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->setDraft(idArg(0), arg(1)); reply(c, rid, true);
   } else if (fn == "askClear") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->clearDraft(idArg(0)); reply(c, rid, true);
   } else if (fn == "askDone") { reply(c, rid, doneAsk(idArg(0), arg(1)));
+  // ---- session launch pages (launchpages.hpp): a row's ask to copy or show, its tick, the page dismissed
+  } else if (fn == "launchAsk") { reply(c, rid, launchAsk(js::str(arg(0)), js::str(arg(1))));
+  } else if (fn == "launchTick") { launchTick(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2))); reply(c, rid, true);
+  } else if (fn == "publishedModels") { reply(c, rid, setPublishedModels(arg(0)));   // the shell's, with its update check (never a remote's: not in REMOTE_ACTIONS)
+  } else if (fn == "launchDismiss") { launchDismiss(js::str(arg(0))); reply(c, rid, true);
   } else if (fn == "askOpenLink") { openAskLink(idArg(0)); reply(c, rid, true);        // ask:open-link (a window's; a browser desk opens links itself)
   // ---- the page viewer (lib/viewer.js)
   } else if (fn == "viewHtml") { reply(c, rid, viewHtml(arg(0)));
@@ -3135,7 +3152,7 @@ std::string D::realChangeOf(const std::string& fn) {
     { "triggerDeclare", "a trigger" }, { "triggerSet", "set a trigger" }, { "triggerRemove", "removed a trigger" },
     { "pauseTile", "paused a tile" }, { "resumeTile", "resumed a tile" }, { "pauseAll", "paused every session" }, { "resumeAll", "resumed every session" },
     { "makeAuditor", "made an auditor" }, { "unmakeAuditor", "unmade an auditor" }, { "setAuditorChild", "set an auditor's child" }, { "unchildTile", "ended an auditor's child" },
-    { "connectTiles", "connected two sessions" }, { "disconnectLink", "closed a connection" },
+    { "connectTiles", "connected two sessions" }, { "disconnectLink", "closed a connection" }, { "boardPost", "wrote on the board" },
     { "adoptSession", "brought a session here" }, { "moveAll", "moved every session" }, { "bringHere", "brought a session here" }, { "openWindow", "opened a window" } };
   auto it = real.find(fn);
   return it == real.end() ? std::string() : it->second;
@@ -3232,6 +3249,7 @@ void Deck::start() {
   d->sm.files->makeDirs(d->stateDir);
   d->loadAccounts();
   d->loadSettings();
+  d->initModels();                             // the deck's own Claude model list, before any tile is restored (its pin is checked against it)
   // The four programs (deck_programs.cpp), after the settings: a path typed in Settings > Providers is looked at first.
   // agy (agy.hpp): found once here (a stat a place: its install, then the PATH), and looked for again when Settings
   // opens (agyRecheck). "" = no button, no palette entry, no settings section, no poller: the deck as it was before
@@ -3268,6 +3286,7 @@ void Deck::start() {
     d->setTimer(onedeck::HEARTBEAT_MS, [this] { d->heartbeatTick(); }, onedeck::HEARTBEAT_MS);
   }
   d->startTileModelInbox();
+  d->initBoard();                              // before the links' inbox: a request for the board comes in through it
   d->startLinksInbox();
   d->startDeskInbox();                         // after the windows exist: a desk is placed in one
   d->skillsStart();                            // an installed deck's own skills, brought to this version (deck_skills.cpp)

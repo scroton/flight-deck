@@ -35,5 +35,37 @@ void testTileModelRules(const std::string& fixtures) {
       }
       check("tilemodel checkRequest #" + std::to_string(i++) + " " + c["raw"].dump().substr(0, 70), got == c["out"], got.dump() + "  want " + c["out"].dump()); } }
   for (const json& c : f["ids"]) check("tilemodel ID_RE " + c["id"].dump(), tileModelIdOk(c["id"].get<std::string>()) == c["ok"].get<bool>());
+  // ---- the list grows (buildModels)
+  for (const json& c : f["names"]) {
+    const std::string id = c["id"].get<std::string>();
+    ModelIdParts p; const bool ok = parseModelId(id, &p);
+    const json parts = ok ? json{ { "family", p.family }, { "major", p.major }, { "minor", p.minor } } : json();
+    check("tilemodel derivedName / parseModelId " + c["id"].dump(), json(derivedModelName(id)) == c["name"] && parts == c["parts"], derivedModelName(id) + " " + parts.dump() + "  want " + c["name"].dump() + " " + c["parts"].dump());
+  }
+  { int i = 0; for (const json& c : f["userRows"]) { const json got = parseUserModelRows(c["text"]);
+      check("tilemodel parseUserRows #" + std::to_string(i++) + " " + c["text"].dump().substr(0, 60), got == c["out"], got.dump() + "  want " + c["out"].dump()); } }
+  { int i = 0; for (const json& c : f["build"]) {
+      const json& src = c["src"];
+      auto part = [&](const char* k) { return src.contains(k) ? src[k] : json(); };
+      const ModelList list = buildModels(part("published"), part("learned"), part("user"));
+      const std::string n = "tilemodel buildModels #" + std::to_string(i++);
+      const json got = modelsJson(list);
+      check(n + " the list", got == c["out"], got.dump().substr(0, 900) + "  want " + c["out"].dump().substr(0, 900));
+      for (const json& m : c["model"]) {
+        std::string o; const Clean k = cleanModel(m["v"], o, &list); const json g = word(k, o);
+        const std::string st = storedModel(m["v"], &list);
+        const json nm = m["v"].is_string() && !m["v"].get<std::string>().empty() ? json(modelName(m["v"].get<std::string>(), &list)) : json();   // nameOf('') is null in the JS
+        check(n + " cleanModel " + m["v"].dump(), g == m["out"] && (st.empty() ? json() : json(st)) == m["stored"] && nm == m["name"], g.dump() + " " + st + " " + nm.dump() + "  want " + m["out"].dump() + " " + m["stored"].dump() + " " + m["name"].dump());
+      }
+      for (const json& p : c["plan"]) {
+        json g = tileModelPlan("claude-opus-5-5", "", p["change"], &list);
+        if (g.contains("model")) { if (g["model"] == "") g["model"] = nullptr; if (g["effort"] == "") g["effort"] = nullptr; }
+        check(n + " plan " + p["change"].dump(), g == p["out"], g.dump() + "  want " + p["out"].dump());
+      }
+      for (const json& r : c["requests"]) {
+        const json g = tileModelCheckRequest(r["raw"], r["id"].get<std::string>(), r["now"].get<double>(), &list);
+        check(n + " checkRequest " + r["raw"]["model"].dump(), g == r["out"], g.dump() + "  want " + r["out"].dump());
+      }
+    } }
   (void)now;
 }

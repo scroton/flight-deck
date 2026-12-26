@@ -31,25 +31,47 @@ struct ModelChoice { const char* id; const char* name; const char* alias; };
 const std::vector<ModelChoice>& tileModels();                             // MODELS
 const std::vector<std::string>& tileEfforts();                            // EFFORTS
 
+// ---- THE LIST GROWS (lib/tilemodel.js buildModels; 2026-12-24: "is there a way to make the deck pull in new ones next
+// time?" / "Both and can this be something users can modify maybe?"). tileModels() is the floor. A deck's own list is
+// buildModels(published, learned, user): ids from the edition's published list, ids the deck saw a Claude session of its own
+// run, and the person's own rows (Settings, Tiles, "Claude models": `Name = id`, `-id`, `word = id`, an id alone). From the
+// first two NO text is taken: only ids of the shape claude-<family>-<n>-<n>, named by the deck itself ("Opus 5.7"). A family's
+// word means the newest shown row of the family unless the person's rows say otherwise. Tiles store full ids.
+struct ModelRow {
+  std::string id, name, alias;            // alias: the first of `words`, "" = none
+  std::vector<std::string> words;         // every word that means this row
+  bool hidden = false;                    // known (a pin on it holds, its id is taken), not shown
+  std::string from;                       // "built-in" | "published" | "learned" | "yours"
+};
+using ModelList = std::vector<ModelRow>;
+struct ModelIdParts { std::string family; int major = 0, minor = 0; };
+bool parseModelId(const std::string& id, ModelIdParts* out = nullptr);    // MODEL_ID_RE
+std::string derivedModelName(const std::string& id);                      // derivedName: "Opus 5.7", else the id
+json parseUserModelRows(const json& text);                                // parseUserRows: { rows, hide, pins, bad }
+ModelList buildModels(const json& published, const json& learned, const json& user);
+json modelsJson(const ModelList& list);                                   // [{ id, name, alias, words, hidden, from }]
+
 enum class Clean { Value, Default, Unknown };
-// cleanModel / cleanEffort: an alias or an id -> Value (out = the id) | Default (out = "") | Unknown
-Clean cleanModel(const json& v, std::string& out);
+// cleanModel / cleanEffort: an alias or an id -> Value (out = the id) | Default (out = "") | Unknown.
+// `list` = the deck's own (buildModels); none = the built-in rows.
+Clean cleanModel(const json& v, std::string& out, const ModelList* list = nullptr);
 Clean cleanEffort(const json& v, std::string& out);
-std::string storedModel(const json& v);                                   // a tiles.json value: a known id or ""
+std::string storedModel(const json& v, const ModelList* list = nullptr);  // a tiles.json value: a known id or ""
 std::string storedEffort(const json& v);
-std::string modelName(const std::string& id);                             // nameOf
+std::string modelName(const std::string& id, const ModelList* list = nullptr);   // nameOf
 // plan(cur, change): { ok: true, model, effort, changed } | { ok: false, error }; model / effort "" = the default
-json tileModelPlan(const std::string& curModel, const std::string& curEffort, const json& change);
+json tileModelPlan(const std::string& curModel, const std::string& curEffort, const json& change, const ModelList* list = nullptr);
 // step(pending, views, now) -> { refresh: [ids], drop: [ids] }; view = { id, kind, asleep, running, ready, background, talking, lastKeyAt }
 json tileModelStep(const std::vector<std::string>& pending, const json& views, double now);
 // checkRequest -> { ok: true, req: { id, tile, change, by } } | { ok: false, error }
-json tileModelCheckRequest(const json& raw, const std::string& id, double now);
+json tileModelCheckRequest(const json& raw, const std::string& id, double now, const ModelList* list = nullptr);
 bool tileModelIdOk(const std::string& id);                                // ID_RE
 
 class TileModelInbox {
  public:
   // apply(req) -> { ok: true, tileId, model, effort, applies } | { ok: false, error }; it may throw std::exception
-  TileModelInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& req)> apply);
+  // models() -> the deck's own list at that moment (none = the built-in rows)
+  TileModelInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& req)> apply, std::function<const ModelList*()> models = nullptr);
   void start();                 // mkdir + the first drain
   std::vector<json> drain();    // the acks written this pass
   const std::string& dir() const { return dir_; }
@@ -57,6 +79,7 @@ class TileModelInbox {
   Files& files_; Clock& clock_;
   std::string dir_;
   std::function<json(const json&)> apply_;
+  std::function<const ModelList*()> models_;
   bool busy_ = false;
 };
 

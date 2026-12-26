@@ -175,7 +175,7 @@ $null = Invoke-Child @((Join-Path $Work 'Programs-noentry\uninstall.ps1'))
 Write-Host '--- 2b. setup.ps1 with -NoStart against temp folders'
 $u8 = New-Object Text.UTF8Encoding $false
 Check (($rel -contains 'setup\setup-prompt.md') -and (Get-FileHash -LiteralPath (Join-Path $stage 'setup\setup-prompt.md')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'setup\setup-prompt.md')).Hash) 'the setup prompt is in the package, as in the repo'
-Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link', 'bin\deck-ctl' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
+Check (-not @('setup.ps1', 'skills\shipped.json', 'bin\deck-tile-model', 'bin\deck-link', 'bin\deck-ctl', 'bin\deck-board' | Where-Object { $rel -notcontains $_ }).Count) 'setup.ps1, the skills'' version and the two commands are in it'
 # the deck's skills (2026-12-16): every skill folder of the repo, for each kind of session, whole - and nothing that is not
 # part of a skill. By listing, as make-package.ps1 does it: a skill added later needs no change here
 $skillsMissing = @(); $skillsSeen = @{}

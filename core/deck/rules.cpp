@@ -226,6 +226,9 @@ ClaudeLaunch claudeLaunch(const ClaudeLaunchInput& in) {
   if (in.browser) out.args.push_back(*in.browser ? "--chrome" : "--no-chrome");
   if (!in.model.empty()) { out.args.push_back("--model"); out.args.push_back(in.model); }
   if (!in.effort.empty()) { out.args.push_back("--effort"); out.args.push_back(in.effort); }
+  // claude --help: "-n, --name <name>  Set a display name for this session (shown in the prompt box, /resume picker, and
+  // terminal title)". Only where the session is made: a resumed one has its name already.
+  if (!in.name.empty() && out.args[0] == "--session-id") { out.args.push_back("--name"); out.args.push_back(in.name); }
   // remote control (code.claude.com/docs/en/remote-control: `--remote-control`; settings: `--settings` "applies above your
   // user, project, and local files ... for one session only", and a `false` from a higher source turns
   // remoteControlAtStartup off): never a file of the account's written
@@ -473,6 +476,9 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   }
   if (finiteNumber(s, "fontSize", &n)) next["fontSize"] = (int)clampRound(n, 9, 28);
   if (finiteNumber(s, "zoomFontSize", &n)) { const double z = deck::session::js::round(n); next["zoomFontSize"] = z <= 0 ? 0 : (int)std::max(9.0, std::min(40.0, z)); }
+  // the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23): typed once into a working Claude
+  // session whose context has passed this many THOUSAND tokens. 0 = never, and so is no key at all.
+  if (finiteNumber(s, "compactNudgeK", &n)) { const double z = deck::session::js::round(n); next["compactNudgeK"] = z <= 0 ? 0 : (int)std::max(20.0, std::min(2000.0, z)); }
   if (get(s, "cwd").is_string() && !trim(str(get(s, "cwd"))).empty()) next["cwd"] = trim(str(get(s, "cwd")));
   if (get(s, "autoTrust").is_boolean()) next["autoTrust"] = get(s, "autoTrust");
   if (get(s, "fontFamily").is_string()) next["fontFamily"] = sliceUnits(trim(str(get(s, "fontFamily"))), 80);
@@ -494,6 +500,10 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   // tiles managed by a session (bin/deck-ctl; deck_more.cpp handleCtlRequest): true = a session in a tile may list the
   // tiles and end, sleep, wake, rename or close another one. Off unless somebody turned it on.
   if (get(s, "sessionsMayManage").is_boolean()) next["sessionsMayManage"] = get(s, "sessionsMayManage");
+  if (get(s, "boardHint").is_boolean()) next["boardHint"] = get(s, "boardHint");   // the board (board.hpp): an idle session is told of new lines; off unless true
+  // the person's own Claude model rows (tilemodel.hpp parseUserModelRows: `Name = id`, `-id`, `word = id`, one a line or `;`):
+  // kept as typed, 4,000 characters at most; "" = none
+  if (get(s, "claudeModels").is_string()) { std::string t = str(get(s, "claudeModels")); if (t.size() > 4000) t.resize(4000); next["claudeModels"] = t; }
   // the public build's opt-in for the live usage bars (core/deck/edition.hpp; the private edition polls whatever it says)
   if (get(s, "usageLive").is_boolean()) next["usageLive"] = get(s, "usageLive");
   // and its opt-in for the cloud session list (the same token): ignored by the owner's deck, which always lists them

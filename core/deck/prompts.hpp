@@ -9,12 +9,14 @@
 //                                        at an idle prompt, and the words typed into a BUSY session in its place)
 //   compact, carry-on                    the /compact line, and the prompt after the compaction
 //   end, end-busy                        End session: at an idle prompt, and typed into a busy session
+//   compact-nudge                        the note "think about compacting" typed once into a working session whose context
+//                                        passed settings.compactNudgeTokens (only Claude has it; {context} = its tokens then)
 //   list.stop, list.note, list.restore   THE THREE LISTS (below): never sent by themselves, never a menu row
-// 23 ids a provider, 92 in all (ids(), in the order above, provider by provider; lib/prompts.js has the same 92).
+// 24 ids a provider, 96 in all (ids(), in the order above, provider by provider; lib/prompts.js has the same 96).
 //
 // builtin(id) is what the deck sends when the user has no file for that id: exactly what it sent before there were
 // files. It CALLS the texts where they live (pause.hpp, gemini_prompts.hpp, codex_prompts.hpp, grok_prompts.hpp) and holds only the ones
-// that lived in the native shell alone (Claude's prep / prep-busy / compact / carry-on / end / end-busy). "" = this
+// that lived in the native shell alone (Claude's prep / prep-busy / compact / carry-on / end / end-busy / compact-nudge). "" = this
 // provider has no such prompt: a view shows no menu row for it.
 //
 // THE THREE LISTS (2026-12-16: "can the prompts be structured for each model so that 'stop all {things you might
@@ -43,7 +45,7 @@ namespace deck { namespace core { namespace prompts {
 
 // every id, in a fixed order: claude, gemini, codex, grok; in each: pause.deck pause.pc pause.account pause.wifi,
 // resume.<the same four>, prep.continue prep.park prep.desk prep.quick, prep-busy.<the same four>, compact, carry-on,
-// end, end-busy, list.stop, list.note, list.restore
+// end, end-busy, compact-nudge, list.stop, list.note, list.restore
 const std::vector<std::string>& ids();
 bool known(const std::string& id);
 bool isList(const std::string& id);               // one of the three lists of a provider (a known id)

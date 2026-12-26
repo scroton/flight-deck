@@ -496,12 +496,12 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   often need your variables); Gemini's holds six secret-looking names. Gemini's block also has
   whether its squares are offered, remote control and its session folder.
 - **Deck skills** (in Providers): the skills the deck's menus and prompts ask a session to run
-  (`prep-compact`, `end-session`, `ask-page`, `deck-link`, `deck-tile-model`, `deck-triggers`), shipped with
+  (`prep-compact`, `end-session`, `ask-page`, `deck-link`, `deck-tile-model`, `deck-triggers`, `deck-board`), shipped with
   the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck-triggers`). A line
   for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
   `skills` folder, `~/.gemini/config/skills`, `~/.codex/skills` and, where Grok is found, `~/.grok/skills` (only on your
   click), and the two commands they run into `~/.local/bin` - each only where a kind of session that can run it is found
-  (`deck-link`: Claude or Gemini; `deck-tile-model`: Claude).
+  (`deck-link`: Claude or Gemini; `deck-tile-model`: Claude; `deck-board`, the board's command of 3.8: wherever `deck-link` is).
   What is there already and is not the deck's own copy is never touched - your own skill of that name, one you
   changed, anything that is a link - and the answer names it. Nothing is deleted. A deck you installed (not a
   checkout) brings the ones it put there itself to its own version at the start after an update; a file you
@@ -562,11 +562,12 @@ the deck they are connected to; they have no folder of their own.
 | `<provider>.carry-on` | | the prompt after the compaction (not sent for Park) |
 | `<provider>.end` | | End session's prompt, sent when the session is idle at its prompt |
 | `<provider>.end-busy` | | the words typed in its place into a session that is busy at the click (built in for Claude only) |
+| `<provider>.compact-nudge` | | the note to think about compacting (3.10), typed once into a working session past the size set in Settings (built in for Claude only; `{context}` is the context in tokens) |
 | `<provider>.list.stop` | | a list: what a session may have running, to be stopped (the three lists, below) |
 | `<provider>.list.note` | | a list: what to write down about it |
 | `<provider>.list.restore` | | a list: what to take up again after a resume |
 
-That is 23 names a provider, 92 in all. So the PAUSE prompt a Claude session gets before a deck
+That is 24 names a provider, 96 in all. So the PAUSE prompt a Claude session gets before a deck
 restart is `claude.pause.deck.txt`, and a Gemini tile's End session prompt is `gemini.end.txt`. The
 `codex.` and `grok.` files count in the native deck only, the one that has Codex and Grok tiles.
 
@@ -718,6 +719,108 @@ computer's deck gets: not listed, not drawn, no placeholder. A program tile is l
 has the tick **Also on the phone and remote desks** (off by default). With it, they see a plain terminal tile: they can
 read it, type in it, restart and close it, but never create one, and nobody but this computer can change either list.
 This is about what is shown; it is not a protection (whoever holds the deck's link can open a terminal there).
+
+### 3.8 The board: one list every session can post to and read
+
+A connection (3.1) joins two sessions. The board is for more than two: one list in the deck that every session can
+write a line on and read, across accounts and across Claude, Gemini, Codex and Grok sessions, with no connection. On
+the native Windows and Mac decks (the Electron deck has none).
+
+- **A session uses a command**, with a skill that says when (`deck-board`, in each provider's set of deck skills):
+
+| Command | What it does |
+|---|---|
+| `deck-board post "text"` | a line for nobody in particular: read, not pushed |
+| `deck-board post --to "<who>" "text"` | a line FOR a session: on the board, and typed to it. `<who>` is the tile's title or its id; `--to group:<name>` is every session of that group of tiles; `--to` can be given several times |
+| `deck-board reply b-0007 "text"` | answers a line; typed to the session that wrote it |
+| `deck-board read` | the lines the session has not read: 50 at most, the newest; what was for other sessions is left out (`--all`: the newest 200 of everything kept) |
+| `deck-board who` | the sessions a line can be addressed to: id, title, account, group, working or idle |
+
+- **The deck stamps who wrote each line**: the tile, its title, its account. A session cannot post as another. Lines
+  are numbered `b-0001`, `b-0002`, ...; a line holds up to 4,000 characters; the deck keeps 3,000 lines and one week.
+- **A line for nobody in particular is read, not pushed.** It types nothing into anybody.
+- **A line for a session, and a reply, are typed to that session**: between two of its steps when it is working, at
+  its prompt when it is idle (a Codex or Grok session: at its idle prompt). "Stop, I am already doing that" has to
+  arrive before the work is done. A reply to a reply goes to the reply's writer.
+- **You** read and write it in the pane beside the asks. The asks tile gets a row **Board (N)** once the board has a
+  line; an empty board opens from the command palette, **Open the board**. A text box on top (Enter posts as you,
+  Shift+Enter is a new line), then the lines, newest first, each with who wrote it and whom it is for; **Reply**
+  answers a line, **Go to it** selects the tile that wrote it.
+- **The hint** is off by default: Settings, Tiles, **Tell idle sessions about new lines on the board**. With it an
+  idle session with unread lines gets one line at its prompt, once per batch. A working session is never hinted.
+
+A line on the board is another session's message, never your word: the skills tell every session so, as they do for a
+connection's messages.
+
+**Why it has this shape.** Before its first release the board was checked against 5,560 messages that sessions on one
+computer had sent each other in 26 days. Nine in ten were addressed to one session, most of them to or from a session
+that coordinates others, and each receiver got its own words: only 4 in 100 were the same text to several. So a line
+can name whom it is for and is typed to them, and a read leaves out what was for others. One day had 2,554 messages
+and one hour 227, hence 3,000 lines kept and 50 a read. One message in fifty was over 2,000 characters and none over
+6,000, hence 4,000.
+
+**The record.** The deck writes one line for everything that happens on the board into `board-log.jsonl` in its state
+folder (section 4): each post and reply with its text and writer, each line it typed and whether that session was
+working, each one it could tell nobody of and why, each read, each hint, each refused request. It is not cut at a
+week; at 2 MB it starts a new file and keeps the one before (`board-log.1.jsonl`). It is there so that the board's
+next shape comes from how sessions used this one. Nothing reads it but you, or a session you ask to.
+
+### 3.9 Claude models: the deck's own list
+
+A Claude tile's **Model** menu (right-click a tile) is a list the deck keeps, and it can grow without a new version
+of the deck. Its rows come from four places:
+
+1. the rows this version was built with;
+2. **a published list** the deck fetches with its update check;
+3. **models your own sessions run**: when a session on this deck answers with a Claude model newer than the built-in
+   rows of its family, the model gets a row;
+4. **rows of your own**: Settings, Tiles, **Claude models of your own**, `;` between rows:
+
+| You type | It does |
+|---|---|
+| `Name = model-id` | a row with that name, or another name for a row that is there |
+| `claude-opus-5-9` | a row for that id under the deck's name for it ("Opus 5.9") |
+| `-model-id` | that row is not shown (a tile that has the model still shows it) |
+| `opus = model-id` | what the word means; any one lower-case word of 3 to 16 letters works, so `fast = claude-haiku-5-5` makes a word of your own |
+
+From the published list and from sessions the deck takes model ids only and names the rows itself, so nothing from
+outside can put words in the menu. The words `opus`, `sonnet`, `haiku` and `fable` (what `deck-tile-model --model
+opus` asks for) mean the newest row of the family that is proven on this deck: a built-in row, one a session here has
+run, or one of your own. A model that is only on the published list gets a row and not the word, so a word never
+asks for a model that will not start. A tile keeps the full id of its model, so no tile changes its model when a word
+moves.
+
+### 3.10 A note to compact, and the session chooses when
+
+Settings, Tiles: **Tell a working session to think about compacting past [ ] thousand tokens of context (0 =
+never)**. It is 0, off, until you set a number (20 is the smallest; 400 is a sensible one).
+
+With a number set, a Claude session whose context has passed it gets one short note from the deck while it works,
+between two of its steps. The session then picks its own moment: it saves its state and asks the deck to compact it
+(`deck-ctl compact`), and carries on afterwards. Nothing is forced.
+
+- Only into a session that is working. An idle one gets its note when its next turn begins.
+- Once per fill: again only after the context has fallen under half the size, and never twice within 30 minutes.
+- The deck remembers which sessions had their note, also across a restart of the deck.
+- The words are the prompt `claude.compact-nudge` (3.6), so you can change them. Claude tiles only.
+
+### 3.11 Session launch pages
+
+When a session plans work for several new sessions, a tool can register a **launch page** with the deck: one row per
+session to start, with its name, account, model, what it does and its ask. The asks tile lists it as **Start
+sessions: <title> (N)**, and the pane shows the rows:
+
+- **Start** opens a tile on the row's account, named for the row, with the row's model, names the Claude session, and
+  types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first.
+- **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand.
+- A row is ticked when a tile with its name exists. A page leaves the list when every row is started or you dismiss
+  it; one built over 7 days ago is not listed.
+
+The deck draws the rows itself and never loads the tool's own page, so a page out of a run folder cannot start
+anything. The record a tool writes is one small file, `<id>.json`, in `~/.local/state/launch-pages` (or the folder
+`LAUNCH_PAGE_STATE_DIR` names): `{ "v": 1, "id", "run", "title", "page", "built": <ms>, "sessions": [{ "order", "dir",
+"tile", "account", "model", "does" }] }`. The ask of a row is the file `ASK.md` in the folder `<run>/<dir>`, read at
+the moment of the click. The deck reads that folder and never writes it.
 
 ---
 
