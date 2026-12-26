@@ -991,6 +991,9 @@ struct Deck::Impl {
   void saveBoard();
   json boardView();                                              // meta.board: the newest lines, for the pane
   void boardDeliver(const BoardLine& reply);
+  void boardDeliverTo(const BoardLine& line);                    // a line with addressees: typed to each of them
+  std::vector<Tile*> boardFor(const json& names, const std::string& meId);   // --to: titles, ids, group:<name> -> the tiles; throws the words for the asker
+  void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
   json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
   json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane
   void boardTick();

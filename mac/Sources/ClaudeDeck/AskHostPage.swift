@@ -650,7 +650,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       row.classList.toggle('reply', !!L.replyTo); row.classList.toggle('user', !!L.user);
       setText(row.querySelector('.ap-bid'), L.id);
       setText(row.querySelector('.ap-name'), L.user ? 'You' : (L.title || '(no title)'));
-      setText(row.querySelector('.ap-meta'), [L.user || !L.kind || L.kind === 'claude' ? '' : L.kind, L.user ? '' : (L.account || ''), askTime(L.at), L.replyTo ? `reply to ${L.replyTo}` : ''].filter(Boolean).join(' · '));
+      setText(row.querySelector('.ap-meta'), [L.user || !L.kind || L.kind === 'claude' ? '' : L.kind, L.user ? '' : (L.account || ''), askTime(L.at), L.replyTo ? `reply to ${L.replyTo}` : '',
+        Array.isArray(L.to) && L.to.length ? 'for ' + L.to.slice(0, 3).join(', ') + (L.to.length > 3 ? ` and ${L.to.length - 3} more` : '') : ''].filter(Boolean).join(' · '));   // (a line with --to: board.hpp)
       setText(row.querySelector('.ap-btext'), L.text || '');
       row.querySelector('.ap-bgo').hidden = !L.open;
       setText(row.querySelector('.ap-breply'), boardReplyTo === L.id ? 'Replying' : 'Reply');

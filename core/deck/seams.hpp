@@ -74,6 +74,10 @@ class Files {
   // through a temp file: flushed, then renamed over `path` (lib/statefile.js writeAtomic)
   virtual bool writeAtomic(const std::string& path, const std::string& text) = 0;
   virtual bool write(const std::string& path, const std::string& bytes) = 0;          // fs.writeFileSync
+  // fs.appendFileSync, for a small record the deck alone writes (the board's: deck_board.cpp). The default reads the
+  // file and writes it back longer, which is right everywhere and fine for a file kept under a few MB; a shell may
+  // override it with a real append.
+  virtual bool append(const std::string& path, const std::string& bytes) { std::string was; read(path, was); return write(path, was + bytes); }
   // fs.truncateSync(path, 0) on a file ANOTHER process may hold open for append (a Gemini tile's stderr file, 2026-12-11):
   // the writer goes on from the new end. The default is write(path, ""); a shell whose write() opens the file for
   // itself alone (Windows) overrides it.

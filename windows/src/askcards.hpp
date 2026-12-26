@@ -171,6 +171,7 @@ class CardsView {
     else if (tg.kind == "link") { if (d_.openLink && !tg.c.empty()) d_.openLink(widen(tg.c)); }
     else if (tg.kind == "pick") pick(tg.a, tg.b, tg.c);
     else if (tg.kind == "copy") copyCard(tg.a, tg.b);
+    else if (tg.kind == "code") copyCode(tg.c);
     return true;
   }
   bool wheel(int delta) { userActed(); const float was = scroll_; scroll_ -= delta / 120.f * 100.f; clampScroll(); return scroll_ != was; }
@@ -272,7 +273,8 @@ class CardsView {
     return o;
   }
   // `what` = ui <what> [<n-th section>] | pick <n-th page> <qid> <k> | box <n> <qid> | bbox | copy <n> <qid> |
-  // link <n-th link> | lhead <n-th row>: the target scrolled into sight, its centre in the app's DIPs
+  // link <n-th link> | lhead <n-th row> | code <n-th code block's Copy>: the target scrolled into sight, its centre in
+  // the app's DIPs
   bool targetCenter(const std::vector<std::string>& w, float& x, float& y) {
     if (!g_ || w.empty()) return false;
     if (dirty_) build(*g_);
@@ -285,6 +287,7 @@ class CardsView {
       else if (w[0] == "lhead" && t.kind == "lhead") { if (nth++ == num(1)) pick = (int)i; }
       else if (w[0] == "bbox" && t.kind == "box" && t.a == "board") pick = (int)i;       // the board's own box
       else if (w[0] == "link" && t.kind == "link") { if (nth++ == num(1)) pick = (int)i; }
+      else if (w[0] == "code" && t.kind == "code") { if (nth++ == num(1)) pick = (int)i; }
       else if ((w[0] == "pick" || w[0] == "box" || w[0] == "copy") && t.kind == w[0]) {
         const int pi = num(1);
         if (pi < 0 || pi >= (int)order_.size() || t.a != order_[pi].get<std::string>() || t.b != arg(2)) continue;
@@ -342,6 +345,7 @@ class CardsView {
   Gfx* g_ = nullptr; RectF area_; float builtW_ = -1, scroll_ = 0, contentH_ = 0;
   std::unique_ptr<EditBox> boardBox_;                      // the board's text box (made when the board is first shown)
   bool dirty_ = true; int hover_ = -1; unsigned gen_ = 0;
+  std::string codeCopied_; unsigned codeCopiedGen_ = 0;   // the code block whose Copy was just clicked (copyCode)
   std::string scrollTarget_; ULONGLONG scrollUntil_ = 0;
   std::wstring fam_;
   int curSec_ = -1;                                        // build: the sticky head the prims go to
@@ -910,10 +914,21 @@ class CardsView {
           fill(RectF(x, y, 2, t->h + 2), K_LINE); put(t, x + 2 + 8, y + 1, K_DIM); y += t->h + 2; pending = 3; break;
         }
         case ac::Block::Code: {
+          // a Copy of its own at the block's top right (2026-12-26: a card's line he had to paste into another
+          // tile had none, and the pane's text cannot be selected). The text wraps short of the button.
           gap(4);
-          auto t = plain(g, bl.code, Font{ L"Consolas", 12, 400, false }, 16.8f, w - 2 - 12, true);
-          fill(RectF(x, y, w, t->h + 10), K_IN); stroke(RectF(x, y, w, t->h + 10), K_LINE);
-          put(t, x + 7, y + 5, K_FG); y += t->h + 10; pending = 4; break;
+          const bool copied = !codeCopied_.empty() && codeCopied_ == bl.code;
+          auto ct = plain(g, copied ? "Copied" : "Copy", font(g, 11), 15.4f, 120, false);
+          const float bw = ct->w + 14, bh = 20;
+          auto t = plain(g, bl.code, Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(40.f, w - 2 - 12 - bw - 6), true);
+          const float h = std::max(t->h + 10, bh + 8);
+          fill(RectF(x, y, w, h), K_IN); stroke(RectF(x, y, w, h), K_LINE);
+          put(t, x + 7, y + 5, K_FG);
+          const RectF br(x + w - bw - 4, y + 4, bw, bh);
+          const int ti = target(br, "code", "", "", bl.code, L"Copy this block");
+          fill(br, K_BTN, 1, ti, bright(K_BTN, 1.18f)); stroke(br, K_BTN_LINE);
+          put(ct, br.x + 7, br.y + (bh - ct->h) / 2, copied ? K_DIM : K_FG);
+          y += h; pending = 4; break;
         }
         case ac::Block::Table: gap(4); y = table(g, bl, x, y, w); pending = 4; break;
       }
@@ -1116,6 +1131,13 @@ class CardsView {
     if (!p.state->pick(qid, what, &focusBox)) return;
     syncBoxes(p); dirty(); changeSoon(p);
     if (focusBox && d_.focusEdit) { EditBox* e = boxOf(k, qid); if (e) { d_.focusEdit(e); reveal(e); } }   // See below: the note is the answer
+  }
+  // a code block's own Copy: the block as it is, and the button reads "Copied" for a moment
+  void copyCode(const std::string& code) {
+    if (d_.copy) d_.copy(code);
+    codeCopied_ = code; dirty();
+    const unsigned n = ++codeCopiedGen_;
+    if (d_.after) d_.after(2500, [this, n] { if (codeCopiedGen_ != n) return; codeCopied_.clear(); dirty(); });
   }
   void copyCard(const std::string& k, const std::string& qid) {
     auto it = pages_.find(k); if (it == pages_.end() || it->second.st != Ready) return;

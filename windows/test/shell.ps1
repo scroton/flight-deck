@@ -1225,7 +1225,17 @@ if (Want 'askcards') {
       $log3 = Run 'askcards-guest' "wait 1500; ask open all; wait 1200; ask nclick pick 0 Q1 a; wait 300; ask nclick box 0 Q2; text nope; wait 400; ask native; ask dump; shot shell-askcards-guest" (New-Temp 'st') (New-Temp 'home') '' -After 600
       Check 'guest: drawn read-only (locked), a click and typing change nothing, no draft is sent' ($log3 -match ('"key":"ask:' + [regex]::Escape($gid) + '".*"locked":true') -and $log3 -match '"checked":\[\],"qid":"Q1","state":"open","text":""' -and $log3 -match '"checked":\[\],"qid":"Q2","state":"open","text":""' -and $log3 -notmatch 'fire askDraft')
       Check 'guest: the section says why, Done is off' ($log3 -match '"flash":"Read-only here: another deck is serving the ask pages' -and $log3 -match '"done":\{"disabled":true')
-      Check 'scene == whole frame (the native pane drawn by the scene as by a whole frame)' ((NoMismatch $log) -and (NoMismatch $log2) -and (NoMismatch $log3))
+      # a card's code block has a Copy of its own (2026-12-26: a card's line he had to paste into another tile had none)
+      $c = New-SkillPage
+      $fence = ([string][char]96) * 3
+      $cspec = Join-Path $c.dir 'code-spec.txt'
+      [IO.File]::WriteAllText($cspec, (@('SUMMARY', '- one card with a line to paste', '', 'Q the line to paste', 'Paste this in the other tile:', $fence, 'apply on production, dry run first: a.sql, b.sql', $fence, 'a*) I paste it -- it runs', 'b) Leave it -- nothing runs', '? Should it run?', '') -join "`n"))
+      $cb = Invoke-Skill $c @('build', $cspec, '--no-open', '--no-carry')
+      $env:ASK_PAGE_STATE_DIR = $c.env.ASK_PAGE_STATE_DIR; $env:ASK_PAGE_DOWNLOADS = $c.env.ASK_PAGE_DOWNLOADS
+      $log4 = Run 'askcards-code' "wait 1500; ask open all; wait 1200; clipset old text; ask nclick code 0; wait 400; dump clipboard; shot shell-askcards-code; ask nclick code 1; wait 3200; shot shell-askcards-code-after" (New-Temp 'st') (New-Temp 'home') '' -After 600
+      Check 'a code block in a card has a Copy of its own: a click puts the block on the clipboard, as it is' ($cb.code -eq 0 -and $log4 -match "(?ms)^clipboard 'apply on production, dry run first: a\.sql, b\.sql\s*'" -and $log4 -match 'ask nclick code 0 at \d+,\d+')
+      Check '...one button a block (the card has one block: no second)' ($log4 -match 'ask nclick: NO SUCH TARGET code 1')
+      Check 'scene == whole frame (the native pane drawn by the scene as by a whole frame)' ((NoMismatch $log) -and (NoMismatch $log2) -and (NoMismatch $log3) -and (NoMismatch $log4))
     } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null }
   }
 }
@@ -1879,7 +1889,7 @@ if (Want 'auditors') {
       "wait 9000; shot shell-aud-11; dump auditors; dump zones; dump tips; " +
       # Settings: the auto-send checkbox (Save itself is never sent from a test: it rewrites the alias file first, which
       # a test may not; the panel is cancelled and the same value saved by the deck call Save ends with)
-      "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; shot shell-aud-set1; dump ozones; ozone set-check set-auditor-autosend; wait 100; shot shell-aud-set2; dump ozones; " +
+      "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; sscroll set-check set-auditor-autosend; wait 250; shot shell-aud-set1; dump ozones; ozone set-check set-auditor-autosend; wait 100; shot shell-aud-set2; dump ozones; " +
       "ozone set-btn cancel; wait 200; call saveSettings [{'auditorAutoSend':false}]; wait 1000; " +
       # (the second file) waits on the child's tile: Send
       "wait 8000; shot shell-aud-12; dump auditors; dump zones; zone amail-send $C1; wait 5000; shot shell-aud-13; dump auditors; " +

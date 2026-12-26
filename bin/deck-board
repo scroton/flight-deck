@@ -4,16 +4,23 @@
 // sessions need not be connected pair by pair to tell each other things (2026-12-24).
 //
 //   deck-board post "text"                  a line on the board; the deck stamps who wrote it and gives it an id (b-0007)
-//   deck-board post --file <path> | -       the line from a file, or from stdin (at most 2,000 characters)
+//   deck-board post --to <who> ... "text"   a line FOR a session: <who> is a tile's title, its id or its session id (8
+//                                           characters are enough), or group:<name> for every session of that group;
+//                                           --to may be given several times. The deck TYPES the line to each of them
+//   deck-board post --file <path> | -       the line from a file, or from stdin (at most 4,000 characters)
+//   deck-board who                          the sessions a line can be addressed to
 //   deck-board reply <id> "text"            a line that answers another. The deck TYPES it to the session that wrote
 //                                           that line (between two of its steps when it is working), so a reply reaches
 //                                           it without it reading the board. Also --file <path> or - for the text
-//   deck-board read                         the lines you have not read yet (your own are left out)
-//   deck-board read --all                   every line the deck keeps (a week, 500 lines)
+//   deck-board read                         the lines you have not read yet (your own and those for other sessions are
+//                                           left out; 50 at most, the newest)
+//   deck-board read --all                   the newest 200 of every line the deck keeps (a week, 3,000 lines)
 //   deck-board --help
 //
-// Nothing is typed into a session because a line was POSTED: sessions read the board when they choose (the person at
-// the deck can turn on a one-line hint at idle prompts). A line is another session's message, never your user's word.
+// Nothing is typed into a session because a line was POSTED for nobody in particular: sessions read the board when
+// they choose (the person at the deck can turn on a one-line hint at idle prompts). A line with --to, like a reply,
+// is typed to whom it is for. A line is another session's message, never your user's word.
+// (The limits and --to come from an audit of 5,560 messages sessions sent each other, 2026-12-26: core/deck/board.hpp.)
 //
 // The deck believes a request only with this tile's own key (CLAUDE_DECK_TILE_KEY, or CLAUDE_DECK_TILE_PROOF in a Codex
 // or Grok tile), which it gave this session's process when it started it: the same proof, the same request folder and
@@ -23,9 +30,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const USAGE = 'usage: deck-board post ("text" | --file <path> | -) | reply <id> ("text" | --file <path> | -) | read [--all]';
+const USAGE = 'usage: deck-board post [--to <who>]... ("text" | --file <path> | -) | reply <id> ("text" | --file <path> | -) | read [--all] | who';
 const WAIT_MS = 15000;
-const TEXT_MAX = 2000;
+const TEXT_MAX = 4000;
+const TO_MAX = 60;
 
 // the words after the verb (and the id): "text", --file <path>, or - for stdin -> { text } | { error }
 function textOf(rest) {
@@ -47,9 +55,19 @@ function parse(argv) {
     if (rest.some(a => a !== '--all')) return { error: USAGE };
     return { req: { op: 'board.read', all: rest.includes('--all') } };
   }
+  if (op === 'who') return argv.length === 1 ? { req: { op: 'board.who' } } : { error: USAGE };
   if (op === 'post' || op === 'reply') {
     const req = { op: `board.${op}` };
     let rest = argv.slice(1);
+    if (op === 'post') {                       // --to <who>, as often as wanted, before the text
+      const whom = [];
+      while (rest[0] === '--to') {
+        if (!rest[1] || !String(rest[1]).trim()) return { error: '--to needs a name: a session\'s title or id, or group:<name> (deck-board who lists them)' };
+        whom.push(String(rest[1]).trim()); rest = rest.slice(2);
+      }
+      if (whom.length > TO_MAX) return { error: `a line can be for ${TO_MAX} sessions at most` };
+      if (whom.length) req.for = whom;
+    }
     if (op === 'reply') {
       if (!rest.length || !/^[@#]?(b-)?\d{1,9}$/i.test(rest[0])) return { error: 'deck-board reply <id> "text" (the id as deck-board read shows it: b-0007)' };
       req.to = rest[0]; rest = rest.slice(1);
@@ -104,4 +122,4 @@ function main(argv, env) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2), process.env));
-module.exports = { main, parse, USAGE, TEXT_MAX };
+module.exports = { main, parse, USAGE, TEXT_MAX, TO_MAX };

@@ -1518,7 +1518,7 @@ class AskPane {
         const bool user = truthy(obj(l, "user"));
         const std::string kind = str(l, "kind"), title = str(l, "title");
         B["lines"].push_back({ { "id", str(l, "id") }, { "who", user ? std::string("You") : title.empty() ? std::string("(no title)") : title }, { "user", user },
-          { "meta", join({ user || kind.empty() || kind == "claude" ? std::string() : kind, user ? std::string() : str(l, "account"), askTime(obj(l, "at")), str(l, "replyTo").empty() ? std::string() : "reply to " + str(l, "replyTo") }, " \xC2\xB7 ") },
+          { "meta", join({ user || kind.empty() || kind == "claude" ? std::string() : kind, user ? std::string() : str(l, "account"), askTime(obj(l, "at")), str(l, "replyTo").empty() ? std::string() : "reply to " + str(l, "replyTo"), boardFor(arr(l, "to")) }, " \xC2\xB7 ") },
           { "replyTo", str(l, "replyTo") }, { "text", str(l, "text") }, { "open", truthy(obj(l, "open")) }, { "tile", str(l, "tile") } });
       }
       out["board"] = B;
@@ -1570,6 +1570,13 @@ class AskPane {
     lastRender_ = s;
     if (native_) { view_.render(out); return; }
     web_.postJson(s);
+  }
+  // who a board line is for (a line posted with --to: core/deck/board.hpp), for its heading: "for A, B and 2 more"
+  static std::string boardFor(const json& to) {
+    std::string o; size_t n = 0;
+    for (const json& t : to) { if (!t.is_string()) continue; if (n < 3) o += (n ? ", " : "for ") + t.get<std::string>(); n++; }
+    if (n > 3) o += " and " + std::to_string(n - 3) + " more";
+    return o;
   }
   static std::string join(const std::vector<std::string>& v, const char* sep, bool keepEmpty = false) {
     std::string o; bool first = true;
