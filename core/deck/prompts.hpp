@@ -10,7 +10,7 @@
 //   compact, carry-on                    the /compact line, and the prompt after the compaction
 //   end, end-busy                        End session: at an idle prompt, and typed into a busy session
 //   compact-nudge                        the note "think about compacting" typed once into a working session whose context
-//                                        passed settings.compactNudgeTokens (only Claude has it; {context} = its tokens then)
+//                                        passed settings.compactNudgeTokens (Claude, Gemini and Codex have it, a Grok tile none; {context} = its tokens then)
 //   list.stop, list.note, list.restore   THE THREE LISTS (below): never sent by themselves, never a menu row
 // 24 ids a provider, 96 in all (ids(), in the order above, provider by provider; lib/prompts.js has the same 96).
 //

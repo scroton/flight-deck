@@ -170,6 +170,50 @@ const Skill* skillOf(const Shipped& s, const Item& i) {
   return nullptr;
 }
 
+// ---------------------------------------------------------------- the retired ones (skills.hpp RETIRED)
+struct Retired { const char* name; const char* by; };
+const Retired kRetired[] = { { "deck-link", "deck" }, { "deck-board", "deck" }, { "deck-tile-model", "deck" }, { "deck-triggers", "deck" } };
+// Is the folder `dir` the deck's own copy of a skill for `kind`, as it installed it: its marker, every file the marker
+// names gone or unchanged, no link in it, no install cut off. `rels`: the files the marker names.
+bool oursUnchanged(const std::string& dir, const std::string& kind, Files& files, std::vector<std::string>* rels = nullptr) {
+  if (files.isLink(dir)) return false;
+  const FileStat st = files.stat(dir);
+  if (!st.exists || !st.isDir) return false;
+  Item i; i.kind = kind; i.path = dir;
+  const json m = readMark(i, files);
+  if (!m.is_object() || m.contains("next")) return false;
+  for (const auto& kv : m["files"].items()) {
+    if (linkedOn(dir, kv.key(), files)) return false;
+    const std::string h = hashAt(under(dir, kv.key()), files);
+    if (!h.empty() && h != strAt(m["files"], kv.key())) return false;
+    if (rels) rels->push_back(kv.key());
+  }
+  return true;
+}
+// does this shipped skill replace one that is the deck's own copy in the same folder
+bool replacesOurs(const Item& i, Files& files) {
+  if (i.kind == "command") return false;
+  for (const Retired& r : kRetired) if (i.name == r.by && oursUnchanged(joinPath(i.dir, r.name), i.kind, files)) return true;
+  return false;
+}
+// The deck's own copy, removed: the files its marker names, the marker, then every folder that is empty afterwards,
+// the deepest first. What the person added stays, and its folders with it. false = a file could not be removed (the
+// marker then stays too, so the next run tries again).
+bool removeOurs(const std::string& dir, const std::vector<std::string>& rels, Files& files) {
+  std::set<std::string> dirs;
+  for (const std::string& r : rels) {
+    const std::string p = under(dir, r);
+    if (files.stat(p).exists && !files.remove(p)) return false;
+    for (size_t s = r.rfind('/'); s != std::string::npos && s > 0; s = r.rfind('/', s - 1)) dirs.insert(r.substr(0, s));
+  }
+  if (!files.remove(joinPath(dir, kMarker))) return false;
+  std::vector<std::string> deep(dirs.begin(), dirs.end());
+  std::sort(deep.begin(), deep.end(), [](const std::string& a, const std::string& b) { return a.size() != b.size() ? a.size() > b.size() : a < b; });
+  for (const std::string& d : deep) files.removeDir(under(dir, d));       // (refused while anything is in it)
+  files.removeDir(dir);
+  return true;
+}
+
 // ---------------------------------------------------------------- the words
 std::string plural(size_t n, const char* word) { return std::to_string(n) + " " + word + (n == 1 ? "" : "s"); }
 json viewOf(const Shipped& s, const std::vector<Target>& targets, const std::vector<Item>& items) {
@@ -271,13 +315,26 @@ json apply(const Shipped& s, const std::vector<Target>& targets, Files& files, M
   if (s.any()) for (const Item& i : plan(s, targets, files)) {
     if (i.shared) continue;
     if (i.state == "different" || i.state == "linked") { kept.push_back(i); left.push_back(itemJson(i)); continue; }
-    if (i.state == "same" || (i.state == "missing" && mode == Mode::Refresh)) continue;
+    // (the refresh installs nothing that is missing - but for a skill that replaces the deck's own old ones: RETIRED)
+    const bool takesOver = i.state == "missing" && mode == Mode::Refresh && replacesOurs(i, files);
+    if (i.state == "same" || (i.state == "missing" && mode == Mode::Refresh && !takesOver)) continue;
     const Skill* sk = skillOf(s, i); json mark;
     if (!sk || stateOf(i, *sk, s.version, files, &mark) != i.state) continue;   // it changed under the plan
-    if (mode == Mode::Refresh && !(versionOf(mark) < s.version)) continue;
+    if (mode == Mode::Refresh && !takesOver && !(versionOf(mark) < s.version)) continue;
     if (!writeSkill(i, *sk, s.version, mark, files)) { failed.push_back(i); failedJ.push_back(itemJson(i)); continue; }
     (i.state == "missing" ? installed : updated)++;
     done.push_back(i.path);
+  }
+  // the retired ones: only where their replacement is the deck's installed copy NOW (after the writes above)
+  size_t retired = 0; json gone = json::array();
+  if (s.any()) for (const Item& i : plan(s, targets, files)) {
+    if (i.shared || i.kind == "command" || i.state != "same") continue;
+    for (const Retired& r : kRetired) {
+      if (i.name != r.by) continue;
+      const std::string old = joinPath(i.dir, r.name); std::vector<std::string> rels;
+      if (!oursUnchanged(old, i.kind, files, &rels) || !removeOurs(old, rels, files)) continue;
+      retired++; gone.push_back(old);
+    }
   }
   std::string said = installed && updated ? "Installed " + std::to_string(installed) + ", updated " + std::to_string(updated) + "."
     : installed ? "Installed " + std::to_string(installed) + "." : updated ? "Updated " + std::to_string(updated) + "." : failed.empty() ? "Nothing to install." : "Nothing was installed.";
@@ -285,7 +342,9 @@ json apply(const Shipped& s, const std::vector<Target>& targets, Files& files, M
   if (!bad.empty()) said += " Could not be written: " + bad + ".";
   if (!own.empty()) said += " Left alone, not the deck's copy: " + own + ".";
   if (!linked.empty()) said += " Linked, left as they are: " + linked + ".";
+  if (retired) said += " Removed " + std::to_string(retired) + " of the deck's own older " + (retired == 1 ? "copy" : "copies") + " that this version replaces.";
   json out = view(s, targets, files);
+  out["retired"] = retired; out["gone"] = gone;
   out["installed"] = installed; out["updated"] = updated; out["done"] = done; out["left"] = left; out["failed"] = failedJ; out["said"] = said;
   return out;
 }

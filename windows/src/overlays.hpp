@@ -501,7 +501,7 @@ float SidebarPainter::holdForm(const json& t, float cx, float y, float cw, bool 
       : f.kind == "typed" ? L"Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered."
       : f.kind == "timed" ? L"Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward."
       : f.kind == "recurring" ? L"While the deck is running and the time of day is in the window, sent every N minutes."
-      : L"Sent when the named trigger goes true \x2014 a Claude session can raise it with the deck-triggers skill.";
+      : L"Sent when the named trigger goes true \x2014 a session can raise it with the deck skill.";
     yy += wrap(note, cx, yy, cw, nf, kDim, 11 * 1.3f, 0, false, draw) + 3;
   }
   { // textarea.hold-text: three rows of 11px
@@ -563,7 +563,7 @@ float SidebarPainter::holdForm(const json& t, float cx, float y, float cw, bool 
       }
       if (f.trigIndex >= (int)f.trigList.size()) f.trigIndex = (int)f.trigList.size() - 1;
     }
-    yy += wrap(L"Sent when this trigger turns on. Adding the prompt does not turn it on: a Claude session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).", cx, yy, cw, nf, kDim, 11 * 1.3f, 0, false, draw) + 3;   // .t-actions .confirm-text outweighs .sp-hint: 11px, dim
+    yy += wrap(L"Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck skill. Pick one the deck knows, or type a new name (the deck creates it, off).", cx, yy, cw, nf, kDim, 11 * 1.3f, 0, false, draw) + 3;   // .t-actions .confirm-text outweighs .sp-hint: 11px, dim
   }
   { // .btn-row: add | cancel | what went wrong
     const float aw = tw(L"add", bf) + 6 + 2, cwd = tw(L"cancel", bf) + 6 + 2;

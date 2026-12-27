@@ -732,14 +732,21 @@ final class SettingsExtras: NSObject {
   func paintSkills() {
     for v in skillsBox.arrangedSubviews { skillsBox.removeArrangedSubview(v); v.removeFromSuperview() }
     btns["skills-install"] = nil
-    guard skillsInfo.bool("available") else { skillsBox.isHidden = true; return }
-    skillsBox.isHidden = false
+    // (through the panel: the layout's hiding of a folded group lies over the block's own, 0.9.11)
+    func hideBox(_ h: Bool) { if let p = panel { p.setRowHidden(skillsBox, h) } else { skillsBox.isHidden = h } }
+    guard skillsInfo.bool("available") else { hideBox(true); return }
+    hideBox(false)
     skillsBox.addArrangedSubview(subhead("Deck skills"))
     for l in skillsInfo.arr("lines").compactMap({ $0 as? String }) { skillsBox.addArrangedSubview(hint(l)) }
-    let b = smallButton(skillsBusy ? "Installing\u{2026}" : "Install the missing ones", id: "skills-install",
-                        tip: "Copies the deck's skills that are missing, and brings the ones it installed itself (and nobody changed) to this version; anything else is left alone") { [weak self] in self?.installSkills() }
-    b.isEnabled = !skillsBusy
-    skillsBox.addArrangedSubview(b)
+    // (the button only while there is something for it to do: settings.hpp, 2026-12-27)
+    if !skillsBusy, skillsInfo.int("missing") == 0, skillsInfo.int("older") == 0 {
+      skillsBox.addArrangedSubview(hint("All installed: nothing is missing, and nothing is older than this deck's copy."))
+    } else {
+      let b = smallButton(skillsBusy ? "Installing\u{2026}" : "Install the missing ones", id: "skills-install",
+                          tip: "Copies the deck's skills that are missing, and brings the ones it installed itself (and nobody changed) to this version; anything else is left alone") { [weak self] in self?.installSkills() }
+      b.isEnabled = !skillsBusy
+      skillsBox.addArrangedSubview(b)
+    }
     if !skillsSaid.isEmpty { let h = hint(skillsSaid); h.textColor = Theme.rgb(0xb4b4b4); skillsBox.addArrangedSubview(h) }
   }
   /// app.cpp `skills-install`: one call at a time; the answer is the block again (`installed`, `updated`, `left`, `said`), a refusal
@@ -1032,6 +1039,7 @@ final class SettingsExtras: NSObject {
     for l in skillsInfo.arr("lines").compactMap({ $0 as? String }) { out.append("m09 skills line " + l) }
     if !skillsSaid.isEmpty { out.append("m09 skills said " + skillsSaid) }
     out.append("m09 folds \(SettingsExtras.openFolds.sorted().joined(separator: ","))")
+    out.append(panel.layoutLine())                                           // 0.9.11: how the groups are shown
     out.append("m09 fonts \(BundledFonts.registered.count) reddit=\(BundledFonts.has("Reddit Mono") ? 1 : 0)")
     return out
   }
@@ -1069,6 +1077,15 @@ final class SettingsExtras: NSObject {
         sv.contentView.scroll(to: NSPoint(x: sv.contentView.bounds.minX, y: y)); sv.reflectScrolledClipView(sv.contentView)
         TestDriver.log("sscroll \(id) y=\(Int(y))")
         return true
+      case "slayout":                                        // slayout fold|tabs|list: what the layout menu's pick does (0.9.11)
+        guard win.panel is SettingsPanel, let m = args.first, ["fold", "tabs", "list"].contains(m) else { TestDriver.log("NO LAYOUT: \(rest)"); return false }
+        SettingsLayout.mode = m; NotificationCenter.default.post(name: SettingsLayout.changed, object: nil); return true
+      case "ssec":                                           // ssec all|none|<group>: the folding sections (none = what a first run shows)
+        guard let p = win.panel as? SettingsPanel, let a = args.first else { TestDriver.log("NO SECTION: \(rest)"); return false }
+        p.testSection(a); return true
+      case "sgroup":                                         // sgroup <name>: tabs / list, that group on the page
+        guard let p = win.panel as? SettingsPanel, let a = args.first else { TestDriver.log("NO GROUP: \(rest)"); return false }
+        p.testGroup(a); return true
       case "m09save":                                        // the panel's Save button, pressed
         guard let p = win.panel as? SettingsPanel, let b = SettingsExtras.button(titled: "Save", in: p.view) else { TestDriver.log("NO SAVE: Settings is not open"); return false }
         b.performClick(nil); return true

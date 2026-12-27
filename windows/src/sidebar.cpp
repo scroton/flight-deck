@@ -2244,7 +2244,7 @@ struct SidebarPainter {
     else if (restartSupported) ts.push_back({ "restart-btn", 26, armed ? L"Restart of " + dw + L" armed: it goes when every session is quiet. Click to cancel."
       : offer ? L"The code of " + dw + L" changed on disk. Click to restart it when every session is quiet."
       : L"Restart " + dw + L" when every session is quiet. Not this desk: to restart this desk, close it and open it again." });
-    ts.push_back({ "settings-btn", 26, L"Settings" });
+    ts.push_back({ "settings-btn", 26, L"Settings (right-click: how it shows its groups)" });
     if (st.claudeOff) for (auto& t : ts) {
       if (t.id == "moveall-btn") t.tip = L"Claude sessions are switched off in this local deck: there are none to move";
     }

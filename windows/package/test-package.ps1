@@ -193,7 +193,7 @@ foreach ($set in 'skills', 'skills-gemini', 'skills-codex', 'skills-grok') {
     }
   }
 }
-Check ($skillsSeen['skills'] -ge 6 -and -not $skillsMissing.Count) "every skill of the repo is in it, for each kind of session ($((@($skillsSeen.Keys) | Sort-Object | ForEach-Object { "$_ $($skillsSeen[$_])" }) -join ', '))" ($skillsMissing -join ', ')
+Check ($skillsSeen['skills'] -ge 4 -and -not $skillsMissing.Count) "every skill of the repo is in it, for each kind of session ($((@($skillsSeen.Keys) | Sort-Object | ForEach-Object { "$_ $($skillsSeen[$_])" }) -join ', '))" ($skillsMissing -join ', ')
 $skillsExtra = @($rel | Where-Object { $_ -like 'skills*' -and ($_ -match '\\(tests?|__pycache__|\.[^\\]*)(\\|$)|\.pyc$|^skills[^\\]*\\[^\\]+\\settings\.json$' -or ($_ -notmatch '^skills[^\\]*\\[^\\]+\\' -and $_ -ne 'skills\shipped.json')) })
 Check (-not $skillsExtra.Count) 'no test, cache or settings file of a skill is in it' ($skillsExtra -join ', ')
 Check (-not @([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'setup.ps1')) | Where-Object { $_ -gt 127 }).Count) 'setup.ps1 is plain ASCII (Windows PowerShell 5.1 reads a BOM-less file as ANSI)'

@@ -197,6 +197,21 @@ const char* const kProgramGone = "this program was removed in Settings. Close th
 const char* const kTryAgain = " Press Enter to try again.";
 const char* const kStraighten = "\x1b[0m\x1b[?1049l\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[?1l\x1b>";
 std::string deckLine(const std::string& text) { return "\r\n[claude-deck] " + text + "\r\n"; }
+// (998 invalid access, 193 not a valid program, 216 wrong kind of program: the file is damaged or half written - an
+// update of the program replaces it, and two updates at once leave a mix of both; 32 in use, 5 access denied: it is
+// being written or scanned right now; 2 and 3: it is gone)
+std::string startHint(const std::string& why) {
+  static const std::string mark = "error code: ";
+  const size_t at = why.rfind(mark);
+  if (at == std::string::npos) return std::string();
+  int code = 0; size_t i = at + mark.size(), digits = 0;
+  for (; i < why.size() && why[i] >= '0' && why[i] <= '9' && digits < 6; i++, digits++) code = code * 10 + (why[i] - '0');
+  if (!digits) return std::string();
+  if (code == 998 || code == 193 || code == 216) return " The program file is damaged or half written: an update of it may be running, or two ran at once. Let the update finish, or install the program again, then restart this tile.";
+  if (code == 32 || code == 5) return " The program file is in use or locked: an update of it may be running. Restart this tile in a minute.";
+  if (code == 2 || code == 3) return " The program file is not there. Install the program again, or set its path in Settings, Providers, then restart this tile.";
+  return std::string();
+}
 std::string endedText(int exitCode) { return deckLine("the program has ended (exit code " + std::to_string(exitCode) + "). Press Enter to start it again."); }
 
 // ---------------------------------------------------------------- the title and the bell

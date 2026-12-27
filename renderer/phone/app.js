@@ -3345,7 +3345,7 @@ function openHoldSheet(id) {
       typed: 'Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.',
       timed: 'Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.',
       recurring: 'While the deck is running and the time of day is in the window, sent every N minutes.',
-      triggered: 'Sent when the named trigger goes true \u2014 a session with the deck-triggers skill can raise it.',
+      triggered: 'Sent when the named trigger goes true \u2014 a session with the deck skill can raise it.',
     };
     let kind = 'next';
     const tabs = el('div', 'sp-kinds'), panes = {};
@@ -3392,7 +3392,7 @@ function openHoldSheet(id) {
     const known = el('div', 'pick trig-picks');
     for (const tr of (state.triggers || [])) { if (!tr || !tr.name) continue; const b = el('button', 'trig-pick', tr.name); b.addEventListener('click', () => { trig.value = tr.name; for (const o of known.children) o.classList.toggle('now', o === b); }); known.appendChild(b); }
     if (known.children.length) trigPane.appendChild(known);
-    trigPane.appendChild(el('div', 'note sp-hint', 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).'));
+    trigPane.appendChild(el('div', 'note sp-hint', 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck skill. Pick one the deck knows, or type a new name (the deck creates it, off).'));
     box.append(timedPane, recPane, trigPane);
     const err = h.note('', 'err');
     const add = h.add('Add', 'g2', () => {

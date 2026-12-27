@@ -29,6 +29,8 @@ json bridgeStatus(const json& d, const std::string& tileId, const std::string& n
   const json& c1 = at(d, "conversation_id"); const json& c2 = at(d, "session_id");
   const json conv = truthy(c1) ? c1 : truthy(c2) ? c2 : json();
   const double pct = std::max(0.0, std::min(100.0, numberOr0(at(at(d, "context_window"), "used_percentage"))));
+  // ...and in tokens, where agy says how large its window is (0.9.11: the note "think about compacting" is set in tokens)
+  const double window = numberOr0(at(at(d, "context_window"), "context_window_size"));
   json quota = json::object();
   const json& q = at(d, "quota");
   if (q.is_object()) for (auto it = q.begin(); it != q.end(); ++it) {
@@ -47,9 +49,11 @@ json bridgeStatus(const json& d, const std::string& tileId, const std::string& n
   if (a == "idle") state = "idle"; else if (a == "working" || a == "tool_use") state = "busy"; else if (a == "authenticating") state = "starting";
   else state = truthy(agentState) ? "busy" : "starting";
   const json& m = at(d, "model");
-  return { { "v", 1 }, { "conversationId", conv }, { "tile", tileId.empty() ? json() : json(tileId) }, { "state", state }, { "agentState", agentState },
+  json out = { { "v", 1 }, { "conversationId", conv }, { "tile", tileId.empty() ? json() : json(tileId) }, { "state", state }, { "agentState", agentState },
     { "model", truthy(at(m, "id")) ? at(m, "id") : json() }, { "effort", truthy(at(m, "effort")) ? at(m, "effort") : json() },
     { "contextPct", std::round(pct * 10) / 10 }, { "quota", quota }, { "at", nowIso } };
+  if (window > 0) out["contextTokens"] = std::round(pct * window / 100);
+  return out;
 }
 
 static std::string join(const std::string& dir, const std::string& name, char sep) { return dir.empty() ? name : (dir.back() == '\\' || dir.back() == '/') ? dir + name : dir + sep + name; }

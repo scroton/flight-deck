@@ -58,7 +58,9 @@ final class SidebarView: NSView {
     accounts.orientation = .vertical; accounts.spacing = 4; accounts.alignment = .leading
     tools.orientation = .horizontal; tools.spacing = 3; tools.alignment = .centerY        // 3: thirteen compact tools and the clock fit the default 340 points
     for t in SidebarTools.all {                                // Registries.swift: today's five, then what a package appended
-      tools.addArrangedSubview(SidebarView.toolButton(t, target: self, action: #selector(tool(_:))))
+      let b = SidebarView.toolButton(t, target: self, action: #selector(tool(_:)))
+      if t.id == "settings" { b.menu = SettingsLayout.shared.menu() }   // 0.9.11: a right-click picks how Settings shows its groups
+      tools.addArrangedSubview(b)
     }
     // the "..." button (sidebar.cpp tools-more): before Settings, shown only while a tool is hidden; not a SidebarTool (it is no tool's own)
     let at = tools.arrangedSubviews.firstIndex { $0.identifier?.rawValue == "settings" } ?? tools.arrangedSubviews.count

@@ -38,9 +38,11 @@ def main(argv: list) -> int:
     os.environ["ASK_PAGE_SESSION_ID"] = sid.lower()
     os.environ["ASK_PAGE_SESSION_NAME"] = name or "gemini-" + sid[:8].lower()
     os.environ["ASK_PAGE_ACCOUNT"] = "gemini"
-    # the `wait` line that build prints must come back through this file
-    os.environ["ASK_PAGE_COMMAND"] = (("python" if sys.platform == "win32" else "python3")
-                                      + f' "{Path(__file__).resolve()}" --session-id {sid.lower()}')
+    # the `wait` line that build prints must come back through this file - run by the interpreter that runs this one:
+    # on Windows a bare `python` is often the Store's stub, which starts nothing (2026-12-27, a Gemini session's own
+    # check). `& "<path>"` is how PowerShell, agy's shell on Windows, runs a quoted program path.
+    py = (f'& "{sys.executable}"' if sys.executable else "python") if sys.platform == "win32" else "python3"
+    os.environ["ASK_PAGE_COMMAND"] = py + f' "{Path(__file__).resolve()}" --session-id {sid.lower()}'
     sys.dont_write_bytecode = True                     # no __pycache__ in the skill's folder
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import ask_page

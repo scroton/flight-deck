@@ -70,6 +70,8 @@ class Files {
   virtual std::vector<std::string> list(const std::string& dir) = 0;                  // names, sorted; empty when it cannot be read
   virtual bool makeDirs(const std::string& path) = 0;
   virtual bool remove(const std::string& path) = 0;
+  // an EMPTY folder, removed; false when it is not empty, is no folder or cannot be removed. Never a tree.
+  virtual bool removeDir(const std::string& /*path*/) { return false; }
   virtual bool copy(const std::string& from, const std::string& to) = 0;
   // through a temp file: flushed, then renamed over `path` (lib/statefile.js writeAtomic)
   virtual bool writeAtomic(const std::string& path, const std::string& text) = 0;

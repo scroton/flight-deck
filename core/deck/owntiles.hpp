@@ -122,6 +122,9 @@ std::string programName(const std::string& command);
 
 // what the deck itself writes into a program tile: "\r\n[claude-deck] ...\r\n"
 std::string deckLine(const std::string& text);
+// What a person can do about a program that would not start, from the reason the host gave (Windows: "Cannot create
+// process, error code: N"). "" for a reason that needs no more words. Starts with a blank.
+std::string startHint(const std::string& why);
 std::string endedText(int exitCode);
 extern const char* const kProgramGone;              // its row was removed in Settings
 extern const char* const kTryAgain;                 // " Press Enter to try again."

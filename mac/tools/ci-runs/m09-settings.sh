@@ -142,3 +142,15 @@ run m09-skills-none "log:m09 skills available=0" \
   --assets "$WORK/m09-noskills" --after 1200 \
   --do "$M09_OPEN; wait 800; dump m09; dump zones"
 m09_hasnt m09-skills-none "no button without skills" "zone set-btn skills-install "
+# 0.9.11: Settings shows its groups one of three ways (Settings.swift SettingsLayout): folding sections (a test run starts with
+# every one open; `ssec none` = what a first run shows), tabs along the top, a list on the left. Driver words: slayout
+# fold|tabs|list, ssec all|none|<group>, sgroup <name>; `dump m09` says `m09 layout ...`.
+run m09-layout "log:m09 layout mode=list" \
+  --after 1200 \
+  --do "$M09_OPEN; dump m09; ssec none; wait 200; dump m09; shot m09-layout-closed; ssec Layout; wait 200; dump m09; slayout tabs; wait 300; dump m09; shot m09-layout-tabs; sgroup Notifications; wait 200; dump m09; slayout list; wait 300; dump m09; shot m09-layout-list"
+m09_has m09-layout "a test run starts as folding sections, Accounts first" "m09 layout mode=fold groups=Accounts,"
+m09_has m09-layout "all closed: no group's rows are on the page" "rows-shown= headers="
+m09_has m09-layout "one heading clicked: its rows alone" "rows-shown=Layout headers="
+m09_has m09-layout "tabs: the first group is on the page, with no header and the tabs' row" "rows-shown=Accounts headers=0 tabs=1 list=0"
+m09_has m09-layout "tabs: a picked group's rows alone" "rows-shown=Notifications headers=0 tabs=1 list=0"
+m09_has m09-layout "list: the names in a column, the same group beside it" "rows-shown=Notifications headers=0 tabs=0 list=1"

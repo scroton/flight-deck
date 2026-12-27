@@ -1232,9 +1232,11 @@ if (Want 'askcards') {
       [IO.File]::WriteAllText($cspec, (@('SUMMARY', '- one card with a line to paste', '', 'Q the line to paste', 'Paste this in the other tile:', $fence, 'apply on production, dry run first: a.sql, b.sql', $fence, 'a*) I paste it -- it runs', 'b) Leave it -- nothing runs', '? Should it run?', '') -join "`n"))
       $cb = Invoke-Skill $c @('build', $cspec, '--no-open', '--no-carry')
       $env:ASK_PAGE_STATE_DIR = $c.env.ASK_PAGE_STATE_DIR; $env:ASK_PAGE_DOWNLOADS = $c.env.ASK_PAGE_DOWNLOADS
-      $log4 = Run 'askcards-code' "wait 1500; ask open all; wait 1200; clipset old text; ask nclick code 0; wait 400; dump clipboard; shot shell-askcards-code; ask nclick code 1; wait 3200; shot shell-askcards-code-after" (New-Temp 'st') (New-Temp 'home') '' -After 600
+      $log4 = Run 'askcards-code' "wait 1500; ask open all; wait 1200; clipset old text; ask nclick code 0; wait 400; dump clipboard; ask native; shot shell-askcards-codecopied; ask nclick code 1; wait 5600; ask native; shot shell-askcards-code-after" (New-Temp 'st') (New-Temp 'home') '' -After 600
       Check 'a code block in a card has a Copy of its own: a click puts the block on the clipboard, as it is' ($cb.code -eq 0 -and $log4 -match "(?ms)^clipboard 'apply on production, dry run first: a\.sql, b\.sql\s*'" -and $log4 -match 'ask nclick code 0 at \d+,\d+')
       Check '...one button a block (the card has one block: no second)' ($log4 -match 'ask nclick: NO SUCH TARGET code 1')
+      $nat4 = @([regex]::Matches($log4, '(?m)^.*ask native: .*$') | ForEach-Object { $_.Value })
+      Check '...the button reads Copied for a moment, then Copy again' ($nat4.Count -eq 2 -and $nat4[0] -match '"codeCopied":true' -and $nat4[1] -match '"codeCopied":false')
       Check 'scene == whole frame (the native pane drawn by the scene as by a whole frame)' ((NoMismatch $log) -and (NoMismatch $log2) -and (NoMismatch $log3) -and (NoMismatch $log4))
     } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null }
   }
@@ -2275,6 +2277,61 @@ if (Want 'setlayout') {
 }
 
 # ---------------------------------------------------------------- scrolldrift: a view scrolled back keeps its lines (local mode)
+if (Want 'setgroups') {
+  '== setgroups: Settings shows its groups one of three ways (0.9.11) - folding sections (the default; all closed on a first run), tabs along the top, a list on the left - chosen on a right-click of the Settings button or with the panel''s Layout button, kept on this computer; the panel opens 900 wide'
+  $hm = New-Temp 'home'
+  $parts = { param($text) , @($text -split '(?m)^settings \[') }
+  $open = 'zone tool settings-btn; wait 600'
+
+  # a test run with nothing kept: every group open (the panel every other test walks); the panel is 900 wide in a 1400 window
+  $log = Run 'setgroups-all' "$open; dump ozones; shot shell-setgroups-all" (New-Temp 'st') $hm
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the panel opens 900 wide (it was 600)' ($log -match '(?m)^settings \[\d+,\d+ 900x')
+  Check 'a test run with nothing kept shows every group open, as folding sections' ($log -match "(?m)^  layout fold group '' open 'Accounts,Asks,Graphs,Layout,Notifications,Phone,Providers,Sleep,Terminal,Tiles'")
+  Check 'the groups, in the panel''s order, each with its count of controls' ($log -match '(?m)^  layout .* groups Accounts:\d+,(Providers:\d+,)?Tiles:\d+,Layout:\d+,(Asks:\d+,)?(Sleep:\d+,)?Notifications:\d+,Graphs:\d+,Terminal:\d+,Phone:\d+\s*$')
+  Check 'an open group has its heading and its rows' ($log -match 'box sec Accounts:open' -and $log -match 'box acct-prov 0:')
+
+  # what a first run shows: the ten headings, all closed (the Layout button's menu: Close every section)
+  $log = Run 'setgroups-closed' "$open; ozone set-btn layout; wait 300; dump ozones; menu Close every section; wait 300; dump ozones; shot shell-setgroups-closed" (New-Temp 'st') $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the Layout button opens the menu: the three layouts (folding sections ticked), open every, close every' ($p[0] -match '(?m)^  Settings as folding sections \[x\]' -and $p[0] -match '(?m)^  Settings as tabs along the top \[' -and $p[0] -match '(?m)^  Settings as a list on the left \[' -and $p[0] -match '(?m)^  Open every section ' -and $p[0] -match '(?m)^  Close every section ')
+  Check 'all closed: every heading is there, closed' (@(@('Accounts', 'Tiles', 'Layout', 'Notifications', 'Graphs', 'Terminal', 'Phone') | Where-Object { $p[2] -notmatch "box sec ${_}:closed" }).Count -eq 0)
+  Check 'all closed: no row of any group is on the page (no box, no label; the one hint is the last line, the deck''s number)' ($p[2] -notmatch 'box (label|check|acct-prov|eff-row) ' -and @([regex]::Matches($p[2], 'box hint ')).Count -eq 1)
+  Check 'all closed: the page is the headings only' ($p[2] -match '^\d+,\d+ \d+x\d+\] content (\d+)' -and [int]$Matches[1] -lt 420)
+  Check 'all closed: nothing is open' ($p[2] -match "(?m)^  layout fold group '' open '' ")
+
+  # one heading clicked: that group's rows, no other's; a control of a closed group is found by opening its group
+  $log = Run 'setgroups-open' "$open; ssec none; wait 300; ozone set-sec Layout; wait 300; dump ozones; shot shell-setgroups-open; sscroll set-check set-phone-on; wait 400; dump ozones; ozone set-sec Layout; wait 300; dump ozones" (New-Temp 'st') $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO SETTING|NO ZONE')
+  Check 'a click on Layout opens it: its rows, and no row of Sleep' ($p[1] -match 'box sec Layout:open' -and $p[1] -match 'box check set-one-window ' -and $p[1] -notmatch 'box check set-hib-enabled' -and $p[1] -match 'box sec Sleep:closed')
+  Check 'a control of a closed group (the phone view''s switch): its group opens and the panel scrolls to it' ($p[2] -match "(?m)^  layout fold group '' open 'Layout,Phone' " -and $p[2] -match 'box check set-phone-on ')
+  Check 'a second click on Layout closes it again' ($p[3] -match 'box sec Layout:closed' -and $p[3] -notmatch 'box check set-one-window' -and $p[3] -match "(?m)^  layout fold group '' open 'Phone' ")
+
+  # the menu on a right-click of the Settings button; tabs along the top
+  $st2 = New-Temp 'st'
+  $log = Run 'setgroups-tabs' "$open; rzone tool settings-btn; wait 300; dump ozones; shot shell-setgroups-menu; menu Settings as tabs along the top; wait 400; dump ozones; shot shell-setgroups-tabs; ozone set-tab Sleep; wait 300; dump ozones; shot shell-setgroups-tab-sleep" $st2 $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO ZONE|NO MENU')
+  Check 'a right-click on the Settings button opens the same menu' ($p[0] -match '(?m)^  Settings as folding sections \[x\]' -and $p[0] -match '(?m)^  Settings as tabs along the top \[')
+  Check 'tabs: the names stand under the head, the first is chosen, and only its rows are on the page' ($p[2] -match 'box tab Accounts:on' -and $p[2] -match 'box tab Phone ' -and $p[2] -match 'box acct-prov 0:' -and $p[2] -notmatch 'box sec ' -and $p[2] -notmatch 'box check set-one-window')
+  Check 'tabs: a click on Sleep shows Sleep''s rows alone' ($p[3] -match 'box tab Sleep:on' -and $p[3] -match 'box check set-hib-enabled ' -and $p[3] -notmatch 'box acct-prov' -and $p[3] -match "(?m)^  layout tabs group 'Sleep' ")
+
+  # kept on this computer: the next run opens as tabs on Sleep; then the list on the left
+  $log = Run 'setgroups-list' "$open; dump ozones; slayout list; wait 400; dump ozones; shot shell-setgroups-list; ozone set-side Graphs; wait 300; dump ozones; sscroll set-check set-notify-sound; wait 400; dump ozones; shot shell-setgroups-list-notify" $st2 $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO SETTING|NO ZONE')
+  Check 'the layout and the chosen group are kept on this computer' ($p[1] -match "(?m)^  layout tabs group 'Sleep' " -and $p[1] -match 'box tab Sleep:on')
+  Check 'list: the names stand in a column on the left, the chosen one lit, the rows beside it' ($p[2] -match 'box side Sleep:on' -and $p[2] -match 'box side Accounts ' -and $p[2] -notmatch 'box tab ' -and $p[2] -match 'box label set-hib-enabled \[(\d+)' -and [int]$Matches[1] -gt 100)
+  Check 'list: a click on Graphs shows Graphs' ($p[3] -match 'box side Graphs:on' -and $p[3] -match "(?m)^  layout list group 'Graphs' " -and $p[3] -notmatch 'box check set-hib-enabled')
+  Check 'list: a control of another group puts its group on the page' ($p[4] -match "(?m)^  layout list group 'Notifications' " -and $p[4] -match 'box check set-notify-sound ')
+
+  # a panel too narrow for the column shows the names as tabs, in as many rows as they need
+  $log = Run 'setgroups-narrow' "$open; dump ozones; shot shell-setgroups-narrow" $st2 $hm -Size '640x700'
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'list in a narrow panel: the names are tabs, in more than one row' ($log -match "(?m)^  layout list group 'Graphs' " -and $log -match 'box tab Graphs:on' -and $log -notmatch 'box side ' -and (@([regex]::Matches($log, 'box tab \S+ \[[\d.]+,([\d.]+) ') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)).Count -ge 2)
+}
 if (Want 'scrolldrift') {
   '== scrolldrift: scrolled back in a local pane, new output does not move the view (xterm.js keeps it still); at the bottom it follows'
   . (Join-Path $PSScriptRoot 'scroll-drift-lib.ps1')

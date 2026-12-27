@@ -313,7 +313,7 @@ rules for both modes: delete nothing, only ADD in `~/.claude*`, never an account
 `.credentials.json`, no token or password shown or written, never `tailscale funnel`. It depends on no private skill.
 The report's shape is fixed (`STATUS:` line, "For you to do" list) so the installer can read it back.
 
-The `deck-triggers` skill's script writes to the **Electron** deck's trigger inbox unless `CLAUDE_DECK_USERDATA` names
+The `deck` skill's trigger script writes to the **Electron** deck's trigger inbox unless `CLAUDE_DECK_USERDATA` names
 the native deck's state folder. Since 2026-11-23 the native deck sets it for every tile it starts, so only a session run
 outside the deck (a plain terminal) writes to the Electron deck's inbox; the session says so and does not set the
 variable without asking.

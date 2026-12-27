@@ -426,6 +426,18 @@ struct SettingsRule { EditBox name, who, note; std::string kind = "variable", wa
 // a line -, cwd, the tick `remote`): this PC's own two lists (core/deck/owntiles.hpp). id "" = a new row (the deck makes
 // it). A removed web row stays until Save, with its tick `forget` (delete what the site stored).
 struct SettingsOwn { EditBox name, url, command, args, cwd; std::string id; bool remote = false, removed = false, forget = true; };
+// The panel's groups, in its order, and a few words on each (a folded heading says them). A panel leaves out the ones
+// this computer has nothing for (drawSettings): Settings::groups is what the last one drew.
+struct SettingsGroup { const char* name; const wchar_t* says; };
+inline const std::vector<SettingsGroup>& settingsGroups() {
+  static const std::vector<SettingsGroup> g = {
+    { "Accounts", L"the table of accounts, what each account sees" }, { "Providers", L"Claude, Gemini, Codex, Grok, the deck's skills" },
+    { "Tiles", L"how tiles look, their buttons, this computer's own tiles" }, { "Layout", L"the grid, windows, keys" },
+    { "Asks", L"ask pages, the asks tile" }, { "Sleep", L"idle sessions" }, { "Notifications", L"toasts, sound" },
+    { "Graphs", L"the usage bars: labels, names, colours" }, { "Terminal", L"font, animations, what sessions may do" },
+    { "Phone", L"the phone view" } };
+  return g;
+}
 struct Settings {
   bool open = false; float scroll = 0, contentH = 0;
   bool newDriver = false;                        // the deck speaks the claim's words (newDriverWords): set-driver lists the four. Set BEFORE settingsFill
@@ -463,6 +475,18 @@ struct Settings {
   RectF box; std::vector<OZone> zones;
   std::vector<OZone> tips;                       // the rows that carry a title="" of their own (index.html): the tooltip there, under any control's own
   std::map<std::string, float> where;            // "<kind> <id>" -> its place in the content (the last measuring pass): a test's `sscroll`
+  // 0.9.11 (2026-12-27: "too many of them now in a single scroll page"): the groups shown one of three ways, this
+  // PC's own choice (config.json settingsLayout; the menu on a right-click of the Settings button, and the panel's own
+  // Layout button). "fold" = every group folds under its heading (the default); "tabs" = the names in rows under the
+  // head, one group on the page; "list" = the names in a column on the left, one group beside it.
+  std::string layout = "fold";
+  std::set<std::string> secOpen;                 // fold: the groups left open (config.json settingsOpen)
+  std::string group;                             // tabs / list: the group on the page; "" = the first there is (config.json settingsGroup)
+  std::vector<std::string> groups;               // the groups this panel has, in order (the last measuring pass)
+  std::map<std::string, std::string> whereGroup; // "<kind> <id>" -> the group that holds it, on the page or not: `sscroll` opens it
+  std::map<std::string, int> groupCount;         // a group's boxes, lists and text boxes, counted by the measuring pass
+  std::string pendingScroll;                     // `sscroll` of a control whose group was closed: scrolled to after the next measuring pass
+  float headH = 39;                              // the head as last drawn: the tabs' rows are part of it
   std::vector<OZone> boxes;                      // what the last paint drew whole in view: a checkbox row's label + box, every hint (a test's overlap check)
 };
 void settingsFill(Settings& m, const json& s);                 // openSettings: the controls take the deck's values
@@ -545,6 +569,7 @@ inline Role roleOf(const std::string& panel, const std::string& kind, const std:
     if (kind == "set-check") return Role::Check;
     if (kind == "set-select") return Role::Select;
     if (kind == "set-btn" || kind == "set-fold" || kind == "set-color" || kind == "tb-default") return Role::Button;
+    if (kind == "set-sec" || kind == "set-tab" || kind == "set-side") return Role::Button;   // a group's heading, tab or name (0.9.11)
   } else if (panel == "moveall") {
     if (kind == "move-select") return Role::Select;
     if (kind == "move-pick" || kind == "move-continue") return Role::Check;

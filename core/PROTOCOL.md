@@ -179,7 +179,7 @@ in a deck and which screen the user is on. A native core implements the same thr
 |---|---|
 | `CLAUDE_DECK_TILE` | the tile's id |
 | `CLAUDE_DECK_STATE` | the absolute path of the state file |
-| `CLAUDE_DECK_USERDATA` | the C++ deck only: its own state folder (2026-11-23), so the `deck-triggers` skill writes to this deck's trigger inbox; the Electron deck's folder is the default the skill finds without it |
+| `CLAUDE_DECK_USERDATA` | the C++ deck only: its own state folder (2026-11-23), so the `deck` skill's trigger script writes to this deck's trigger inbox; the Electron deck's folder is the default the skill finds without it |
 
 A session without them is not in a deck and assumes the user is at its own machine.
 

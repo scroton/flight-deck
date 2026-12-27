@@ -270,6 +270,7 @@ class CardsView {
       if (boardBox_ && fe == boardBox_.get()) o["focus"] = "board|post";
     }
     o["targets"] = targets_.size();
+    o["codeCopied"] = !codeCopied_.empty();              // a code block's Copy was just clicked: its button reads "Copied"
     return o;
   }
   // `what` = ui <what> [<n-th section>] | pick <n-th page> <qid> <k> | box <n> <qid> | bbox | copy <n> <qid> |
@@ -1137,7 +1138,7 @@ class CardsView {
     if (d_.copy) d_.copy(code);
     codeCopied_ = code; dirty();
     const unsigned n = ++codeCopiedGen_;
-    if (d_.after) d_.after(2500, [this, n] { if (codeCopiedGen_ != n) return; codeCopied_.clear(); dirty(); });
+    if (d_.after) d_.after(5000, [this, n] { if (codeCopiedGen_ != n) return; codeCopied_.clear(); dirty(); });   // (as long as a card's Copy note stays)
   }
   void copyCard(const std::string& k, const std::string& qid) {
     auto it = pages_.find(k); if (it == pages_.end() || it->second.st != Ready) return;

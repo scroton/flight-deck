@@ -86,10 +86,12 @@ void testPrompts(const std::string&) {
     prompts::builtin("claude.compact") == kCompact && prompts::builtin("claude.carry-on") == kCarryOn && prompts::builtin("claude.end") == "/end-session" && prompts::builtin("claude.end-busy") == kEndBusy,
     prompts::builtin("claude.compact") + "\n" + prompts::builtin("claude.carry-on") + "\n" + prompts::builtin("claude.end-busy"));
   { const std::string n = prompts::builtin("claude.compact-nudge");
-    check("prompts builtin: claude.compact-nudge is a note from the deck with the place of the context in it and the command to ask with; no other provider has one",
+    check("prompts builtin: claude.compact-nudge is a note from the deck with the place of the context in it and the command to ask with; Gemini and Codex have theirs, Grok none",
       n.rfind("A note from the deck, not from your user:", 0) == 0 && n.find("{context} tokens") != std::string::npos && n.find("`deck-ctl compact`") != std::string::npos && n.find("choose the moment yourself") != std::string::npos
         && n.find('\n') == std::string::npos && n == prompts::builtinTemplate("claude.compact-nudge")
-        && prompts::builtin("gemini.compact-nudge").empty() && prompts::builtin("codex.compact-nudge").empty() && prompts::builtin("grok.compact-nudge").empty(), n); }
+        && prompts::builtin("gemini.compact-nudge").rfind("A note from the deck, not from your user:", 0) == 0 && prompts::builtin("gemini.compact-nudge").find("{context} tokens") != std::string::npos
+        && prompts::builtin("gemini.compact-nudge").find("`deck-ctl compact`") != std::string::npos && prompts::builtin("codex.compact-nudge") == prompts::builtin("gemini.compact-nudge")
+        && prompts::builtin("grok.compact-nudge").empty(), n + "\n" + prompts::builtin("codex.compact-nudge")); }
   check("prompts builtin: gemini.compact and gemini.carry-on are Claude's; gemini.end its own; no gemini.end-busy",
     prompts::builtin("gemini.compact") == kCompact && prompts::builtin("gemini.carry-on") == kCarryOn && prompts::builtin("gemini.end") == geminiprompts::end() && prompts::builtin("gemini.end-busy").empty()
     && !prompts::builtin("gemini.end").empty());
@@ -262,7 +264,7 @@ void testPrompts(const std::string&) {
       wrote++; if (files.get(f) != prompts::builtinTemplate(id)) exact = false;
     }
     check("prompts defaults: prompts/defaults/<id>.txt for every id whose built-in is not blank, holding exactly its TEMPLATE; none for a blank one",
-      exact && noneBlank && wrote + blank == 96 && files.list(DEF).size() == wrote && ((wrote == 24 + 18 + 18 + 18 && files.get(DEF + S + "grok.list.stop.txt") == grokprompts::list("stop") && files.get(DEF + S + "codex.list.note.txt") == codexprompts::list("note") && files.get(DEF + S + "codex.list.stop.txt") == codexprompts::list("stop")
+      exact && noneBlank && wrote + blank == 96 && files.list(DEF).size() == wrote && ((wrote == 24 + 19 + 19 + 18 && files.get(DEF + S + "grok.list.stop.txt") == grokprompts::list("stop") && files.get(DEF + S + "codex.list.note.txt") == codexprompts::list("note") && files.get(DEF + S + "codex.list.stop.txt") == codexprompts::list("stop")
         && files.get(DEF + S + "codex.pause.deck.txt").find("{stopList}") != std::string::npos))
       && files.get(DEF + S + "claude.pause.deck.txt").find("({stopList})") != std::string::npos, std::to_string(wrote) + " written, " + std::to_string(blank) + " blank");
     check("prompts defaults: README.txt beside them - the ids, the two placeholders, how to change a prompt and how to go back",

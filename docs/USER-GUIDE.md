@@ -206,7 +206,7 @@ the deck's other window. Both decks (Electron and the native one) behave the sam
 What the deck carries is typed into the other session at its next idle prompt, starting with the link's tag and who
 sent it; another session's message is never your word. A Codex or Grok tile (release 41, the native deck): the deck
 types only at its idle prompt (never at a Codex approval or a question of its own; into Grok one line, one Enter). The
-session sends with `deck-link`: Codex has the deck's `deck-link` skill; Grok has none (the deck writes nothing under
+session sends with `deck-link`: Codex has the deck's `deck` skill; Grok has none (the deck writes nothing under
 `~/.grok`), so its CONNECTED message names the whole command, `node "<your home>\.local\bin\deck-link" send <id>
 "message"` (and `list`, `connect`, `close`), and Grok asks you before it runs it, as it asks before any command. Their
 requests are written in their own start folder, `.flight-deck\links` (with a `.gitignore`), the one place a sandboxed
@@ -384,8 +384,8 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   file for it, an urgent one too, waits for its idle prompt: Esc does not stop a Grok turn) and an auditor (started
   again with its inbox as `--add-dir`). **Grok asks you before each file it writes**, so as an auditor each prompt it
   writes for a child waits for your yes there; the deck says so when you make it one. Its deck skills (`skills-grok`:
-  ask-page, deck-triggers, deck-link) go into `~/.grok/skills` only when you click Install (Settings → Providers → Deck
-  skills); without deck-link its CONNECTED message names the whole command all the same.
+  ask-page, deck) go into `~/.grok/skills` only when you click Install (Settings → Providers → Deck
+  skills); without them its CONNECTED message names the whole command all the same.
 - **Sleep** (Settings → Sleep; release 41 for Gemini, Codex and Grok tiles): a session nobody looks at, idle for the
   minutes set there, has its process ended and is resumed the moment it is wanted: shown on screen, typed into, a prompt
   of yours due, a connected session's message, or its **wake** button. A Gemini, Codex or Grok tile sleeps under the same
@@ -486,6 +486,13 @@ sessions running in the Dock; Cmd+Q quits and asks first.
 
 ### 3.5 Settings worth knowing
 
+- **How Settings shows its groups** (0.9.11): Settings has ten groups (Accounts, Providers, Tiles, Layout, Asks, Sleep,
+  Notifications, Graphs, Terminal, Phone). Right-click the gear, or press **Layout** at the top of Settings, and pick
+  one of three ways. **Folding sections** (the default): every group is a heading; click it to open or close the
+  group, the deck remembers which ones you left open, and a closed heading says how many settings it holds (the menu
+  also has Open every section and Close every section). **Tabs along the top**: the names in a row, one group on the
+  page. **A list on the left**: the names in a column, the chosen group beside it (a narrow Settings shows them as
+  tabs). The choice is kept on this computer, not in the deck. Settings opens 900 wide, or 70% of a smaller window.
 - **Providers** (under Accounts): each of the four programs - where the deck found it, or where it looked (its install
   place, then the folders on the PATH; never a program run to find it) - with a **Program** box for a path of your own,
   looked at first. Claude's own settings are under its heading and only where Claude Code is found: the folder new
@@ -496,14 +503,14 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   often need your variables); Gemini's holds six secret-looking names. Gemini's block also has
   whether its squares are offered, remote control and its session folder.
 - **Deck skills** (in Providers): the skills the deck's menus and prompts ask a session to run
-  (`prep-compact`, `end-session`, `ask-page`, `deck-link`, `deck-tile-model`, `deck-triggers`, `deck-board`), shipped with
-  the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck-triggers`). A line
+  (`prep-compact`, `end-session`, `ask-page`, and `deck`: the board, links, triggers, `deck-ctl`, a Claude tile's model), shipped with
+  the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck`). A line
   for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
   `skills` folder, `~/.gemini/config/skills`, `~/.codex/skills` and, where Grok is found, `~/.grok/skills` (only on your
   click), and the two commands they run into `~/.local/bin` - each only where a kind of session that can run it is found
   (`deck-link`: Claude or Gemini; `deck-tile-model`: Claude; `deck-board`, the board's command of 3.8: wherever `deck-link` is).
   What is there already and is not the deck's own copy is never touched - your own skill of that name, one you
-  changed, anything that is a link - and the answer names it. Nothing is deleted. A deck you installed (not a
+  changed, anything that is a link - and the answer names it. Nothing of yours is deleted: the one thing the deck removes is its own, unchanged copy of a skill that a newer version replaces (0.9.11: `deck-link`, `deck-board`, `deck-tile-model` and `deck-triggers` became `deck`). A deck you installed (not a
   checkout) brings the ones it put there itself to its own version at the start after an update; a file you
   added to one, such as `ask-page`'s `settings.json`, stays. It knows them by a small `.flight-deck.json` in
   each: delete that file and the skill is yours, and the deck leaves it alone. A running session may need a restart
@@ -562,7 +569,7 @@ the deck they are connected to; they have no folder of their own.
 | `<provider>.carry-on` | | the prompt after the compaction (not sent for Park) |
 | `<provider>.end` | | End session's prompt, sent when the session is idle at its prompt |
 | `<provider>.end-busy` | | the words typed in its place into a session that is busy at the click (built in for Claude only) |
-| `<provider>.compact-nudge` | | the note to think about compacting (3.10), typed once into a working session past the size set in Settings (built in for Claude only; `{context}` is the context in tokens) |
+| `<provider>.compact-nudge` | | the note to think about compacting (3.10), typed once into a working session past the size set in Settings (built in for Claude, Gemini and Codex; `{context}` is the context in tokens) |
 | `<provider>.list.stop` | | a list: what a session may have running, to be stopped (the three lists, below) |
 | `<provider>.list.note` | | a list: what to write down about it |
 | `<provider>.list.restore` | | a list: what to take up again after a resume |
@@ -726,7 +733,7 @@ A connection (3.1) joins two sessions. The board is for more than two: one list 
 write a line on and read, across accounts and across Claude, Gemini, Codex and Grok sessions, with no connection. On
 the native Windows and Mac decks (the Electron deck has none).
 
-- **A session uses a command**, with a skill that says when (`deck-board`, in each provider's set of deck skills):
+- **A session uses a command**, with a skill that says when (`deck`, in each provider's set of deck skills):
 
 | Command | What it does |
 |---|---|
@@ -795,14 +802,16 @@ moves.
 Settings, Tiles: **Tell a working session to think about compacting past [ ] thousand tokens of context (0 =
 never)**. It is 0, off, until you set a number (20 is the smallest; 400 is a sensible one).
 
-With a number set, a Claude session whose context has passed it gets one short note from the deck while it works,
+With a number set, a Claude, Gemini or Codex session whose context has passed it gets one short note from the deck while it works,
 between two of its steps. The session then picks its own moment: it saves its state and asks the deck to compact it
 (`deck-ctl compact`), and carries on afterwards. Nothing is forced.
 
 - Only into a session that is working. An idle one gets its note when its next turn begins.
 - Once per fill: again only after the context has fallen under half the size, and never twice within 30 minutes.
 - The deck remembers which sessions had their note, also across a restart of the deck.
-- The words are the prompt `claude.compact-nudge` (3.6), so you can change them. Claude tiles only.
+- The words are the prompt `claude.compact-nudge` (3.6; `gemini.compact-nudge`, `codex.compact-nudge` for those tiles),
+  so you can change them. A Gemini tile needs a status program that writes its context in tokens (the deck's own does).
+  A Grok tile gets no note: the deck types into Grok only at its idle prompt, where a note would begin a turn.
 
 ### 3.11 Session launch pages
 

@@ -139,7 +139,7 @@ void D::saveState(const json& extra) {
     if (t.s.desk && !t.s.desk->empty()) o["desk"] = *t.s.desk;
     if (claude && !t.titleKept.empty() && t.s.sessionId && t.titleKeptFor == *t.s.sessionId) o["titleKept"] = { { "for", t.titleKeptFor }, { "title", t.titleKept } };   // keepBranchTitle
     if (t.s.kind == "claude") { o["model"] = optJ(t.s.model); o["effort"] = optJ(t.s.effort); }   // tilemodel.hpp: null = the account's default
-    if (t.s.kind == "claude" && t.compactNoted) o["compactNoted"] = true;   // it had its note "think about compacting" for this fill (deck_more.cpp compactNudgeTick)
+    if (t.compactNoted) o["compactNoted"] = true;   // it had its note "think about compacting" for this fill (deck_more.cpp compactNudgeTick)
     if (t.s.kind == "agy" && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Gemini tile's own model (agy.hpp storedModel); none = agy's default
     if ((t.s.kind == "codex" || t.s.kind == "grok") && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Codex or Grok tile's own model (agentmodel.hpp)
     if ((t.s.kind == "agy" || t.s.kind == "grok") && t.s.effort && !t.s.effort->empty()) o["effort"] = *t.s.effort;   // ...and a Gemini or Grok tile's own effort
@@ -851,7 +851,7 @@ json D::collectMeta() {
     if (own && ownNamed(t)) titled = true;    // a renamed row renames its tiles
     session::TickEffects fx;
     t.meta = session::tileMeta(t.s, in, at, settings, &fx);
-    compactNudgeTick(t, at);                  // a working Claude session past settings.compactNudgeK: the note, once per fill
+    compactNudgeTick(t, at);                  // a working Claude, Gemini or Codex session past settings.compactNudgeK: the note, once per fill
     learnModel(t);                            // a model its session runs that the deck has no row for gets one (deck_models.cpp)
     if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
@@ -1263,9 +1263,14 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   if (s.lastStoppedAt == 0) s.lastStoppedAt = at;
 
   auto adopt = [&] { if (fresh) tiles.push_back(std::move(fresh)); };
+  // A start that fails says so in the tile's terminal. A NEW tile has no pane yet: the line waits in its replay. A tile
+  // that is already on screen (a restart, a refresh, a wake) had its pane cleared and then got nothing, so it stayed
+  // blank whatever was pressed (the office deck, 2026-12-27: two Codex tiles after Codex's own update had left its
+  // program half written); its panes are told now, with what a person can do when Windows would not run the file.
   auto failed = [&](const std::string& file, const std::string& why) {
     s.exited = true; s.exitCode = -1; s.running = false;
-    tile->replay.pushUncounted("\r\n[claude-deck] failed to start " + file + ": " + why + "\r\n");
+    const std::string line = "\r\n[claude-deck] failed to start " + file + ": " + why + owntiles::startHint(why) + "\r\n";
+    if (fresh) tile->replay.pushUncounted(line); else say(*tile, line);
     logEvent("spawn", "tile " + id8(s.id) + " (" + s.kind + "): failed to start " + file + ": " + why);
     adopt(); saveState(); pushMeta();
     return s.id;

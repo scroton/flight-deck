@@ -23,6 +23,7 @@ bool isFile(const std::string& path);
 bool isDir(const std::string& path);
 bool makeDirs(const std::string& path);
 bool removeFile(const std::string& path);
+bool removeEmptyDir(const std::string& path);   // RemoveDirectoryW: an empty folder only
 bool copyFile(const std::string& from, const std::string& to);
 std::vector<std::string> listDir(const std::string& dir);                 // names, sorted (as readdir gives them on NTFS)
 bool writeFile(const std::string& path, const std::string& bytes);        // fs.writeFileSync
@@ -47,6 +48,7 @@ class WinFiles : public core::Files {
   core::FileStat stat(const std::string& path) override;
   std::vector<std::string> list(const std::string& dir) override;
   bool makeDirs(const std::string& path) override;
+  bool removeDir(const std::string& path) override;
   bool remove(const std::string& path) override;
   bool copy(const std::string& from, const std::string& to) override;
   bool writeAtomic(const std::string& path, const std::string& text) override;

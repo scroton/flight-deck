@@ -22,10 +22,20 @@
 //                                                                           newly installed deck, without a click)
 //   different   anything else: the person's own, or one he changed       -> LEFT ALONE, and named in the answer
 //   linked      a link (it, or a folder or file in it), or the folder belongs to another kind of session -> the same
-// Nothing is ever deleted, a link is never replaced, and a folder that several accounts share through a link is written
-// ONCE. How the deck knows its own: a marker file in the installed skill, .flight-deck.json, with the sha256 of each file
+// Nothing of the person's is ever deleted, a link is never replaced, and a folder that several accounts share through a
+// link is written ONCE. The one thing the deck removes is its own copy of a RETIRED skill (below). How the deck knows its own: a marker file in the installed skill, .flight-deck.json, with the sha256 of each file
 // as installed (for the commands: one in ~/.local/bin, an entry each). A file the person ADDED (the ask-page skill's
 // settings.json) is not looked at. Line ends do not count: CR LF and LF are the same text.
+//
+// RETIRED (0.9.11): a skill an earlier deck shipped that this one replaces by another. deck-link, deck-board,
+// deck-tile-model and deck-triggers became the one skill `deck` (2026-12-27: "One `deck` skill for the five
+// commands"; the deck removes its own four old copies on update). In a folder where the replacement IS the deck's
+// installed copy, an old one that is the deck's own and unchanged (its marker, every file the marker names as it was
+// installed, no link) goes: those files, the marker, and the folders that are empty afterwards. A copy the person
+// changed, a folder without the marker, a link and any file the person added stay; so does everything where the person
+// has a `deck` skill of their own (the deck's cannot go there, and the old ones still say what to run). And the start's
+// refresh, which installs nothing that is missing, DOES install a replacement where one of the skills it replaces is
+// the deck's own: otherwise an update would leave the old texts until somebody pressed Install.
 //
 // PURE: files through the Files seam only, so it may run beside the deck's thread (seams.hpp Worker).
 #pragma once
@@ -67,7 +77,8 @@ json view(const Shipped& s, const std::vector<Target>& targets, Files& files);
 // What the plan allows, done. Install: the missing ones copied, ours updated. Refresh (the deck's start): only ours, and
 // only when the shipped version is HIGHER than the one installed (two decks of different ages never take turns).
 // view() as it is afterwards, with { installed, updated: how many, done: [paths], left: [items left alone], failed:
-// [items that could not be written], said: the sentence for the person }.
+// [items that could not be written], retired: how many of its own old copies it removed, gone: [their paths], said: the
+// sentence for the person }.
 enum class Mode { Install, Refresh };
 json apply(const Shipped& s, const std::vector<Target>& targets, Files& files, Mode mode);
 

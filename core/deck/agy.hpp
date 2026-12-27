@@ -116,6 +116,7 @@ struct Status {
   std::string tile;
   std::optional<std::string> conversationId, state, agentState, model, effort;
   std::optional<double> contextPct;
+  std::optional<double> contextTokens;               // the same in tokens, where the status program wrote it (0.9.11: the deck's own does, agybridge.cpp)
   json quota;                                        // an object (or array, as JS takes it), else null
   double at = 0;
 };

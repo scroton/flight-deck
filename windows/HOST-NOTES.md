@@ -210,7 +210,7 @@ deck having it early gates nothing. `core/deck/presence.{hpp,cpp}` is the pure p
 - **The environment of every tile's process** (shell and Claude, the userswitch move too): `CLAUDE_DECK_TILE=<tile id>`
   and `CLAUDE_DECK_STATE=<state dir>\deck-state.json`, beside `TERM_PROGRAM=claude-deck`. (Added where the deck
   builds a spawn, `Deck::spawnTile`, because `baseEnv` knows no tile; `core::tileEnv` is the pair.) Since 2026-11-23
-  also `CLAUDE_DECK_USERDATA=<state dir>`, so the `deck-triggers` skill writes to this deck's own trigger inbox.
+  also `CLAUDE_DECK_USERDATA=<state dir>`, so the `deck` skill's trigger script writes to this deck's own trigger inbox.
 - **The state file**: the exact shape and key order, two-space JSON and a final newline, written through
   `Files::writeAtomic` at start (before any tile is spawned) and then ONLY when its text changes. `where` is the
   screen the last real input came from — a window (`office`), a remote that has called `deskInit` (`remote`), any
@@ -687,7 +687,7 @@ the Swift shell's.
 | 25 | the four kinds, the due rule, the file (`lib/queue.js`) | done (scripted runs of the real class as fixtures) |
 | 26 | delivery: paste, Enter, the busy confirmation, the notes | done |
 | 27 | the trigger store and its file (`lib/triggers.js`) | done |
-| 28 | the trigger inbox (the deck-triggers skill drops a file) | done — polled every 4 s; main.js also watches the folder, so a drop can land up to 4 s later here |
+| 28 | the trigger inbox (the deck skill's trigger script drops a file) | done — polled every 4 s; main.js also watches the folder, so a drop can land up to 4 s later here |
 | 29 | recurring prompts' clock windows in local time | done |
 
 ### Usage polling — 2 done, 1 partial, 1 missing

@@ -631,12 +631,49 @@ void testAgentAuditorWords() {
 
 }  // namespace
 
+// THE BOARD AND A TILE THAT IS NOT CLAUDE'S (2026-12-27, the office deck's first night with a board): `deck-board who`
+// said "shell" for every Gemini and Codex tile and "(no title)" for a Codex tile with a name in its pane, and --to
+// could not find it by that name. Its title and its turn are its own fields in what the deck draws (session/meta.cpp).
+void testBoardWhoAgents() {
+  using deck::core::kLinksPollMs;
+  Rig r; r.opt.allowClaude = true; cxInstall(r);
+  const ClientId w = r.boot();
+  const Cl c = claudeUp(r, w, "Deck checks");
+  Up u = cxUp(r, w);
+  const std::string key = envOf(r.ptys.spawned[0], "CLAUDE_DECK_TILE_KEY"), dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](json req) {
+    const std::string base = c.id + ".17647957" + std::to_string(10000 + n++) + "-c0a0d0";
+    req["tile"] = c.id; req["key"] = key; req["at"] = r.clock.t;
+    r.files.put(dir + base + ".request.json", req.dump());
+    r.advance(kLinksPollMs + 500);
+    json a = r.files.getJson(dir + base + ".result.json");
+    if (!a.is_object()) a = json::object();
+    for (const char* k : { "ok", "note", "error" }) if (!a.contains(k)) a[k] = nullptr;
+    return a;
+  };
+  const std::string title = str(r.tile(u.id)["title"]);
+  const json idle = ask({ { "op", "board.who" } });
+  check("board who: a Codex tile goes by the title its pane shows, and its turn is said (idle), never \"shell\"", !title.empty() && idle["ok"] == true
+    && str(idle["note"]).find(u.id.substr(0, 8) + "  \"" + title + "\"  codex  idle\n") != std::string::npos && str(idle["note"]).find("shell") == std::string::npos, idle.dump() + " title " + title);
+  cxAppend(r, CX_S, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "Long job"));
+  r.advance(2100);
+  const json busy = ask({ { "op", "board.who" } });
+  check("board who: ...and busy while its turn runs", str(busy["note"]).find("\"" + title + "\"  codex  busy\n") != std::string::npos, busy.dump());
+  const size_t n0 = u.p->typed().size();
+  const json to = ask({ { "op", "board.post" }, { "for", json::array({ title }) }, { "text", "hold the totals until 3 PM" } });
+  check("board to: a line for a Codex tile by that title is taken, and names it", to["ok"] == true && str(to["note"]).find("for 1 session") != std::string::npos && str(to["note"]).find("\"" + title + "\"") != std::string::npos, to.dump());
+  cxAppend(r, CX_S, cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } }));
+  r.advance(8000);
+  check("board to: ...and typed to it at its prompt, as a line for it", u.p->typed().substr(n0).find(", to you, from \"Deck checks\"]") != std::string::npos && u.p->typed().substr(n0).find("hold the totals until 3 PM") != std::string::npos, json(u.p->typed().substr(n0)).dump().substr(0, 500));
+}
+
 void testAgentLinksScenarios() {
   scenario("agent sleep: typed text", testTypedAfter);
   scenario("agent sleep: codex", testCodexSleep); scenario("agent sleep: grok", testGrokSleep); scenario("agent sleep: gemini", testAgySleep);
   scenario("agent links: codex", testCodexLinks); scenario("agent links: grok", testGrokLinks);
   scenario("codex queue", testCodexQueue); scenario("codex queue + links", testCodexQueueLinks);
-  scenario("deck-link offered", testDeckLinkOffered);
+  scenario("deck-link offered", testDeckLinkOffered); scenario("board who: agents", testBoardWhoAgents);
   scenario("agent children", testAgentChildren); scenario("agent auditors", testAgentAuditors);
   scenario("agent accounts kept", testAgentAccountsKept); scenario("agent auditor words", testAgentAuditorWords);
 }

@@ -79,8 +79,9 @@ void Deck::Impl::skillsNext() {
   const auto over = [this, alive, res, what, job] {
     if (!*alive || down) return;
     skillsOut = false;
-    if (what == "install" || (what == "refresh" && (*res)["updated"].get<size_t>() > 0)) {
+    if (what == "install" || (what == "refresh" && ((*res)["updated"].get<size_t>() > 0 || (*res)["installed"].get<size_t>() > 0 || (*res)["retired"].get<size_t>() > 0))) {
       for (const json& p : (*res)["done"]) logEvent("skills", js::str(p) + ": " + (what == "install" ? "installed" : "updated") + ", version " + std::to_string((*res)["version"].get<int>()));
+      for (const json& p : (*res)["gone"]) logEvent("skills", js::str(p) + ": the deck's own older copy, removed (this version replaces it)");
       if (what == "install") logEvent("skills", js::str((*res)["said"]));
     }
     if (job.second) job.second(*res);
