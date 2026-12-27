@@ -95,6 +95,9 @@ final class SettingsExtras: NSObject {
   var claudeRows: [NSView] = []
   // Providers > Deck skills: the deck's answer to deckSkills / installDeckSkills, the sentence under the button, a click in flight
   var skillsBox = NSStackView(), skillsInfo: JSONObject = [:], skillsSaid = "", skillsBusy = false
+  /// skill drafts (0.9.12; core/deck/skilldrafts.hpp, `skillsInfo.drafts`): the answer of the last Read / Install / Discard, one
+  /// being carried out, and the hashes of the drafts whose text was opened from here (Install is offered for those only)
+  var draftSaid = "", draftBusy = false, draftRead = Set<String>()
   /// my own controls, under the Windows ids (the panel's own are in its `checks` / `selects` / `fields`)
   var checks: [String: NSButton] = [:], fields: [String: NSTextField] = [:], pops: [String: NSPopUpButton] = [:]
   var btns: [String: NSButton] = [:]                      // set-btn zones: toolhide-up:<id>, acct-add-gem, rule-add, acct-why:<n> ...
@@ -748,6 +751,71 @@ final class SettingsExtras: NSObject {
       skillsBox.addArrangedSubview(b)
     }
     if !skillsSaid.isEmpty { let h = hint(skillsSaid); h.textColor = Theme.rgb(0xb4b4b4); skillsBox.addArrangedSubview(h) }
+    paintDrafts()
+  }
+  /// Skill drafts (0.9.12; settings.hpp "Skill drafts waiting for you"): a skill a Codex, Gemini or Grok session wrote into its own
+  /// start folder. The lines are the deck's own words. Nothing is installed but by Install, and Install is there only for a draft
+  /// whose text was opened with Read it (the deck installs the text as it was shown).
+  func paintDrafts() {
+    for k in btns.keys where k.hasPrefix("draft-") { btns[k] = nil }
+    let drafts = skillsInfo.arr("drafts").compactMap { $0 as? JSONObject }
+    guard !drafts.isEmpty else { return }
+    skillsBox.addArrangedSubview(subhead("Skill drafts waiting for you"))
+    for (i, d) in drafts.enumerated() {
+      let l = hint(d.str("line")); l.textColor = Theme.rgb(0xd0d0d0); skillsBox.addArrangedSubview(l)
+      let state = d.str("state"), hash = d.str("hash")
+      var row: [NSView] = [smallButton("Read it", id: "draft-read:\(i)", tip: "Opens the draft's text in a window of its own") { [weak self] in self?.draftAct("read", d) }]
+      if (state == "new" || state == "changes") && draftRead.contains(hash) {
+        let b = smallButton(draftBusy ? "Working\u{2026}" : "Install", id: "draft-install:\(i)", tip: "Installs exactly the text that was shown; a copy it replaces is kept") { [weak self] in self?.draftAct("install", d) }
+        b.isEnabled = !draftBusy
+        row.append(b)
+      }
+      row.append(smallButton("Discard", id: "draft-discard:\(i)", tip: "Removes the draft from the session's folder; a copy is kept in the deck's own folder") { [weak self] in self?.draftAct("discard", d) })
+      skillsBox.addArrangedSubview(hrow(row))
+    }
+    if !draftSaid.isEmpty { let h = hint(draftSaid); h.textColor = Theme.rgb(0xb4b4b4); skillsBox.addArrangedSubview(h) }
+    skillsBox.addArrangedSubview(hint("A session does not install a skill by itself: it writes a draft, and the draft is installed only when you press Install here. Install appears once you pressed Read it, and installs exactly the text that was shown. A skill is a standing instruction for every later session of that kind; Discard keeps a copy in the deck's own folder."))
+  }
+  /// app.cpp `draft-read:` / `draft-install:` / `draft-discard:`: one call at a time; the answer carries the drafts as they are afterwards
+  func draftAct(_ what: String, _ d: JSONObject) {
+    guard !draftBusy, let c = ctx else { return }
+    let hash = d.str("hash")
+    let pick: JSONObject = ["kind": d.str("kind"), "name": d.str("name"), "dir": d.str("dir"), "hash": hash]
+    draftBusy = true; draftSaid = ""; paintSkills()
+    c.conn.call(what == "read" ? "skillDraftRead" : what == "install" ? "skillDraftInstall" : "skillDraftDiscard", [pick]) { [weak self] r in
+      guard let self = self else { return }
+      self.draftBusy = false
+      switch r {
+      case .success(let v):
+        if let o = v as? JSONObject {
+          if let left = o["drafts"] { self.skillsInfo["drafts"] = left }
+          self.draftSaid = o.str("said")
+          if what == "read", o.bool("ok") {
+            if self.openDraftText(o) {
+              self.draftRead.insert(hash)
+              self.draftSaid = "The draft's text is open in a window of its own. Install it here once you have read it."
+            } else { self.draftSaid = "The draft's text could not be opened." }
+          }
+        }
+      case .failure(let e):
+        self.draftSaid = "Not done: " + e.message
+      }
+      self.paintSkills()
+    }
+  }
+  /// The text to read, written into this computer's temp folder (on a remote desk the deck's own copy is on another computer) and
+  /// opened as the Mac opens a .txt. A test opens nothing and notes it.
+  func openDraftText(_ o: JSONObject) -> Bool {
+    let text = o.str("text")
+    if text.isEmpty { return false }
+    var name = o.str("path")
+    if let cut = name.lastIndex(where: { $0 == "/" || $0 == "\\" }) { name = String(name[name.index(after: cut)...]) }
+    name = String(name.map { c -> Character in (c.isASCII && (c.isLetter || c.isNumber)) || c == "-" || c == "_" || c == "." ? c : "_" })
+    if name.isEmpty || name.count > 90 { name = "draft.txt" }
+    if TestHooks.active { TestHooks.note("OPEN draft text \(name) (\(text.utf8.count) bytes)"); return true }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("FlightDeck-skill-draft-" + name)
+    do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { return false }
+    return NSWorkspace.shared.open(url)
   }
   /// app.cpp `skills-install`: one call at a time; the answer is the block again (`installed`, `updated`, `left`, `said`), a refusal
   /// is said under the button ("Not installed: this deck runs on a scratch state folder: ..." on a test deck)
@@ -1038,6 +1106,8 @@ final class SettingsExtras: NSObject {
     out.append("m09 skills available=\(skillsInfo.bool("available") ? 1 : 0) busy=\(skillsBusy ? 1 : 0) shown=\(skillsBox.isHidden ? 0 : 1)")
     for l in skillsInfo.arr("lines").compactMap({ $0 as? String }) { out.append("m09 skills line " + l) }
     if !skillsSaid.isEmpty { out.append("m09 skills said " + skillsSaid) }
+    for d in skillsInfo.arr("drafts").compactMap({ $0 as? JSONObject }) { out.append("m09 draft " + d.str("line") + (draftRead.contains(d.str("hash")) ? "  [read]" : "")) }
+    if !draftSaid.isEmpty { out.append("m09 draft said " + draftSaid) }
     out.append("m09 folds \(SettingsExtras.openFolds.sorted().joined(separator: ","))")
     out.append(panel.layoutLine())                                           // 0.9.11: how the groups are shown
     out.append("m09 fonts \(BundledFonts.registered.count) reddit=\(BundledFonts.has("Reddit Mono") ? 1 : 0)")

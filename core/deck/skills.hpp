@@ -84,4 +84,10 @@ json apply(const Shipped& s, const std::vector<Target>& targets, Files& files, M
 
 std::string hashOf(const std::string& bytes);                          // sha256 in hex, CR LF read as LF
 
+// One skill that is NOT the deck's, written into one folder the way the deck writes its own: every file, then the
+// marker with each file's hash, version 0, and `note` under "draft" (skilldrafts.hpp: a skill a session drafted and
+// the person approved). `i` is an item of plan() for a one-skill Shipped, taken just before; a link is never written
+// through, a shared folder not a second time. A file of an earlier copy that the new one no longer has stays.
+bool writeApproved(const Item& i, const Skill& sk, const json& note, Files& files);
+
 }}}  // namespace deck::core::skills

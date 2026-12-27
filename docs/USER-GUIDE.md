@@ -515,6 +515,18 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   added to one, such as `ask-page`'s `settings.json`, stays. It knows them by a small `.flight-deck.json` in
   each: delete that file and the skill is yours, and the deck leaves it alone. A running session may need a restart
   to see a new skill. Not on the phone.
+- **Skill drafts** (in Providers, under Deck skills; 0.9.12): a Codex, Gemini or Grok session does not install a
+  skill by itself. It writes what it proposes, or its corrected copy of a skill of its own, as a draft in its start
+  folder (`.flight-deck/skill-drafts/<name>/`), and says so. The deck finds the draft (also after that tile was
+  closed), adds `skill draft` to the pane's name, and lists it here in a line: the name, the kind, the tile, and whether
+  it is new or changes an installed skill. **Read it** opens the whole text in a window of its own; for a change the
+  differing lines are at the end. **Install** appears once you pressed Read it, and installs exactly the text that was
+  shown: into every skills folder of that kind, with the copy it replaces kept in the deck's own folder
+  (`skill-drafts/replaced`). **Discard** removes the draft and keeps a copy (`skill-drafts/discarded`). A draft is
+  refused, with the reason in its line, when it has one of the deck's own names, is or holds a link, has no `name:`
+  and `description:` at the top of its `SKILL.md`, or is larger than a skill is (40 files, 256 KB each). Why it works
+  this way: a skill is a standing instruction for every later session of that kind, so nothing lasting goes in
+  unread. Not on the phone.
 - **Sessions may manage tiles** (Tiles; off by default): lets a session run `deck-ctl` in its own tile to list the
   tiles and end, sleep, wake, rename or close another one (never its own; a working tile is closed only with
   `--force`). It is how a clean-up script works on a native deck, with no port open: the request goes through a folder

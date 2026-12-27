@@ -349,4 +349,14 @@ json apply(const Shipped& s, const std::vector<Target>& targets, Files& files, M
   return out;
 }
 
+bool writeApproved(const Item& i, const Skill& sk, const json& note, Files& files) {
+  if (i.kind == "command" || i.shared || i.state == "linked" || files.isLink(i.path)) return false;
+  const json had = readMark(i, files);                                 // an earlier approved copy's: its files stay named
+  if (!writeSkill(i, sk, 0, had, files)) return false;
+  json mark = readMark(i, files);
+  if (!mark.is_object()) return false;
+  mark["draft"] = note;
+  return writeMark(i, mark, files);
+}
+
 }}}  // namespace deck::core::skills

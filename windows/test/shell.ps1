@@ -760,6 +760,40 @@ if (Want 'skills') {
   Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
+# ---------------------------------------------------------------- 10b5. skill drafts (0.9.12; core/deck/skilldrafts.hpp, deck_skilldrafts.cpp)
+# A skill a Codex session wrote into its start folder's .flight-deck\skill-drafts is listed under Deck skills in the deck's
+# own words, read with "Read it" (a test opens no window: the shell logs what it would open), and only then offered for
+# Install. Every deck here runs on a scratch state folder, so Install and Discard must change NOTHING. No Codex runs: the
+# drafts lie in Codex's standard start folder (<home>\codex) of a temp home, and CODEX_HOME is cleared.
+if (Want 'drafts') {
+  '== drafts: Settings > Providers > Deck skills - a session''s draft skill is listed, read first, and never installed from a scratch deck'
+  $hm = New-Temp 'home'; $u8 = New-Object Text.UTF8Encoding $false
+  $dd = Join-Path $hm 'codex\.flight-deck\skill-drafts'
+  foreach ($d in '.codex\skills', 'codex\.flight-deck\skill-drafts\night-notes', 'codex\.flight-deck\skill-drafts\prep-compact', 'codex\.flight-deck\skill-drafts\untitled') { New-Item -ItemType Directory -Force (Join-Path $hm $d) | Out-Null }
+  $top = { param($n) "---`nname: $n`ndescription: `"What it is for.`"`n---`n`nWrite the night's notes into the work file.`n" }
+  [IO.File]::WriteAllText((Join-Path $dd 'night-notes\SKILL.md'), (& $top 'night-notes'), $u8)
+  [IO.File]::WriteAllText((Join-Path $dd 'prep-compact\SKILL.md'), (& $top 'prep-compact'), $u8)
+  [IO.File]::WriteAllText((Join-Path $dd 'untitled\SKILL.md'), "Only words, no block at its top.`n", $u8)
+  $savedHome = $env:CODEX_HOME
+  try {
+    $env:CODEX_HOME = $null
+    $log = Run 'drafts' ("wait 1500; zone tool settings-btn; wait 1500; sscroll set-btn draft-read:0; wait 300; dump ozones; hozone set-btn draft-install:0; wait 100; shot shell-drafts; " +
+      "ozone set-btn draft-read:0; wait 900; dump ozones; sscroll set-btn draft-install:0; wait 200; shot shell-drafts-read; " +
+      "ozone set-btn draft-install:0; wait 900; dump ozones; ozone set-btn draft-discard:2; wait 900; dump ozones") (New-Temp 'st') $hm "--assets `"$root`"" -Size '1400x1500'
+  } finally { $env:CODEX_HOME = $savedHome }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the draft is listed in the deck''s words: its name, the kind, that it is new' ($log -match '(?m)^  draft night-notes \(Codex\): a new skill, 1 file, \d+ bytes\s*$')
+  Check 'a draft with one of the deck''s own names cannot be installed, and the line says why' ($log -match '(?m)^  draft prep-compact \(Codex\): cannot be installed: the deck ships a skill of this name')
+  Check 'a draft without a name and a description at its top cannot either' ($log -match '(?m)^  draft untitled \(Codex\): cannot be installed: its SKILL\.md does not start with a name and a description')
+  Check 'before Read it there is no Install button' ($log -match 'NO ZONE: hozone set-btn draft-install:0')
+  Check 'Read it asks the deck for the text (skillDraftRead) and the shell opens it (a test only says so)' ($log -match 'call skillDraftRead \[\{' -and $log -match 'open draft text codex-night-notes\.txt \(\d+ bytes\)')
+  Check '...and the draft is then marked read, with Install offered' ($log -match '(?m)^  draft night-notes \(Codex\): a new skill.*\[read\]' -and $log -notmatch 'NO ZONE: ozone set-btn draft-install:0')
+  Check 'Install asks the deck (skillDraftInstall), which a deck on a scratch state folder refuses in words' ($log -match 'call skillDraftInstall \[\{' -and $log -match '(?m)^  draft said Not done: this deck runs on a scratch state folder')
+  Check 'Discard asks the deck too (skillDraftDiscard), refused the same way' ($log -match 'call skillDraftDiscard \[\{')
+  Check 'nothing was installed and no draft was removed' (@([IO.Directory]::GetFileSystemEntries((Join-Path $hm '.codex\skills'))).Count -eq 0 -and (Test-Path (Join-Path $dd 'night-notes\SKILL.md')) -and (Test-Path (Join-Path $dd 'untitled\SKILL.md')))
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
 # ---------------------------------------------------------------- 10b2. what each account sees: the rules table (settings.hpp; core/deck/deck_rules.cpp)
 if (Want 'rules') {
   '== rules: Settings > Accounts > What each account sees - labels and "why" per account, the rules table, what Save sends'

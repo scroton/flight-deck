@@ -468,6 +468,9 @@ struct Settings {
   bool claudeFound = true; json programs; bool programsSent = false;
   json skills;                                   // what the deck's deckSkills() answered (core/deck/skills.hpp view): `lines` a line for each kind of session; null = not (yet) told: nothing shows
   std::wstring skillsSaid; bool skillsBusy = false;   // under its button: the answer of the last click; a click is being carried out
+  // skill drafts (0.9.12; core/deck/skilldrafts.hpp, `skills.drafts`): the answer of the last Read / Install / Discard,
+  // one being carried out, and the hashes of the drafts whose text was opened from here: Install is offered for those
+  std::wstring draftSaid; bool draftBusy = false; std::set<std::string> draftRead;
   bool bundledFonts = true;                      // the bundled fonts' files were found (Gfx::loadFontFolder): the hint under the control says so when not
   std::wstring status, phoneState;
   std::wstring about;                            // the last line: "Flight Deck 0.9.0, build 20261217-abcdef0" (the app fills it: openSettings)

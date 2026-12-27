@@ -22,6 +22,7 @@ Run them with your shell tool. Each is a Node script with no `.cmd`, so call it 
 | have this tile compacted after you saved your state | `deck-ctl compact` |
 | raise or clear a trigger your task prompt names | `node "<skill directory>/scripts/deck-trigger.js" <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
+| propose a new skill, or a correction to one of yours | a draft in `.flight-deck/skill-drafts/<name>/` (the person installs it) |
 
 The board is the first choice for talking to another session: it needs no connection, it works across accounts and across Claude, Gemini, Codex and Grok sessions, and the person at the deck sees every line. Use a link when the person connected you to a session (a CONNECTED message came), or a session wrote to you on one: answer where you were asked. Do not open a new link for something a board line can say.
 
@@ -101,6 +102,29 @@ node <bin>/deck-ctl close <tile> [--force]      # never your own tile; a tile th
 ```
 
 `<tile>`: a tile id (8 characters are enough), a session id, or the tile's title. `mine: true` marks your own tile. Closing a tile ends what runs in it: close only what you were asked to close, and never with `--force` unless the person said that tile may be stopped mid-work.
+
+## A skill of your own: a draft the person approves
+
+Inside the deck a new skill, or a change to one, goes through the person. Do not write into your skills folder, even
+where you could: a skill is a standing instruction for every later Codex session, so somebody reads it first. Write
+what you propose as a draft, in your start folder:
+
+```text
+<start folder>/.flight-deck/skill-drafts/<name>/SKILL.md      (the skill's other files beside it)
+```
+
+`CLAUDE_DECK_SKILL_DRAFTS` names that `skill-drafts` folder when the deck set it. The deck finds the draft, marks your
+tile and shows it in its Settings: the person reads it there and presses Install or Discard. Say in one line that a
+draft waits, and what it is for.
+
+- `<name>` is a plain name (letters, digits, `-`, `_`), and the `name:` at the top of its SKILL.md is the same name;
+  the top block has a `description:` too.
+- Plain files only, no links: at most 40 files, 256 KB each.
+- Never one of the deck's own names (`deck`, `ask-page`, `end-session`, `prep-compact`): the deck refuses it. What you
+  would change in one of those goes in your reply.
+- To correct an installed skill of yours, write the whole corrected skill under the same name: the person is shown
+  what differs, and the old copy is kept.
+- A draft is not installed. Never say it is, and do not count on it in this session.
 
 ## What a Codex tile does not have
 

@@ -518,10 +518,29 @@ class App {
   bool metaSeen = false;                                // a meta has been applied since the (re)connect
   std::map<std::string, json> fakeTile;                 // (tests) tile id -> fields laid over every meta
   json fakeMeta = json::object();                       // (tests) `fakeset <path> <json>`: fields laid over every meta (settings.effortStyle, restart …)
+  // A skill draft's text (core/deck/skilldrafts.hpp review), opened to be read: written into this computer's temp
+  // folder (on a remote desk the deck's own copy is on another PC) with CR LF and a byte order mark, then opened as
+  // Windows opens a .txt (a GUI program: no console window). A test opens nothing and says so in its log.
+  bool openDraftText(const json& r) {
+    const std::string text = r.value("text", std::string()), from = r.value("path", std::string());
+    if (text.empty()) return false;
+    std::string name = from.substr(from.find_last_of("\\/") == std::string::npos ? 0 : from.find_last_of("\\/") + 1);
+    for (char& c : name) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')) c = '_';
+    if (name.empty() || name.size() > 90) name = "draft.txt";
+    if (testRun()) { logLine("open draft text " + name + " (" + std::to_string(text.size()) + " bytes)"); return true; }
+    wchar_t tmp[MAX_PATH + 1] = {};
+    const DWORD got = GetTempPathW(MAX_PATH, tmp);
+    if (!got || got > MAX_PATH) return false;
+    const std::wstring file = std::wstring(tmp) + L"FlightDeck-skill-draft-" + widen(name);
+    std::string out = "\xEF\xBB\xBF";
+    for (size_t i = 0; i < text.size(); i++) { if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) out += '\r'; out += text[i]; }
+    { std::ofstream f(file.c_str(), std::ios::binary | std::ios::trunc); if (!f) return false; f.write(out.data(), (std::streamsize)out.size()); if (!f) return false; }
+    return deck::installed::openGuide(file);
+  }
   // A headless run (a test) never sends a call that would start, move or adopt a Claude session, restart the deck
   // or rewrite its accounts or settings: the button can be pressed and the log read, nothing more happens.
   static bool blockedInTests(const std::string& fn, const json& args) {
-    static const char* never[] = { "adoptSession", "moveAll", "moveTile", "divergedChoice", "restartNow", "restartWhenQuiet", "updateLater", "saveAccounts", "saveSettings", "askDone", "askClear", "installDeckSkills" };
+    static const char* never[] = { "adoptSession", "moveAll", "moveTile", "divergedChoice", "restartNow", "restartWhenQuiet", "updateLater", "saveAccounts", "saveSettings", "askDone", "askClear", "installDeckSkills", "skillDraftInstall", "skillDraftDiscard" };
     for (const char* n : never) if (fn == n) return true;
     if (fn == "newTile") { const json a = args.is_array() && !args.empty() ? args[0] : json(); return !(a.is_object() && a.value("kind", std::string()) == "shell"); }
     return false;
@@ -2700,6 +2719,7 @@ class App {
       }
       Font fb = f; fb.weight = std::max(600, f.weight);
       std::wstring zoomTag = zoom == id ? L" \x00B7 zoomed" : L"";
+      if (t->contains("skillDrafts")) zoomTag += L" \x00B7 skill draft";   // one waits in its start folder (Settings > Providers > Deck skills)
       const bool cloudy = str(*t, "kind") == "cloud";
       float wc = cloudy ? 3 + pn : 0;                       // .cloud-mark: 1em square, 3px after the account
       float wa = (abbr.empty() ? 0 : gfx.textWidth(abbr, fb)) + wc + ((abbr.empty() && !cloudy) ? 0 : gfx.textWidth(L" ", fb));
@@ -4349,6 +4369,10 @@ class App {
       const auto l = sset.skills.find("lines");
       if (l != sset.skills.end() && l->is_array()) for (const auto& x : *l) if (x.is_string()) o << "  skills " << x.get<std::string>() << "\n";
       if (!sset.skillsSaid.empty()) o << "  skills said " << narrow(sset.skillsSaid) << "\n";
+      const auto dr = sset.skills.find("drafts");            // the skill drafts' lines, which were read here, and the last answer
+      if (dr != sset.skills.end() && dr->is_array()) for (const auto& x : *dr) if (x.is_object())
+        o << "  draft " << x.value("line", std::string()) << (sset.draftRead.count(x.value("hash", std::string())) ? "  [read]" : "") << "\n";
+      if (!sset.draftSaid.empty()) o << "  draft said " << narrow(sset.draftSaid) << "\n";
     }
     auto oneLine = [](const std::wstring& t) { std::string v = narrow(t); for (size_t at; (at = v.find('\n')) != std::string::npos;) v.replace(at, 1, "\\n"); return v; };
     for (size_t i = 0; i < sset.webs.size(); i++) { const auto& r = *sset.webs[i]; o << "  own web " << i << " id '" << r.id << "' name '" << narrow(r.name.text) << "' url '" << narrow(r.url.text) << "' removed " << r.removed << " forget " << r.forget << "\n"; }
@@ -4535,6 +4559,34 @@ class App {
             invalidate();
           });
           if (testRun() && blockedHere("installDeckSkills", json::array())) sset.skillsBusy = false;
+        }
+      }
+      else if (h.id.rfind("draft-read:", 0) == 0 || h.id.rfind("draft-install:", 0) == 0 || h.id.rfind("draft-discard:", 0) == 0) {
+        // Providers -> Deck skills -> a skill draft (core/deck/deck_skilldrafts.cpp): read it, then install or discard it
+        const size_t colon = h.id.find(':');
+        const std::string what = h.id.substr(6, colon - 6);                // read | install | discard
+        const size_t n = (size_t)std::atoi(h.id.substr(colon + 1).c_str());
+        const json dr = sset.skills.is_object() && sset.skills.contains("drafts") ? sset.skills["drafts"] : json();
+        if (!sset.draftBusy && dr.is_array() && n < dr.size() && dr[n].is_object()) {
+          const json d = dr[n];
+          const std::string hash = d.value("hash", std::string());
+          const json pick = json::array({ json{ { "kind", d.value("kind", std::string()) }, { "name", d.value("name", std::string()) }, { "dir", d.value("dir", std::string()) }, { "hash", hash } } });
+          const std::string fn = what == "read" ? "skillDraftRead" : what == "install" ? "skillDraftInstall" : "skillDraftDiscard";
+          sset.draftBusy = true; sset.draftSaid.clear();
+          call(fn, pick, [this, what, hash](bool ok, const json& r) {
+            sset.draftBusy = false;
+            if (!ok) sset.draftSaid = widen("Not done: " + errText(r));
+            else {
+              if (r.is_object() && r.contains("drafts") && sset.skills.is_object()) sset.skills["drafts"] = r["drafts"];
+              sset.draftSaid = widen(str(r, "said"));
+              if (what == "read" && r.is_object() && r.value("ok", false)) {
+                if (openDraftText(r)) { sset.draftRead.insert(hash); sset.draftSaid = L"The draft's text is open in a window of its own. Install it here once you have read it."; }
+                else sset.draftSaid = L"The draft's text could not be opened.";
+              }
+            }
+            invalidate();
+          });
+          if (testRun() && blockedHere(fn, pick)) sset.draftBusy = false;
         }
       }
       // this computer's web pages and programs (settings.hpp): a row added, removed, a removal taken back
@@ -6878,6 +6930,7 @@ class App {
     const std::string abbr = paneAbbr(*t), kind = str(*t, "kind");
     std::string tip = (abbr.empty() ? "" : abbr + " ") + (kind == "cloud" ? "(cloud) " : "") + tileTitle(*t);
     if (kind == "claude" || kind == "agy" || kind == "codex" || kind == "grok") { const asks::Mark m = askPane.markInfo(asks::AskPane::askIdOf(*t)); if (m.has && askPane.showMarks()) tip += " \xC2\xB7 " + m.title; }
+    if (t->contains("skillDrafts")) tip += " \xC2\xB7 a skill draft from this session waits for you: Settings > Providers > Deck skills";
     return widen(tip);
   }
   // the title of the menu row under the pointer (35-groups.js: `row.title = it.title`), in any open panel of the menu

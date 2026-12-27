@@ -943,6 +943,30 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
           else { gap(); y += 2; smallBtn("skills-install", m.skillsBusy ? L"Installing\x2026" : L"Install the missing ones", bx, y, false, false, 17); y += 17; } }
         if (!m.skillsSaid.empty()) hint(m.skillsSaid, Rgba::hex(0xb4b4b4));
         hint(L"What the deck's menus and prompts ask a session to run, shipped with the deck for each kind of session. A skill of your own, or one you changed, is never touched; nothing is deleted.");
+        // Skill drafts (0.9.12; core/deck/skilldrafts.hpp): a skill a Codex, Gemini or Grok session wrote into its own
+        // start folder. The lines are the deck's own words. Nothing is installed but by the Install button, and that
+        // button is there only for a draft whose text was opened with Read it (the deck installs the text as shown).
+        { const json dr = m.skills.contains("drafts") ? m.skills["drafts"] : json();
+          if (dr.is_array() && !dr.empty()) {
+            subhead(L"Skill drafts waiting for you");
+            int n = 0;
+            for (const json& d : dr) {
+              const std::string id = std::to_string(n++);
+              if (!d.is_object()) continue;
+              const std::string state = d.value("state", std::string()), hash = d.value("hash", std::string());
+              hint(W(d.value("line", std::string())), Rgba::hex(0xd0d0d0));
+              gap(); y += 2;
+              float x = bx;
+              x += smallBtn(("draft-read:" + id).c_str(), L"Read it", x, y, false, false, 17) + 6;
+              if ((state == "new" || state == "changes") && m.draftRead.count(hash))
+                x += smallBtn(("draft-install:" + id).c_str(), m.draftBusy ? L"Working\x2026" : L"Install", x, y, false, false, 17) + 6;
+              smallBtn(("draft-discard:" + id).c_str(), L"Discard", x, y, true, false, 17);
+              y += 17;
+            }
+            if (!m.draftSaid.empty()) hint(m.draftSaid, Rgba::hex(0xb4b4b4));
+            hint(L"A session does not install a skill by itself: it writes a draft, and the draft is installed only when you press Install here. Install appears once you pressed Read it, and installs exactly the text that was shown. A skill is a standing instruction for every later session of that kind; Discard keeps a copy in the deck's own folder.");
+          }
+        }
       }
     }
     h3(L"Tiles");

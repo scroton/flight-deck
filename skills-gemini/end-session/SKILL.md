@@ -28,7 +28,8 @@ step from done, prove it, and end with a short reply that lets them close the wi
 
 **Lessons**, things worth keeping past today:
 - a way of working that will be needed again: the skill or project document that already covers that job; a new one only
-  for a job nothing covers
+  for a job nothing covers. In a deck tile a new skill, or a change to one, is a draft the user approves: the `deck`
+  skill says where it goes
 - a lasting fact, or a decision of the user's: the project's `GEMINI.md` or `AGENTS.md`, or where the user keeps notes
 - anything the repository, its history or an existing note already says: nowhere
 
