@@ -114,21 +114,21 @@ void testInstall() {
     check("drafts: the deck's own Install leaves an approved skill as it is", f.get(joinPath(joinPath(one, "run-worker"), "SKILL.md")) == md("run-worker", "Line one.\nLine two.\nLine three.\n") && f.getJson(joinPath(joinPath(one, "run-worker"), sk::kMarker)).contains("draft"), v.dump()); }
 
   // a second draft of the same name: a change. The installed copy is kept first.
-  f.put(joinPath(joinPath(D, "run-worker"), "SKILL.md"), md("run-worker", "Line one.\nLine 2, corrected.\nLine three.\n"));
+  f.put(joinPath(joinPath(D, "run-worker"), "SKILL.md"), md("run-worker", "Line one.\nLine two, corrected.\nLine three.\n"));
   ds = sd::find(sources(), s, targets(), f);
   check("drafts: a draft of an installed name with other text is a change", stateOf(ds, "run-worker") == "changes", stateOf(ds, "run-worker"));
   const std::string change = sd::review(ds[0], targets(), f);
   check("drafts review: a change shows what differs, - for the installed line and + for the draft's, and names a file only the installed copy has",
-    has(change, "It CHANGES a skill that is installed") && has(change, "(replaces what is there; that copy is kept)") && has(change, "- Line two.\n+ Node 2, corrected.\n") && has(change, "  Line one.\n") && has(change, "scripts/go.py: only in the installed copy; it stays"), change);
+    has(change, "It CHANGES a skill that is installed") && has(change, "(replaces what is there; that copy is kept)") && has(change, "- Line two.\n+ Line two, corrected.\n") && has(change, "  Line one.\n") && has(change, "scripts/go.py: only in the installed copy; it stays"), change);
   r = sd::install(ds[0], targets(), at(KEEP), "20261227-1300", f);
   const std::string kept = r["kept"].empty() ? std::string() : r["kept"][0].get<std::string>();
   check("drafts install: a change keeps the copy it replaces, whole, in the deck's own folder, then writes the new one",
     r["ok"] == true && r["kept"].size() == 2 && kept == joinPath(joinPath(at(KEEP), "replaced"), "codex-run-worker-20261227-1300") && has(f.get(joinPath(kept, "SKILL.md")), "Line two.") && f.get(joinPath(joinPath(kept, "scripts"), "go.py")) == "print(1)\n"
-      && has(f.get(joinPath(joinPath(one, "run-worker"), "SKILL.md")), "Node 2, corrected.") && f.has(joinPath(joinPath(joinPath(one, "run-worker"), "scripts"), "go.py")), r.dump());
+      && has(f.get(joinPath(joinPath(one, "run-worker"), "SKILL.md")), "Line two, corrected.") && f.has(joinPath(joinPath(joinPath(one, "run-worker"), "scripts"), "go.py")), r.dump());
   check("drafts install: ...and says where the old copy is", has(r["said"].get<std::string>(), "The copy it replaced is kept in " + kept + " (and 1 more beside it)."), r["said"].dump());
 
   // the same text again: nothing to install; Discard clears it and keeps a copy
-  f.put(joinPath(joinPath(D, "run-worker"), "SKILL.md"), md("run-worker", "Line one.\nLine 2, corrected.\nLine three.\n"));
+  f.put(joinPath(joinPath(D, "run-worker"), "SKILL.md"), md("run-worker", "Line one.\nLine two, corrected.\nLine three.\n"));
   ds = sd::find(sources(), s, targets(), f);
   check("drafts: the installed text again is `same`", stateOf(ds, "run-worker") == "same", stateOf(ds, "run-worker"));
   r = sd::install(ds[0], targets(), at(KEEP), "20261227-1400", f);
