@@ -139,7 +139,7 @@ void testBackslashEnterCodex() {
   n0 = p->typed().size(); key("\\"); key("\x1b[I"); key("\r");
   check("\\ + Enter (codex): a terminal's focus report between them is not a key: still a new line", p->typed().substr(n0) == "\\\x1b[I\x7f\x1b\r", json(p->typed().substr(n0)).dump());
   n0 = p->typed().size(); key("\\");
-  r.res(w, "holdAdd", json::array({ id, { { "kind", "typed" }, { "text", "from the deck" } } })); r.advance(2500);
+  r.res(w, "holdAdd", json::array({ id, { { "kind", "typed" }, { "text", "from the deck" } } })); r.advance(6500);   // (past TYPING_QUIET: the deck's line waits for a pause in the person's typing)
   const size_t n1 = p->typed().size(); key("\r");
   check("\\ + Enter (codex): the deck typed after the \\ - the person's Enter goes as it is", p->typed().find("from the deck", n0) != std::string::npos && p->typed().substr(n1) == "\r", json(p->typed().substr(n0)).dump());
   r.advance(6000);

@@ -62,6 +62,7 @@ bool makeDirs(const std::string& path) {
   return CreateDirectoryW(W(path).c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
 }
 bool removeFile(const std::string& path) { stall::Scope doing("file delete", path); return DeleteFileW(W(path).c_str()) != 0; }
+bool removeEmptyDir(const std::string& path) { stall::Scope doing("folder delete", path); return RemoveDirectoryW(W(path).c_str()) != 0; }
 bool copyFile(const std::string& from, const std::string& to) { stall::Scope doing("file copy", from); return CopyFileW(W(from).c_str(), W(to).c_str(), FALSE) != 0; }
 
 std::vector<std::string> listDir(const std::string& dir) {
@@ -169,6 +170,7 @@ core::FileStat WinFiles::stat(const std::string& path) {
 std::vector<std::string> WinFiles::list(const std::string& dir) { return listDir(dir); }
 bool WinFiles::makeDirs(const std::string& path) { return host::makeDirs(path); }
 bool WinFiles::remove(const std::string& path) { return removeFile(path); }
+bool WinFiles::removeDir(const std::string& path) { return removeEmptyDir(path); }
 bool WinFiles::copy(const std::string& from, const std::string& to) { return copyFile(from, to); }
 bool WinFiles::writeAtomic(const std::string& path, const std::string& text) { return host::writeAtomic(path, text); }
 bool WinFiles::write(const std::string& path, const std::string& bytes) { return writeFile(path, bytes); }

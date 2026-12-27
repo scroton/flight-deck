@@ -14,6 +14,7 @@
 #include "../../deck/startup.hpp"
 #include "../../deck/auditors.hpp"
 #include "../../deck/links.hpp"
+#include "../../deck/owntiles.hpp"
 #include "../../deck/edition.hpp"
 #include "../../deck/pause.hpp"
 #include "../../deck/prompts.hpp"
@@ -157,6 +158,17 @@ void testOneWindow() {
     r.send(w, { { "t", "attach" }, { "id", bad } });
     check("deck: a start that fails leaves a tile that says so", r.tile(bad)["exited"] == true && r.tile(bad)["exitCode"] == -1 && r.data(w, bad, 0, true) == "\r\n[claude-deck] failed to start cmd.exe: File not found: cmd.exe\r\n", r.data(w, bad, 0, true));
     check("log: a start that fails is one line of the deck's log", r.log.count("[spawn] tile " + bad.substr(0, 8) + " (shell): failed to start cmd.exe: File not found: cmd.exe") == 1, r.log.all());
+    // ...and a tile whose pane is already on screen is TOLD, after its screen was cleared (it stayed blank: 2026-12-27)
+    r.ptys.failNext = "Cannot create process, error code: 998";
+    const size_t at = r.out[w].size();
+    r.call(w, "restartTile", { bad });
+    const std::string told = r.data(w, bad, at);
+    check("deck: a restart that fails tells the pane that is on screen, after the reset, with what to do about a program file Windows will not run", r.count(w, "reset", bad, at) == 1
+      && told.find("\r\n[claude-deck] failed to start cmd.exe: Cannot create process, error code: 998 The program file is damaged or half written") == 0 && told.find("then restart this tile.\r\n") != std::string::npos
+      && r.tile(bad)["exited"] == true, json(told).dump());
+    check("deck: the hint is for the codes that mean a broken, locked or missing file, and nothing else", owntiles::startHint("File not found: cmd.exe").empty() && owntiles::startHint("Cannot create process, error code: 87").empty()
+      && owntiles::startHint("Cannot create process, error code: 32").find("in use or locked") != std::string::npos && owntiles::startHint("Cannot create process, error code: 2").find("is not there") != std::string::npos
+      && owntiles::startHint("error code: ").empty());
     r.call(w, "closeTile", { bad }); }
   check("deck: an action on a tile that does not exist is harmless", r.call(w, "closeTile", { "nope" })["t"] == "ok" && r.call(w, "pin", { "nope", true })["result"] == false && r.call(w, "wakeTile", { "nope" })["result"] == false);
 
@@ -1041,7 +1053,7 @@ void testPresence() {
   const std::string cl = r.claude(w); fake::Pty* cp = r.ptys.last();
   check("presence: a shell's and a Claude session's environment name the tile and the state file", hasEnv(sp->spec.env, "CLAUDE_DECK_TILE", sh) && hasEnv(sp->spec.env, "CLAUDE_DECK_STATE", STATE) && hasEnv(sp->spec.env, "TERM_PROGRAM", "claude-deck")
     && hasEnv(cp->spec.env, "CLAUDE_DECK_TILE", cl) && hasEnv(cp->spec.env, "CLAUDE_DECK_STATE", STATE) && hasEnv(r.deck->lastClaudeLaunch(cl).env, "CLAUDE_DECK_TILE", cl));
-  check("presence: every tile's environment names the deck's own state folder (CLAUDE_DECK_USERDATA, the deck-triggers skill's inbox)", hasEnv(sp->spec.env, "CLAUDE_DECK_USERDATA", P("C:\\state")) && hasEnv(cp->spec.env, "CLAUDE_DECK_USERDATA", P("C:\\state"))
+  check("presence: every tile's environment names the deck's own state folder (CLAUDE_DECK_USERDATA, the deck skill's trigger inbox)", hasEnv(sp->spec.env, "CLAUDE_DECK_USERDATA", P("C:\\state")) && hasEnv(cp->spec.env, "CLAUDE_DECK_USERDATA", P("C:\\state"))
     && hasEnv(r.deck->lastClaudeLaunch(cl).env, "CLAUDE_DECK_USERDATA", P("C:\\state")) && r.deck->stateDir() == P("C:\\state"), r.deck->stateDir());
   check("presence: the meta carries it (and no remoteDesk key: that key means the driver claim on this protocol)", r.fresh()["presence"] == json{ { "where", "office" }, { "since", st["since"] }, { "lastInputFrom", nullptr } } && !r.fresh().contains("remoteDesk"), r.fresh()["presence"].dump());
   int writes = r.files.atomicWrites;
@@ -4813,6 +4825,63 @@ static void testLooksBeside() {
   check("looks: ...and the worker's late answers change nothing", r.tile(id)["lastText"] == "the text before the pause" && r.tile(id)["pause"]["state"] == "pausing", r.tile(id)["pause"].dump());
   r.deck->shutdown(); r.worker.finishQuick();
 }
+// ---- the note "think about compacting" for a Codex and a Gemini tile, and their own `deck-ctl compact` (0.9.11; the user
+// 2026-12-27: "this needs to be for all agent types"; deck_more.cpp compactNudgeTick, handleCtlRequest)
+static void testAgentCompactNudge() {
+  const std::string kNote = "A note from the deck, not from your user:";
+  auto notes = [&](fake::Pty* p) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(kNote) != std::string::npos) n++; return n; };
+  auto last = [&](fake::Pty* p) { for (size_t i = p->writes.size(); i-- > 0;) if (p->writes[i].find(kNote) != std::string::npos) return p->writes[i]; return std::string(); };
+  // a Codex tile: its context is its session file's newest answer
+  { const std::string CWD = P("C:\\home\\codex");
+    Rig r; r.opt.allowClaude = true; cxInstall(r);
+    r.files.dirs.insert(fake::norm(CWD));
+    const ClientId w = r.boot();
+    const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "codex" } } })));
+    fake::Pty* p = r.ptys.last();
+    r.advance(4100);
+    cxBorn(r, CX_A, CWD, r.clock.t);
+    r.call(w, "saveSettings", json::array({ { { "compactNudgeK", 200 } } }));
+    auto ctx = [&](double tokens) { return cxEv(r, { { "type", "token_count" }, { "info", { { "last_token_usage", { { "total_tokens", tokens } } }, { "total_token_usage", { { "total_tokens", 99999999 } } }, { "model_context_window", 400000 } } } }); };
+    cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "the long job")); r.advance(3000);
+    cxAppend(r, CX_A, ctx(250000) + cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } })); r.advance(9000);
+    check("agent compact note (codex): idle and past the size: no note (it waits for its person)", notes(p) == 0 && r.tile(id)["codexState"] == "idle", r.tile(id).value("codexState", json()).dump() + " " + p->typed().substr(0, 200));
+    cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "go on")); r.advance(12000);
+    check("agent compact note (codex): at work and past the size: the note once, as if typed, its tokens in it, in the words for such a tile",
+      notes(p) == 1 && last(p).find("about 250,000 tokens") != std::string::npos && last(p).find("`deck-ctl compact` (through node, as the deck skill says)") != std::string::npos && r.tile(id)["codexState"] == "busy",
+      r.tile(id).value("codexState", json()).dump() + " " + r.tile(id)["held"].dump().substr(0, 300));
+    cxAppend(r, CX_A, ctx(300000)); r.advance(12000);
+    check("agent compact note (codex): the context grows on: still the one note for this fill", notes(p) == 1);
+    check("agent compact note (codex): the mark is kept with the tile, as a Claude tile's", [&] { const json ts = r.files.getJson(P("C:\\state\\tiles.json")); for (const json& x : ts.is_array() ? ts : ts.value("tiles", json::array())) if (x.value("id", std::string()) == id) return x.value("compactNoted", false); return false; }());
+  }
+  // a Gemini tile: its status program's tokens; and it asks for its own compaction
+  { using deck::core::kLinksPollMs;
+    Rig r; r.opt.allowClaude = true; agyInstall(r);
+    const ClientId w = r.boot();
+    const std::string id = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+    agyBorn(r, AGY_A, r.clock.t + 1500);
+    r.advance(4100);
+    fake::Pty* p = r.ptys.last();
+    r.call(w, "saveSettings", json::array({ { { "compactNudgeK", 200 } } }));
+    agyStatus(r, AGY_A, id, { { "contextPct", 44.0 } }); r.advance(9000);
+    check("agent compact note (gemini): a status with a percent alone: the size in tokens is not known, no note", notes(p) == 0, p->typed().substr(0, 200));
+    agyStatus(r, AGY_A, id, { { "contextPct", 44.0 }, { "contextTokens", 225000 } }); r.advance(9000);
+    check("agent compact note (gemini): at work, its status says 225,000 tokens, past the size: the note once",
+      notes(p) == 1 && last(p).find("about 225,000 tokens") != std::string::npos && last(p).find("`deck-ctl compact`") != std::string::npos, r.tile(id).value("agyState", json()).dump() + " " + r.tile(id)["held"].dump().substr(0, 300));
+    agyStatus(r, AGY_A, id, { { "contextPct", 50.0 }, { "contextTokens", 256000 } }); r.advance(9000);
+    check("agent compact note (gemini): still the one note for this fill", notes(p) == 1);
+    // deck-ctl compact from its own tile: the /compact line and the carry-on, held for its next turn
+    std::string key; for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") key = kv.second;
+    const std::string base = P("C:\\state\\links\\") + id + ".1764795610000-c0c0c0";
+    r.files.put(base + ".request.json", json{ { "op", "ctl.compact" }, { "tile", id }, { "key", key }, { "at", r.clock.t } }.dump());
+    r.advance(kLinksPollMs + 500);
+    const json ans = r.files.getJson(base + ".result.json");
+    r.advance(2500);                           // (the tile's own list of held prompts follows at the next look)
+    size_t compacts = 0, others = 0; std::string seen; const json heldNow = r.tile(id)["held"]; for (const json& h : heldNow) { if (str(h["text"]).find(kNote) != std::string::npos) continue; seen += str(h["kind"]) + "/" + str(h["state"]) + ": " + str(h["text"]).substr(0, 40) + " | "; if (str(h["text"]).rfind("/compact", 0) == 0) compacts++; else others++; }
+    check("agent compact note (gemini): deck-ctl compact from its own tile: the deck holds the /compact line and the carry-on for its next turn",
+      ans.is_object() && ans.value("ok", false) && str(ans["note"]).find("the deck holds /compact for this tile, and the carry-on after it") == 0 && compacts == 1 && others == 1, ans.dump() + " " + seen);
+  }
+}
+
 // ---- a Gemini tile's files (its status file, its transcript, the name it gave itself) are looked at beside the main thread
 // when the shell has a quick worker (2026-12-17: release 39 on a busy disk - 24 of the office deck's 86 stalls of 12-14 to
 // 12-17 were those stats and reads, in agyTileTick < collectMeta; the worst lasted 28.6 s). What the look brings is applied
@@ -5657,6 +5726,6 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAgentAccountScenarios();
   testAnyAiScenarios(root);
   testKeysScenarios();
-  scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("agent compact note", testAgentCompactNudge); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

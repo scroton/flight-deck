@@ -516,6 +516,7 @@ Status statusOf(const json& o) {
     if (ok) s.effort = lower(e);
   }
   s.contextPct = numIn(js::get(o, "contextPct"), 0, 100);
+  s.contextTokens = numIn(js::get(o, "contextTokens"), 0, 1e9);
   const json& q = js::get(o, "quota"); if (q.is_object() || q.is_array()) s.quota = q;
   const json& at = js::get(o, "at");
   const std::optional<double> a = at.is_string() ? numIn(json(js::dateParse(at.get<std::string>())), 0, 8.64e15) : numIn(at, 0, 8.64e15);

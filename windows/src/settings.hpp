@@ -425,19 +425,33 @@ json settingsPayload(const Settings& m) {
 void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const RectF& area) {
   Sidebar scratch; SidebarPainter p(g, scratch, meta, st, area);
   m.zones.clear(); m.tips.clear(); m.boxes.clear();
-  const float X = area.x, Wd = area.w, bx = X + 14, bw = Wd - 28;
+  const float X = area.x, Wd = area.w; float bx = X + 14, bw = Wd - 28;   // (the rows' box: narrower beside the list of groups)
   const float bottom = area.b() - 34, maxH = area.h - 34, headH = 1 + 8 + 24 + 6;
   const Font ff = p.F(12.5f), hf = p.F(11.5f);
   const Rgba hintC = Rgba::hex(0x8c8c8c);
   const float lhF = p.LN(12.5f), inH = lhF + 6 + 2;
   const bool askOn = m.checks["set-ask-pages"];
   const RectF none;
+  // ---- the groups, shown one of three ways (Settings::layout). A group that is not on the page - a folded one, another
+  // tab's - still runs its rows, MUTED: nothing is drawn, no zone, tip or box is kept, and y goes back to where the
+  // group began. So a row needs no rule of its own, and the measuring pass still learns which group holds each control.
+  const bool fold = m.layout != "tabs" && m.layout != "list";
+  float sideW = 0;
+  for (const SettingsGroup& sg : settingsGroups()) sideW = std::max(sideW, p.tw(W(sg.name), ff));
+  sideW = std::ceil(sideW) + 14 + 36;
+  // (a panel too narrow or too low for the column of names shows them as tabs)
+  const bool side = m.layout == "list" && Wd >= 480 && maxH - headH >= settingsGroups().size() * 26.f + 16;
+  const bool tabs = !fold && !side;
+  if (side) { bx = X + sideW + 14; bw = Wd - sideW - 28; }
+  bool paint = false, muted = false, secFirst = true; float secY = 0;
+  std::string cur, sel = m.group;                         // the group whose rows are running; tabs / list: the one on the page
   RectF view;                                            // the body's visible box (set before the painting pass)
   float y = 0; bool draw = false; bool first = true;
   auto vis = [&](const RectF& r) { return draw && r.b() > view.y && r.y < view.b(); };
   // a drawn block, kept when it is whole in view (Settings::boxes)
   auto keepBox = [&](const char* kind, const std::string& id, const RectF& r) { if (draw && r.y >= view.y && r.b() <= view.b()) oz(m.boxes, kind, id, r); };
   auto zoneIn = [&](const char* kind, const std::string& id, const RectF& r, const std::wstring& tip = L"") {
+    if (muted || !paint) return;
     const float y0 = std::max(r.y, view.y), y1 = std::min(r.b(), view.b());
     if (y1 > y0) oz(m.zones, kind, id, RectF(r.x, y0, r.w, y1 - y0), tip);
   };
@@ -450,7 +464,13 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   };
   // ---- the browser's own controls
   // where each control is in the panel's content (the measuring pass), for a test's `sscroll` (a field below the fold)
-  auto where = [&](const char* kind, const std::string& id, float ry) { if (!draw) m.where[std::string(kind) + " " + id] = ry; };
+  // (and which group holds it, on the page or not; a group's boxes, lists and text boxes are counted for its heading)
+  auto where = [&](const char* kind, const std::string& id, float ry) {
+    if (paint) return;
+    const std::string key = std::string(kind) + " " + id, k = kind;
+    if (m.whereGroup.emplace(key, cur).second && (k == "set-check" || k == "set-select" || k == "edit")) m.groupCount[cur]++;
+    if (!muted) m.where[key] = ry;
+  };
   auto checkbox = [&](const std::string& key, float cx, float cy, bool disabled = false) {
     const RectF r = p.snap(RectF(cx, cy, 13, 13));
     where("set-check", key, cy);
@@ -493,11 +513,50 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     return w;
   };
   // ---- the page's blocks
+  // the group before this one ends: a muted one gives back the room its rows took
+  auto endSec = [&] {
+    if (muted) { y = secY; first = secFirst; }
+    else if (fold && !cur.empty()) y += 8;               // an open group's foot
+    muted = false; draw = paint; cur.clear();
+  };
+  // a group begins. fold: its heading is a bar across the panel - a triangle, the name, a few words on it, and on a
+  // closed one how many controls it holds; a click opens or closes it. tabs / list: no heading, and only the chosen
+  // group's rows are on the page.
   auto h3 = [&](const wchar_t* text) {
-    gap(); y += 10;
-    std::wstring t = text; for (auto& c : t) c = (wchar_t)towupper(c);
-    if (vis(RectF(bx, y, bw, 15))) { p.tracking = 0.6f; p.tb(t, bx, y + p.baseIn(p.LN(11), 11), bw, p.F(11, 600), Rgba::hex(0xb4b4b4), Align::Left, false); p.tracking = 0; }
-    y += p.LN(11) + 2;
+    endSec();
+    cur = narrow(text);
+    if (!paint) m.groups.push_back(cur);
+    if (!fold) {
+      if (sel.empty()) sel = cur;
+      if (cur != sel) { muted = true; secY = y; secFirst = first; draw = false; }
+      else { y += 8; first = true; }
+      return;
+    }
+    const bool open = m.secOpen.count(cur) > 0;
+    const float hh = 30; const RectF r(X, y, Wd, hh);
+    where("set-sec", cur, y);
+    if (vis(r)) {
+      if (st.hoverPart == "set-sec" && st.hover == cur) p.fill(r, Rgba::hex(0x1c1c1c));
+      p.fill(RectF(bx, r.b() - 1, bw, 1), Rgba::hex(0x2a2a2a));
+      const float base = y + (hh - lhF) / 2 + p.baseIn(lhF, 12.5f);
+      p.tb(open ? L"\x25BE" : L"\x25B8", bx, base, 14, ff, kDim, Align::Left, false);
+      const Font nf = p.F(12.5f, 600); const float nw = std::ceil(p.tw(text, nf));
+      p.tb(text, bx + 16, base, nw + 2, nf, kFg, Align::Left, false);
+      float rx = bx + bw;
+      if (!open) {
+        const int n = m.groupCount[cur]; const std::wstring c = std::to_wstring(n) + (n == 1 ? L" setting" : L" settings");
+        const float cw = std::ceil(p.tw(c, hf));
+        p.tb(c, rx - cw, y + (hh - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), cw + 2, hf, hintC, Align::Left, false);
+        rx -= cw + 12;
+      }
+      const wchar_t* says = L""; for (const SettingsGroup& sg : settingsGroups()) if (cur == sg.name) says = sg.says;
+      const float sx = bx + 16 + nw + 12;
+      if (rx - sx > 40) p.tb(says, sx, y + (hh - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), rx - sx, hf, hintC, Align::Left, true);
+    }
+    zoneIn("set-sec", cur, r, open ? L"Click to fold this group away" : L"Click to open this group");
+    keepBox("sec", cur + (open ? ":open" : ":closed"), r);
+    y += hh; first = false;
+    if (!open) { muted = true; secY = y; secFirst = first; draw = false; }
   };
   auto subhead = [&](const wchar_t* text) {
     gap(); y += 10;
@@ -876,7 +935,12 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       if (truthy(m.skills, "available")) {
         subhead(L"Deck skills");
         for (const json& l : O(m.skills, "lines")) if (l.is_string()) hint(W(l.get<std::string>()));
-        gap(); y += 2; smallBtn("skills-install", m.skillsBusy ? L"Installing\x2026" : L"Install the missing ones", bx, y, false, false, 17); y += 17;
+        // (the button only while there is something for it to do: with every line "N of N" it still offered to install
+        // the missing ones - 2026-12-27. `missing` and `older` are the deck's own counts: core/deck/skills.cpp)
+        { const json& mi = m.skills.contains("missing") ? m.skills["missing"] : json(); const json& ol = m.skills.contains("older") ? m.skills["older"] : json();
+          const bool nothing = !m.skillsBusy && mi.is_number() && ol.is_number() && mi.get<double>() == 0 && ol.get<double>() == 0;
+          if (nothing) hint(L"All installed: nothing is missing, and nothing is older than this deck's copy.");
+          else { gap(); y += 2; smallBtn("skills-install", m.skillsBusy ? L"Installing\x2026" : L"Install the missing ones", bx, y, false, false, 17); y += 17; } }
         if (!m.skillsSaid.empty()) hint(m.skillsSaid, Rgba::hex(0xb4b4b4));
         hint(L"What the deck's menus and prompts ask a session to run, shipped with the deck for each kind of session. A skill of your own, or one you changed, is never touched; nothing is deleted.");
       }
@@ -1192,7 +1256,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     checkField(L"Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint");
     hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");
     numField(L"Tell a working session to think about compacting past", { { "set-compact-nudge", L"thousand tokens of context (0 = never)", nullptr } });
-    hint(L"A Claude session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge in the prompts folder. For a session with a 1M context, 400 is a sensible size.");
+    hint(L"A Claude, Gemini or Codex session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge (gemini., codex.) in the prompts folder. A Grok session gets none. For a session with a 1M context, 400 is a sensible size.");
     textField(L"Claude models of your own", "set-claude-models", L"Name = model-id ; -model-id ; opus = model-id");
     hint(L"Rows of your own for a Claude tile's Model menu, with ; between them. \"Name = model-id\" adds a row, or renames one that is there. \"-model-id\" takes a row out of the menu. \"opus = model-id\" says what a word means for deck-tile-model (any one lower-case word, so one of your own works too). The deck adds rows by itself for models its own sessions run and for the ones on the published list, and opus, sonnet, haiku and fable mean the newest row of their kind unless you say otherwise here. A tile keeps the full id it was given, so nothing here moves a tile.");
     h3(L"Phone");
@@ -1207,14 +1271,42 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     { gap(); fieldLabel(L"Pages on the phone", lhF, bw); y += lhF; }
     textarea("set-phone-pages", 3, L"Report = C:\\Users\\you\\report.html");
     hint(L"One per line, Label = full path of an .html file. Each becomes a button in the phone's top bar that opens the file as it is on this PC now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.");
+    endSec();                                            // (the last line is no group's: it shows whatever is folded)
     if (!m.about.empty()) hint(m.about);                 // index.html #set-about: the number and the build (release 41)
     y += 14;
   };
-  // measure, then paint from where the panel's own height puts it
-  y = 0; draw = false; body();
-  const float content = y, h = std::min(maxH, headH + content), top = bottom - h;
+  // measure, then paint. The panel is as high as its room in every layout (0.9.11): a heading or a tab that is clicked
+  // stays under the pointer, whatever its group's length.
+  auto measure = [&] {
+    m.where.clear(); m.whereGroup.clear(); m.groupCount.clear(); m.groups.clear();
+    paint = false; muted = false; cur.clear(); y = 0; draw = false; body();
+    return y;
+  };
+  float content = measure();
+  // (tabs / list: a chosen group this panel does not have - a name kept from another deck - is the first one instead)
+  if (!fold && !m.groups.empty() && std::find(m.groups.begin(), m.groups.end(), sel) == m.groups.end()) { sel = m.groups[0]; content = measure(); }
+  if (!fold) m.group = sel;
+  if (!m.pendingScroll.empty()) {                        // a test's `sscroll` whose control was in a closed group: it is laid out now
+    const auto it = m.where.find(m.pendingScroll); if (it != m.where.end()) m.scroll = std::max(0.f, it->second - 120);
+    m.pendingScroll.clear();
+  }
+  // the tabs: the names in rows under the head, as many rows as the panel's width needs
+  std::vector<RectF> tabR; float tabsH = 0;
+  if (tabs) {
+    float tx = X + 10, ty = 0;
+    for (const std::string& n : m.groups) {
+      const float w = std::ceil(p.tw(W(n), ff)) + 20;
+      if (tx + w > X + Wd - 10 && tx > X + 10) { tx = X + 10; ty += 26; }
+      tabR.push_back(RectF(tx, ty, w, 26)); tx += w + 2;
+    }
+    tabsH = ty + 26 + 3;
+  }
+  const float head = headH + tabsH;
+  if (side) content = std::max(content, m.groups.size() * 26.f + 16);
+  const float h = maxH, top = bottom - h;
   const RectF box = p.snap(RectF(X, top, Wd, h));
-  view = RectF(X, top + headH, Wd, h - headH);
+  view = RectF(X, top + head, Wd, h - head);
+  m.headH = head;
   m.contentH = content; m.scroll = std::max(0.f, std::min(std::max(0.f, content - view.h), m.scroll));
   shadow(g, RectF(box.x, box.y, box.w, 8), -8, 30, 0.667f);
   p.fill(box, Rgba::hex(0x141414)); p.fill(RectF(box.x, box.y, box.w, 1), Rgba::hex(0x2a2a2a));
@@ -1222,17 +1314,51 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   {
     const float hy = top + 1 + 8;
     p.tb(L"Settings", X + 14, hy + (24 - p.LN(14)) / 2 + p.baseIn(p.LN(14), 14), 120, p.F(14), kFg, Align::Left, false);
+    // the layout's own button (0.9.11): the menu a right-click on the Settings button opens
+    const std::wstring lb = L"Layout \x25BE";
+    const RectF layR(X + 14 + std::ceil(p.tw(L"Settings", p.F(14))) + 12, hy + 3, p.tw(lb, p.F(11)) + 14 + 2, 19);
+    obtn(p, layR, lb, p.F(11), st.hoverPart == "set-btn" && st.hover == "layout", false);
+    oz(m.zones, "set-btn", "layout", layR, L"How Settings shows its groups: folding sections, tabs along the top, or a list on the left. Kept on this computer. A right-click on the Settings button opens the same menu.");
     const float sw = p.tw(L"Save", p.F(12.5f, 600)) + 24 + 2, cw = p.tw(L"Cancel", ff) + 24 + 2;
     const RectF save(X + Wd - 12 - sw, hy, sw, 24), cancel(save.x - 8 - cw, hy, cw, 24);
     const bool sh = st.hoverPart == "set-btn" && st.hover == "save", ch = st.hoverPart == "set-btn" && st.hover == "cancel";
     p.fill(save, sh ? Rgba::hex(0xffffff) : Rgba::hex(0xf0f0f0)); p.tIn(L"Save", save, p.F(12.5f, 600), Rgba::hex(0x111111));
     p.fill(cancel, ch ? Rgba::hex(0x303030) : kBtn); p.border(cancel, kBtnBorder); p.tIn(L"Cancel", cancel, ff, kFg);
     oz(m.zones, "set-btn", "save", save); oz(m.zones, "set-btn", "cancel", cancel);
-    if (!m.status.empty()) { const float stw = std::min(260.f, cancel.x - 8 - (X + 14 + 70)); p.tb(m.status, cancel.x - 8 - stw, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), stw, hf, hintC, Align::Right, true); }
+    if (!m.status.empty()) { const float stw = std::max(0.f, std::min(260.f, cancel.x - 8 - (layR.r() + 8))); p.tb(m.status, cancel.x - 8 - stw, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), stw, hf, hintC, Align::Right, true); }
+  }
+  // the tabs (css of the sketch the user chose from, 2026-12-27): the chosen one white with a blue line under it
+  if (tabs) {
+    for (size_t i = 0; i < tabR.size() && i < m.groups.size(); i++) {
+      const std::string& n = m.groups[i]; const RectF r(tabR[i].x, top + headH + tabR[i].y, tabR[i].w, tabR[i].h);
+      const bool on = n == sel, hot = st.hoverPart == "set-tab" && st.hover == n;
+      p.tIn(W(n), r, ff, on ? Rgba::hex(0xffffff) : hot ? Rgba::hex(0xd0d0d0) : Rgba::hex(0x8c8c8c));
+      if (on) p.fill(RectF(r.x + 6, r.b() - 2, r.w - 12, 2), Rgba::hex(0x0075ff));
+      oz(m.zones, "set-tab", n, r);
+      if (r.y >= box.y && r.b() <= box.b()) oz(m.boxes, "tab", n + (on ? ":on" : ""), r);
+    }
+    p.fill(RectF(X, top + head - 1, Wd, 1), Rgba::hex(0x2a2a2a));
+  }
+  // the list: the names in a column of its own, which does not scroll; the chosen one lit, each with its count
+  if (side) {
+    p.fill(RectF(X + sideW, view.y, 1, view.h), Rgba::hex(0x2a2a2a));
+    float sy = view.y + 8;
+    for (const std::string& n : m.groups) {
+      const RectF r(X, sy, sideW, 26);
+      const bool on = n == sel, hot = st.hoverPart == "set-side" && st.hover == n;
+      if (on) { p.fill(r, Rgba::hex(0x1f1f1f)); p.fill(RectF(X, sy, 2, 26), Rgba::hex(0x0075ff)); }
+      else if (hot) p.fill(r, Rgba::hex(0x1a1a1a));
+      const std::wstring c = std::to_wstring(m.groupCount[n]); const float cw = std::ceil(p.tw(c, p.F(11)));
+      p.tb(W(n), X + 14, sy + (26 - lhF) / 2 + p.baseIn(lhF, 12.5f), sideW - 14 - cw - 16, ff, on ? kFg : hot ? Rgba::hex(0xd0d0d0) : Rgba::hex(0x8c8c8c), Align::Left, true);
+      p.tb(c, X + sideW - 10 - cw, sy + (26 - p.LN(11)) / 2 + p.baseIn(p.LN(11), 11), cw + 2, p.F(11), Rgba::hex(0x6a6a6a), Align::Left, false);
+      oz(m.zones, "set-side", n, r);
+      oz(m.boxes, "side", n + (on ? ":on" : ""), r);
+      sy += 26;
+    }
   }
   g.pushClip(view);
   if (st.texts) st.texts->begin("settings", view, m.scroll);   // the panel's text is selectable (textsel.hpp, A15)
-  y = view.y - m.scroll; draw = true; body();
+  paint = true; muted = false; cur.clear(); y = view.y - m.scroll; draw = true; body();
   if (st.texts) st.texts->end();
   g.popClip();
   m.box = box;

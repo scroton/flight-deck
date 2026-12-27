@@ -9,7 +9,8 @@
 // The controls keep the page's ids (set-font, set-effort, ...) so this reads against index.html line by line.
 //
 // It opens over the sidebar's side of the window, from just above the tool row to the top (the page widens the sidebar
-// to 600 px and stands the panel above its tool row). Esc or Cancel closes it; the gear or Cmd+, again closes it too.
+// to 600 px and stands the panel above its tool row; 900 since 0.9.11). Esc or Cancel closes it; the gear or Cmd+, again
+// closes it too. Its groups are shown one of three ways (0.9.11): SettingsLayout, below.
 import AppKit
 
 /// Esc anywhere in the panel closes it: a focused control's cancelOperation travels up the responder chain to here
@@ -21,9 +22,71 @@ private final class SettingsRootView: NSView {
 }
 private final class SettingsFlippedView: NSView { override var isFlipped: Bool { true } }
 /// a label that does something when clicked (a checkbox row's label ticks its box, the phone link copies itself)
-private final class SettingsLabel: NSTextField {
+final class SettingsLabel: NSTextField {
   var onClick: (() -> Void)?
   override func mouseDown(with event: NSEvent) { if let f = onClick { f() } else { super.mouseDown(with: event) } }
+}
+
+/// 0.9.11 (2026-12-27: Settings had become one long page; shown three sketches he took all three): the panel's groups
+/// are shown one of three ways - folding sections (the default; every group closed on a first run), tabs along the top, or
+/// a list on the left. This Mac's own choice (UserDefaults settingsLayout / settingsOpen / settingsGroup), made in the menu
+/// on a right-click of the Settings button or with the panel's own Layout button. Windows counterpart:
+/// windows/src/settings.hpp (drawSettings: h3, the tabs, the list) and app.cpp openSettingsLayoutMenu. UNBUILT, UNTESTED on a Mac.
+final class SettingsLayout: NSObject, NSMenuDelegate {
+  static let shared = SettingsLayout()
+  static let changed = Notification.Name("FlightDeckSettingsLayoutChanged")
+  /// the groups in the panel's order, and a few words on each (a folded heading says them); ui.hpp settingsGroups
+  static let groups: [(String, String)] = [
+    ("Accounts", "the table of accounts, what each account sees"), ("Providers", "Claude, Gemini, Codex, Grok, the deck's skills"),
+    ("Tiles", "how tiles look, their buttons, this computer's own tiles"), ("Layout", "the grid, windows, keys"),
+    ("Asks", "ask pages, the asks tile"), ("Sleep", "idle sessions"), ("Notifications", "toasts, sound"),
+    ("Graphs", "the usage bars: labels, names, colours"), ("Terminal", "font, animations, what sessions may do"), ("Phone", "the phone view")]
+  // (a test run keeps none of it, and reads none: it starts as folding sections with every group open, the panel every
+  // test before 0.9.11 walks)
+  private static var testMode = "fold", testOpen: Set<String>? = nil, testGroup = ""
+  static var mode: String {
+    get {
+      if TestHooks.active { return testMode }
+      let m = UserDefaults.standard.string(forKey: "settingsLayout") ?? ""; return m == "tabs" || m == "list" ? m : "fold"
+    }
+    set { if TestHooks.active { testMode = newValue } else { UserDefaults.standard.set(newValue, forKey: "settingsLayout") } }
+  }
+  /// fold: the groups left open; none until one is opened
+  static var open: Set<String> {
+    get {
+      if TestHooks.active { return testOpen ?? Set(groups.map { $0.0 }) }
+      return Set(UserDefaults.standard.stringArray(forKey: "settingsOpen") ?? [])
+    }
+    set { if TestHooks.active { testOpen = newValue } else { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "settingsOpen") } }
+  }
+  /// tabs / list: the group on the page ("" = the first there is)
+  static var group: String {
+    get { TestHooks.active ? testGroup : (UserDefaults.standard.string(forKey: "settingsGroup") ?? "") }
+    set { if TestHooks.active { testGroup = newValue } else { UserDefaults.standard.set(newValue, forKey: "settingsGroup") } }
+  }
+  func menu() -> NSMenu { let m = NSMenu(); m.delegate = self; fill(m); return m }
+  func menuNeedsUpdate(_ menu: NSMenu) { fill(menu) }
+  private func fill(_ m: NSMenu) {
+    m.removeAllItems()
+    func add(_ title: String, _ what: String, on: Bool = false) {
+      let i = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: "")
+      i.target = self; i.representedObject = what; i.state = on ? .on : .off
+      m.addItem(i)
+    }
+    let mode = SettingsLayout.mode
+    add("Settings as folding sections", "fold", on: mode == "fold")
+    add("Settings as tabs along the top", "tabs", on: mode == "tabs")
+    add("Settings as a list on the left", "list", on: mode == "list")
+    if mode == "fold" { m.addItem(NSMenuItem.separator()); add("Open every section", "open"); add("Close every section", "close") }
+  }
+  @objc private func pick(_ sender: NSMenuItem) {
+    let what = (sender.representedObject as? String) ?? ""
+    if what == "open" { SettingsLayout.open = Set(SettingsLayout.groups.map { $0.0 }) }
+    else if what == "close" { SettingsLayout.open = [] }
+    else if what == "fold" || what == "tabs" || what == "list" { SettingsLayout.mode = what }
+    else { return }
+    NotificationCenter.default.post(name: SettingsLayout.changed, object: nil)
+  }
 }
 
 final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewDelegate {
@@ -55,6 +118,21 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   private let phoneLink = SettingsLabel(frame: .zero), phoneState = SettingsLabel(frame: .zero), phoneAssets = SettingsLabel(frame: .zero)
   private var fontPop: NSPopUpButton?, fontBox: NSTextField?
   private var fontSource = "select"                          // effectiveFont: the list or the box, whichever was touched last
+  // 0.9.11: the groups, shown as SettingsLayout says (gatherGroups, applyLayout)
+  private final class Group {
+    let name: String; let head: NSView; let header: SettingsLabel; var rows: [NSView] = []
+    init(name: String, head: NSView, header: SettingsLabel) { self.name = name; self.head = head; self.header = header }
+  }
+  private var groupList: [Group] = []
+  private var natural: [ObjectIdentifier: Bool] = [:]        // a row's own hidden state; the layout's hiding lies over it
+  private let tabsBar = NSSegmentedControl()                 // tabs: the groups' names under the head
+  private let sideBar = NSStackView()                        // list: the names in a column on the left
+  private var sideRows: [String: SettingsLabel] = [:]
+  private var scrollTop: NSLayoutConstraint?, scrollLead: NSLayoutConstraint?
+  private var appliedSide: CGFloat = 0                       // the room the list takes from the page now
+  private static let sideW: CGFloat = 140
+  private var layoutObserver: NSObjectProtocol?
+  deinit { if let o = layoutObserver { NotificationCenter.default.removeObserver(o) } }
 
   init(context: DeckPanelContext) {
     ctx = context
@@ -71,20 +149,38 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); status.setContentHuggingPriority(.defaultLow, for: .horizontal)
     let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelClicked)); cancel.bezelStyle = .rounded
     let save = NSButton(title: "Save", target: self, action: #selector(save)); save.bezelStyle = .rounded
-    let head = NSStackView(views: [title, status, cancel, save]); head.orientation = .horizontal; head.spacing = 8; head.alignment = .centerY; head.distribution = .fill
+    // the layout's own button (0.9.11): the menu a right-click on the Settings button opens
+    let layoutBtn = NSButton(title: "Layout \u{25BE}", target: self, action: #selector(layoutClicked(_:))); layoutBtn.bezelStyle = .rounded
+    layoutBtn.controlSize = .small; layoutBtn.font = NSFont.systemFont(ofSize: 11)
+    layoutBtn.toolTip = "How Settings shows its groups: folding sections, tabs along the top, or a list on the left. Kept on this Mac. A right-click on the Settings button opens the same menu."
+    let head = NSStackView(views: [title, layoutBtn, status, cancel, save]); head.orientation = .horizontal; head.spacing = 8; head.alignment = .centerY; head.distribution = .fill
+    tabsBar.trackingMode = .selectOne; tabsBar.target = self; tabsBar.action = #selector(tabPicked)
+    tabsBar.controlSize = .small; tabsBar.font = NSFont.systemFont(ofSize: 11)
+    tabsBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    tabsBar.isHidden = true
+    sideBar.orientation = .vertical; sideBar.alignment = .leading; sideBar.spacing = 8
+    sideBar.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 6)
+    sideBar.isHidden = true
+    layoutObserver = NotificationCenter.default.addObserver(forName: SettingsLayout.changed, object: nil, queue: .main) { [weak self] _ in self?.applyLayout() }
 
     stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
     stack.edgeInsets = NSEdgeInsets(top: 4, left: 14, bottom: 14, right: 14)
     doc.addSubview(stack)
     scroll.documentView = doc; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
-    for v in [line, head, scroll, stack, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
-    for v in [line, head, scroll] as [NSView] { root.addSubview(v) }
+    for v in [line, head, scroll, stack, doc, tabsBar, sideBar] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+    for v in [line, head, scroll, tabsBar, sideBar] as [NSView] { root.addSubview(v) }
+    let sTop = scroll.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 6), sLead = scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor)
+    scrollTop = sTop; scrollLead = sLead
     NSLayoutConstraint.activate([
       line.topAnchor.constraint(equalTo: root.topAnchor), line.leadingAnchor.constraint(equalTo: root.leadingAnchor),
       line.trailingAnchor.constraint(equalTo: root.trailingAnchor), line.heightAnchor.constraint(equalToConstant: 1),
       head.topAnchor.constraint(equalTo: root.topAnchor, constant: 9), head.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
       head.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12), head.heightAnchor.constraint(equalToConstant: 26),
-      scroll.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 6), scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      sTop, sLead,
+      tabsBar.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 6), tabsBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+      tabsBar.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -12), tabsBar.heightAnchor.constraint(equalToConstant: 24),
+      sideBar.topAnchor.constraint(equalTo: head.bottomAnchor, constant: 6), sideBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      sideBar.widthAnchor.constraint(equalToConstant: SettingsPanel.sideW),
       scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor), scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
       doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor), doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
       doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
@@ -96,10 +192,11 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   }
 
   // ---- DeckPanel
-  /// over the sidebar's side (settings.sidebarSide), from just above the tool row up; 600 px wide, or 70 % of a narrower window
+  /// over the sidebar's side (settings.sidebarSide), from just above the tool row up; 900 px wide (0.9.11, 2026-12-27:
+  /// "increase it by 50%"; it was 600), or 70 % of a narrower window
   func preferredFrame(in b: CGRect) -> CGRect {
-    let w = min(600, max(320, b.width * 0.7)), bottom: CGFloat = 40
-    width = w - 28
+    let w = min(900, max(320, b.width * 0.7)), bottom: CGFloat = 40
+    width = w - 28 - appliedSide
     let right = ctx.meta.settings.str("sidebarSide") == "right"
     return CGRect(x: right ? b.width - w : 0, y: bottom, width: w, height: max(200, b.height - bottom))
   }
@@ -114,7 +211,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     ctx.conn.call("getSettings", []) { [weak self] r in
       guard let self = self else { return }
       switch r {
-      case .success(let v): self.build(v as? JSONObject ?? [:]); self.status.stringValue = ""
+      case .success(let v): self.build(v as? JSONObject ?? [:]); self.gatherGroups(); self.applyLayout(); self.status.stringValue = ""
       case .failure(let e): self.status.stringValue = "Not loaded: \(e.message)"
       }
     }
@@ -139,6 +236,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   private func build(_ s: JSONObject) {
     for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
     checks = [:]; selects = [:]; fields = [:]; wells = [:]; askDeps = []; accts = []; pages = nil
+    groupList = []; natural = [:]                               // (gatherGroups fills them once the rows are in)
     aliases = s.obj("aliases")
     func num(_ v: Any?, _ d: String) -> String {               // a JSON number as the box shows it (true/false are NSNumbers too: not numbers here)
       if let t = v as? String { return t }
@@ -257,7 +355,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     checkField("Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint", on(s, "boardHint", false))   // the board (core/deck/board.hpp)
     hint("A tile's menu has Connect with\u{2026}: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\u{2026} does.")
     numField("Tell a working session to think about compacting past", [("set-compact-nudge", "thousand tokens of context (0 = never)", num(s["compactNudgeK"], "0"))])   // 0.9.9 (the core's compactNudgeTick)
-    hint("A Claude session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge in the prompts folder. For a session with a 1M context, 400 is a sensible size.")
+    hint("A Claude, Gemini or Codex session whose context has passed this size gets one note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge (gemini., codex.) in the prompts folder. A Grok session gets none. For a session with a 1M context, 400 is a sensible size.")
     textField("Claude models of your own", "set-claude-models", s.str("claudeModels"))   // core/deck/tilemodel.hpp parseUserModelRows
     hint("Rows of your own for a Claude tile's Model menu, with ; between them. \"Name = model-id\" adds a row, or renames one that is there. \"-model-id\" takes a row out of the menu. \"opus = model-id\" says what a word means for deck-tile-model (any one lower-case word, so one of your own works too). The deck adds rows by itself for models its own sessions run and for the ones on the published list, and opus, sonnet, haiku and fable mean the newest row of their kind unless you say otherwise here. A tile keeps the full id it was given, so nothing here moves a tile.")
     if Edition.isPublic {                                     // the public build's opt-ins (core/deck/edition.hpp)
@@ -298,6 +396,148 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     addRow(ps); pages = tv
     defer { extras.install(panel: self, settings: s, stack: stack, acctStack: acctStack, width: width, ctx: ctx) }   // M09: runs when build ends; puts its blocks in their places
     hint("One per line, Label = full path of an .html file. Each becomes a button in the phone's top bar that opens the file as it is on this Mac now (and any .html file beside it that the page links to). For self-contained pages, like a report a scheduled job rewrites.")
+  }
+
+  // ---- 0.9.11: the groups, shown as SettingsLayout says
+  /// after `build` (and the extras' install, which runs as build ends): which rows of the stack belong to which group. A
+  /// group begins at its heading (the upper-case label h3 makes); a heading the extras hid (Usage: its rows went to
+  /// Providers) begins none. Each group gets a header of its own before its heading - the bar a folding section is opened
+  /// and closed with - and the heading itself is hidden from then on (the header, the tabs or the list say the name).
+  private func gatherGroups() {
+    groupList = []; natural = [:]
+    var names: [String: String] = [:]
+    for g in SettingsLayout.groups { names[g.0.uppercased()] = g.0 }
+    for v in stack.arrangedSubviews {
+      natural[ObjectIdentifier(v)] = v.isHidden
+      if let t = v as? NSTextField, let name = names[t.stringValue], !v.isHidden, !groupList.contains(where: { $0.name == name }) {
+        let header = SettingsLabel(frame: .zero)
+        header.isEditable = false; header.isSelectable = false; header.isBordered = false; header.drawsBackground = false
+        header.lineBreakMode = .byTruncatingTail; header.maximumNumberOfLines = 1
+        header.toolTip = "Click to open this group, or to fold it away"
+        header.onClick = { [weak self] in self?.toggleGroup(name) }
+        groupList.append(Group(name: name, head: v, header: header))
+      } else if let g = groupList.last { g.rows.append(v) }
+    }
+    for g in groupList {
+      guard let i = stack.arrangedSubviews.firstIndex(of: g.head) else { continue }
+      stack.insertArrangedSubview(g.header, at: i)
+      g.header.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true
+      if i > 0 { stack.setCustomSpacing(10, after: stack.arrangedSubviews[i - 1]) }
+    }
+    tabsBar.segmentCount = groupList.count
+    for (i, g) in groupList.enumerated() { tabsBar.setLabel(g.name, forSegment: i) }
+    for v in sideBar.arrangedSubviews { sideBar.removeArrangedSubview(v); v.removeFromSuperview() }
+    sideRows = [:]
+    for g in groupList {
+      let l = SettingsLabel(frame: .zero); l.stringValue = g.name
+      l.isEditable = false; l.isSelectable = false; l.isBordered = false; l.drawsBackground = false; l.font = Theme.menuFont
+      let name = g.name
+      l.onClick = { [weak self] in self?.pickGroup(name) }
+      sideBar.addArrangedSubview(l); sideRows[g.name] = l
+    }
+  }
+  /// a group's boxes, lists and text boxes (a folded heading says how many it holds)
+  private func controlCount(_ g: Group) -> Int {
+    var boxes = Set<ObjectIdentifier>()
+    for b in checks.values { boxes.insert(ObjectIdentifier(b)) }
+    for b in extras.checks.values { boxes.insert(ObjectIdentifier(b)) }
+    func count(_ v: NSView) -> Int {
+      if v is NSPopUpButton { return 1 }
+      if let b = v as? NSButton { return boxes.contains(ObjectIdentifier(b)) ? 1 : 0 }
+      if let t = v as? NSTextField { return t.isEditable ? 1 : 0 }
+      var n = 0
+      for c in v.subviews { n += count(c) }
+      return n
+    }
+    var n = 0
+    for v in g.rows { n += count(v) }
+    return n
+  }
+  private func headerText(_ g: Group, open: Bool) -> NSAttributedString {
+    let s = NSMutableAttributedString(string: open ? "\u{25BE}  " : "\u{25B8}  ", attributes: [.font: Theme.menuFont, .foregroundColor: Theme.fgDim])
+    s.append(NSAttributedString(string: g.name, attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: Theme.fg]))
+    var tail = ""
+    for x in SettingsLayout.groups where x.0 == g.name { tail = "    " + x.1 }
+    if !open { let n = controlCount(g); tail += "    \u{00B7}  \(n) " + (n == 1 ? "setting" : "settings") }
+    s.append(NSAttributedString(string: tail, attributes: [.font: Theme.subFont, .foregroundColor: Theme.rgb(0x8c8c8c)]))
+    return s
+  }
+  /// the layout over the rows: a group that is not on the page has its rows hidden (a row's own hidden state stays under
+  /// it: `natural`); the tabs' row or the list's column shows for its layout, and the page makes room for it
+  private func applyLayout() {
+    guard !groupList.isEmpty else { return }
+    var mode = SettingsLayout.mode
+    if mode == "list" && root.bounds.width > 0 && root.bounds.width < 480 { mode = "tabs" }   // (too narrow for the column: the names as tabs)
+    let open = SettingsLayout.open
+    var sel = SettingsLayout.group
+    if !groupList.contains(where: { $0.name == sel }) { sel = groupList[0].name }
+    for g in groupList {
+      let shown = mode == "fold" ? open.contains(g.name) : g.name == sel
+      g.head.isHidden = true
+      g.header.isHidden = mode != "fold"
+      g.header.attributedStringValue = headerText(g, open: shown)
+      for v in g.rows { v.isHidden = !shown || (natural[ObjectIdentifier(v)] ?? false) }
+    }
+    tabsBar.isHidden = mode != "tabs"; sideBar.isHidden = mode != "list"
+    for (i, g) in groupList.enumerated() where g.name == sel { tabsBar.selectedSegment = i }
+    for (name, l) in sideRows {
+      l.textColor = name == sel ? Theme.fg : Theme.fgDim
+      l.font = name == sel ? NSFont.systemFont(ofSize: 12.5, weight: .semibold) : Theme.menuFont
+    }
+    scrollTop?.constant = mode == "tabs" ? 6 + 24 + 6 : 6
+    let side: CGFloat = mode == "list" ? SettingsPanel.sideW : 0
+    scrollLead?.constant = side
+    if side != appliedSide {                                   // the page beside the list is narrower: its wrapping labels follow
+      let d = side - appliedSide; appliedSide = side
+      width -= d; extras.width -= d
+      func walk(_ v: NSView) {
+        if let t = v as? NSTextField, t.preferredMaxLayoutWidth > 0 { t.preferredMaxLayoutWidth = max(60, t.preferredMaxLayoutWidth - d) }
+        for c in v.subviews { walk(c) }
+      }
+      walk(stack)
+    }
+  }
+  /// a row's own show / hide (the phone's link while there is none, the Deck skills block): the layout's hiding of its
+  /// group lies over it
+  func setRowHidden(_ v: NSView, _ hidden: Bool) {
+    v.isHidden = hidden
+    if groupList.isEmpty { return }
+    natural[ObjectIdentifier(v)] = hidden
+    applyLayout()
+  }
+  private func toggleGroup(_ name: String) {
+    var o = SettingsLayout.open
+    if o.contains(name) { o.remove(name) } else { o.insert(name) }
+    SettingsLayout.open = o
+    applyLayout()
+  }
+  private func pickGroup(_ name: String) {
+    SettingsLayout.group = name
+    applyLayout()
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: 0)); scroll.reflectScrolledClipView(scroll.contentView)
+  }
+  /// (the driver) ssec all | none | <group>: the folding sections all open, all closed (what a first run shows), or one
+  /// clicked; sgroup <name>: tabs / list, that group on the page; and what `dump m09` says of the layout
+  func testSection(_ a: String) {
+    if a == "all" { SettingsLayout.open = Set(SettingsLayout.groups.map { $0.0 }); applyLayout() }
+    else if a == "none" { SettingsLayout.open = []; applyLayout() }
+    else { toggleGroup(a) }
+  }
+  func testGroup(_ name: String) { pickGroup(name) }
+  func layoutLine() -> String {
+    var shown: [String] = [], all: [String] = [], headers = 0
+    for g in groupList {
+      all.append(g.name)
+      if g.rows.contains(where: { !$0.isHidden }) { shown.append(g.name) }
+      if !g.header.isHidden { headers += 1 }
+    }
+    return "m09 layout mode=\(SettingsLayout.mode) groups=\(all.joined(separator: ",")) rows-shown=\(shown.joined(separator: ",")) headers=\(headers) tabs=\(tabsBar.isHidden ? 0 : 1) list=\(sideBar.isHidden ? 0 : 1)"
+  }
+  @objc private func tabPicked() { let i = tabsBar.selectedSegment; if i >= 0 && i < groupList.count { pickGroup(groupList[i].name) } }
+  @objc private func layoutClicked(_ sender: NSButton) {
+    let m = SettingsLayout.shared.menu()
+    if TestHooks.active { TestHooks.lastMenu = m; return }      // (never popped in a test: tracking blocks the run loop)
+    m.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
   }
 
   // ---- the page's blocks
@@ -477,7 +717,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   private func paintPhone(_ ph: JSONObject) {
     var url = ph.str("url")
     if url.isEmpty && !ph.str("address").isEmpty { url = "http://\(ph.str("address")):\(ph.int("port") ?? 0)/?t=\(ph.str("token"))" }
-    phoneLink.stringValue = url; phoneLink.isHidden = url.isEmpty
+    phoneLink.stringValue = url; setRowHidden(phoneLink, url.isEmpty)
     let clients = ph.int("clients") ?? 0, port = String(ph.int("port") ?? 0), at = "\(ph.str("address")):\(port)"
     let n = "\(clients) phone\(clients == 1 ? "" : "s") connected"
     let truthy = { (k: String) -> Bool in let v = ph[k]; if let b = v as? Bool { return b }; if let s = v as? String { return !s.isEmpty }; if let x = v as? NSNumber { return x.doubleValue != 0 }; return false }
@@ -493,8 +733,8 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     if ph.str("assets") == "missing" {
       let r = ph.str("assetRoot")
       phoneAssets.stringValue = "The phone's pages were not found (renderer/phone/index.html): " + (r.isEmpty ? "no folder holding them was found" : "looked in \(r)") + ". A phone or a remote desk that opens the link gets no page until the deck's renderer, lib and node_modules/@xterm folders are found (or --assets names them)."
-      phoneAssets.isHidden = false
-    } else { phoneAssets.stringValue = ""; phoneAssets.isHidden = true }
+      setRowHidden(phoneAssets, false)
+    } else { phoneAssets.stringValue = ""; setRowHidden(phoneAssets, true) }
   }
   private func copyLink() {
     let v = phoneLink.stringValue; guard !v.isEmpty else { return }

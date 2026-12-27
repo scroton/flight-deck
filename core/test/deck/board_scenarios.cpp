@@ -290,8 +290,34 @@ void testBoardTo() {
       && typedTo == 4 && whoAsked == 1 && readSaid, post.dump() + " typed " + std::to_string(typedTo) + " who " + std::to_string(whoAsked)); }
 }
 
+// A line the deck types to a session waits while a person is typing in that pane (2026-12-27: a reply to a Gemini
+// session was typed into the middle of the sentence its person was writing there, twice in ten minutes).
+void testBoardTyping() {
+  using deck::core::kLinksPollMs;
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w), y = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]);
+  a.transcript(T_DIR, sx, "density refactor", "hi"); a.transcript(T_DIR, sy, "the other one", "hi");
+  a.advance(2100);
+  auto keyOf = [&](const std::string& sid) { fake::Pty* p = ptyOf(a, sid); if (p) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") return kv.second; return std::string(); };
+  auto status = [&](const std::string& sid, const char* st) { if (fake::Pty* p = ptyOf(a, sid)) a.record(T_DIR, p->pid(), sid, st); };
+  const std::string dir = P("C:\\state\\links\\");
+  auto key = [&](const std::string& d) { a.send(w, { { "t", "input" }, { "id", x }, { "d", d } }); };
+  status(sx, "busy"); status(sy, "busy"); a.advance(1500);
+  // the person starts a sentence in x's pane; a line for x is posted while they type
+  key("also tell");
+  { json req = { { "op", "board.post" }, { "for", json::array({ "density refactor" }) }, { "text", "READY #412" }, { "tile", y }, { "key", keyOf(sy) }, { "at", a.clock.t } };
+    a.files.put(dir + y + ".1764795610000-b0a0d0.request.json", req.dump()); }
+  for (int i = 0; i < 6; i++) { a.advance(1000); key(" x"); }   // six more seconds of typing, a key a second
+  check("board typing: a line for a session is not typed into its pane while a person types there; it is held and says why",
+    ptyOf(a, sx)->typed().find("[board") == std::string::npos && a.tile(x)["held"].size() == 1 && a.tile(x)["held"][0]["note"] == "you are typing in its pane", a.tile(x)["held"].dump() + json(ptyOf(a, sx)->typed()).dump());
+  a.advance(9000);
+  check("board typing: ...and goes in once they have stopped for a few seconds", ptyOf(a, sx)->typed().find("[board b-0001, to you, from \"the other one\"]") != std::string::npos, json(ptyOf(a, sx)->typed()).dump());
+}
+
 }  // namespace
 
 void testBoardScenarios() {
-  scenario("board list", testBoardList); scenario("board", testBoardDeck); scenario("board to", testBoardTo);
+  scenario("board list", testBoardList); scenario("board", testBoardDeck); scenario("board to", testBoardTo); scenario("board typing", testBoardTyping);
 }

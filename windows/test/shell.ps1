@@ -460,8 +460,10 @@ if (Want 'signedrows') {
   Check 'a Codex row whose folder is signed in says who (the name in its sign-in file); the other Codex row, not signed in, says nothing' (
     $log -match '(?m)^  box acct-signed 2:pat\.codex@example\.com ' -and $log -notmatch '(?m)^  box acct-signed 1:')
   $ends = @([regex]::Matches($log, '(?m)^  box acct-end (\d+) \[([\d.]+),[\d.]+ ([\d.]+)x') | ForEach-Object { [double]$_.Groups[2].Value + [double]$_.Groups[3].Value })
-  "  rows' right ends: $(($ends | Select-Object -First 5) -join ', ') (the panel's inner right edge is 586)"
-  Check 'with a long email on the Claude row, every row''s last button still ends inside the panel (the who column gives way)' ($ends.Count -ge 5 -and @($ends | Where-Object { $_ -gt 587 }).Count -eq 0)
+  # the panel's inner right edge: its own right end less the 14 of its margin (586 in a panel 600 wide, 886 in one 900 wide)
+  $pm = [regex]::Match($log, '(?m)^settings \[([\d.-]+),[\d.-]+ ([\d.]+)x'); $inner = if ($pm.Success) { [double]$pm.Groups[1].Value + [double]$pm.Groups[2].Value - 14 } else { 0 }
+  "  rows' right ends: $(($ends | Select-Object -First 5) -join ', ') (the panel's inner right edge is $inner)"
+  Check 'with a long email on the Claude row, every row''s last button still ends inside the panel (the who column gives way)' ($inner -gt 300 -and $ends.Count -ge 5 -and @($ends | Where-Object { $_ -gt ($inner + 1) }).Count -eq 0)
   $sq = @([regex]::Matches($log, '(?m)^zone new-(?:acct|codex|grok) \S+ \[(\d+),(\d+) (\d+)x') | ForEach-Object { [pscustomobject]@{ Y = [int]$_.Groups[2].Value; W = [int]$_.Groups[3].Value } })
   $lines = @($sq | Group-Object Y | Sort-Object { [int]$_.Name })
   "  squares per line: $(($lines | ForEach-Object { $_.Count }) -join ',')"
@@ -2260,7 +2262,8 @@ if (Want 'setlayout') {
   $steps = ''; for ($k = 1; $k -le 18; $k++) { $steps += "wheel 60 400 -450; wait 150; dump ozones; shot shell-setlayout-{0}-$('{0:D2}' -f $k); " }
   foreach ($wd in @('wide', 'min')) {
     $st = New-Temp 'st'; $hm = New-Temp 'home'
-    # Settings widens the sidebar to 600px, or 70 % of the window when that is less: its narrowest is a narrow window
+    # Settings widens the sidebar to 900px, or 70 % of the window when that is less: its narrowest is a narrow window.
+    # At 900 the auditor's label fits one line; in the narrow panel it takes more than one, which is the case that ran over its hint.
     $size = if ($wd -eq 'min') { '520x900' } else { '1400x900' }
     $log = Run "setlayout-$wd" ('click 60 800; wait 1400; zone tool settings-btn; wait 600; dump ozones; ' + ($steps -replace '\{0\}', $wd) + 'ozone set-btn cancel; wait 200') $st $hm -Size $size
     $blocks = & $parse $log
@@ -2268,15 +2271,71 @@ if (Want 'setlayout') {
     $aud = @($all | Where-Object { $_[0] -eq 'label' -and $_[1] -eq 'set-auditor-autosend' })
     $bad = & $overlaps $blocks
     Check "setlayout ($wd): the panel was dumped as it scrolled, with labels, checkboxes and hints in it" (($log -match '(?m)^exit 0') -and $blocks.Count -ge 10 -and @($all | Where-Object { $_[0] -eq 'hint' }).Count -gt 5 -and @($all | Where-Object { $_[0] -eq 'check' }).Count -gt 5)
-    Check "setlayout ($wd): the auditor's label was seen whole, on more than one line" ($aud.Count -ge 1 -and $aud[0][5] -gt 24)
+    if ($wd -eq 'min') { Check "setlayout ($wd): the auditor's label was seen whole, on more than one line" ($aud.Count -ge 1 -and $aud[0][5] -gt 24) }
+    else { Check "setlayout ($wd): the auditor's label was seen whole" ($aud.Count -ge 1 -and $aud[0][5] -gt 8) }
     Check "setlayout ($wd): no label, checkbox or hint overlaps another, anywhere in the panel" ($bad.Count -eq 0)
     if ($bad.Count) { $bad | Select-Object -First 5 | ForEach-Object { "    overlap: $_" } }
-    $pw = [regex]::Match($log, '(?m)^settings \[[\d.-]+,[\d.-]+ ([\d.]+)x'); if ($wd -eq 'min') { Check 'setlayout (min): the panel at its narrowest (70 % of a 520px window: 364px, not 600)' ($pw.Success -and [double]$pw.Groups[1].Value -lt 400) }
+    $pw = [regex]::Match($log, '(?m)^settings \[[\d.-]+,[\d.-]+ ([\d.]+)x'); if ($wd -eq 'min') { Check 'setlayout (min): the panel at its narrowest (70 % of a 520px window: 364px, not 900)' ($pw.Success -and [double]$pw.Groups[1].Value -lt 400) }
     Check 'scene == whole frame in every shot' (NoMismatch $log)
   }
 }
 
 # ---------------------------------------------------------------- scrolldrift: a view scrolled back keeps its lines (local mode)
+if (Want 'setgroups') {
+  '== setgroups: Settings shows its groups one of three ways (0.9.11) - folding sections (the default; all closed on a first run), tabs along the top, a list on the left - chosen on a right-click of the Settings button or with the panel''s Layout button, kept on this computer; the panel opens 900 wide'
+  $hm = New-Temp 'home'
+  $parts = { param($text) , @($text -split '(?m)^settings \[') }
+  $open = 'zone tool settings-btn; wait 600'
+
+  # a test run with nothing kept: every group open (the panel every other test walks); the panel is 900 wide in a 1400 window
+  $log = Run 'setgroups-all' "$open; dump ozones; shot shell-setgroups-all" (New-Temp 'st') $hm
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the panel opens 900 wide (it was 600)' ($log -match '(?m)^settings \[\d+,\d+ 900x')
+  Check 'a test run with nothing kept shows every group open, as folding sections' ($log -match "(?m)^  layout fold group '' open 'Accounts,Asks,Graphs,Layout,Notifications,Phone,Providers,Sleep,Terminal,Tiles'")
+  Check 'the groups, in the panel''s order, each with its count of controls' ($log -match '(?m)^  layout .* groups Accounts:\d+,(Providers:\d+,)?Tiles:\d+,Layout:\d+,(Asks:\d+,)?(Sleep:\d+,)?Notifications:\d+,Graphs:\d+,Terminal:\d+,Phone:\d+\s*$')
+  Check 'an open group has its heading and its rows' ($log -match 'box sec Accounts:open' -and $log -match 'box acct-prov 0:')
+
+  # what a first run shows: the ten headings, all closed (the Layout button's menu: Close every section)
+  $log = Run 'setgroups-closed' "$open; ozone set-btn layout; wait 300; dump ozones; menu Close every section; wait 300; dump ozones; shot shell-setgroups-closed" (New-Temp 'st') $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the Layout button opens the menu: the three layouts (folding sections ticked), open every, close every' ($p[0] -match '(?m)^  Settings as folding sections \[x\]' -and $p[0] -match '(?m)^  Settings as tabs along the top \[' -and $p[0] -match '(?m)^  Settings as a list on the left \[' -and $p[0] -match '(?m)^  Open every section ' -and $p[0] -match '(?m)^  Close every section ')
+  Check 'all closed: every heading is there, closed' (@(@('Accounts', 'Tiles', 'Layout', 'Notifications', 'Graphs', 'Terminal', 'Phone') | Where-Object { $p[2] -notmatch "box sec ${_}:closed" }).Count -eq 0)
+  Check 'all closed: no row of any group is on the page (no box, no label; the one hint is the last line, the deck''s number)' ($p[2] -notmatch 'box (label|check|acct-prov|eff-row) ' -and @([regex]::Matches($p[2], 'box hint ')).Count -eq 1)
+  Check 'all closed: the page is the headings only' ($p[2] -match '^\d+,\d+ \d+x\d+\] content (\d+)' -and [int]$Matches[1] -lt 420)
+  Check 'all closed: nothing is open' ($p[2] -match "(?m)^  layout fold group '' open '' ")
+
+  # one heading clicked: that group's rows, no other's; a control of a closed group is found by opening its group
+  $log = Run 'setgroups-open' "$open; ssec none; wait 300; ozone set-sec Layout; wait 300; dump ozones; shot shell-setgroups-open; sscroll set-check set-phone-on; wait 400; dump ozones; ozone set-sec Layout; wait 300; dump ozones" (New-Temp 'st') $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO SETTING|NO ZONE')
+  Check 'a click on Layout opens it: its rows, and no row of Sleep' ($p[1] -match 'box sec Layout:open' -and $p[1] -match 'box check set-one-window ' -and $p[1] -notmatch 'box check set-hib-enabled' -and $p[1] -match 'box sec Sleep:closed')
+  Check 'a control of a closed group (the phone view''s switch): its group opens and the panel scrolls to it' ($p[2] -match "(?m)^  layout fold group '' open 'Layout,Phone' " -and $p[2] -match 'box check set-phone-on ')
+  Check 'a second click on Layout closes it again' ($p[3] -match 'box sec Layout:closed' -and $p[3] -notmatch 'box check set-one-window' -and $p[3] -match "(?m)^  layout fold group '' open 'Phone' ")
+
+  # the menu on a right-click of the Settings button; tabs along the top
+  $st2 = New-Temp 'st'
+  $log = Run 'setgroups-tabs' "$open; rzone tool settings-btn; wait 300; dump ozones; shot shell-setgroups-menu; menu Settings as tabs along the top; wait 400; dump ozones; shot shell-setgroups-tabs; ozone set-tab Sleep; wait 300; dump ozones; shot shell-setgroups-tab-sleep" $st2 $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO ZONE|NO MENU')
+  Check 'a right-click on the Settings button opens the same menu' ($p[0] -match '(?m)^  Settings as folding sections \[x\]' -and $p[0] -match '(?m)^  Settings as tabs along the top \[')
+  Check 'tabs: the names stand under the head, the first is chosen, and only its rows are on the page' ($p[2] -match 'box tab Accounts:on' -and $p[2] -match 'box tab Phone ' -and $p[2] -match 'box acct-prov 0:' -and $p[2] -notmatch 'box sec ' -and $p[2] -notmatch 'box check set-one-window')
+  Check 'tabs: a click on Sleep shows Sleep''s rows alone' ($p[3] -match 'box tab Sleep:on' -and $p[3] -match 'box check set-hib-enabled ' -and $p[3] -notmatch 'box acct-prov' -and $p[3] -match "(?m)^  layout tabs group 'Sleep' ")
+
+  # kept on this computer: the next run opens as tabs on Sleep; then the list on the left
+  $log = Run 'setgroups-list' "$open; dump ozones; slayout list; wait 400; dump ozones; shot shell-setgroups-list; ozone set-side Graphs; wait 300; dump ozones; sscroll set-check set-notify-sound; wait 400; dump ozones; shot shell-setgroups-list-notify" $st2 $hm
+  $p = & $parts $log
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0' -and $log -notmatch 'NO SETTING|NO ZONE')
+  Check 'the layout and the chosen group are kept on this computer' ($p[1] -match "(?m)^  layout tabs group 'Sleep' " -and $p[1] -match 'box tab Sleep:on')
+  Check 'list: the names stand in a column on the left, the chosen one lit, the rows beside it' ($p[2] -match 'box side Sleep:on' -and $p[2] -match 'box side Accounts ' -and $p[2] -notmatch 'box tab ' -and $p[2] -match 'box label set-hib-enabled \[(\d+)' -and [int]$Matches[1] -gt 100)
+  Check 'list: a click on Graphs shows Graphs' ($p[3] -match 'box side Graphs:on' -and $p[3] -match "(?m)^  layout list group 'Graphs' " -and $p[3] -notmatch 'box check set-hib-enabled')
+  Check 'list: a control of another group puts its group on the page' ($p[4] -match "(?m)^  layout list group 'Notifications' " -and $p[4] -match 'box check set-notify-sound ')
+
+  # a panel too narrow for the column shows the names as tabs, in as many rows as they need
+  $log = Run 'setgroups-narrow' "$open; dump ozones; shot shell-setgroups-narrow" $st2 $hm -Size '640x700'
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'list in a narrow panel: the names are tabs, in more than one row' ($log -match "(?m)^  layout list group 'Graphs' " -and $log -match 'box tab Graphs:on' -and $log -notmatch 'box side ' -and (@([regex]::Matches($log, 'box tab \S+ \[[\d.]+,([\d.]+) ') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)).Count -ge 2)
+}
 if (Want 'scrolldrift') {
   '== scrolldrift: scrolled back in a local pane, new output does not move the view (xterm.js keeps it still); at the bottom it follows'
   . (Join-Path $PSScriptRoot 'scroll-drift-lib.ps1')

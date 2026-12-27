@@ -35,6 +35,7 @@ class PosixFiles : public core::Files {
   std::vector<std::string> list(const std::string& dir) override;
   bool makeDirs(const std::string& path) override;
   bool remove(const std::string& path) override;
+  bool removeDir(const std::string& path) override;                              // rmdir(2): an empty folder only
   bool copy(const std::string& from, const std::string& to) override;
   bool writeAtomic(const std::string& path, const std::string& text) override;   // temp file, fsync, rename
   bool write(const std::string& path, const std::string& bytes) override;

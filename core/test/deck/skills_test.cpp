@@ -16,6 +16,7 @@ namespace sk = deck::core::skills;
 // files in memory with links: `links` maps a link's own path to what it points to
 struct LinkFiles : fake::MemFiles {
   std::map<std::string, std::string> links; std::set<std::string> made; std::string failOn, noList; int writes = 0;
+  bool mayRemove = false; std::vector<std::string> removed;            // (only the test of the retired skills lets it remove)
   void link(const std::string& at, const std::string& to) { links[fake::norm(at)] = fake::norm(to); }
   std::string through(const std::string& pathIn, bool last = true) const {
     std::string p = fake::norm(pathIn);
@@ -34,7 +35,8 @@ struct LinkFiles : fake::MemFiles {
   std::vector<std::string> list(const std::string& d) override { if (!noList.empty() && fake::norm(d) == fake::norm(noList)) return {}; return MemFiles::list(through(d)); }
   bool makeDirs(const std::string& p) override { return MemFiles::makeDirs(through(p)); }
   bool writeAtomic(const std::string& p, const std::string& t) override { if (!failOn.empty() && p.find(failOn) != std::string::npos) return false; writes++; return MemFiles::writeAtomic(through(p), t); }
-  bool remove(const std::string& p) override { check("skills: nothing is ever deleted", false, p); return MemFiles::remove(p); }
+  bool remove(const std::string& p) override { if (!mayRemove) check("skills: nothing is ever deleted", false, p); removed.push_back(p); return MemFiles::remove(through(p)); }
+  bool removeDir(const std::string& p) override { if (!mayRemove) check("skills: no folder is ever removed", false, p); return MemFiles::removeDir(through(p)); }
   bool isLink(const std::string& p) override { return links.count(through(p, false)) > 0; }
   std::string realPath(const std::string& p) override { const std::string r = through(p); return MemFiles::stat(r).exists ? r : std::string(); }
   bool makeExecutable(const std::string& p) override { made.insert(fake::norm(p)); return true; }
@@ -168,6 +170,67 @@ void testStatesAndInstall() {
     check("skills plan: ...and the deck's own there is still its own", stateIn(sk::plan(s, tn, f), "two", "n") == "same"); f.noList.clear(); }
 }
 
+// RETIRED (skills.hpp): the one skill `deck` replaces deck-link, deck-board, deck-tile-model and deck-triggers. The deck
+// removes its OWN unchanged copies of those, only where `deck` is its installed copy; the start's refresh installs
+// `deck` where it replaces one of the deck's own.
+void testRetired() {
+  LinkFiles f; const std::string S(1, fake::sep());
+  const std::string A = at("C:\\home\\.claude-a\\skills"), B = at("C:\\home\\.claude-b\\skills"), C = at("C:\\home\\.claude-c\\skills"), CX = at("C:\\home\\.codex\\skills");
+  const std::vector<sk::Target> t = { { "claude", "a", A }, { "claude", "b", B }, { "claude", "c", C }, { "codex", "", CX } };
+  // an earlier deck: the four, one of them with a script
+  f.put(at(ROOT + "\\skills\\shipped.json"), json{ { "version", 14 }, { "digest", "x" } }.dump());
+  for (const char* n : { "deck-link", "deck-board", "deck-tile-model", "deck-triggers" }) f.put(at(ROOT + "\\skills\\" + n + "\\SKILL.md"), std::string(n) + " as shipped\n");
+  f.put(at(ROOT + "\\skills\\deck-triggers\\scripts\\deck-trigger.js"), "// the trigger script\n");
+  f.put(at(ROOT + "\\skills-codex\\deck-link\\SKILL.md"), "codex deck-link as shipped\n");
+  sk::Shipped s = sk::shipped(at(ROOT), f);
+  json r = sk::apply(s, t, f, sk::Mode::Install);
+  check("skills retired: (an earlier deck installs the four in every account, and Codex's one)", r["installed"] == 13 && r["retired"] == 0, r.dump());
+  // what the person did since: changed one, added a file to another, and made a `deck` skill of their own in account c
+  f.put(B + S + "deck-link" + S + "SKILL.md", "deck-link as shipped\nmy own line\n");
+  f.put(B + S + "deck-triggers" + S + "notes.txt", "mine\n");
+  f.put(C + S + "deck" + S + "SKILL.md", "my own deck\n");
+  // this deck: the four are gone from what it ships, `deck` is in their place
+  for (const char* n : { "deck-link", "deck-board", "deck-tile-model", "deck-triggers" }) f.files.erase(fake::norm(at(ROOT + "\\skills\\" + n + "\\SKILL.md")));
+  f.files.erase(fake::norm(at(ROOT + "\\skills\\deck-triggers\\scripts\\deck-trigger.js"))); f.files.erase(fake::norm(at(ROOT + "\\skills-codex\\deck-link\\SKILL.md")));
+  f.put(at(ROOT + "\\skills\\shipped.json"), json{ { "version", 15 }, { "digest", "y" } }.dump());
+  f.put(at(ROOT + "\\skills\\deck\\SKILL.md"), "the one deck skill\n"); f.put(at(ROOT + "\\skills\\deck\\scripts\\deck-trigger.js"), "// the trigger script\n");
+  f.put(at(ROOT + "\\skills-codex\\deck\\SKILL.md"), "codex: the one deck skill\n");
+  s = sk::shipped(at(ROOT), f);
+  check("skills retired: the view counts the new one as missing, and no old one at all", sk::view(s, t, f)["lines"][0] == "Claude: 1 of 3 installed (1 skill, 3 accounts), 1 of them not the deck's copy" && sk::view(s, t, f)["missing"] == 3, sk::view(s, t, f).dump());
+  f.mayRemove = true;
+  r = sk::apply(s, t, f, sk::Mode::Refresh);
+  check("skills retired: the start's refresh installs `deck` where it replaces the deck's own, and nowhere over the person's", r["installed"] == 3 && r["updated"] == 0
+    && f.get(A + S + "deck" + S + "SKILL.md") == "the one deck skill\n" && f.get(B + S + "deck" + S + "scripts" + S + "deck-trigger.js") == "// the trigger script\n"
+    && f.get(CX + S + "deck" + S + "SKILL.md") == "codex: the one deck skill\n" && f.get(C + S + "deck" + S + "SKILL.md") == "my own deck\n" && !f.has(C + S + "deck" + S + sk::kMarker), r.dump());
+  check("skills retired: the deck's own unchanged copies are removed whole: files, marker, emptied folders", r["retired"] == 8 && r["gone"].size() == 8
+    && !f.stat(A + S + "deck-link").exists && !f.stat(A + S + "deck-board").exists && !f.stat(A + S + "deck-tile-model").exists && !f.stat(A + S + "deck-triggers").exists && !f.stat(CX + S + "deck-link").exists
+    && !f.stat(B + S + "deck-board").exists, r.dump() + " " + std::to_string(f.removed.size()));
+  check("skills retired: a copy the person changed stays as it is, marker and all", f.get(B + S + "deck-link" + S + "SKILL.md") == "deck-link as shipped\nmy own line\n" && f.has(B + S + "deck-link" + S + sk::kMarker));
+  check("skills retired: a file the person added stays, and its folder with it; the deck's files around it go", f.get(B + S + "deck-triggers" + S + "notes.txt") == "mine\n" && !f.has(B + S + "deck-triggers" + S + "SKILL.md")
+    && !f.has(B + S + "deck-triggers" + S + sk::kMarker) && !f.stat(B + S + "deck-triggers" + S + "scripts").exists);
+  check("skills retired: where the person has a `deck` of their own nothing is removed: the old ones still say what to run", f.get(C + S + "deck-link" + S + "SKILL.md") == "deck-link as shipped\n"
+    && f.has(C + S + "deck-triggers" + S + "scripts" + S + "deck-trigger.js") && f.has(C + S + "deck-board" + S + sk::kMarker));
+  check("skills retired: it is said", str(r["said"]) == "Installed 3. Left alone, not the deck's copy: deck (Claude c). Removed 8 of the deck's own older copies that this version replaces.", str(r["said"]));
+  { const size_t before = f.removed.size(); const int writes = f.writes;
+    const json again = sk::apply(s, t, f, sk::Mode::Refresh), click = sk::apply(s, t, f, sk::Mode::Install);
+    check("skills retired: again, at a start or on a click: nothing more is removed or written", again["retired"] == 0 && click["retired"] == 0 && f.removed.size() == before && f.writes == writes && click["installed"] == 0, click.dump()); }
+  // a folder of that name that the deck did not install (no marker): never touched, and no reason for a refresh to install
+  { const std::string D = at("C:\\home\\.claude-d\\skills"); const std::vector<sk::Target> td = { { "claude", "d", D } };
+    f.put(D + S + "deck-link" + S + "SKILL.md", "deck-link as shipped\n");
+    const size_t before = f.removed.size();
+    json d = sk::apply(s, td, f, sk::Mode::Refresh);
+    check("skills retired: a refresh installs nothing where the old one is not the deck's own", d["installed"] == 0 && d["retired"] == 0 && !f.stat(D + S + "deck").exists);
+    d = sk::apply(s, td, f, sk::Mode::Install);
+    check("skills retired: ...and a click installs `deck` beside it and leaves it alone", d["installed"] == 1 && d["retired"] == 0 && f.get(D + S + "deck-link" + S + "SKILL.md") == "deck-link as shipped\n" && f.removed.size() == before, d.dump()); }
+  // a link is never followed to remove
+  { const std::string E = at("C:\\home\\.claude-e\\skills"), elsewhere = at("C:\\elsewhere\\deck-link"); const std::vector<sk::Target> te = { { "claude", "e", E } };
+    f.put(elsewhere + S + "SKILL.md", "deck-link as shipped\n");
+    f.put(elsewhere + S + sk::kMarker, json{ { "by", "Flight Deck" }, { "kind", "claude" }, { "version", 14 }, { "files", { { "SKILL.md", sk::hashOf("deck-link as shipped\n") } } } }.dump());
+    f.link(E + S + "deck-link", elsewhere);
+    const json e = sk::apply(s, te, f, sk::Mode::Install);
+    check("skills retired: an old one that is a link stays, and what it points at too", e["retired"] == 0 && f.get(elsewhere + S + "SKILL.md") == "deck-link as shipped\n", e.dump()); }
+}
+
 void testCutOff() {
   LinkFiles f; ship(f, 1, "v1");
   const std::string A = at("C:\\home\\.claude-a\\skills"), S(1, fake::sep());
@@ -290,5 +353,5 @@ void testOptions() {
 }  // namespace
 
 void testSkills() {
-  testShipped(); testStatesAndInstall(); testCutOff(); testLinks(); testDeckSkills(); testOptions();
+  testShipped(); testStatesAndInstall(); testRetired(); testCutOff(); testLinks(); testDeckSkills(); testOptions();
 }

@@ -1003,6 +1003,8 @@ struct Deck::Impl {
   void armExitWatchdog();
   Entry* primaryEntry();
   std::string tileTitle(const Tile& t) const;          // t.userTitle || t.knownTitle || t.tail.title, "" = none
+  std::string boardTitle(const Tile& t) const;         // the name a tile goes by on the board: also a Gemini, Codex or Grok tile's own (deck_board.cpp)
+  std::string boardState(const Tile& t) const;         // what `deck-board who` says a tile is doing: such a tile's own turn, never "shell"
   // ask pages
   json doneAsk(const std::string& sessionId, const json& pages);
   void notifyNewAsks();

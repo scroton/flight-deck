@@ -108,6 +108,14 @@ struct MemFiles : Files {
   std::string shut;                                        // (a folder nothing can be made in: makeDirs under it fails)
   bool makeDirs(const std::string& path) override { if (!shut.empty() && norm(path).compare(0, shut.size(), shut) == 0) return false; dirs.insert(norm(path)); return true; }
   bool remove(const std::string& path) override { return files.erase(norm(path)) > 0; }
+  bool removeDir(const std::string& path) override {       // an empty folder only
+    const std::string n = norm(path), prefix = n + sep();
+    if (files.count(n)) return false;
+    auto lb = files.lower_bound(prefix);
+    if (lb != files.end() && lb->first.compare(0, prefix.size(), prefix) == 0) return false;
+    for (const std::string& d : dirs) if (d.compare(0, prefix.size(), prefix) == 0) return false;
+    return dirs.erase(n) > 0;
+  }
   bool copy(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; put(to, it->second.data); return true; }
   bool isLink(const std::string& path) override { return dead.count(norm(path)) > 0; }
   std::string realPath(const std::string& path) override { return dead.count(norm(path)) ? std::string() : Files::realPath(path); }

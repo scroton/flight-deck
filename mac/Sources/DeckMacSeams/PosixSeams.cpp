@@ -128,6 +128,7 @@ bool PosixFiles::makeDirs(const std::string& path) {
   return isDir(path);
 }
 bool PosixFiles::remove(const std::string& path) { return ::unlink(path.c_str()) == 0 || ::rmdir(path.c_str()) == 0; }
+bool PosixFiles::removeDir(const std::string& path) { return ::rmdir(path.c_str()) == 0; }
 bool PosixFiles::copy(const std::string& from, const std::string& to) { std::string data; return read(from, data) && write(to, data); }
 bool PosixFiles::write(const std::string& path, const std::string& bytes) {
   Fd f(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));

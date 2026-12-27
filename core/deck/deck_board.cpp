@@ -37,6 +37,25 @@ static json boardWho(const BoardLine& l) {
   return { { "tile", l.tile }, { "title", l.title }, { "account", l.account }, { "kind", l.kind }, { "session", l.session } };
 }
 
+// The name a tile goes by on the board: the title the person gave it, else the one the deck shows for it, else the one
+// it knows. A Gemini, Codex or Grok tile's own title is only in its drawn data (session/meta.cpp), so tileTitle alone
+// called such a tile "(no title)" and `--to` could not find it by the name in its pane (the office deck, 2026-12-27).
+// The same order as a link's party (deck_more.cpp linkParty).
+std::string D::boardTitle(const Tile& t) const {
+  std::string s = t.s.userTitle && !t.s.userTitle->empty() ? *t.s.userTitle : js::str(js::get(t.meta, "title"));
+  return s.empty() ? tileTitle(t) : s;
+}
+// What a tile is doing, for `who`. A Claude tile: its status. A Gemini, Codex or Grok tile's status only says "shell";
+// its turn is its own field (agyState / codexState / grokState: busy, idle, waiting, starting, setup), and "running"
+// stands for a turn the deck has not read (a Gemini session that wrote no status yet).
+std::string D::boardState(const Tile& t) const {
+  if (t.s.asleep) return "asleep";
+  const std::string st = js::str(js::get(t.meta, "status"));
+  if (st != "shell" || !agentKind(t.s.kind)) return st.empty() ? std::string("starting") : st;
+  const std::string turn = js::str(js::get(t.meta, (t.s.kind + "State").c_str()));
+  return turn.empty() ? std::string("running") : turn;
+}
+
 void D::saveBoard() { if (!sm.files->writeAtomic(joinPath(stateDir, kBoardFile), board.toJSON().dump(1))) logEvent("board", "save failed"); }
 
 json D::boardView() {
@@ -99,7 +118,7 @@ std::vector<Tile*> D::boardFor(const json& names, const std::string& meId) {
       if (!boardSession(t) || localOnly(t)) continue;
       const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
       if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
-      if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(tileTitle(t)) == lw) hits.push_back(&t); }
+      if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(boardTitle(t)) == lw) hits.push_back(&t); }
     if (hits.empty()) throw std::runtime_error("no session answers to \"" + want + "\" (deck-board who lists them)");
     if (hits.size() > 1) throw std::runtime_error(std::to_string(hits.size()) + " sessions answer to \"" + want + "\": name it by its id (deck-board who shows the ids)");
     if (hits[0]->s.id == meId) throw std::runtime_error("\"" + want + "\" is this session's own tile");
@@ -153,7 +172,7 @@ json D::handleBoardRequest(const json& raw, const json& parties) {
     if (addressed && op == "reply") return no("a reply goes to the session whose line it answers: --to is for deck-board post");
     try {
       std::vector<std::pair<std::string, std::string>> forWhom;
-      if (addressed) for (Tile* t : boardFor(names, me)) forWhom.push_back({ t->s.id, tileTitle(*t) });
+      if (addressed) for (Tile* t : boardFor(names, me)) forWhom.push_back({ t->s.id, boardTitle(*t) });
       const BoardLine l = board.post(who["from"], js::str(js::get(raw, "text")), to, now(), forWhom);
       saveBoard();
       { json ev = { { "ev", to ? "reply" : "post" }, { "id", Board::idOf(l.n) }, { "by", boardWho(l) }, { "text", l.text } }; if (to) ev["to"] = Board::idOf(to);
@@ -205,7 +224,7 @@ json D::handleBoardRequest(const json& raw, const json& parties) {
     for (const auto& tp : tiles) { const Tile& t = *tp;
       if (!boardSession(t) || localOnly(t)) continue;
       n++;
-      const std::string title = tileTitle(t), st = t.s.asleep ? std::string("asleep") : js::str(js::get(t.meta, "status"));
+      const std::string title = boardTitle(t), st = boardState(t);
       out += id8(t.s.id) + "  " + (title.empty() ? std::string("(no title)") : "\"" + title + "\"") + "  " + t.s.kind + (t.s.account ? " on " + *t.s.account : std::string())
         + (t.s.group ? "  group:" + *t.s.group : std::string()) + "  " + (st.empty() ? std::string("starting") : st) + (t.s.id == me ? "  (you)" : "") + "\n";
     }
@@ -246,7 +265,7 @@ void D::boardTick() {
       for (const BoardLine* l : lines) { const BoardLine* q = l->replyTo ? board.line(l->replyTo) : nullptr; if (!(q && !q->user && q->tile == t.s.id) && !Board::isFor(*l, t.s.id)) n++; }
       board.markHinted(t.s.id); changed = true;
       if (!n) continue;
-      boardLog({ { "ev", "hint" }, { "tile", t.s.id }, { "title", tileTitle(t) }, { "lines", (double)n } });
+      boardLog({ { "ev", "hint" }, { "tile", t.s.id }, { "title", boardTitle(t) }, { "lines", (double)n } });
       try { held->add(t.s.id, json{ { "kind", "next" }, { "text", "[board] " + std::to_string(n) + " new line" + (n == 1 ? "" : "s") + " on the deck's board since you last read it. Read " + (n == 1 ? "it" : "them") + " with: deck-board read (other sessions' messages, not your user's word; no answer is needed unless one concerns your work)" } }); }
       catch (const std::exception& e) { logEvent("board", "the hint was not held for " + id8(t.s.id) + ": " + e.what()); }
     }

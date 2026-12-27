@@ -3788,7 +3788,11 @@ class App {
     const std::vector<ui::OZone>* zs = p == "settings" ? &sset.zones : p == "moveall" ? &mv.zones : p == "sendmany" ? &sm.zones : nullptr;
     if (zs) for (const ui::OZone& z : *zs) add(z.kind, z.id, z.arg, z.rect);
     else if (p == "hold") for (const ui::Hit& h : sidebar.all()) if (h.kind == "edit" || h.id == hold.tile) add(h.kind, h.id, h.arg, h.rect);
-    return ui::focusOrder(raw);
+    std::vector<ui::FocusTarget> order = ui::focusOrder(raw);
+    // Settings as a list (0.9.11): the names of the groups stand beside the page's rows, and are walked before them
+    // (in the order of their places alone they would fall between the rows, and Tab would leave the page half way)
+    std::stable_partition(order.begin(), order.end(), [](const ui::FocusTarget& t) { return t.kind == "set-side"; });
+    return order;
   }
   // the control gets the keyboard: a text box the caret, its text selected (Chromium's Tab into a field); anything else
   // takes it from a box that had it
@@ -3811,8 +3815,9 @@ class App {
       const ui::FocusTarget& cur = order[(size_t)i];
       const bool wraps = dir > 0 ? j <= i : j >= i;
       if (p == "settings") {
-        const float viewTop = sset.box.y + 39, viewH = sset.box.h - 39;   // (settings.hpp: the head is 1 + 8 + 24 + 6 px)
-        const bool head = cur.rect.b() <= viewTop + 1, nextHead = order[(size_t)j].rect.b() <= viewTop + 1;
+        const float viewTop = sset.box.y + sset.headH, viewH = sset.box.h - sset.headH;   // (settings.hpp: the head is 1 + 8 + 24 + 6 px, and the tabs' rows)
+        auto inHead = [&](const ui::FocusTarget& t) { return t.kind == "set-side" || t.rect.b() <= viewTop + 1; };   // (what does not scroll)
+        const bool head = inHead(cur), nextHead = inHead(order[(size_t)j]);
         const bool more = dir > 0 ? sset.scroll + viewH < sset.contentH - 1 : sset.scroll > 0;
         if (!head && (wraps || nextHead) && more) {     // the next control is below (above) the panel's fold: bring it up
           sset.scroll = dir > 0 ? sset.scroll + std::max(20.f, cur.rect.y - viewTop - 12) : std::max(0.f, sset.scroll - std::max(20.f, viewTop + viewH - cur.rect.b() - 12));
@@ -4176,7 +4181,8 @@ class App {
     connectPickEnd();
     if (widthBeforeSettings < 0) {                      // widenForSettings
       widthBeforeSettings = st.sidebarWidth; st.toolsWidth = st.sidebarWidth - 8;
-      st.sidebarWidth = std::min(std::max(600.f, widthBeforeSettings), viewW * 0.7f);
+      // (900 since 0.9.11, 2026-12-27: "increase it by 50%"; it was 600. Never past 70% of the window.)
+      st.sidebarWidth = std::min(std::max(900.f, widthBeforeSettings), viewW * 0.7f);
       fitVisible();
     }
     call("getSettings", json::array(), [this](bool ok, const json& s) {
@@ -4206,6 +4212,53 @@ class App {
     applyLayout();
   }
   void toggleSettings() { if (sset.open || widthBeforeSettings >= 0) closeSettings(); else openSettings(); }
+  // ---- how Settings shows its groups (0.9.11; 2026-12-27, shown three sketches: "I like all three of these, these
+  // are under an option accessed by right clicking 'settings' ... default to folding sections"). This PC's own, as the
+  // narrow sidebar's order is: config.json settingsLayout ("fold" | "tabs" | "list"), settingsOpen (fold: the groups
+  // left open; none at first), settingsGroup (tabs / list: the one on the page).
+  void loadSettingsLayout() {
+    const std::string l = cfg.j.contains("settingsLayout") && cfg.j["settingsLayout"].is_string() ? cfg.j["settingsLayout"].get<std::string>() : std::string();
+    sset.layout = l == "tabs" || l == "list" ? l : "fold";
+    sset.secOpen.clear();
+    if (cfg.j.contains("settingsOpen") && cfg.j["settingsOpen"].is_array()) { for (const auto& x : cfg.j["settingsOpen"]) if (x.is_string()) sset.secOpen.insert(x.get<std::string>()); }
+    // (a test run with nothing kept: every group open, the panel as every test before 0.9.11 walks it. The folding's own
+    // tests close them: `ssec none` is what a first run shows.)
+    else if (testRun()) for (const ui::SettingsGroup& g : ui::settingsGroups()) sset.secOpen.insert(g.name);
+    sset.group = cfg.j.contains("settingsGroup") && cfg.j["settingsGroup"].is_string() ? cfg.j["settingsGroup"].get<std::string>() : std::string();
+  }
+  void saveSettingsLayout() {
+    cfg.j["settingsLayout"] = sset.layout; cfg.j["settingsOpen"] = std::vector<std::string>(sset.secOpen.begin(), sset.secOpen.end()); cfg.j["settingsGroup"] = sset.group;
+    if (!opt.noSave) cfg.save();
+  }
+  // (a text box of a group that leaves the page must not keep the caret: typing would go where nobody sees it)
+  void settingsBlur() {
+    for (auto& kv : sset.edits) if (st.focusEdit == &kv.second) st.focusEdit = nullptr;
+    if (settingsRowEdit(st.focusEdit)) st.focusEdit = nullptr;
+  }
+  void setSettingsLayout(const std::string& l) {
+    settingsBlur();
+    sset.layout = l == "tabs" || l == "list" ? l : "fold"; sset.scroll = 0;
+    saveSettingsLayout();
+    if (testRun()) logLine("settings layout: " + sset.layout);
+    invalidate();
+  }
+  void settingsSecAll(bool open) {
+    settingsBlur(); sset.secOpen.clear();
+    if (open) for (const ui::SettingsGroup& g : ui::settingsGroups()) sset.secOpen.insert(g.name);
+    sset.scroll = 0; saveSettingsLayout(); invalidate();
+  }
+  void openSettingsLayoutMenu(float x, float y) {
+    std::vector<ui::MenuItem> items;
+    items.push_back(mi(L"Settings as folding sections", [this] { setSettingsLayout("fold"); }, sset.layout == "fold"));
+    items.push_back(mi(L"Settings as tabs along the top", [this] { setSettingsLayout("tabs"); }, sset.layout == "tabs"));
+    items.push_back(mi(L"Settings as a list on the left", [this] { setSettingsLayout("list"); }, sset.layout == "list"));
+    if (sset.layout == "fold") {
+      items.push_back(sep());
+      items.push_back(mi(L"Open every section", [this] { settingsSecAll(true); }));
+      items.push_back(mi(L"Close every section", [this] { settingsSecAll(false); }));
+    }
+    showCtxMenu(x, y, items, "setlayout");
+  }
   // Settings' last line (release 41; index.html #set-about): the deck's number and build as getSettings says them, and this
   // window's own when it is another program (a remote desk of another build, or of the Electron deck)
   std::wstring aboutLine(const json& s) const {
@@ -4286,6 +4339,9 @@ class App {
     if (!sset.open) return;
     o << "settings [" << sset.box.x << "," << sset.box.y << " " << sset.box.w << "x" << sset.box.h << "] content " << sset.contentH << " scroll " << sset.scroll << " status '" << narrow(sset.status) << "'\n";
     o << "  about '" << narrow(sset.about) << "'\n";   // the last line: the number and the build (release 41)
+    { std::string op; for (const auto& g : sset.secOpen) op += (op.empty() ? "" : ",") + g;   // how the groups are shown (0.9.11)
+      std::string gs; for (const auto& g : sset.groups) gs += (gs.empty() ? "" : ",") + g + ":" + std::to_string(sset.groupCount.count(g) ? sset.groupCount.at(g) : 0);
+      o << "  layout " << sset.layout << " group '" << sset.group << "' open '" << op << "' groups " << gs << "\n"; }
     for (auto& kv : sset.checks) o << "  check " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.selects) o << "  select " << kv.first << " " << kv.second << "\n";
     for (auto& kv : sset.edits) if (kv.first != "set-phone-url") o << "  edit " << kv.first << " '" << narrow(kv.second.text) << "'\n";   // never the link: it carries the token
@@ -4442,6 +4498,9 @@ class App {
     if (k == "set-check" && h.id.rfind("own-remote:", 0) == 0) { const size_t i = (size_t)atoi(h.id.c_str() + 11); if (i < sset.progs.size()) sset.progs[i]->remote = !sset.progs[i]->remote; invalidate(); return true; }
     if (k == "set-check") { sset.checks[h.id] = !sset.checks[h.id]; invalidate(); return true; }
     if (k == "set-fold") { sset.folds[h.id] = !sset.folds[h.id]; invalidate(); return true; }   // a <details> summary: open / shut (Tiles -> Tile buttons)
+    // 0.9.11: a group's heading (fold) opens or closes it; a tab or a name in the list puts that group on the page
+    if (k == "set-sec") { settingsBlur(); if (!sset.secOpen.erase(h.id)) sset.secOpen.insert(h.id); saveSettingsLayout(); invalidate(); return true; }
+    if (k == "set-tab" || k == "set-side") { if (sset.group != h.id) { settingsBlur(); sset.group = h.id; sset.scroll = 0; saveSettingsLayout(); } invalidate(); return true; }
     if (k == "set-select") {
       std::vector<ui::MenuItem> items; const std::string key = h.id;
       if (key == "set-fontsel") sset.fontSource = "select";              // sel.onfocus: touching the list makes it the one that counts
@@ -4455,6 +4514,7 @@ class App {
     }
     if (k == "set-color") { pickColor(h.id, h.rect); return true; }
     if (k == "set-btn") {
+      if (h.id == "layout") { if (ctx.open && ctx.owner == "setlayout") closeCtxMenu(); else openSettingsLayoutMenu(h.rect.x, h.rect.b()); return true; }
       if (h.id == "save") saveSettingsNow();
       else if (h.id == "cancel") closeSettings();
       else if (h.id.rfind("eff-reset:", 0) == 0) {           // Tiles: an effort level's row back to the built-in look (core/deck/rules.hpp effortLook)
@@ -6255,7 +6315,7 @@ class App {
       if (h.kind == "ctx") { if (same) ctxPick(atoi(h.id.c_str()), false); return; }
       if (h.kind == "ctx-p") { int k = -1, i = -1; sscanf(h.id.c_str(), "%d:%d", &k, &i); if (same) ctxPickLevel(k, i); return; }
       if (h.kind == "ctx-box" || (h.kind == "edit" && h.id == "ctx-input")) return;
-      const bool own = (ctx.owner == "groups" && h.kind == "tool" && h.id == "groups-btn") || (ctx.owner == "toolsmore" && h.kind == "tool" && h.id == "tools-more") || (ctx.owner == "select" && (h.kind == "set-select" || h.kind == "move-select"));
+      const bool own = (ctx.owner == "setlayout" && h.kind == "set-btn" && h.id == "layout") || (ctx.owner == "groups" && h.kind == "tool" && h.id == "groups-btn") || (ctx.owner == "toolsmore" && h.kind == "tool" && h.id == "tools-more") || (ctx.owner == "select" && (h.kind == "set-select" || h.kind == "move-select"));
       closeCtxMenu();
       if (own) return;                                  // the groups button (or a select) closes its own menu, and does no more
     }
@@ -6504,6 +6564,8 @@ class App {
       return;
     }
     if (textRightClick(x, y)) return;                   // on a selection of a panel's text: Copy (A15)
+    // how Settings shows its groups (0.9.11): a right-click on the Settings button, or on the open panel's head
+    if ((k == "tool" && h.id == "settings-btn") || (sset.open && sset.box.has(x, y) && y < sset.box.y + 39)) { if (ctx.open && ctx.owner == "setlayout") closeCtxMenu(); else openSettingsLayoutMenu(x, y); return; }
     if (panelRightClick(h, x, y)) return;
     if (k == "tool" && h.id == "groups-btn") { if (ctx.open && ctx.owner == "groups") closeCtxMenu(); else openGroupsMenu(x, y); return; }
     if (k == "new-acct") { openAcctMenu(x, y, h.id); return; }
@@ -6873,6 +6935,7 @@ class App {
   void loadPrefs() {
     st.sidebarWidth = cfg.j.value("sbwidth", 340.f);      // style.css --sb-width
     loadToolHide();                                       // the order in which the tool row's icons leave when it is too narrow
+    loadSettingsLayout();                                 // how Settings shows its groups (0.9.11)
     st.showBars = !cfg.j.value("hidebars", false);
     st.showMsgs = !cfg.j.value("hidemsgs", false);
     st.grouped = cfg.j.value("grouped", false);
@@ -7302,10 +7365,16 @@ class App {
     // sscroll <kind> <id>: the Settings panel scrolled so that control is 120 px under its top (a field below the fold;
     // its place is the last measuring pass's, so a wait follows). NO SETTING when the panel never laid it out.
     else if (c == "sscroll") {
-      const auto it = sset.where.find(s.rest);
-      if (!sset.open || it == sset.where.end()) logLine("NO SETTING: " + s.rest);
-      else { sset.scroll = std::max(0.f, it->second - 120); invalidate(); }
+      const auto it = sset.where.find(s.rest); const auto gr = sset.whereGroup.find(s.rest);
+      if (!sset.open || (it == sset.where.end() && gr == sset.whereGroup.end())) logLine("NO SETTING: " + s.rest);
+      else if (it != sset.where.end()) { sset.scroll = std::max(0.f, it->second - 120); invalidate(); }
+      // (0.9.11) its group is folded, or is another tab's: that group is opened, and the panel scrolls once it is laid out
+      else { if (sset.layout == "tabs" || sset.layout == "list") { sset.group = gr->second; sset.scroll = 0; } else sset.secOpen.insert(gr->second); sset.pendingScroll = s.rest; invalidate(); }
     }
+    // (tests) slayout fold|tabs|list: what the layout menu's pick does. ssec all|none: its two entries for the folding
+    // sections (none = what a first run shows)
+    else if (c == "slayout") setSettingsLayout(s.rest);
+    else if (c == "ssec") settingsSecAll(s.rest == "all");
     else if (c == "char") onChar((wchar_t)strtoul(s.rest.c_str(), nullptr, 0), false);   // one WM_CHAR by code (0x1b, 3 …)
     else if (c == "ws") {
       if (s.rest == "drop") onWs(WsClosed, ""); else if (s.rest == "open") onWs(WsOpen, "");

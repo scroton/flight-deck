@@ -845,7 +845,7 @@ function renderHoldForm(t, box, rerender) {
     typed: 'Typed in and entered right away, without interrupting: a busy session sees it at its next step, as when you type into it yourself. Never typed into a question the session is asking: it waits for that to be answered.',
     timed: 'Held on the desktop and typed in at the time you set; if the session is busy then, as soon as it is idle afterward.',
     recurring: 'While the deck is running and the time of day is in the window, sent every N minutes.',
-    triggered: 'Sent when the named trigger goes true — a session with the deck-triggers skill can raise it.',
+    triggered: 'Sent when the named trigger goes true — a session with the deck skill can raise it.',
   };
   function selectKind(k) {
     kind = k;
@@ -890,7 +890,7 @@ function renderHoldForm(t, box, rerender) {
   const dl = document.createElement('datalist'); dl.id = 'sp-trig-list';
   for (const tr of (state.triggers || [])) { const o = document.createElement('option'); o.value = tr.name; dl.appendChild(o); }
   const trigHint = document.createElement('div'); trigHint.className = 'confirm-text sp-hint';
-  trigHint.textContent = 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck-triggers skill. Pick one the deck knows, or type a new name (the deck creates it, off).';
+  trigHint.textContent = 'Sent when this trigger turns on. Adding the prompt does not turn it on: a session does, with the deck skill. Pick one the deck knows, or type a new name (the deck creates it, off).';
   trigPane.append(mkLabel('trigger', trig), dl, trigHint);
 
   const row = document.createElement('div'); row.className = 'btn-row';

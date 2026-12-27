@@ -21,9 +21,11 @@ bool heldInWindow(int mins, int start, int end);
 // promptSeen: the tile's own answer to "its prompt is on the screen" (a Gemini tile's: 1 / 0); -1 = promptVisible here
 // turnOverAt: when the session's own turn ended (ms; 0 = one is running, or not known: session/transcript.hpp TailFacts);
 // lastInputAt: when something was last typed into the tile, by a person or by the deck (0 = never).
+// lastKeyAt: when a PERSON last typed a key into the tile (0 = never): a line the deck types ("typed") waits until
+// that is TYPING_QUIET old, so it does not land in the middle of what they are typing (held.cpp).
 // compactedAt: when the session's last compaction was done (ms; 0 = none known): Claude's /compact output record
 // (session/transcript.hpp TailFacts), a Gemini tile's first MODEL row after agy's CHECKPOINT row (agy.hpp View).
-struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; int promptSeen = -1; double turnOverAt = 0, lastInputAt = 0, compactedAt = 0, turnAt = 0;   // turnAt: when its newest turn began (Codex, Grok: their session files say it)
+struct HeldTile { bool exists = false; std::string kind; json sessionId; bool exited = false, hasPty = false; std::string status; int promptSeen = -1; double turnOverAt = 0, lastInputAt = 0, lastKeyAt = 0, compactedAt = 0, turnAt = 0;   // turnAt: when its newest turn began (Codex, Grok: their session files say it)
   bool composerEmpty = true; double askedAt = 0; };   // its prompt holds nothing, as counted; the question it has open (Codex: when it asked; 0 = none)
 // AN ANSWER TO A QUESTION (2026-12-17: an option of a question Codex asked, clicked on its tile): a `next` spec may carry
 // `answers` (when the question was asked) and `emptyComposer`. It goes in only while the tile's open question is that one

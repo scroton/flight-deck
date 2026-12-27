@@ -38,6 +38,11 @@ static const char* const kClaudeEndBusy = "Asked while you are working: run the 
 // passed settings.compactNudgeTokens (deck_more.cpp compactNudgeTick, which fills {context}). lib/prompts.js CLAUDE_COMPACT_NUDGE.
 static const char* const kClaudeCompactNudge = "A note from the deck, not from your user: this session's context is now about {context} tokens, past the size the deck is set to mention. Think about compacting. Nothing is forced and it is not urgent: choose the moment yourself, at a point that suits the work (a step finished, nothing half-written). Then save your state to a file as the prep-compact skill says, run `deck-ctl compact`, and end your turn: the deck types /compact once the turn has ended, and the carry-on after the compaction. If your user is working with you right now, tell them in one line and go on. No answer to this note is needed: carry on with what you were doing.";
 
+// ...and a Gemini or Codex tile's (0.9.11; 2026-12-27: "this needs to be for all agent types"): the same note; the
+// command is named as their deck skill teaches it. A Grok tile has none: the deck types into Grok only at its idle
+// prompt, where a note would begin a turn nobody asked for.
+static const char* const kAgentCompactNudge = "A note from the deck, not from your user: this session's context is now about {context} tokens, past the size the deck is set to mention. Think about compacting. Nothing is forced and it is not urgent: choose the moment yourself, at a point that suits the work (a step finished, nothing half-written). Then save your state to a file as the prep-compact skill says, run the deck's command `deck-ctl compact` (through node, as the deck skill says), and end your turn: the deck types /compact once the turn has ended, and the carry-on after the compaction. If your user is working with you right now, tell them in one line and go on. No answer to this note is needed: carry on with what you were doing.";
+
 // ---------------------------------------------------------------- Gemini's three lists, for its OWN texts
 // Each phrase stands word for word in gemini_prompts.hpp (prompts_test.cpp: every pause and resume text but the ones
 // that say it in other words has its placeholder). Without those texts (the public edition) a Gemini tile's lists are
@@ -153,6 +158,7 @@ static std::string sourceOf(const std::string& id) {
     if (name == "compact") return kClaudeCompact;
     if (name == "carry-on") return kClaudeCarryOn;
     if (name == "end") return geminiprompts::end();
+    if (name == "compact-nudge") return kAgentCompactNudge;
   }
   // A Codex tile: Codex's own words (codex_prompts.hpp, the same in both editions), held for its next turn as well.
   // These are templates: builtin() fills them
@@ -163,6 +169,7 @@ static std::string sourceOf(const std::string& id) {
     if (name == "compact") return codexprompts::compact();
     if (name == "carry-on") return codexprompts::carryOn();
     if (name == "end") return codexprompts::end();
+    if (name == "compact-nudge") return kAgentCompactNudge;
   }
   // A Grok tile: Grok's texts (grok_prompts.hpp, written from Codex's; the same in both editions), templates as Codex's
   if (p == "grok") {

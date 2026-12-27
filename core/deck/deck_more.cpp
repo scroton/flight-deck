@@ -166,7 +166,7 @@ void D::initMore() {
     // (not while the tail's first read is still on the worker: it knows nothing of the file's history yet)
     // ...and when its last compaction was done (held.cpp afterCompact)
     else if (t->tail && !tailUnread(*t)) { const std::optional<double> over = t->tail->facts().turnOverAt; h.turnOverAt = over ? *over : 0; const std::optional<double> comp = t->tail->facts().compactedAt; h.compactedAt = comp ? *comp : 0; }
-    h.lastInputAt = t->s.lastInputAt;
+    h.lastInputAt = t->s.lastInputAt; h.lastKeyAt = t->s.lastKeyAt;
     return h;
   };
   hd.recentOutput = [this](const std::string& id) { Tile* t = tileById(id); return t ? t->replay.all() : std::string(); };
@@ -1949,7 +1949,8 @@ json D::handleLinkRequest(const json& raw) {
 // turn and was compacted three times by Claude Code itself at 967,000 tokens, never at a point of its own choosing: "is
 // there a way to have it send them something like 'think about compacting' after 400 and then it can do that when it's
 // convenient for the session? thats the best; using the compaction setup we set up, with the session choosing when").
-// settings.compactNudgeK (Settings > Tiles, in thousands of tokens; 0 or no key = never). A Claude tile whose context -
+// settings.compactNudgeK (Settings > Tiles, in thousands of tokens; 0 or no key = never). A Claude tile (a Gemini or Codex
+// tile too since 0.9.11: its own figure and its own words, compactNudgeTick) whose context -
 // the input side of its newest answer, what the tile's context figure is made of - has passed it gets the prompt
 // claude.compact-nudge ONCE, held "as if typed": plain words that Claude Code takes between two tool calls, and that
 // held.cpp never types into a question. The session then chooses its moment, saves its state and asks with
@@ -1977,17 +1978,24 @@ void D::compactNudgeTick(Tile& t, double at) {
   const double size = sv.is_number() ? sv.get<double>() * 1000 : 0;
   auto mark = [&](bool on) { if (t.compactNoted != on) { t.compactNoted = on; saveState(); } };
   if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
-  if (t.s.kind != "claude" || !t.tail || !t.tail->facts().lastContextTokens) return;
-  const double ctx = *t.tail->facts().lastContextTokens;
+  // what the tile's context holds, in tokens, whether its session is at work, and whose words it gets: each kind's own.
+  // (0.9.11, 2026-12-27: "this needs to be for all agent types". A Codex tile: its session file's newest answer. A
+  // Gemini tile: its status program's tokens, where it writes them. A Grok tile gets none: the deck types into Grok only
+  // at its idle prompt, where a note would begin a turn nobody asked for.)
+  double ctx = 0; bool known = false; std::string state, prov;
+  if (t.s.kind == "claude") { prov = "claude"; state = js::str(js::get(t.meta, "status")); if (t.tail && t.tail->facts().lastContextTokens) { ctx = *t.tail->facts().lastContextTokens; known = true; } }
+  else if (t.s.kind == "codex") { prov = "codex"; state = js::str(js::get(t.meta, "codexState")); if (t.codexHasView && t.codexView.ctxTokens > 0) { ctx = t.codexView.ctxTokens; known = true; } }
+  else if (t.s.kind == "agy") { prov = "gemini"; state = js::str(js::get(t.meta, "agyState")); const agy::Status* lv = agyLive(t); if (lv && lv->contextTokens) { ctx = *lv->contextTokens; known = true; } }
+  if (!known) return;
   if (t.compactNote == 0) t.compactNote = t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
   if (t.compactNote == 2) { if (ctx < size / 2) { t.compactNote = 1; mark(false); } return; }
-  if (ctx < size || !t.pty || !held || js::str(js::get(t.meta, "status")) != "busy") return;
+  if (ctx < size || !t.pty || !held || state != "busy") return;
   if (t.compactNoteAt > 0 && at - t.compactNoteAt < kCompactNudgeGap) return;
   for (const json& h : held->forTile(t.s.id)) {
     const std::string st = js::str(js::get(h, "state"));
     if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { t.compactNote = 2; mark(true); return; }
   }
-  std::string text = promptText("claude.compact-nudge");
+  std::string text = promptText(prov + ".compact-nudge");
   if (text.empty()) return;
   for (size_t p = text.find("{context}"); p != std::string::npos; p = text.find("{context}", p)) { const std::string n = tokensSaid(ctx); text.replace(p, 9, n); p += n.size(); }
   t.compactNote = 2; t.compactNoteAt = at;
@@ -2024,8 +2032,10 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
     Tile* mine = nullptr;
     for (auto& tp : tiles) if (tp->s.id == me) mine = &*tp;
     if (!mine) return no("the deck does not know this tile");
-    if (mine->s.kind != "claude") return no("deck-ctl compact is for a Claude session's tile (this one is " + mine->s.kind + ")");
-    const std::string line = promptText("claude.compact"), on = promptText("claude.carry-on");
+    // (a Gemini or Codex tile too since 0.9.11: its own /compact line and carry-on, the two that Prepare for compaction holds for it)
+    const std::string prov = mine->s.kind == "claude" ? "claude" : mine->s.kind == "agy" ? "gemini" : mine->s.kind == "codex" ? "codex" : "";
+    if (prov.empty()) return no("deck-ctl compact is for a Claude, Gemini or Codex session's tile (this one is " + mine->s.kind + ")");
+    const std::string line = promptText(prov + ".compact"), on = promptText(prov + ".carry-on");
     if (line.empty()) return no("the deck has no /compact line");
     for (const json& h : held->forTile(me)) {
       const std::string st = js::str(js::get(h, "state")), tx = js::str(js::get(h, "text"));

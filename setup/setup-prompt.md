@@ -255,17 +255,16 @@ every line the file has, back it up first). On Windows Grok has no sandbox: its 
   for each kind of session:
 <!-- BEGIN CLAUDE -->
   - Claude (`skills/`, for each account): `prep-compact` (the tile menu's Prepare for compaction), `end-session` (its End
-    session), `ask-page` (questions for me on a page, in the deck's asks tile), `deck-link` (two connected sessions
-    message each other), `deck-tile-model` (a session changes its own tile's model or effort), `deck-triggers` (a session
-    raises a trigger another one waits for).
+    session), `ask-page` (questions for me on a page, in the deck's asks tile), `deck` (the deck's own tools for a session: the board and links to
+    message other sessions, its own tile's model or effort, a trigger another session waits for).
 <!-- END CLAUDE -->
 <!-- BEGIN GEMINI -->
-  - Gemini (`skills-gemini/`, into `~/.gemini/config/skills/`): the same as Claude's without `deck-tile-model`.
+  - Gemini (`skills-gemini/`, into `~/.gemini/config/skills/`): the same four; its `deck` has no model change (that is Claude's).
 <!-- END GEMINI -->
 <!-- BEGIN CODEX -->
-  - Codex (`skills-codex/`, into `~/.codex/skills/`): `prep-compact`, `end-session`, `ask-page`, `deck-triggers`.
+  - Codex (`skills-codex/`, into `~/.codex/skills/`): `prep-compact`, `end-session`, `ask-page`, `deck`.
 <!-- END CODEX -->
-  - Two commands some of them run, `bin/deck-link` and `bin/deck-tile-model`, for `~/.local/bin`.
+  - The commands `deck` runs, `bin/deck-link`, `bin/deck-board`, `bin/deck-ctl` and `bin/deck-tile-model`, for `~/.local/bin`.
 
   **The deck installs them itself, and then keeps them up to date: ask me to do that.** In the deck: Settings ->
   Providers -> **Deck skills** -> **Install the missing ones**. The line above the button says how many are installed for
@@ -277,7 +276,7 @@ every line the file has, back it up first). On Windows Grok has no sandbox: its 
   - Only if the deck cannot be started, or its Settings has no "Deck skills" (a deck of an earlier build; the Mac app has
     it too): copy what is MISSING yourself, and say in the report that those copies were made by hand:
     the deck takes them for mine and does not update them.
-- **What the skills need.** `deck-link`, `deck-tile-model` and `deck-triggers` need Node.js (`node --version`), `ask-page`
+- **What the skills need.** `deck` needs Node.js (`node --version`), `ask-page`
   Python 3.9 or newer (`python --version`; on Windows a `python` that opens the Microsoft Store is none; on a Mac see
   `xcode-select -p` in step 1). Missing: say so, and ask before installing it. Node.js: the installer from
   https://nodejs.org (LTS) - on a Mac its `.pkg` asks for the Mac password, on Windows it asks for administrator rights -
@@ -286,7 +285,7 @@ every line the file has, back it up first). On Windows Grok has no sandbox: its 
   Line Tools' `python3`.
 <!-- END SKILLS -->
 <!-- BEGIN GROK -->
-- Grok (`skills-grok/`, into `~/.grok/skills/`): `ask-page`, `deck-triggers`. Only the deck's button installs them
+- Grok (`skills-grok/`, into `~/.grok/skills/`): `ask-page`, `deck`. Only the deck's button installs them
   (Settings -> Providers -> Deck skills -> Install the missing ones), only where Grok is found; never copy them by hand.
 <!-- END GROK -->
 - On the native deck, say this in the report too: it tells every session it starts its state folder

@@ -389,15 +389,15 @@ void testAgentModelDeck() {
   q.deck->shutdown();
 }
 
-// ---- row 2.1: the deck-triggers skill ships for Codex too (the repo's own skills-codex/; release 41)
+// ---- row 2.1: the trigger script ships for Codex too, in its `deck` skill since 0.9.11 (the repo's own skills-codex/; release 41)
 void testCodexSkills(const std::string& root) {
   // (the test's disk reader lists no folders: the skill's two files are read by name, as skills::shipped finds them -
   // a folder of skills-codex/ with a SKILL.md)
   fake::DiskFiles d;
-  const std::string dir = root + "/skills-codex/deck-triggers";
+  const std::string dir = root + "/skills-codex/deck";
   std::string text, script;
-  const bool has = d.read(dir + "/SKILL.md", text) && d.read(dir + "/scripts/deck-trigger.js", script) && text.find("name: deck-triggers") != std::string::npos;
-  check("codex skills: deck-triggers ships for Codex, with its script", has && !script.empty());
+  const bool has = d.read(dir + "/SKILL.md", text) && d.read(dir + "/scripts/deck-trigger.js", script) && (text.find("\nname: deck\n") != std::string::npos || text.find("\nname: deck\r\n") != std::string::npos);
+  check("codex skills: the deck skill ships for Codex, with the trigger script", has && !script.empty());
   check("codex skills: it asks the user's approval for that one command, never a wider sandbox", text.find("CLAUDE_DECK_USERDATA") != std::string::npos && text.find("never for a wider sandbox") != std::string::npos);
 }
 

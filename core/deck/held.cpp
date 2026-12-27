@@ -14,6 +14,8 @@ namespace js = deck::session::js;
 
 static const double HOLD_WINDOW = 6 * 3600 * 1000.0;   // after a TIMED prompt's time, how long it keeps trying; and how long any one-shot waits for a session that is not running
 static const double WAIT_SAID = 3600 * 1000.0;         // a "next turn" prompt that has waited this long says so: in its note (by the hour) and once in the log
+static const double TYPING_QUIET = 4000.0;       // a line the deck types waits until the person's last key in that pane is this old (2026-12-27:
+                                                 // a board reply landed in the middle of the sentence its person was typing into a Gemini tile)
 static const double TURN_OVER_SETTLE = 3000.0;   // a busy session's own turn has been over this long before a held prompt goes in
 static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
@@ -300,6 +302,8 @@ void HeldPrompts::tick() {
     else if (t.status != "idle" && t.status != "busy") reason = "the session is " + t.status;
     else if (!(t.promptSeen >= 0 ? t.promptSeen == 1 : promptVisible(d_.recentOutput(tileId)))) reason = "no prompt on the screen yet";
     else if (js::truthy(js::get(i, "emptyComposer")) && !t.composerEmpty) reason = "text is in its prompt: send it or clear it first";
+    // a person is typing in that pane right now: the deck's own line waits for a pause (it names no time, so it only waits)
+    if (reason.empty() && js::str(js::get(i, "kind")) == "typed" && t.lastKeyAt > 0 && now - t.lastKeyAt < TYPING_QUIET) reason = "you are typing in its pane";
     if (reason.empty()) {
       reason = checkpointHold(i, t, now);
       if (js::get(i, "state") == "failed") { dirty = true; continue; }   // its series was dropped
