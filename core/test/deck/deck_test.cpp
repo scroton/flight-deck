@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
     testRemoteRules(fx);
     testServer(fx, repo);
     testOneDeck(fx);
-    if (want("skills")) testSkills();                       // (a posix section too: $posixSections in build.ps1)
+    if (want("skills")) { testSkills(); testSkillDrafts(); }   // (a posix section too: $posixSections in build.ps1)
     testGrok(fx);                                           // a Grok tile on a Mac: its launch has --sandbox workspace there
     std::printf("\n%d passed, %d failed  (posix mode)\n", passed, failed);
     return failed ? 1 : 0;
@@ -475,7 +475,7 @@ int main(int argc, char** argv) {
   testLinksRules(fx);
   testPauseRules(fx);
   testPrompts(fx);
-  if (want("skills")) testSkills();
+  if (want("skills")) { testSkills(); testSkillDrafts(); }
   if (want("owntiles")) testOwnTiles();
   testDiverge(fx);
   testTuiMode(fx);

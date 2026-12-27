@@ -23,6 +23,7 @@
 #include "pause.hpp"
 #include "prompts.hpp"
 #include "skills.hpp"
+#include "skilldrafts.hpp"
 #include "auditors.hpp"
 #include "edition.hpp"
 #include "platform.hpp"
@@ -85,6 +86,7 @@ inline json numJ(double d) { return d == std::floor(d) && std::fabs(d) < 9e15 ? 
 
 extern const char* const kAskGuestReason;            // why a guest deck refuses askDone / askDraft / askClear
 extern const char* const kNoClaude;
+extern const char* const kSkillDraftsEnv;             // CLAUDE_DECK_SKILL_DRAFTS: where a Codex, Gemini or Grok tile writes a draft skill (deck_skilldrafts.cpp)
 extern const char* const kAgentAsksEnv;               // CLAUDE_DECK_ASKS: a Codex or Grok tile's own ask folder (deck_agentasks.cpp)
 extern const char* const kAgentAsksReader;            // how Done's one line tells a Codex or Grok session to read its answers                  // a Claude tile with no Claude Code on this computer (deck_programs.cpp)
 bool terminalReply(const std::string& s);            // main.js TERMINAL_REPLY
@@ -340,8 +342,19 @@ struct Deck::Impl {
   std::string promptText(const std::string& id) const { return promptStore.text(id); }
   // The deck's skills (deck_skills.cpp, skills.hpp): Settings > Providers > "Deck skills", and the refresh at the start
   std::vector<skills::Target> skillsTargets();
-  std::vector<std::pair<std::string, std::function<void(const json&)>>> skillsWaiting; bool skillsOut = false;
-  void skillsRun(const std::string& what, std::function<void(const json&)> done);
+  struct SkillsJob { std::string what; std::function<void(const json&)> done; json args; };
+  std::vector<SkillsJob> skillsWaiting; bool skillsOut = false;
+  void skillsRun(const std::string& what, std::function<void(const json&)> done, const json& args = json());
+  // Skill drafts (skilldrafts.hpp, deck_skilldrafts.cpp; 0.9.12): a skill a Codex, Gemini or Grok session drafted in
+  // its own start folder, read and approved by the person in Settings > Providers > Deck skills
+  std::string draftsDirOf(const std::string& cwd);
+  std::function<std::vector<skilldrafts::Source>(Files&)> draftSources();   // the tiles' folders now; each kind's standard folder looked up when called
+  std::string draftsKeep() const { return joinPath(stateDir, "skill-drafts"); }
+  std::map<std::string, size_t> draftsByTile; size_t draftsTotal = 0; bool draftsLookOut = false;
+  void draftsTook(const skilldrafts::Waiting& got);
+  void draftsTick();                        // which tiles have a draft waiting: every 20 s, beside the main thread
+  void draftsStart();
+  void draftCall(const std::string& fn, const json& args, std::function<void(const json&)> done);
   void skillsNext();
   void skillsCall(bool install, std::function<void(const json&)> done);
   void skillsStart();

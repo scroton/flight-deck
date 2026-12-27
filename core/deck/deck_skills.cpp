@@ -44,18 +44,23 @@ std::vector<skills::Target> Deck::Impl::skillsTargets() {
 }
 
 // what: "view" | "install" | "refresh". One at a time: a second one waits for the first (two windows, two clicks).
-void Deck::Impl::skillsRun(const std::string& what, std::function<void(const json&)> done) {
-  skillsWaiting.push_back({ what, std::move(done) });
+void Deck::Impl::skillsRun(const std::string& what, std::function<void(const json&)> done, const json& args) {
+  skillsWaiting.push_back({ what, std::move(done), args });
   if (!skillsOut) skillsNext();
 }
 void Deck::Impl::skillsNext() {
   if (skillsWaiting.empty()) return;
-  const std::pair<std::string, std::function<void(const json&)>> job = skillsWaiting.front();
+  const SkillsJob job = skillsWaiting.front();
   skillsWaiting.erase(skillsWaiting.begin());
   skillsOut = true;
   const std::shared_ptr<json> res = std::make_shared<json>();
   Files* files = sm.files;
-  const std::string root = opt.skillsRoot, what = job.first;
+  const std::string root = opt.skillsRoot, what = job.what;
+  // the skill drafts (skilldrafts.hpp): listed with every answer, and a person's read / install / discard of one
+  const std::function<std::vector<skilldrafts::Source>(Files&)> sources = draftSources();
+  const json args = job.args;
+  const std::string keep = draftsKeep();
+  std::string stamp; { const double at = now(); stamp = auditorFileStamp(at, sm.clock->localOffsetMs(at)); for (char& c : stamp) if (c == ' ') c = '_'; }
   const std::vector<skills::Target> targets = skillsTargets();
   // what is offered at all (release 41, "any AI"): a command only where a kind of session that can run it is on this
   // computer (deck-link: Claude, Gemini, Codex or Grok; deck-tile-model: Claude), Claude's skills only where Claude Code is (so a
@@ -68,12 +73,15 @@ void Deck::Impl::skillsNext() {
   // deck-board (the board every session can post to and read, deck_board.cpp): wherever deck-link is
   if (commands.count("deck-link")) commands.insert("deck-board");
   const bool claude = claudeFound();
-  const auto work = [res, files, root, what, targets, commands, claude] {
+  const auto work = [res, files, root, what, targets, commands, claude, sources, args, keep, stamp] {
     skills::Shipped s = skills::shipped(root, *files);
     { std::vector<skills::Skill>& c = s.kinds["command"];
       c.erase(std::remove_if(c.begin(), c.end(), [&commands](const skills::Skill& k) { return !commands.count(k.name); }), c.end()); }
     if (!claude) s.kinds.erase("claude");
-    *res = what == "view" ? skills::view(s, targets, *files) : skills::apply(s, targets, *files, what == "install" ? skills::Mode::Install : skills::Mode::Refresh);
+    const std::vector<skilldrafts::Source> src = sources(*files);
+    if (what.compare(0, 6, "draft-") == 0) *res = skilldrafts::act(what.substr(6), args, src, s, targets, keep, stamp, *files);
+    else *res = what == "view" ? skills::view(s, targets, *files) : skills::apply(s, targets, *files, what == "install" ? skills::Mode::Install : skills::Mode::Refresh);
+    (*res)["drafts"] = skilldrafts::listOf(skilldrafts::find(src, s, targets, *files));   // as they are afterwards
   };
   const std::shared_ptr<bool> alive = tailAlive;
   const auto over = [this, alive, res, what, job] {
@@ -84,7 +92,11 @@ void Deck::Impl::skillsNext() {
       for (const json& p : (*res)["gone"]) logEvent("skills", js::str(p) + ": the deck's own older copy, removed (this version replaces it)");
       if (what == "install") logEvent("skills", js::str((*res)["said"]));
     }
-    if (job.second) job.second(*res);
+    if (what == "draft-install" || what == "draft-discard") {
+      logEvent("skills", "skill draft " + js::str(js::get(job.args, "name")) + " (" + js::str(js::get(job.args, "kind")) + "): " + js::str(js::get(*res, "said")));
+      draftsTick();                          // the tiles' marks, at once
+    }
+    if (job.done) job.done(*res);
     skillsNext();
   };
   if (sm.worker) sm.worker->run([work](const std::atomic<bool>&) { work(); }, over);

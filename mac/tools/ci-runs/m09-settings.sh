@@ -142,6 +142,34 @@ run m09-skills-none "log:m09 skills available=0" \
   --assets "$WORK/m09-noskills" --after 1200 \
   --do "$M09_OPEN; wait 800; dump m09; dump zones"
 m09_hasnt m09-skills-none "no button without skills" "zone set-btn skills-install "
+# 0.9.12: skill drafts (SettingsProviders.swift paintDrafts; settings.hpp "Skill drafts waiting for you"; as windows/test/shell.ps1
+# -Only drafts). A skill a Codex session wrote into its start folder's .flight-deck/skill-drafts is listed under Deck skills in the
+# deck's own words, read with "Read it" (a test opens nothing: it notes OPEN draft text ...), and only then offered for Install,
+# which a scratch deck refuses. No Codex runs: the drafts lie in Codex's standard start folder (<home>/codex) of the run's home.
+m09d_home="$WORK/m09-drafts/home"
+m09d_dd="$m09d_home/codex/.flight-deck/skill-drafts"
+mkdir -p "$m09d_home/.codex/skills" "$m09d_dd/night-notes" "$m09d_dd/prep-compact" "$m09d_dd/untitled"
+printf -- '---\nname: %s\ndescription: "What it is for."\n---\n\nWrite the notes of the night into the work file.\n' night-notes > "$m09d_dd/night-notes/SKILL.md"
+printf -- '---\nname: %s\ndescription: "What it is for."\n---\n\nSave the state.\n' prep-compact > "$m09d_dd/prep-compact/SKILL.md"
+printf '%s\n' "Only words, no block at its top." > "$m09d_dd/untitled/SKILL.md"
+CODEX_HOME= run m09-drafts "log:call deckSkills []" \
+  --assets "$M09_REPO" --after 1500 \
+  --do "$M09_OPEN; wait 1000; dump m09; dump zones; shot m09-drafts; zone set-btn draft-read:0; wait 1500; dump m09; dump zones; zone set-btn draft-install:0; wait 1500; dump m09; dump calls; shot m09-drafts-read"
+m09_has m09-drafts "the draft is listed in the deck's words: its name, the kind, that it is new" "m09 draft night-notes (Codex): a new skill, 1 file, "
+m09_has m09-drafts "a draft with one of the deck's own names cannot be installed, and the line says why" "m09 draft prep-compact (Codex): cannot be installed: the deck ships a skill of this name"
+m09_has m09-drafts "a draft without a name and a description at its top cannot either" "m09 draft untitled (Codex): cannot be installed: its SKILL.md does not start with a name and a description"
+m09_has m09-drafts "Read it is a zone" "zone set-btn draft-read:0 "
+m09_has m09-drafts "Read it asks the deck for the text (skillDraftRead)" "call skillDraftRead [{"
+m09_has m09-drafts "the shell opens the text (a test only notes it)" "OPEN draft text codex-night-notes.txt ("
+m09_has m09-drafts "the draft is then marked read, and Install is a zone" "zone set-btn draft-install:0 "
+m09_has m09-drafts "Install asks the deck (skillDraftInstall)" "call skillDraftInstall [{"
+m09_has m09-drafts "which a scratch deck refuses, in words" "m09 draft said Not done: this deck runs on a scratch state folder"
+if [ -z "$(ls -A "$m09d_home/.codex/skills" 2>/dev/null)" ] && [ -f "$m09d_dd/night-notes/SKILL.md" ]; then
+  PASS=$((PASS + 1)); line="ok   m09-drafts / nothing was installed and the draft is still there"
+else FAILN=$((FAILN + 1)); line="FAIL m09-drafts / something was installed, or the draft is gone"; fi
+echo "$line"
+SUMMARY="$SUMMARY$line
+"
 # 0.9.11: Settings shows its groups one of three ways (Settings.swift SettingsLayout): folding sections (a test run starts with
 # every one open; `ssec none` = what a first run shows), tabs along the top, a list on the left. Driver words: slayout
 # fold|tabs|list, ssec all|none|<group>, sgroup <name>; `dump m09` says `m09 layout ...`.

@@ -30,7 +30,7 @@ Check only the relevant editable sources. Follow workspace authoring guidance. K
 - **Existing skills.** Even for routine work, compare the skill actually used with corrections, repeatable fixes and better verified checks from this session. Amend a matching editable skill before creating another. Preserve unrelated behavior.
 - **New skills.** A substantial reusable procedure can qualify after one successful run. If none fits and writing is permitted, create a focused skill with a SKILL.md containing name and description frontmatter, when to use it, inputs, steps, pitfalls and verification. Include reusable scripts or templates only when useful and authorized. Separate tested steps from assumptions. Skip trivial captures.
 
-Read back every change. Check consistency, scope and references. Do not edit protected or generated copies. If the source is restricted, preserve the correction or proposed skill as a clearly labeled draft in an approved location when allowed. Record any remaining gap. Never present a draft as installed or claim an untested behavior works.
+Read back every change. Check consistency, scope and references. Do not edit protected or generated copies. If the source is restricted, preserve the correction or proposed skill as a clearly labeled draft in an approved location when allowed. In a deck tile that location is the skill-drafts folder the `deck` skill names: the deck shows the draft to the user, who installs or discards it. Record any remaining gap. Never present a draft as installed or claim an untested behavior works.
 
 ## 4. Ask only when it helps
 

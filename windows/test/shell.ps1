@@ -460,8 +460,10 @@ if (Want 'signedrows') {
   Check 'a Codex row whose folder is signed in says who (the name in its sign-in file); the other Codex row, not signed in, says nothing' (
     $log -match '(?m)^  box acct-signed 2:pat\.codex@example\.com ' -and $log -notmatch '(?m)^  box acct-signed 1:')
   $ends = @([regex]::Matches($log, '(?m)^  box acct-end (\d+) \[([\d.]+),[\d.]+ ([\d.]+)x') | ForEach-Object { [double]$_.Groups[2].Value + [double]$_.Groups[3].Value })
-  "  rows' right ends: $(($ends | Select-Object -First 5) -join ', ') (the panel's inner right edge is 586)"
-  Check 'with a long email on the Claude row, every row''s last button still ends inside the panel (the who column gives way)' ($ends.Count -ge 5 -and @($ends | Where-Object { $_ -gt 587 }).Count -eq 0)
+  # the panel's inner right edge: its own right end less the 14 of its margin (586 in a panel 600 wide, 886 in one 900 wide)
+  $pm = [regex]::Match($log, '(?m)^settings \[([\d.-]+),[\d.-]+ ([\d.]+)x'); $inner = if ($pm.Success) { [double]$pm.Groups[1].Value + [double]$pm.Groups[2].Value - 14 } else { 0 }
+  "  rows' right ends: $(($ends | Select-Object -First 5) -join ', ') (the panel's inner right edge is $inner)"
+  Check 'with a long email on the Claude row, every row''s last button still ends inside the panel (the who column gives way)' ($inner -gt 300 -and $ends.Count -ge 5 -and @($ends | Where-Object { $_ -gt ($inner + 1) }).Count -eq 0)
   $sq = @([regex]::Matches($log, '(?m)^zone new-(?:acct|codex|grok) \S+ \[(\d+),(\d+) (\d+)x') | ForEach-Object { [pscustomobject]@{ Y = [int]$_.Groups[2].Value; W = [int]$_.Groups[3].Value } })
   $lines = @($sq | Group-Object Y | Sort-Object { [int]$_.Name })
   "  squares per line: $(($lines | ForEach-Object { $_.Count }) -join ',')"
@@ -755,6 +757,40 @@ if (Want 'skills') {
   Check '...which a deck on a scratch state folder refuses, in words under the button' ($log -match '(?m)^  skills said Not installed: this deck runs on a scratch state folder')
   Check 'nothing was written into any account, ~/.codex or ~/.local/bin' (-not (Test-Path (Join-Path $hm '.claude-bb\skills')) -and -not (Test-Path (Join-Path $hm '.codex\skills')) -and -not (Test-Path (Join-Path $hm '.local\bin')) -and
     @([IO.Directory]::GetFiles((Join-Path $hm '.claude-aa\skills'), '*', 'AllDirectories')).Count -eq 1)
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
+}
+
+# ---------------------------------------------------------------- 10b5. skill drafts (0.9.12; core/deck/skilldrafts.hpp, deck_skilldrafts.cpp)
+# A skill a Codex session wrote into its start folder's .flight-deck\skill-drafts is listed under Deck skills in the deck's
+# own words, read with "Read it" (a test opens no window: the shell logs what it would open), and only then offered for
+# Install. Every deck here runs on a scratch state folder, so Install and Discard must change NOTHING. No Codex runs: the
+# drafts lie in Codex's standard start folder (<home>\codex) of a temp home, and CODEX_HOME is cleared.
+if (Want 'drafts') {
+  '== drafts: Settings > Providers > Deck skills - a session''s draft skill is listed, read first, and never installed from a scratch deck'
+  $hm = New-Temp 'home'; $u8 = New-Object Text.UTF8Encoding $false
+  $dd = Join-Path $hm 'codex\.flight-deck\skill-drafts'
+  foreach ($d in '.codex\skills', 'codex\.flight-deck\skill-drafts\night-notes', 'codex\.flight-deck\skill-drafts\prep-compact', 'codex\.flight-deck\skill-drafts\untitled') { New-Item -ItemType Directory -Force (Join-Path $hm $d) | Out-Null }
+  $top = { param($n) "---`nname: $n`ndescription: `"What it is for.`"`n---`n`nWrite the night's notes into the work file.`n" }
+  [IO.File]::WriteAllText((Join-Path $dd 'night-notes\SKILL.md'), (& $top 'night-notes'), $u8)
+  [IO.File]::WriteAllText((Join-Path $dd 'prep-compact\SKILL.md'), (& $top 'prep-compact'), $u8)
+  [IO.File]::WriteAllText((Join-Path $dd 'untitled\SKILL.md'), "Only words, no block at its top.`n", $u8)
+  $savedHome = $env:CODEX_HOME
+  try {
+    $env:CODEX_HOME = $null
+    $log = Run 'drafts' ("wait 1500; zone tool settings-btn; wait 1500; sscroll set-btn draft-read:0; wait 300; dump ozones; hozone set-btn draft-install:0; wait 100; shot shell-drafts; " +
+      "ozone set-btn draft-read:0; wait 900; dump ozones; sscroll set-btn draft-install:0; wait 200; shot shell-drafts-read; " +
+      "ozone set-btn draft-install:0; wait 900; dump ozones; ozone set-btn draft-discard:2; wait 900; dump ozones") (New-Temp 'st') $hm "--assets `"$root`"" -Size '1400x1500'
+  } finally { $env:CODEX_HOME = $savedHome }
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the draft is listed in the deck''s words: its name, the kind, that it is new' ($log -match '(?m)^  draft night-notes \(Codex\): a new skill, 1 file, \d+ bytes\s*$')
+  Check 'a draft with one of the deck''s own names cannot be installed, and the line says why' ($log -match '(?m)^  draft prep-compact \(Codex\): cannot be installed: the deck ships a skill of this name')
+  Check 'a draft without a name and a description at its top cannot either' ($log -match '(?m)^  draft untitled \(Codex\): cannot be installed: its SKILL\.md does not start with a name and a description')
+  Check 'before Read it there is no Install button' ($log -match 'NO ZONE: hozone set-btn draft-install:0')
+  Check 'Read it asks the deck for the text (skillDraftRead) and the shell opens it (a test only says so)' ($log -match 'call skillDraftRead \[\{' -and $log -match 'open draft text codex-night-notes\.txt \(\d+ bytes\)')
+  Check '...and the draft is then marked read, with Install offered' ($log -match '(?m)^  draft night-notes \(Codex\): a new skill.*\[read\]' -and $log -notmatch 'NO ZONE: ozone set-btn draft-install:0')
+  Check 'Install asks the deck (skillDraftInstall), which a deck on a scratch state folder refuses in words' ($log -match 'call skillDraftInstall \[\{' -and $log -match '(?m)^  draft said Not done: this deck runs on a scratch state folder')
+  Check 'Discard asks the deck too (skillDraftDiscard), refused the same way' ($log -match 'call skillDraftDiscard \[\{')
+  Check 'nothing was installed and no draft was removed' (@([IO.Directory]::GetFileSystemEntries((Join-Path $hm '.codex\skills'))).Count -eq 0 -and (Test-Path (Join-Path $dd 'night-notes\SKILL.md')) -and (Test-Path (Join-Path $dd 'untitled\SKILL.md')))
   Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 
@@ -2260,7 +2296,8 @@ if (Want 'setlayout') {
   $steps = ''; for ($k = 1; $k -le 18; $k++) { $steps += "wheel 60 400 -450; wait 150; dump ozones; shot shell-setlayout-{0}-$('{0:D2}' -f $k); " }
   foreach ($wd in @('wide', 'min')) {
     $st = New-Temp 'st'; $hm = New-Temp 'home'
-    # Settings widens the sidebar to 600px, or 70 % of the window when that is less: its narrowest is a narrow window
+    # Settings widens the sidebar to 900px, or 70 % of the window when that is less: its narrowest is a narrow window.
+    # At 900 the auditor's label fits one line; in the narrow panel it takes more than one, which is the case that ran over its hint.
     $size = if ($wd -eq 'min') { '520x900' } else { '1400x900' }
     $log = Run "setlayout-$wd" ('click 60 800; wait 1400; zone tool settings-btn; wait 600; dump ozones; ' + ($steps -replace '\{0\}', $wd) + 'ozone set-btn cancel; wait 200') $st $hm -Size $size
     $blocks = & $parse $log
@@ -2268,10 +2305,11 @@ if (Want 'setlayout') {
     $aud = @($all | Where-Object { $_[0] -eq 'label' -and $_[1] -eq 'set-auditor-autosend' })
     $bad = & $overlaps $blocks
     Check "setlayout ($wd): the panel was dumped as it scrolled, with labels, checkboxes and hints in it" (($log -match '(?m)^exit 0') -and $blocks.Count -ge 10 -and @($all | Where-Object { $_[0] -eq 'hint' }).Count -gt 5 -and @($all | Where-Object { $_[0] -eq 'check' }).Count -gt 5)
-    Check "setlayout ($wd): the auditor's label was seen whole, on more than one line" ($aud.Count -ge 1 -and $aud[0][5] -gt 24)
+    if ($wd -eq 'min') { Check "setlayout ($wd): the auditor's label was seen whole, on more than one line" ($aud.Count -ge 1 -and $aud[0][5] -gt 24) }
+    else { Check "setlayout ($wd): the auditor's label was seen whole" ($aud.Count -ge 1 -and $aud[0][5] -gt 8) }
     Check "setlayout ($wd): no label, checkbox or hint overlaps another, anywhere in the panel" ($bad.Count -eq 0)
     if ($bad.Count) { $bad | Select-Object -First 5 | ForEach-Object { "    overlap: $_" } }
-    $pw = [regex]::Match($log, '(?m)^settings \[[\d.-]+,[\d.-]+ ([\d.]+)x'); if ($wd -eq 'min') { Check 'setlayout (min): the panel at its narrowest (70 % of a 520px window: 364px, not 600)' ($pw.Success -and [double]$pw.Groups[1].Value -lt 400) }
+    $pw = [regex]::Match($log, '(?m)^settings \[[\d.-]+,[\d.-]+ ([\d.]+)x'); if ($wd -eq 'min') { Check 'setlayout (min): the panel at its narrowest (70 % of a 520px window: 364px, not 900)' ($pw.Success -and [double]$pw.Groups[1].Value -lt 400) }
     Check 'scene == whole frame in every shot' (NoMismatch $log)
   }
 }

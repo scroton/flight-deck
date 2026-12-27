@@ -34,6 +34,8 @@ When the environment has both `CLAUDE_DECK_ASKS` and `CLAUDE_DECK_TILE`, the dec
 python "<skill directory>/scripts/render_page.py" "<spec.json>" --session-name <short-label>
 ```
 
+If `python` does not start (on Windows the short name can be a store shortcut, which a sandboxed session cannot run: the process is refused as it starts), run a real interpreter by its full path instead, for example `"C:\Program Files\Python313\python.exe"`. The script needs nothing else.
+
 It writes the page and its state into `CLAUDE_DECK_ASKS` and prints the page, its ID, the session ID and the round. The deck then lists the page in its asks tile and marks your tile, so you may say the deck has it; give the question count and do not paste a link the user must open. For a later round pass the same `--session-id` and the next `--round`. When the user presses Done, the deck saves the answers beside the page as `<id>.answers.json` and types one line naming that file: read it then, as in "Read the result". If the builder reports an error, fall back to the route below.
 
 ### Outside a tile

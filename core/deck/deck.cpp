@@ -901,6 +901,8 @@ json D::collectMeta() {
     if (fx.finishStartup && t.startup) t.startup->finish();
     if (fx.notify) maybeNotify(t, fx.notifyStatus, fx.turnMs);
     t.meta["pause"] = pauses.view(t.s.id);       // Pause / Resume: { state, untilRestart, want } or null
+    { const auto dn = draftsByTile.find(t.s.id);   // skill drafts waiting in its start folder (deck_skilldrafts.cpp): only while there are
+      if (dn != draftsByTile.end() && dn->second) t.meta["skillDrafts"] = dn->second; else if (t.meta.is_object()) t.meta.erase("skillDrafts"); }
     { const json a = auditors.view(t.s.id);     // auditor: { string, children } | child: { parent, n, auditorName } (auditors.hpp)
       t.meta["auditor"] = a.is_object() && a.contains("auditor") ? a["auditor"] : json(); t.meta["child"] = a.is_object() && a.contains("child") ? a["child"] : json();
       t.meta["auditorMail"] = deliveries.forTile(t.s.id); }
@@ -933,6 +935,7 @@ json D::collectMeta() {
   // who serves the ask pages: 'off' (no feed), 'writer' (this deck writes deck.json), 'guest' (another deck's
   // heartbeat is fresh: this one shows the asks read-only and writes nothing)
   meta["board"] = boardView();                // the board's newest lines (board.hpp)
+  if (draftsTotal) meta["skillDrafts"] = draftsTotal;   // skill drafts waiting for the person (deck_skilldrafts.cpp)
   meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
   meta["models"] = modelsJson(models);        // this deck's Claude models: the Model menus read them (tilemodel.hpp buildModels)
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
@@ -1374,6 +1377,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     }
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+    envPut(ps.env, kSkillDraftsEnv, draftsDirOf(s.cwd));  // where it writes a skill it proposes (deck_skilldrafts.cpp)
     // its own link key for this start, as a Claude tile's (links.hpp; 2026-12-08): agy passes its environment down to what
     // it runs, so bin/deck-link in a Gemini tile proves which tile it is
     tile->linkKey = sm.random->hex(16); envPut(ps.env, kLinksKeyEnv, tile->linkKey);
@@ -1404,6 +1408,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
     envPut(ps.env, kAgentAsksEnv, agentAsksDir(s.cwd));   // where its ask-page skill puts a page for the deck (deck_agentasks.cpp)
+    envPut(ps.env, kSkillDraftsEnv, draftsDirOf(s.cwd));  // where it writes a skill it proposes (deck_skilldrafts.cpp)
     agentLinkEnv(*tile, ps.env);           // its key for bin/deck-link, and the folder it writes its requests in (release 41)
     agentAddDirs(*tile, ps.args);          // an auditor writes its children's prompts into its inbox: --add-dir (row 3.6)
     // the session files that are there now are never this tile's (its own is born at its first prompt: codexClaimTick)
@@ -1444,6 +1449,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
     envPut(ps.env, kAgentAsksEnv, agentAsksDir(s.cwd));   // where its ask-page skill puts a page for the deck (deck_agentasks.cpp)
+    envPut(ps.env, kSkillDraftsEnv, draftsDirOf(s.cwd));  // where it writes a skill it proposes (deck_skilldrafts.cpp)
     agentLinkEnv(*tile, ps.env);           // its key for bin/deck-link, and the folder it writes its requests in (release 41)
     agentAddDirs(*tile, ps.args);          // an auditor writes its children's prompts into its inbox: --add-dir (row 3.6)
     if (!opt.allowClaude) { s.modes.reset(); return failed(l.file, "starting sessions is switched off in the native local deck (allowClaude)"); }
@@ -2746,7 +2752,7 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
   "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink", "boardPost",
-  "deckSkills", "installDeckSkills", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
+  "deckSkills", "installDeckSkills", "skillDraftRead", "skillDraftInstall", "skillDraftDiscard", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
 // core has no temp folder of its own). "" + why when refused.
@@ -2945,6 +2951,10 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
     // Settings > Providers > "Deck skills" (deck_skills.cpp): files of the accounts of this PC, so a screen with that panel only
     if (remote && !c.desk) throw std::runtime_error("not from the phone: the deck's skills are installed from its Settings on a desk");
     skillsCall(fn == "installDeckSkills", later);
+  } else if (fn == "skillDraftRead" || fn == "skillDraftInstall" || fn == "skillDraftDiscard") {
+    // a skill a session drafted (deck_skilldrafts.cpp): read and approved by a person at a screen with Settings
+    if (remote && !c.desk) throw std::runtime_error("not from the phone: a skill draft is read and approved from the deck's Settings on a desk");
+    draftCall(fn, arg(0), later);
   } else if (fn == "transcript") {
     // the conversation itself, straight off disk, paged, for reading (the phone's text view)
     Tile* t = tileById(idArg(0));
@@ -3295,6 +3305,7 @@ void Deck::start() {
   d->startLinksInbox();
   d->startDeskInbox();                         // after the windows exist: a desk is placed in one
   d->skillsStart();                            // an installed deck's own skills, brought to this version (deck_skills.cpp)
+  d->draftsStart();                            // the skill drafts a session left for the person (deck_skilldrafts.cpp)
   if (d->sm.phone) d->sm.phone->sync(js::get(d->settings, "phone"));      // syncPhone()
   d->setTimer(META_INTERVAL_MS, [this] { d->pushMeta(); }, META_INTERVAL_MS);
   d->setTimer(1000, [this] { d->sizeHealTick(); }, 1000);   // a pty off its pane's size is put back (and said)

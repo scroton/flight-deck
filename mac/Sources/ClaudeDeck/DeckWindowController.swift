@@ -207,7 +207,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       if !owned, !hidden, !t.asleep, lastSize[id].map({ $0 != (size.cols, size.rows) }) ?? true { conn.resize(id, cols: size.cols, rows: size.rows); lastSize[id] = (size.cols, size.rows) }
       if !attached.contains(id) { pane.reset(); conn.attach(id); attached.insert(id) }      // a pane coming on screen is reset locally, then replayed
       // the pane's name: its tile's word (app.cpp paneAbbr: a Gemini, Codex or Grok tile's label too), green while its agent is busy
-      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention, fit: fit))
+      frames.append(PaneFrame(pane: pane, frame: f, title: t.displayTitle + (zoomed == id ? " · zoomed" : "") + (t.raw["skillDrafts"] != nil ? " · skill draft" : ""), abbr: AgentTiles.abbr(t, meta), busy: AgentTiles.busy(t), attention: t.attention, fit: fit))
     }
     for id in attached.subtracting(ids) { conn.detach(id); attached.remove(id); lastSize[id] = nil }   // attach only what is on screen
     conn.shown(ids, hidden: hidden)

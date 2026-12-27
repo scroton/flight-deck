@@ -70,6 +70,7 @@ void testTileModelRules(const std::string& fixtures);                           
 void testPauseRules(const std::string& fixtures);                              // pause_test.cpp     (lib/pause.js)
 void testPrompts(const std::string& fixtures);                                  // prompts_test.cpp   (core/deck/prompts: lib/prompts.js's twin), section prompts
 void testSkills();                                                               // skills_test.cpp    (core/deck/skills: lib/skills.js's twin, and the deck's two calls), section skills
+void testSkillDrafts();                                                          // skilldrafts_test.cpp (core/deck/skilldrafts: a session's draft skill, approved by the person; section skills)
 void testDiverge(const std::string& fixtures);                                    // diverge_test.cpp   (lib/diverge.js)
 void testTuiMode(const std::string& fixtures);                                  // tuimode_test.cpp   (lib/tuimode.js)
 void testCloud(const std::string& fixtures);                                    // cloud_test.cpp     (lib/cloud.js)
