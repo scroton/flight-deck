@@ -469,6 +469,22 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     deckIn(Object.assign({}, base, { launches: [SP] }));
     deckIn({ op: 'open', mode: 'all' }); await sleep(60);
     check('send: with all the asks and nothing to start: "text to send to sessions" in the bar', title() === 'Asks · text to send to sessions' && !$('.ap-launch').hidden, title());
+    // ---- start rows for sessions that are not Claude's (rows with `ai`; core/deck/deck_launch.cpp launchAgent): the
+    // deck names the account or gives its reason, and the page says either as it is
+    const GP = { id: 'lp-dddd2222eeee', title: 'SHELF RUN 3', run: '/Users/t/runs/SHELF RUN 3', page: null, built: Date.now() - 120000, total: 2, started: 0, waiting: 2,
+      rows: [{ dir: '4', order: 1, tile: 'SHELF3 4 Gemini check', account: '', acct: { id: 'main', label: 'Gemini', abbr: '', ai: 'agy' }, model: 'Opus 5.5, high', modelId: null, effort: null, does: 'checks', started: null, tileId: null, rename: '/rename SHELF3 4 Gemini check', ai: 'agy', why: null },
+        { dir: '5', order: 2, tile: 'SHELF3 5 Codex check', account: '', acct: null, model: '', modelId: null, effort: null, does: '', started: null, tileId: null, rename: '', ai: 'codex', why: 'Codex is not installed on this computer' }] };
+    deckIn(Object.assign({}, base, { launches: [GP] }));
+    deckIn({ op: 'open', mode: 'launch:lp-dddd2222eeee' }); await sleep(60);
+    const gs = $('.ap-launch');
+    const grow = n => gs.querySelectorAll('.ap-lnrow')[n];
+    const gtip = grow(0).querySelector('.ap-start').title;
+    check('launch, other kinds: a Gemini row says its account and can be started; the tip says what Start opens and that the model is the program\'s own', grow(0).querySelector('.ap-meta').textContent === 'Gemini · Opus 5.5, high'
+      && !grow(0).querySelector('.ap-start').disabled && /^A new Gemini tile, named "SHELF3 4 Gemini check"; its ask is typed at its first prompt; it starts on the program's own model/.test(gtip) && !grow(0).querySelector('.ap-cren').hidden, [grow(0).querySelector('.ap-meta').textContent, gtip]);
+    check('launch, other kinds: a row the deck cannot start says the deck\'s own reason; no Copy rename where the program has none; no Start all with one row to start',
+      grow(1).querySelector('.ap-start').disabled && grow(1).querySelector('.ap-state').textContent === 'Codex is not installed on this computer: Start is off, Copy ask still works' && grow(1).querySelector('.ap-state').classList.contains('bad')
+      && grow(1).querySelector('.ap-start').title === 'Codex is not installed on this computer' && grow(1).querySelector('.ap-cren').hidden && gs.querySelector('.ap-all').hidden,
+      [grow(1).querySelector('.ap-state').textContent, grow(1).querySelector('.ap-cren').hidden, gs.querySelector('.ap-all').hidden]);
     }
   } catch (e) {
     check('the driver ran to its end', false, String(e && e.stack || e));

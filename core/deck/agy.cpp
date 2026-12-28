@@ -386,6 +386,16 @@ static std::vector<std::string> senders(const std::string& c) {
 std::string titlePath(const std::string& convDir, const std::string& id) {
   return joinPath(joinPath(joinPath(joinPath(dirName(convDir), "brain"), id), "scratch"), "tile-title.txt");
 }
+// a line break ends the line; every other control character is a space (a title is one line of plain text)
+static std::string titleLine(const std::string& text) {
+  std::string clean; clean.reserve(text.size());
+  for (size_t i = 0; i < text.size(); i++) {
+    const unsigned char c = (unsigned char)text[i];
+    if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+    clean += (c == '\n') ? '\n' : (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+  }
+  return firstLine(clean, TITLE_MAX);
+}
 OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files) {
   static constexpr uint64_t OWN_TITLE_BYTES = 512;
   const FileStat st = files.stat(file);
@@ -395,14 +405,94 @@ OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files) {
   if (st.size > 0 && !files.readRange(file, 0, std::min<uint64_t>(OWN_TITLE_BYTES, st.size), raw)) return prev ? *prev : OwnTitle();
   std::string text = viewerUtf8(raw);                     // buf.toString('utf8'): a character cut at the 512th byte is one U+FFFD
   if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
-  // a line break ends the line; every other control character is a space (a title is one line of plain text)
-  std::string clean; clean.reserve(text.size());
-  for (size_t i = 0; i < text.size(); i++) {
-    const unsigned char c = (unsigned char)text[i];
-    if (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
-    clean += (c == '\n') ? '\n' : (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+  OwnTitle o; o.mtimeMs = st.mtimeMs; o.size = (double)st.size; o.title = titleLine(text);
+  return o;
+}
+std::string renamePath(const std::string& convDir, const std::string& id) {
+  return joinPath(joinPath(dirName(convDir), "annotations"), id + ".pbtxt");
+}
+namespace {
+// one code point as UTF-8 (for the u and U escapes); a number that is no code point is U+FFFD
+void pbUtf8(std::string& out, unsigned long cp) {
+  if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+  if (cp < 0x80) out += (char)cp;
+  else if (cp < 0x800) { out += (char)(0xC0 | (cp >> 6)); out += (char)(0x80 | (cp & 0x3F)); }
+  else if (cp < 0x10000) { out += (char)(0xE0 | (cp >> 12)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
+  else { out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
+}
+int pbHex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+// a quoted string of a protobuf text file, from its opening quote at s[i]: its bytes into `out`, i past the closing
+// quote. false = the text ends inside it. After a backslash: n, r, t and the like; one to three octal digits (a
+// byte); x and one or two hex digits (a byte); u and 4, or U and 8, hex digits (a code point); any other
+// character is itself
+bool pbString(const std::string& s, size_t& i, std::string& out) {
+  const char q = s[i++];
+  while (i < s.size()) {
+    const char c = s[i++];
+    if (c == q) return true;
+    if (c != '\\') { out += c; continue; }
+    if (i >= s.size()) return false;
+    const char e = s[i++];
+    if (e >= '0' && e <= '7') {
+      unsigned v = (unsigned)(e - '0');
+      for (int k = 0; k < 2 && i < s.size() && s[i] >= '0' && s[i] <= '7'; k++) v = v * 8 + (unsigned)(s[i++] - '0');
+      out += (char)(v & 0xFF);
+    } else if (e == 'x' || e == 'X') {
+      unsigned v = 0; int k = 0;
+      for (; k < 2 && i < s.size() && pbHex(s[i]) >= 0; k++) v = v * 16 + (unsigned)pbHex(s[i++]);
+      if (k) out += (char)v; else out += e;
+    } else if (e == 'u' || e == 'U') {
+      const int want = e == 'u' ? 4 : 8;
+      unsigned long v = 0; int k = 0;
+      for (; k < want && i + (size_t)k < s.size() && pbHex(s[i + (size_t)k]) >= 0; k++) v = v * 16 + (unsigned long)pbHex(s[i + (size_t)k]);
+      if (k == want) { i += (size_t)want; pbUtf8(out, v); } else out += e;
+    } else {
+      out += e == 'n' ? '\n' : e == 'r' ? '\r' : e == 't' ? '\t' : e == 'a' || e == 'b' || e == 'f' || e == 'v' ? ' ' : e;
+    }
   }
-  OwnTitle o; o.mtimeMs = st.mtimeMs; o.size = (double)st.size; o.title = firstLine(clean, TITLE_MAX);
+  return false;
+}
+// the first `title` field at the top level of a protobuf text file (not one inside a { } group, nor the word inside
+// another field's string). 1 = found (`out` holds it; strings side by side are one string), 0 = the file has none,
+// -1 = the text ends inside a string, so it cannot be told yet
+int pbTitle(const std::string& s, std::string& out) {
+  int depth = 0;
+  size_t i = 0;
+  const auto blank = [&] { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++; };
+  while (i < s.size()) {
+    const char c = s[i];
+    if (c == '#') { while (i < s.size() && s[i] != '\n') i++; continue; }
+    if (c == '{' || c == '<') { depth++; i++; continue; }
+    if (c == '}' || c == '>') { if (depth > 0) depth--; i++; continue; }
+    if (c == '"' || c == '\'') { std::string skip; if (!pbString(s, i, skip)) return -1; continue; }
+    const bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    if (!word) { i++; continue; }
+    const size_t a = i;
+    while (i < s.size() && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_')) i++;
+    if (depth != 0 || s.compare(a, i - a, "title") != 0) continue;
+    blank();
+    if (i >= s.size() || s[i] != ':') continue;
+    i++; blank();
+    if (i >= s.size()) return -1;                           // `title:` and the text ends: agy is writing it
+    if (s[i] != '"' && s[i] != '\'') continue;              // a `title` that is no string is not this field
+    out.clear();
+    while (i < s.size() && (s[i] == '"' || s[i] == '\'')) { if (!pbString(s, i, out)) return -1; blank(); }
+    return 1;
+  }
+  return 0;
+}
+}  // namespace
+OwnTitle renamedTitle(const std::string& file, const OwnTitle* prev, Files& files) {
+  static constexpr uint64_t RENAMED_BYTES = 2048;
+  const FileStat st = files.stat(file);
+  if (!st.exists || st.isDir) return OwnTitle();
+  if (prev && prev->mtimeMs == st.mtimeMs && prev->size == (double)st.size) return *prev;
+  std::string raw, title;
+  if (st.size == 0 || !files.readRange(file, 0, std::min<uint64_t>(RENAMED_BYTES, st.size), raw)) return prev ? *prev : OwnTitle();
+  const int found = pbTitle(raw, title);
+  if (found < 0) return prev ? *prev : OwnTitle();          // half written (or longer than what is read): the next tick
+  OwnTitle o; o.mtimeMs = st.mtimeMs; o.size = (double)st.size;
+  if (found > 0) o.title = titleLine(viewerUtf8(title));
   return o;
 }
 View transcriptView(const std::string& file, const View* prev, Files& files) {

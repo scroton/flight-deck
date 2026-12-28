@@ -81,6 +81,35 @@ Tile* D::launchTarget(const LaunchRow& r, std::string& why) const {
   return nullptr;
 }
 
+// A start row that is not for Claude ("ai" in the record): the account its tile would start on, as the panes show a
+// Claude row's, or why this deck starts none. The row's "account" is the Gemini or Codex account's id or label in
+// Settings > Accounts (case ignored); a row that names none means the only one. Never a guess between two.
+json D::launchAgent(const LaunchRow& r, std::string& why) const {
+  why.clear();
+  if (r.ai == "grok") { why = "A Grok session is started by hand (Start opens Claude, Gemini and Codex tiles)"; return json(); }
+  if (r.ai != "agy" && r.ai != "codex") { why = "The row is for \"" + (r.ai.empty() ? std::string() : r.ai.substr(1)) + "\", which is no kind of session this deck starts"; return json(); }
+  const bool gem = r.ai == "agy";
+  const std::string name = gem ? "Gemini" : "Codex";
+  if (!(gem ? agyOn() : codexOn())) {
+    why = (gem ? agyExePath.empty() : codexExePath.empty()) ? name + " is not installed on this computer"
+      : !opt.allowClaude ? "Starting sessions is switched off in this deck" : name + " tiles are switched off in Settings";
+    return json();
+  }
+  const std::string want = lowerAscii(js::trim(r.account));
+  const json list = gem ? agy::accountsView(js::get(settings, "agy")) : agentAccountsView("codex");
+  json hit;
+  if (want.empty()) {
+    hit = gem ? agy::onlyAccount(js::get(settings, "agy")) : agentAccountFor("codex", std::string());
+    if (!hit.is_object()) { why = "The row names no " + name + " account, and Settings > Accounts lists " + (list.empty() ? "none" : "more than one"); return json(); }
+  } else {
+    int hits = 0;
+    for (const json& a : list) if (lowerAscii(js::str(js::get(a, "id"))) == want || lowerAscii(js::trim(js::str(js::get(a, "label")))) == want) { if (!hits) hit = a; hits++; }
+    if (hits != 1) { why = hits ? std::to_string(hits) + " " + name + " accounts in Settings > Accounts are called \"" + r.account + "\"" : "No " + name + " account in Settings > Accounts is called \"" + r.account + "\""; return json(); }
+  }
+  const std::string label = js::trim(js::str(js::get(hit, "label")));
+  return json{ { "id", js::str(js::get(hit, "id")) }, { "label", label.empty() || lowerAscii(label) == lowerAscii(name) ? name : name + " \xC2\xB7 " + label }, { "abbr", "" }, { "ai", r.ai } };
+}
+
 json D::launchView() const {
   if (!launches) return json::array();
   return launches->view([this](const std::string& name) -> json {
@@ -99,6 +128,10 @@ json D::launchView() const {
     const Account* a = acctById(t->s.account);
     return json{ { "id", t->s.id }, { "title", boardTitle(*t) }, { "kind", t->s.kind }, { "state", boardState(*t) },
       { "account", a ? json(!a->label.empty() ? a->label : a->id) : t->s.account ? json(*t->s.account) : json() } };
+  }, [this](const LaunchRow& r) -> json {
+    std::string why;
+    const json a = launchAgent(r, why);
+    return json{ { "acct", a.is_object() ? a : json() }, { "why", why.empty() ? json() : json(why) } };
   });
 }
 
@@ -114,12 +147,19 @@ std::string D::launchStart(const json& spec) {
   const LaunchRow r = *row;                            // (a look may replace the page while the tile starts)
   { const auto titles = launchTitles(); const auto live = titles.find(r.tile);
     if (live != titles.end()) throw std::runtime_error("a tile named \"" + r.tile + "\" is open already"); }
+  // a row for a Gemini or Codex session (the record's "ai"): its own kind of tile, on that program's account
+  const bool other = !r.ai.empty();
+  json agent;
+  if (other) { std::string no; agent = launchAgent(r, no); if (!agent.is_object()) throw std::runtime_error(no); }
   // the account: the folder the row names, or a word the deck knows it by
   const Account* acct = nullptr;
-  { const std::string want = lowerAscii(js::trim(r.account));
+  if (!other) {
+    const std::string want = lowerAscii(js::trim(r.account));
     for (const Account& a : accounts) if (lowerAscii(baseName(a.dir)) == want) { acct = &a; break; }
-    if (!acct && !want.empty()) acct = accountById(accounts, want); }
-  if (!acct) throw std::runtime_error(r.account.empty() ? "the row names no account" : "no account in this deck's Settings is kept in \"" + r.account + "\"");
+    if (!acct && !want.empty()) acct = accountById(accounts, want);
+    if (!acct) throw std::runtime_error(r.account.empty() ? "the row names no account" : "no account in this deck's Settings is kept in \"" + r.account + "\"");
+  }
+  const std::string onWhat = other ? js::str(agent["label"]) : acct->id;
   std::string why;
   std::string ask = launches->askText(id, dir, why);
   if (ask.empty()) throw std::runtime_error(why);
@@ -127,10 +167,17 @@ std::string D::launchStart(const json& spec) {
   // an ask too long for one paste: the session is told where it is (held.cpp takes at most kHeldMax)
   const bool pointer = units(ask) > kHeldMax;
   if (pointer) ask = "Read the file " + askFile + " in full and do what it asks: it is this session's ask, too long to paste here.";
-  SpawnSpec sp; sp.kind = "claude"; sp.account = acct->id;
+  SpawnSpec sp; sp.kind = other ? r.ai : std::string("claude");
+  if (!other) sp.account = acct->id;
+  else if (r.ai == "agy") sp.agyAccount = js::str(agent["id"]);
+  else sp.agentAccount = js::str(agent["id"]);
   if (!r.cwd.empty()) sp.cwd = r.cwd;
-  launchModel(r.model, sp.model, sp.effort, &models);
-  sp.name = sessionName(r.tile);                       // the session's own name from its first moment (no /rename to type)
+  // (a Gemini or Codex tile starts on its program's own model: the row's words are not one of the deck's list, and
+  // its name in the deck is the tile's title below - neither program takes a name at its start)
+  if (!other) {
+    launchModel(r.model, sp.model, sp.effort, &models);
+    sp.name = sessionName(r.tile);                     // the session's own name from its first moment (no /rename to type)
+  }
   { const json& c = js::get(spec, "cols"); const json& rw = js::get(spec, "rows");
     if (c.is_number() && rw.is_number() && c.get<double>() >= 2 && c.get<double>() <= 1000 && rw.get<double>() >= 1 && rw.get<double>() <= 500) { sp.cols = (int)c.get<double>(); sp.rows = (int)rw.get<double>(); } }
   const std::string tid = spawnTile(sp, nullptr);
@@ -144,7 +191,7 @@ std::string D::launchStart(const json& spec) {
   launches->markStarted(id, dir, "deck", tid);
   launches->seeTiles(launchTitles());
   saveState();
-  logEvent("launch", id8(tid) + ": \"" + r.tile + "\" started on " + acct->id + " from the launch page \"" + page->title + "\"" + (sp.model.empty() ? "" : ", model " + sp.model) + (sp.effort.empty() ? "" : ", effort " + sp.effort)
+  logEvent("launch", id8(tid) + ": \"" + r.tile + "\" started on " + onWhat + " from the launch page \"" + page->title + "\"" + (sp.model.empty() ? "" : ", model " + sp.model) + (sp.effort.empty() ? "" : ", effort " + sp.effort)
     + (sp.name.empty() ? "" : ", the session named so")
     + (pointer ? "; its ask is over " + std::to_string(kHeldMax) + " characters, so it is told to read " + askFile : "; its ask (" + std::to_string(units(ask)) + " characters) is typed at its first prompt"));
   pushMeta();

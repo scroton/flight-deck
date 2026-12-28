@@ -69,7 +69,10 @@ struct LaunchLook {
 };
 LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan);
 
-struct LaunchRow { std::string dir, tile, account, model, does, cwd, session; double order = 0; };   // session: a send row's id (8+ characters), "" = by its title
+// session: a send row's id (8+ characters), "" = by its title. ai: the kind of session a START row is for, from the
+// record's "ai": "" = Claude (none named, or "claude"), "agy" ("gemini" or "agy"), "codex", "grok"; any other word is
+// kept as "?" + the word, and such a row is never started
+struct LaunchRow { std::string dir, tile, account, model, does, cwd, session, ai; double order = 0; };
 struct LaunchPage { std::string id, run, title, page, note; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows; };   // send: text for open tiles; idle: typed only at an idle prompt
 
 class LaunchFeed {
@@ -85,7 +88,9 @@ class LaunchFeed {
   // `target`: the session a send page's row is for, as the deck finds it now ({ id, title, ... }, or { why } when none
   // or several answer to the row's name).
   json view(const std::function<json(const std::string& account)>& account, const ModelList* models = nullptr,   // models: the deck's own list (none: the built-in rows)
-            const std::function<json(const LaunchRow& row)>& target = nullptr) const;
+            const std::function<json(const LaunchRow& row)>& target = nullptr,
+            // a start row that is not for Claude: { acct: { id, label, abbr, ai } or null, why: the reason or null }
+            const std::function<json(const LaunchRow& row)>& agent = nullptr) const;
   const LaunchPage* page(const std::string& id) const;
   const LaunchRow* row(const std::string& id, const std::string& dir) const;
   bool started(const std::string& id, const std::string& dir) const;

@@ -1203,6 +1203,39 @@ if (Want 'sendpage') {
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }
 
+# ---------------------------------------------------------------- 12a4. a start row for a session that is not Claude's (2026-12-28; the record's "ai")
+# A row for a Grok session and a row of a kind the deck does not know: the deck's own reason stands on the row, Start is
+# off, Copy ask works, and there is no Copy rename where the program has no /rename. What Start opens for a Gemini row
+# is the core suite's (scenario "launch pages, other kinds"): whether Gemini or Codex is installed differs by computer.
+if (Want 'launchkinds') {
+  '== launchkinds: start rows for sessions that are not Claude''s - the deck''s reason on the row, Start off, no Copy rename'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $w = New-Temp 'launchkinds'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'SHELF RUN 3'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '6'), (Join-Path $run '7'), $askDir, $dl | Out-Null
+  [IO.File]::WriteAllText((Join-Path $run '6\ASK.md'), "Count the shelf.`n", $u8)
+  $hm = New-Temp 'home'
+  $kid = 'lp-dddd2222eeee'
+  $rec = @{ v = 1; id = $kid; run = $run; title = 'SHELF RUN 3'; built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000)
+    sessions = @(@{ order = 1; dir = '6'; tile = 'SHELF3 6 Grok'; ai = 'grok'; does = 'counts' },
+                 @{ order = 2; dir = '7'; tile = 'SHELF3 7 Other'; ai = 'Parrot' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$kid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $st = New-Temp 'st'
+  $do = "wait 2500; dump zones; zone asks launch:$kid; wait 900; ask native; shot shell-launchkinds-open; " +
+    "ask nclick ui launch-start 0; wait 400; ask nclick ui launch-copy-rename 0; wait 200; ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native"
+  try {
+    $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
+    $log = Run 'launchkinds' $do $st $hm '--allow-claude' -WindowShot
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'the page is listed and opens as a Start sessions page' ($log -match ('(?m)^zone asks launch:' + $kid + ' ') -and $log -match '"name":"Start sessions: SHELF RUN 3"' -and $log -match '"count":"0 of 2 started"')
+    Check 'a Grok row says it is started by hand, and Start is off' (
+      $log -match '"canStart":false,"dir":"6","shown":false,"started":false,"state":"A Grok session is started by hand \(Start opens Claude, Gemini and Codex tiles\): Start is off, Copy ask still works","tile":"SHELF3 6 Grok"')
+    Check 'a row of a kind the deck does not know says so by its word, and Start is off' (
+      $log -match '"canStart":false,"dir":"7","shown":false,"started":false,"state":"The row is for \\"parrot\\", which is no kind of session this deck starts: Start is off, Copy ask still works","tile":"SHELF3 7 Other"')
+    Check 'such rows have no Copy rename (a pasted /rename would be read as a prompt there)' ($log -match '"words":\{"copy":"Copy ask","rename":false,"show":"Show the ask","start":"Start"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
+    Check 'Start on such a row starts nothing; Copy ask still puts the ask on the clipboard' ($log -notmatch 'newTile' -and $log -match "(?m)^clipboard 'Count the shelf\.'\s*$")
+  } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
+}
+
 # ---------------------------------------------------------------- 12b. the NATIVE ask pane (askcards.hpp, the default): a REAL page
 # The deck's board (core/deck/board.hpp) in the ask pane: the asks tile's row, the lines newest first with who wrote each,
 # a line written from the pane (Enter posts), a reply. A scratch deck with a board file put there; no session is started.

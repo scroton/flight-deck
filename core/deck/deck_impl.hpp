@@ -178,8 +178,11 @@ struct Tile {
   uint64_t agyStart = 0; bool agyStatusRead = false;   // this start's number (Impl::agyStarts); its status file looked at since
   bool agyHasView = false; agy::View agyView;
   agy::OwnTitle agyOwnTitle;               // the name its session gave itself (agy.hpp ownTitle), empty = none
-  // a Gemini tile's title: that name, else its first prompt's first line (main.js agyTitleOf)
-  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : agyHasView ? agyView.title : std::string(); }
+  agy::OwnTitle agyRenamed;                // the name agy keeps for the conversation: the person's /rename in the pane, or agy's own short name (agy.hpp renamedTitle)
+  // a Gemini tile's title: the session's own name, else agy's name for the conversation, else its first prompt's first
+  // line (main.js agyTitleOf has the first and the last). The session's own name stays ahead: agy names EVERY
+  // conversation by itself, and that name would hide each session's own title
+  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : !agyRenamed.title.empty() ? agyRenamed.title : agyHasView ? agyView.title : std::string(); }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
   std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
   std::optional<bool> agyRemote;           // its OWN remote control: on / off; none = as Settings (agy.hpp planRemote; 2026-12-11)
@@ -541,6 +544,7 @@ struct Deck::Impl {
   std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask
   json launchAsk(const std::string& id, const std::string& dir);
   Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
+  json launchAgent(const LaunchRow& row, std::string& why) const;     // a start row for a Gemini or Codex session: { id, label, abbr, ai } of its account; null + why when Start cannot open it
   json launchSend(const std::string& id, const std::string& dir);     // a send page's row: its text held for that session, typed as a paste would arrive
   void launchTick(const std::string& id, const std::string& dir, bool on);
   void launchDismiss(const std::string& id);

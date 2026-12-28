@@ -843,8 +843,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const acctName = acct ? (acct.label || acct.id || '') : (R.account || '');
         let state = '';
         if (mark) state = (mark.how === 'deck' ? 'Started here ' : mark.how === 'seen' ? 'A tile with this name was seen ' : 'Ticked by hand ') + askTime(mark.at) + (open ? ' · its tile is open' : '');
+        else if (!acct && typeof R.why === 'string' && R.why) state = `${R.why}: Start is off, Copy ask still works`;   // (a Gemini or Codex row: the deck's own reason)
         else if (!acct) state = `No account in this deck's Settings is kept in ${R.account || '(none named)'}: Start is off, Copy ask still works`;
-        const startTip = mark ? 'Started already. Untick it to start it again.' : !acct ? "The deck does not know the row's account"
+        const startTip = mark ? 'Started already. Untick it to start it again.' : !acct && typeof R.why === 'string' && R.why ? R.why : !acct ? "The deck does not know the row's account"
+          : typeof R.ai === 'string' && R.ai ? `A new ${acctName} tile, named "${R.tile || ''}"; its ask is typed at its first prompt` + (R.model ? `; it starts on the program's own model (the row says "${R.model}": set it in the tile's Model menu)` : '')
           : `A new tile on ${acctName}, named "${R.tile || ''}"; its ask is typed at its first prompt` + (typeof R.modelId === 'string' ? `; model ${R.modelId}${typeof R.effort === 'string' ? `, effort ${R.effort}` : ''}` : R.model ? `; "${R.model}" is not a model the deck knows, so the account's default` : '');
         row.classList.toggle('started', !!mark);
         const tick = row.querySelector('.ap-tick'); set(tick, mark ? '\u2713' : '');
@@ -853,7 +855,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
         const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', !mark && !acct);
         const start = row.querySelector('.ap-start'); start.disabled = !launchCanStart(R); start.title = startTip;
-        row.querySelector('.ap-cren').title = R.rename || '';
+        { const cren = row.querySelector('.ap-cren'); cren.title = R.rename || ''; cren.hidden = !R.rename; }   // (no /rename in that program: nothing to copy)
         const shown = launchShown.has(key);
         set(row.querySelector('.ap-show'), shown ? 'Hide the ask' : 'Show the ask');
         const pre = row.querySelector('.ap-lines'); pre.hidden = !(shown && launchText.has(key)); set(pre, shown && launchText.has(key) ? launchText.get(key) : '');

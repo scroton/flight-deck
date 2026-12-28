@@ -224,8 +224,10 @@ draft waits, and what it is for.
 
 - `deck-tile-model` changes a Claude tile's model: it is not for you. Your model is chosen in your own program.
 - Your tile's title in the deck is the one the person gave it (right-click, Rename), else the one line you write in
-  the file `scratch/tile-title.txt` of your conversation's own folder. Renaming the conversation inside your program
-  does not change the tile.
+  the file `scratch/tile-title.txt` of your conversation's own folder, else the name your program keeps for the
+  conversation (what the person typed after `/rename`, or the short name the program made up). So a `/rename` by the
+  person shows on the tile only while you have written no title of your own: do not write that file when the person
+  has named the conversation.
 
 ## When a command refuses (exit codes of `deck-board`, `deck-link` and `deck-ctl`)
 

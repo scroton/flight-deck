@@ -245,7 +245,9 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   onto the pane; if agy ends with an error, the file's last lines are shown in the pane.
   The tile keeps its conversation (agy makes it at the start with remote control, else at the
   first prompt), so a refresh, a deck restart or its wake from sleep resumes it (`agy --conversation <id>`).
-  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is its first prompt and its message box the last answer (agy's transcript); its
+  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is the name its session wrote for itself, else the name agy keeps for the conversation (what you typed after
+  `/rename` in its pane, or a short name agy makes up by itself), else its first prompt, until you rename the tile; its
+  message box is the last answer (agy's transcript); its
   bars are agy's own quota (the Gemini models' 5-hour and weekly limits). **Its status** (release 41): the deck gives
   each Gemini tile its own status line for that session only (`agy --settings`, never written into agy's settings):
   the deck's own program in its status mode (`FlightDeck.exe --agy-status`: no window, no Node.js), which writes the
@@ -851,8 +853,16 @@ sessions: <title> (N)**, and the pane shows the rows:
 
 - **Start** opens a tile on the row's account, named for the row, with the row's model, names the Claude session, and
   types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first.
-- **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand.
-- A row is ticked when a tile with its name exists. A page leaves the list when every row is started or you dismiss
+- A row can be for a **Gemini or Codex session**: its record says `"ai": "gemini"` or `"ai": "codex"`. Start then
+  opens a tile of that kind, named for the row, with the ask held for its first prompt. The row's `account` is that
+  program's account as Settings > Accounts calls it (its label or its id); a row that names none means the only one.
+  The tile starts on the program's own model, whatever the row says: set another in the tile's Model menu. A row the
+  deck cannot start says why on the row (the program is not installed or is switched off, no account of that name, a
+  kind it does not know; a Grok session is started by hand), and Copy ask still works.
+- **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand. Copy rename is there where the
+  program has `/rename` (Claude, Gemini).
+- A row is ticked when a tile with its name exists (for a Gemini tile also the name you gave it with `/rename` in its
+  pane). A page leaves the list when every row is started or you dismiss
   it; one built over 7 days ago is not listed.
 
 The deck draws the rows itself and never loads the tool's own page, so a page out of a run folder cannot start

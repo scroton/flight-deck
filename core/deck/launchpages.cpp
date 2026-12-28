@@ -76,6 +76,10 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     if (r.tile.empty()) r.tile = r.dir;
     r.session = p.send ? lowerAscii(line(js::get(s, "session"), 80)) : std::string();
     r.account = line(js::get(s, "account"), 120);
+    if (!p.send) {
+      const std::string ai = lowerAscii(line(js::get(s, "ai"), 40));
+      r.ai = ai.empty() || ai == "claude" ? std::string() : ai == "gemini" || ai == "agy" ? "agy" : ai == "codex" || ai == "grok" ? ai : "?" + ai;
+    }
     r.model = line(js::get(s, "model"), 80);
     r.does = line(js::get(s, "does"), 600);
     r.cwd = folder(js::get(s, "cwd"));
@@ -251,7 +255,8 @@ bool LaunchFeed::listed(const LaunchPage& p) const {
   for (const LaunchRow& r : p.rows) if (!it->second.started.count(r.dir)) return true;
   return false;                                        // every row is started
 }
-json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models, const std::function<json(const LaunchRow& row)>& target) const {
+json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models, const std::function<json(const LaunchRow& row)>& target,
+                      const std::function<json(const LaunchRow& row)>& agent) const {
   std::vector<const LaunchPage*> list;
   for (const auto& kv : pages_) if (listed(kv.second)) list.push_back(&kv.second);
   std::stable_sort(list.begin(), list.end(), [](const LaunchPage* a, const LaunchPage* b) { return a->built > b->built; });
@@ -272,6 +277,20 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
         continue;
       }
       const auto live = titles_.find(r.tile);
+      if (!r.ai.empty()) {
+        // a row for a Gemini, Codex or Grok session: the deck says which account it would start on, or why it starts
+        // none. No model of the deck's list (the row's words are shown as written; the program's own default runs).
+        // "/rename" only where the program has it (Gemini); elsewhere a pasted "/rename ..." would be read as a prompt
+        json a = agent ? agent(r) : json();
+        json acct = js::get(a, "acct"), why = js::get(a, "why");
+        if (!acct.is_object()) acct = nullptr;
+        if (!why.is_string()) why = nullptr;
+        rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", acct },
+          { "model", r.model }, { "modelId", nullptr }, { "effort", nullptr }, { "does", r.does },
+          { "started", mark }, { "tileId", live == titles_.end() ? json() : json(live->second) }, { "rename", r.ai == "agy" ? "/rename " + r.tile : std::string() },
+          { "ai", r.ai[0] == '?' ? r.ai.substr(1) : r.ai }, { "why", why } });
+        continue;
+      }
       std::string model, effort; launchModel(r.model, model, effort, models);
       rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", account ? account(r.account) : json() },
         { "model", r.model }, { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) }, { "does", r.does },
