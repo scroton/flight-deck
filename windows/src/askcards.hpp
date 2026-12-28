@@ -230,8 +230,9 @@ class CardsView {
       json rows = json::array();
       if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"])
         rows.push_back({ { "dir", s(R, "dir") }, { "tile", s(R, "tile") }, { "who", s(R, "who") }, { "started", b(R, "started") }, { "canStart", b(R, "canStart") }, { "state", s(R, "state") },
+          { "words", { { "start", s(R, "startLabel") }, { "copy", s(R, "askLabel") }, { "show", s(R, "showLabel") }, { "rename", !b(R, "noRename") } } },   // what its buttons say (a send page: Send, Copy text, no rename)
           { "shown", b(R, "shown") }, { "ask", R.contains("ask") && R["ask"].is_string() ? json(R["ask"].get<std::string>().substr(0, 80)) : json() } });
-      o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows },
+      o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "note", s(L, "note") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows },
         { "dismiss", s(L, "dismissLabel") }, { "all", s(L, "allLabel") } });
     }
     for (auto& kv : pages_) {
@@ -750,7 +751,9 @@ class CardsView {
 
   // ---- a session launch page: "Start sessions: <title>", then a row per session - its tick, its name, its account and
   // model, what it does, and Start / Copy ask / Copy rename / Show the ask. Every control is a "ui" target: what, the
-  // page's id, the row's folder (asks.hpp ui()).
+  // page's id, the row's folder (asks.hpp ui()). A page of text for sessions that already run ("Send to sessions:
+  // <title>") is drawn by the same rows: the words on its buttons are the model's (Send / Copy text / Show the text, no
+  // rename), and a page's note for the person stands under its name, as it was written.
   float launchButton(Gfx& g, float x, float y, const std::string& label, const std::string& what, const std::string& id, const std::string& dir, const std::wstring& tip, bool off, bool primary, uint32_t on) {
     auto t = plain(g, label, font(g, 12, primary ? 600 : 400), 20, 1000, false);
     const float w = t->w + 20 + 2, h = 22;
@@ -774,11 +777,14 @@ class CardsView {
     put(nm, x, rowTop, K_FG); x += nm->w + 6;
     auto meta = plain(g, s(L, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, W - 8 - x), false, true);
     put(meta, x, rowTop + (nm->base - meta->base), K_FAINT);
-    float ry = rowTop + 19 + 4, rowH = 22;
+    float ry = rowTop + 19 + 4, rowH = 22, noteH = 0;
+    // the page's note for the person: every line of it, wrapped
+    { const std::string nt = s(L, "note");
+      if (!nt.empty()) { auto n = plain(g, nt, font(g, 12.5f), 17.5f, std::max(60.f, W - 20), true); put(n, 10, ry, K_FG); noteH = n->h + 6; ry += noteH; } }
     x = 2 + 8;
     { const std::string all = s(L, "allLabel");
-      if (!all.empty()) x += launchButton(g, x, ry, all, "launch-start-all", id, "", L"Start every row that is not started yet, one after another: each a new tile on its row's account, named for it, its ask typed at its first prompt. Asks once more before it does.", false, b(L, "allSure"), K_HEAD) + 4; }
-    x += launchButton(g, x, ry, s(L, "dismissLabel").empty() ? std::string("Dismiss") : s(L, "dismissLabel"), "launch-dismiss", id, "", L"Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.", false, false, K_HEAD) + 4;
+      if (!all.empty()) x += launchButton(g, x, ry, all, "launch-start-all", id, "", widen(s(L, "allTip")), false, b(L, "allSure"), K_HEAD) + 4; }
+    x += launchButton(g, x, ry, s(L, "dismissLabel").empty() ? std::string("Dismiss") : s(L, "dismissLabel"), "launch-dismiss", id, "", widen(s(L, "dismissTip")), false, false, K_HEAD) + 4;
     if (b(L, "page")) x += launchButton(g, x, ry, "Open the page", "launch-open", id, "", L"The run's own LAUNCH.html, in the browser", false, false, K_HEAD) + 4;
     auto cnt = plain(g, s(L, "count"), font(g, 12), 16.8f, 1000, false);
     put(cnt, x + 6, ry + (22 - cnt->h) / 2, K_DIM); x += 6 + cnt->w + 10;
@@ -788,7 +794,7 @@ class CardsView {
       if (fw >= 160) { auto f = plain(g, fl, font(g, 12), 16.8f, fw, true); put(f, x, ry + std::max(0.f, (22 - f->h) / 2), K_GREEN); rowH = std::max(22.f, f->h); }
       else { auto f = plain(g, fl, font(g, 12), 16.8f, W - 20, true); put(f, 10, ry + 22 + 4, K_GREEN); rowH = 22 + 4 + f->h; }
     }
-    const float headH = 4 + 19 + 4 + rowH + 5 + 1;
+    const float headH = 4 + 19 + 4 + noteH + rowH + 5 + 1;
     prims_[bgAt].r.h = headH;
     fill(RectF(0, y, 2, headH), K_GREEN);
     fill(RectF(0, y + headH - 1, W, 1), K_LINE);
@@ -826,11 +832,11 @@ class CardsView {
       if (!s(R, "state").empty()) { auto d = plain(g, s(R, "state"), font(g, 11.5f), 16.1f, tw, true); put(d, tx, cy, b(R, "stateBad") ? K_DANGER : K_GREEN); cy += d->h + 2; }
       cy += 4;
       float bx = tx;
-      bx += launchButton(g, bx, cy, "Start", "launch-start", id, dir, widen(s(R, "startTip")), !b(R, "canStart"), true, K_LROW) + 4;
-      bx += launchButton(g, bx, cy, "Copy ask", "launch-copy-ask", id, dir, L"The ask, as it is in its ASK.md now, onto the clipboard", false, false, K_LROW) + 4;
-      bx += launchButton(g, bx, cy, "Copy rename", "launch-copy-rename", id, dir, widen(s(R, "rename")), false, false, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, s(R, "startLabel").empty() ? std::string("Start") : s(R, "startLabel"), "launch-start", id, dir, widen(s(R, "startTip")), !b(R, "canStart"), true, K_LROW) + 4;
+      bx += launchButton(g, bx, cy, s(R, "askLabel").empty() ? std::string("Copy ask") : s(R, "askLabel"), "launch-copy-ask", id, dir, widen(s(R, "askTip")), false, false, K_LROW) + 4;
+      if (!b(R, "noRename")) bx += launchButton(g, bx, cy, "Copy rename", "launch-copy-rename", id, dir, widen(s(R, "rename")), false, false, K_LROW) + 4;
       const bool shown = b(R, "shown");
-      launchButton(g, bx, cy, shown ? "Hide the ask" : "Show the ask", "launch-show", id, dir, L"", false, false, K_LROW);
+      launchButton(g, bx, cy, !s(R, "showLabel").empty() ? s(R, "showLabel") : shown ? std::string("Hide the ask") : std::string("Show the ask"), "launch-show", id, dir, L"", false, false, K_LROW);
       cy += 22 + 6;
       if (shown && R.contains("ask") && R["ask"].is_string()) {
         auto t = plain(g, R["ask"].get<std::string>(), Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(60.f, tw - 14), true);

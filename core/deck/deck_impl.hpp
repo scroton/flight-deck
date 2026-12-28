@@ -133,6 +133,9 @@ struct Tile {
   // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
   // note goes in when it passes), 2 = said for this fill; and when it was last held.
   int compactNote = 0; double compactNoteAt = 0;
+  // the context figure the note goes by, and when the deck saw it change (0 = it was there at the first look: its age is
+  // not known). A figure older than the turn that runs is no measure of it: a /compact at work, or one just done.
+  double compactCtx = -1, compactCtxAt = 0;
   bool compactNoted = false;               // ...2, kept with the tile (tiles.json `compactNoted`): a restart of the deck knows it
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
@@ -175,8 +178,11 @@ struct Tile {
   uint64_t agyStart = 0; bool agyStatusRead = false;   // this start's number (Impl::agyStarts); its status file looked at since
   bool agyHasView = false; agy::View agyView;
   agy::OwnTitle agyOwnTitle;               // the name its session gave itself (agy.hpp ownTitle), empty = none
-  // a Gemini tile's title: that name, else its first prompt's first line (main.js agyTitleOf)
-  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : agyHasView ? agyView.title : std::string(); }
+  agy::OwnTitle agyRenamed;                // the name agy keeps for the conversation: the person's /rename in the pane, or agy's own short name (agy.hpp renamedTitle)
+  // a Gemini tile's title: the session's own name, else agy's name for the conversation, else its first prompt's first
+  // line (main.js agyTitleOf has the first and the last). The session's own name stays ahead: agy names EVERY
+  // conversation by itself, and that name would hide each session's own title
+  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : !agyRenamed.title.empty() ? agyRenamed.title : agyHasView ? agyView.title : std::string(); }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
   std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
   std::optional<bool> agyRemote;           // its OWN remote control: on / off; none = as Settings (agy.hpp planRemote; 2026-12-11)
@@ -537,6 +543,9 @@ struct Deck::Impl {
   json launchView() const;
   std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask
   json launchAsk(const std::string& id, const std::string& dir);
+  Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
+  json launchAgent(const LaunchRow& row, std::string& why) const;     // a start row for a Gemini or Codex session: { id, label, abbr, ai } of its account; null + why when Start cannot open it
+  json launchSend(const std::string& id, const std::string& dir);     // a send page's row: its text held for that session, typed as a paste would arrive
   void launchTick(const std::string& id, const std::string& dir, bool on);
   void launchDismiss(const std::string& id);
   Viewer viewer;
@@ -1000,12 +1009,17 @@ struct Deck::Impl {
   json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
   // ---- the board (board.hpp, deck_board.cpp): lines every session can post and read; a reply is typed to its line's author
   Board board;
+  size_t boardLogLost = 0;                                       // rows of the record that could not be written since the last one that could
   void initBoard();
   void saveBoard();
   json boardView();                                              // meta.board: the newest lines, for the pane
   void boardDeliver(const BoardLine& reply);
   void boardDeliverTo(const BoardLine& line);                    // a line with addressees: typed to each of them
+  size_t boardTellAll();                                         // lines for every session: typed to each WORKING session that still owes them; how many were told
   std::vector<Tile*> boardFor(const json& names, const std::string& meId);   // --to: titles, ids, group:<name> -> the tiles; throws the words for the asker
+  // the sessions one name stands for: a tile's id or its session's (whole, or 8 characters or more of its start), or the
+  // title it goes by, case ignored. byId: ids only. loose: titles compared by their letters and digits alone.
+  std::vector<Tile*> sessionsNamed(const std::string& want, bool byId = false, bool loose = false) const;
   void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
   json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
   json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane

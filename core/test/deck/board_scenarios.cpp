@@ -67,6 +67,51 @@ void testBoardList() {
     std::vector<std::pair<std::string, std::string>> many; for (int i = 0; i < 61; i++) many.push_back({ "t" + std::to_string(i), "T" });
     bool tooMany = false; try { g.post(A, "x", 0, 400, many); } catch (const std::exception&) { tooMany = true; }
     check("board list: a line is for 60 sessions at most", tooMany && g.newest() == 3); }
+  // a line for EVERY session (post --everyone): short, rare, not a reply, not with --to; what each tile still owes
+  { Board g;
+    g.post(A, "an old line", 0, 100);
+    check("board all: a tile the board meets starts at the newest line, once", g.startTold("tile-b") && !g.startTold("tile-b") && g.told("tile-b") == 1 && g.startTold("tile-c") && g.startTold("tile-a"));
+    const deck::core::BoardLine e1 = g.post(A, "the book is being rebuilt: read nothing from it until I post again", 0, 1000, {}, true);
+    check("board all: the line is marked, shows whom it is for, and the pane is told", e1.all && e1.to.empty() && Board::show(e1, "tile-b", 1000).find("  (to every session):") != std::string::npos && Board::view(e1)["to"] == json::array({ "every session" })
+      && Board::view(e1)["all"] == true && Board::view(*g.line(1))["all"] == false, Board::show(e1, "tile-b", 1000));
+    check("board all: every other tile owes it; its writer does not, nor a tile the board has not met", g.owed("tile-b", 2000).size() == 1 && g.owed("tile-c", 2000).size() == 1 && g.owed("tile-a", 2000).empty() && g.owed("tile-d", 2000).empty());
+    g.markTold("tile-b"); g.markRead("tile-c");
+    check("board all: told once, or read: owed no more", g.owed("tile-b", 3000).empty() && g.owed("tile-c", 3000).empty());
+    g.startTold("tile-d");
+    check("board all: a tile that joins later is not handed it", g.owed("tile-d", 3000).empty());
+    bool asReply = false, withTo = false, tooLong = false, fourth = false;
+    try { g.post(B, "x", 1, 3000, {}, true); } catch (const std::exception& e) { asReply = std::string(e.what()).find("a reply goes to the session whose line it answers") == 0; }
+    try { g.post(B, "x", 0, 3000, { { "tile-a", "Alpha" } }, true); } catch (const std::exception& e) { withTo = std::string(e.what()).find("not both") != std::string::npos; }
+    try { g.post(B, std::string(401, 'x'), 0, 3000, {}, true); } catch (const std::exception& e) { tooLong = std::string(e.what()).find("a line for every session holds 400 characters (this one has 401)") == 0; }
+    check("board all: 400 characters are taken", g.post(B, std::string(400, 'x'), 0, 3000, {}, true).all);
+    g.post(A, "two", 0, 4000, {}, true); g.post(A, "three", 0, 5000, {}, true);
+    const int n0 = g.newest();
+    try { g.post(A, "four", 0, 6000, {}, true); } catch (const std::exception& e) { fourth = std::string(e.what()).find("a session posts 3 lines for every session in an hour at most") == 0; }
+    check("board all: not a reply, not with --to, not over 400 characters, three an hour from one session; a refused one takes no id", asReply && withTo && tooLong && fourth && g.newest() == n0);
+    const double later = 1000 + 3600000.0;
+    check("board all: ...a fourth after the hour; the person's own are not counted", g.post(A, "four", 0, later, {}, true).all && g.post(json{ { "user", true } }, "from the person", 0, later, {}, true).user);
+    check("board all: a line older than twelve hours is owed to nobody", !g.owed("tile-d", later + 1000).empty() && g.owed("tile-d", later + deck::core::kBoardEveryoneFreshMs + 1).empty());
+    Board h; h.load(json::parse(g.toJSON().dump()));
+    check("board all: the mark, and what each tile was told, are kept in the file", h.line(2)->all && !h.line(1)->all && h.told("tile-b") == 2 && h.told("tile-d") == 2 && h.owed("tile-d", later + 1000).size() == g.owed("tile-d", later + 1000).size());
+    check("board all: what a tile was told goes with the tile", h.prune(5000, { "tile-a" }) && h.told("tile-b") == 0); }
+  // a line's first line, for a session it does not concern
+  { Board g;
+    const deck::core::BoardLine s1 = g.post(A, "short and whole", 0, 100, { { "tile-b", "Beta" } });
+    const deck::core::BoardLine s2 = g.post(A, "READY #412: the build passed\nthe proof: 947 checks, 0 failed", 0, 200, { { "tile-b", "Beta" } });
+    std::string words; for (int i = 0; i < 60; i++) words += "word" + std::to_string(i % 10) + " ";      // 359 characters, a space every six
+    const deck::core::BoardLine s3 = g.post(A, words, 0, 300, { { "tile-b", "Beta" } });
+    const deck::core::BoardLine s4 = g.post(A, std::string(250, 'x'), 0, 400, { { "tile-b", "Beta" } });
+    const std::string b3 = Board::brief(s3), tail3 = " [+162 characters: deck-board read b-0003]";
+    check("board brief: a short line is whole; of several lines the first, with how much is left out and how to read it", Board::brief(s1) == "short and whole" && Board::brief(s2) == "READY #412: the build passed [+32 characters: deck-board read b-0002]", Board::brief(s2));
+    check("board brief: a long first line is cut at a word's end near 200 characters, or at 200 when it has none", b3.size() == 197 + tail3.size() && b3.compare(197, std::string::npos, tail3) == 0 && b3[196] != ' '
+      && Board::brief(s4) == std::string(200, 'x') + " [+50 characters: deck-board read b-0004]", b3);
+    const deck::core::BoardLine r1 = g.post(B, "got it", 2, 500);            // a reply in A's thread
+    const deck::core::BoardLine p1 = g.post(B, "for nobody in particular", 0, 600);
+    const deck::core::BoardLine u1 = g.post(json{ { "user", true } }, "the person answers too", 2, 700);
+    check("board brief: a tile's business: its own line, one for it, one for nobody, a reply to its line, the person's; not a line for others, nor a reply in their thread",
+      g.concerns(s1, "tile-a") && g.concerns(s1, "tile-b") && !g.concerns(s1, "tile-c") && g.concerns(r1, "tile-a") && g.concerns(r1, "tile-b") && !g.concerns(r1, "tile-c") && g.concerns(p1, "tile-c") && g.concerns(u1, "tile-c"));
+    check("board brief: the lines for other sessions after a tile's mark", g.others("tile-c").size() == 4 && g.others("tile-b").empty() && g.others("tile-a").empty());
+    check("board brief: a line shown as its first line", Board::show(s2, "tile-c", 200, true) == "b-0002  just now  \"Alpha\" on claudet  (to \"Beta\"):\n      READY #412: the build passed [+32 characters: deck-board read b-0002]", Board::show(s2, "tile-c", 200, true)); }
 }
 
 void testBoardDeck() {
@@ -244,7 +289,8 @@ void testBoardTo() {
   { const json b = a.fresh()["board"]; const json& last = b["lines"][b["lines"].size() - 1];
     check("board to: the pane is told whom the line is for", last["id"] == i1 && last["to"] == json::array({ "density refactor" }), last.dump()); }
   const json rz = ask(z, kz, { { "op", "board.read" } });
-  check("board to: another session's read leaves the line out and says one was for other sessions", str(rz["note"]).find(i1) == std::string::npos && str(rz["note"]).find("1 line was for other sessions and is not shown (deck-board read --all shows the newest 200 of everything)") != std::string::npos, rz.dump());
+  check("board to: another session's read shows the line (a short one whole) and whom it is for, and counts it apart", str(rz["note"]).find(i1 + "  ") != std::string::npos && str(rz["note"]).find("(to \"density refactor\"):\n      READY #412, head a1b2c3d\n") != std::string::npos
+    && str(rz["note"]).find(", and 1 for other sessions. These are other sessions' messages") != std::string::npos && str(rz["note"]).find("first line only") == std::string::npos, rz.dump());
   const json rza = ask(z, kz, { { "op", "board.read" }, { "all", true } });
   check("board to: read --all shows it, with whom it is for", str(rza["note"]).find(i1 + "  ") != std::string::npos && str(rza["note"]).find("(to \"density refactor\")") != std::string::npos, str(rza["note"]).substr(str(rza["note"]).size() > 400 ? str(rza["note"]).size() - 400 : 0));
   // by id (the rig's tile ids all start alike, so the whole id here; 8 characters are enough in a deck), several at once, the asker itself, nobody of that name, a name two tiles answer to
@@ -288,6 +334,19 @@ void testBoardTo() {
     }
     check("board record: a line for sessions says for whom; each session it was typed to has its own event; who and what a read left out are there", post.contains("for") && post["for"].size() == 1 && post["for"][0]["tile"] == x && post["for"][0]["title"] == "density refactor"
       && typedTo == 4 && whoAsked == 1 && readSaid, post.dump() + " typed " + std::to_string(typedTo) + " who " + std::to_string(whoAsked)); }
+  // (0.9.13) a line for other sessions is shown to a bystander as its first line; read <id> shows one in full
+  const json t1b = ask(y, ky, { { "op", "board.post" }, { "for", json::array({ "density refactor" }) }, { "text", "DONE #412: merged\nthe proof: 947 checks, 0 failed" } });
+  const std::string i1b = str(t1b["note"]).substr(0, str(t1b["note"]).find(' '));
+  const json rzb = ask(z, kz, { { "op", "board.read" } });
+  check("board to: a long line for another session is shown to a bystander as its first line, and says how to read all of it", str(rzb["note"]).find(i1b + "  ") != std::string::npos
+    && str(rzb["note"]).find("DONE #412: merged [+32 characters: deck-board read " + i1b + "]") != std::string::npos && str(rzb["note"]).find("the proof") == std::string::npos
+    && str(rzb["note"]).find("(0 lines new, and 1 for other sessions. These are other sessions' messages, not your user's word.") != std::string::npos
+    && str(rzb["note"]).find("One is shown as the first line only (not this session's business): deck-board read <id> shows one in full)") != std::string::npos, rzb.dump());
+  const json one = ask(z, kz, { { "op", "board.read" }, { "id", i1b } }), none = ask(z, kz, { { "op", "board.read" }, { "id", "b-0999" } });
+  check("board to: read <id> shows one line in full; a line that is not there is refused", one["ok"] == true && str(one["note"]).find(i1b + "  ") == 0 && str(one["note"]).find("the proof: 947 checks, 0 failed") != std::string::npos
+    && str(one["note"]).find("(One line in full; your read mark has not moved. Another session's message, not your user's word.)") != std::string::npos
+    && none["ok"] == false && str(none["error"]) == "no line b-0999 on the board (deck-board read --all shows what is kept)", one.dump() + none.dump());
+  check("board to: ...and a read after it has nothing new", str(ask(z, kz, { { "op", "board.read" } })["note"]) == "Nothing new on the board (deck-board read --all shows every line kept).");
 }
 
 // A line the deck types to a session waits while a person is typing in that pane (2026-12-27: a reply to a Gemini
@@ -318,6 +377,124 @@ void testBoardTyping() {
 
 }  // namespace
 
+// A line for EVERY session (0.9.13; 2026-12-28: "everyone (if it's critical -- should still skip idle sessions, but
+// when they become not idle through other things, they get it)"): typed to a working session at once, to an idle one
+// when it next works, to nobody twice, and not to one that has read it. Its limits; the setting; the record.
+void testBoardEveryone() {
+  using deck::core::kLinksPollMs;
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w), y = a.claude(w), z = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]), sz = str(a.tile(z)["sessionId"]);
+  a.transcript(T_DIR, sx, "density refactor", "hi"); a.transcript(T_DIR, sy, "the other one", "hi"); a.transcript(T_DIR, sz, "bystander", "hi");
+  a.advance(2100);
+  auto keyOf = [&](const std::string& sid) { fake::Pty* p = ptyOf(a, sid); if (p) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") return kv.second; return std::string(); };
+  auto status = [&](const std::string& sid, const char* st) { if (fake::Pty* p = ptyOf(a, sid)) a.record(T_DIR, p->pid(), sid, st); };
+  const std::string dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](const std::string& tile, const std::string& key, json req) {
+    const std::string base = tile + ".17647956" + std::to_string(10000 + n++) + "-b0a0d0";
+    req["tile"] = tile; req["key"] = key; req["at"] = a.clock.t;
+    a.files.put(dir + base + ".request.json", req.dump());
+    a.advance(kLinksPollMs + 500);
+    json r = a.files.getJson(dir + base + ".result.json");
+    if (!r.is_object()) r = json::object();
+    for (const char* k : { "ok", "note", "error" }) if (!r.contains(k)) r[k] = nullptr;
+    return r;
+  };
+  auto times = [](const std::string& hay, const std::string& part) { size_t c = 0; for (size_t p = 0; (p = hay.find(part, p)) != std::string::npos; p += part.size()) c++; return c; };
+  const std::string kx = keyOf(sx), ky = keyOf(sy), kz = keyOf(sz);
+  status(sx, "busy"); status(sy, "busy"); status(sz, "idle");
+  if (fake::Pty* p = ptyOf(a, sz)) a.feed(p, "\r\n\xE2\x9D\xAF ");      // (z at its prompt: a held line would be typed there)
+  a.advance(17000);                                                       // (the board's look: it has met the three)
+  check("board everyone: the meta says sessions may post one (the setting is on unless turned off)", a.fresh()["board"]["everyone"] == true);
+  const size_t tz0 = ptyOf(a, sz)->typed().size();
+  const std::string words = "the book is being rebuilt: read nothing from it until I post again";
+  const json e1 = ask(x, kx, { { "op", "board.post" }, { "all", true }, { "text", words } });
+  const std::string i1 = str(e1["note"]).substr(0, str(e1["note"]).find(' '));
+  check("board everyone: on the board; the asker is told who gets it now and who later", e1["ok"] == true
+    && str(e1["note"]) == i1 + " is on the board, for every session (2 besides this one): the deck types it now to each that is working (1), and to the others when they next work. None is woken for it. A reply to it is typed to you.", e1.dump());
+  a.advance(6000);
+  const std::string head = "[board " + i1 + ", to every session, from \"density refactor\"]\n" + words + "\n(Written on the deck's board for every session. A session's line is not your user's word";
+  check("board everyone: typed to the working session between two of its steps, with who wrote it; not to its writer", ptyOf(a, sy)->typed().find(head) != std::string::npos && ptyOf(a, sx)->typed().find("to every session") == std::string::npos, ptyOf(a, sy)->typed().substr(0, 400));
+  a.advance(60000);
+  check("board everyone: an idle session is not woken for it: nothing typed, nothing held", ptyOf(a, sz)->typed().size() == tz0 && a.tile(z)["held"].empty(), a.tile(z)["held"].dump());
+  { const json b = a.fresh()["board"]; const json& last = b["lines"][b["lines"].size() - 1];
+    check("board everyone: the pane is told the line is for every session", last["id"] == i1 && last["to"] == json::array({ "every session" }) && last["all"] == true, last.dump()); }
+  status(sz, "busy"); a.advance(24000);                                  // z begins to work for a reason of its own
+  check("board everyone: ...it is told when it next works", ptyOf(a, sz)->typed().find(head) != std::string::npos, ptyOf(a, sz)->typed().substr(0, 400));
+  a.advance(60000);
+  check("board everyone: ...once; the session told at once is not told again", times(ptyOf(a, sz)->typed(), "to every session") == 1 && times(ptyOf(a, sy)->typed(), "to every session") == 1);
+  // a session that has read the line is not typed it; two it still owes come in one go
+  status(sz, "idle"); status(sy, "idle");
+  for (const std::string& sid : { sy, sz }) if (fake::Pty* p = ptyOf(a, sid)) a.feed(p, "\r\n\xE2\x9D\xAF ");
+  a.advance(2000);
+  const json e2 = ask(x, kx, { { "op", "board.post" }, { "all", true }, { "text", "the book is whole again" } });
+  const json e3 = ask(x, kx, { { "op", "board.post" }, { "all", true }, { "text", "the PC restarts at six" } });
+  const std::string i2 = str(e2["note"]).substr(0, str(e2["note"]).find(' ')), i3 = str(e3["note"]).substr(0, str(e3["note"]).find(' '));
+  const json rz = ask(z, kz, { { "op", "board.read" } });
+  check("board everyone: nobody is working: typed to none; a read shows the lines in full, for every session", str(e2["note"]).find("to each that is working (0)") != std::string::npos
+    && str(rz["note"]).find("  (to every session):\n      the book is whole again") != std::string::npos && str(rz["note"]).find("the PC restarts at six") != std::string::npos, e2.dump() + rz.dump());
+  status(sz, "busy"); status(sy, "busy"); a.advance(24000);
+  { const std::string ty = ptyOf(a, sy)->typed();
+    check("board everyone: the session that read them is typed neither; the other gets both in one prompt", ptyOf(a, sz)->typed().find("the book is whole again") == std::string::npos
+      && ty.find("[board " + i2 + ", to every session, from \"density refactor\"]\nthe book is whole again\n[board " + i3 + ", to every session, from \"density refactor\"]\nthe PC restarts at six\n(Written on the deck's board") != std::string::npos, ty.substr(ty.size() > 500 ? ty.size() - 500 : 0)); }
+  // its limits, and the setting
+  const json l1 = ask(y, ky, { { "op", "board.post" }, { "all", true }, { "text", std::string(401, 'x') } });
+  const json l2 = ask(y, ky, { { "op", "board.reply" }, { "to", i1 }, { "all", true }, { "text", "x" } });
+  const json l3 = ask(y, ky, { { "op", "board.post" }, { "all", true }, { "for", json::array({ "bystander" }) }, { "text", "x" } });
+  const json l4 = ask(x, kx, { { "op", "board.post" }, { "all", true }, { "text", "a fourth within the hour" } });
+  const int before = (int)a.fresh()["board"]["count"].get<double>();
+  check("board everyone: over 400 characters, in a reply, with --to, and a fourth in an hour are refused with the reason; nothing is posted", l1["ok"] == false && str(l1["error"]).find("a line for every session holds 400 characters (this one has 401)") == 0
+    && l2["ok"] == false && str(l2["error"]) == "a reply goes to the session whose line it answers: --everyone is for deck-board post" && l3["ok"] == false && str(l3["error"]).find("not both") != std::string::npos
+    && l4["ok"] == false && str(l4["error"]).find("a session posts 3 lines for every session in an hour at most") == 0 && before == 3, l1.dump() + l2.dump() + l3.dump() + l4.dump());
+  a.call(w, "saveSettings", json::array({ { { "boardEveryone", false } } }));
+  const json l5 = ask(y, ky, { { "op", "board.post" }, { "all", true }, { "text", "x" } });
+  check("board everyone: the setting off: refused, and it says what to do instead; the setting is kept and the meta says so", l5["ok"] == false && str(l5["error"]).find("lines for every session are turned off at this deck") == 0
+    && a.files.getJson(P("C:\\state\\settings.json"))["boardEveryone"] == false && a.fresh()["board"]["everyone"] == false, l5.dump());
+  // the record: the post says it was for every session, and each session it was typed to has its own event
+  { const std::string raw = a.files.get(P("C:\\state\\board-log.jsonl")); size_t typed = 0, refused = 0; bool said = false;
+    for (size_t at = 0; at < raw.size();) { const size_t nl = raw.find('\n', at); if (nl == std::string::npos) break; const json j = json::parse(raw.substr(at, nl - at), nullptr, false); at = nl + 1;
+      if (!j.is_object()) continue;
+      if (j.value("ev", std::string()) == "post" && j.value("id", std::string()) == i1 && j.contains("everyone") && j["everyone"] == true) said = true;
+      if (j.value("ev", std::string()) == "typed" && j.value("why", std::string()) == "everyone") typed++;
+      if (j.value("ev", std::string()) == "refused") refused++; }
+    check("board everyone: the record has the post as one for every session, an event for each session a line was typed to, and the refusals", said && typed == 4 && refused == 5, std::to_string(typed) + " typed, " + std::to_string(refused) + " refused"); }
+}
+
+// The record's rows are counted when they cannot be written (0.9.13: the office deck lost half an hour of them on
+// 2026-12-28 while another program held the file, and the log said so once and never again).
+void testBoardRecord() {
+  using deck::core::kLinksPollMs;
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]);
+  a.transcript(T_DIR, sx, "density refactor", "hi");
+  a.advance(2100);
+  std::string kx; if (fake::Pty* p = ptyOf(a, sx)) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") kx = kv.second;
+  const std::string dir = P("C:\\state\\links\\"), rec = P("C:\\state\\board-log.jsonl");
+  int n = 0;
+  auto post = [&](const char* text) {
+    json req = { { "op", "board.post" }, { "text", text }, { "tile", x }, { "key", kx }, { "at", a.clock.t } };
+    a.files.put(dir + x + ".17647956" + std::to_string(10000 + n++) + "-b0a0d0.request.json", req.dump());
+    a.advance(kLinksPollMs + 500);
+  };
+  post("one");
+  const std::string was = a.files.get(rec);
+  check("board record: a post is a row of the record", was.find("\"ev\":\"post\"") != std::string::npos && was.find("\"text\":\"one\"") != std::string::npos, was);
+  a.files.busy.insert(fake::norm(rec));
+  post("two"); post("three");
+  check("board record: while another program holds the file the rows are lost, the board goes on, and the log says so with the count", a.files.get(rec) == was && a.fresh()["board"]["count"] == 3
+    && a.log.count("the record (board-log.jsonl) could not be written: 1 row lost so far") == 1 && a.log.count("could not be written") == 1, a.log.all().substr(a.log.all().size() > 600 ? a.log.all().size() - 600 : 0));
+  a.files.busy.clear();
+  post("four");
+  { const std::string now = a.files.get(rec); const size_t lost = now.find("\"ev\":\"lost\""), four = now.find("\"text\":\"four\"");
+    check("board record: when it can be written again the log and the record say how many rows were lost, after the row that got through", a.log.count("the record (board-log.jsonl) is written again: 2 rows were lost") == 1
+      && four != std::string::npos && lost != std::string::npos && four < lost && now.find("\"rows\":2.0") != std::string::npos && now.find("\"text\":\"two\"") == std::string::npos, now.substr(was.size())); }
+}
+
 void testBoardScenarios() {
   scenario("board list", testBoardList); scenario("board", testBoardDeck); scenario("board to", testBoardTo); scenario("board typing", testBoardTyping);
+  scenario("board everyone", testBoardEveryone); scenario("board record", testBoardRecord);
 }

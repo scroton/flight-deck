@@ -501,6 +501,7 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   // tiles and end, sleep, wake, rename or close another one. Off unless somebody turned it on.
   if (get(s, "sessionsMayManage").is_boolean()) next["sessionsMayManage"] = get(s, "sessionsMayManage");
   if (get(s, "boardHint").is_boolean()) next["boardHint"] = get(s, "boardHint");   // the board (board.hpp): an idle session is told of new lines; off unless true
+  if (get(s, "boardEveryone").is_boolean()) next["boardEveryone"] = get(s, "boardEveryone");   // ... a session may post a line for EVERY session (post --everyone); on unless false
   // the person's own Claude model rows (tilemodel.hpp parseUserModelRows: `Name = id`, `-id`, `word = id`, one a line or `;`):
   // kept as typed, 4,000 characters at most; "" = none
   if (get(s, "claudeModels").is_string()) { std::string t = str(get(s, "claudeModels")); if (t.size() > 4000) t.resize(4000); next["claudeModels"] = t; }

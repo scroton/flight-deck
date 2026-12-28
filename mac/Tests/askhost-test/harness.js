@@ -394,6 +394,98 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     deckIn({ op: 'open', mode: 'all' }); await sleep(60);
     check('launch: with all the asks: listed under them, "sessions to start" in the bar; a remote desk has no Open the page', title() === 'Asks · sessions to start' && !$('.ap-launch').hidden && $('.ap-launch .ap-open').hidden && pane.querySelector('.ap-empty').hidden, title());
     }
+    // ---- a page of text for sessions that already run (meta.launches, kind 'send'; core/deck/launchpages.hpp): Send in
+    // the place of Start, the session the deck found for each row in the place of an account
+    {
+    deckIn({ op: 'close' });
+    const SP = { id: 'lp-5e5e2222cccc', kind: 'send', when: 'now', title: 'Night 4 moved', note: 'Paste now: the change is tonight.\nThe second row first.', run: '/Users/t/runs/NIGHT 4', page: null, built: Date.now() - 60000, total: 4, started: 0, waiting: 4,
+      rows: [{ dir: '1', order: 1, tile: 'nt 1 night check', session: null, does: 'checks the night', started: null, to: { id: 'T1', title: 'NT · 1 Night check', kind: 'claude', state: 'busy', account: 'claudeaa' }, tileId: 'T1' },
+        { dir: '2', order: 2, tile: 'NT 2 Builds', session: 'abcd1234', does: 'builds', started: null, to: { id: 'T2', title: 'NT · 2 Builds', kind: 'claude', state: 'asleep', account: 'claudeaa' }, tileId: 'T2' },
+        { dir: '3', order: 3, tile: 'Twin', session: null, does: '', started: null, to: { why: '2 sessions here are named "Twin": the row must name one by its id' }, tileId: null },
+        { dir: '4', order: 4, tile: 'NT 4 Refuser', session: null, does: '', started: null, to: { id: 'T4', title: 'NT 4 Refuser', kind: 'agy', state: 'idle', account: null }, tileId: 'T4' }] };
+    const sent = [], sendFrom = window.__msgs.length;
+    window.__reply = m => {
+      if (m.ev === 'launchStart') { sent.push('START'); return { ok: false, error: 'a send page starts nothing' }; }
+      if (m.fn === 'launchSend') { sent.push(m.args[1]); return m.args[1] === '4' ? { ok: false, error: 'there is no ASK.md at /Users/t/runs/NIGHT 4/4/ASK.md' }
+        : { ok: true, value: { tile: 'T' + m.args[1], title: m.args[1] === '1' ? 'NT · 1 Night check' : 'NT · 2 Builds', state: m.args[1] === '1' ? 'busy' : 'asleep', chars: 22, when: 'now', pointer: false } }; }
+      if (m.fn === 'launchAsk') return { ok: true, value: { text: 'Stop at the next step.', chars: 22, rename: null } };
+      if (m.fn === 'launchTick' || m.fn === 'launchDismiss') return { ok: true, value: null };
+      return { ok: false, error: 'unexpected call ' + m.fn };
+    };
+    deckIn(Object.assign({}, base, { launches: [SP] }));
+    deckIn({ op: 'open', mode: 'launch:lp-5e5e2222cccc' });
+    await sleep(60);
+    const ss = $('.ap-launch');
+    const srow = n => ss.querySelectorAll('.ap-lnrow')[n];
+    const stt = n => srow(n).querySelector('.ap-state').textContent;
+    const fl = () => ss.querySelector('.ap-flash').textContent;
+    check('send: the page alone: "Send to sessions" in the bar and on its section, its note as it was written, its count in "sent"', !pane.hidden && title() === 'Send to sessions · Night 4 moved' && !!ss && ss.querySelector('.ap-name').textContent === 'Send to sessions: Night 4 moved'
+      && !ss.querySelector('.ap-lnote').hidden && ss.querySelector('.ap-lnote').textContent === 'Paste now: the change is tonight.\nThe second row first.' && ss.querySelector('.ap-count').textContent === '0 of 4 sent' && ss.querySelectorAll('.ap-lnrow').length === 4,
+      [title(), ss && ss.querySelector('.ap-lnote').textContent, ss && ss.querySelector('.ap-count').textContent]);
+    check('send: a row says which session the deck found for it, its account and what it is doing', stt(0) === 'Goes to "NT · 1 Night check" (claudeaa, working)' && stt(1) === 'Goes to "NT · 2 Builds" (claudeaa, asleep: it is woken for it)'
+      && stt(3) === 'Goes to "NT 4 Refuser" (idle)' && !srow(0).querySelector('.ap-state').classList.contains('bad') && srow(0).querySelector('.ap-name').textContent === 'nt 1 night check' && srow(0).querySelector('.ap-meta').textContent === '', [stt(0), stt(1), stt(3)]);
+    check('send: a row whose session the deck did not find: why, marked bad, and Send is off', stt(2) === '2 sessions here are named "Twin": the row must name one by its id: Send is off, Copy text still works'
+      && srow(2).querySelector('.ap-state').classList.contains('bad') && srow(2).querySelector('.ap-start').disabled && !srow(0).querySelector('.ap-start').disabled, stt(2));
+    check('send: the buttons are Send, Copy text and Show the text; no rename; Send all counts the rows whose session was found', srow(0).querySelector('.ap-start').textContent === 'Send' && srow(0).querySelector('.ap-cask').textContent === 'Copy text'
+      && srow(0).querySelector('.ap-cren').hidden && srow(0).querySelector('.ap-show').textContent === 'Show the text' && ss.querySelector('.ap-all').textContent === 'Send all (3)' && ss.querySelector('.ap-open').hidden,
+      [srow(0).querySelector('.ap-start').textContent, srow(0).querySelector('.ap-cask').textContent, ss.querySelector('.ap-all').textContent]);
+    mark();
+    srow(0).querySelector('.ap-cask').click();
+    const cpt = await waitFor(m => m.ev === 'clipboard'); await sleep(40);
+    check('send: Copy text puts the row\'s text on the clipboard and says how long it is', !!cpt && cpt.text === 'Stop at the next step.' && fl() === 'The text for "nt 1 night check" is on the clipboard (22 characters).', fl());
+    mark();
+    srow(1).querySelector('.ap-show').click();
+    await waitFor(m => m.ev === 'call' && m.fn === 'launchAsk'); await sleep(60);
+    check('send: Show the text shows it under its row', !srow(1).querySelector('.ap-lines').hidden && srow(1).querySelector('.ap-lines').textContent === 'Stop at the next step.' && srow(1).querySelector('.ap-show').textContent === 'Hide the text');
+    mark();
+    srow(2).querySelector('.ap-start').click(); await sleep(60);
+    check('send: a row whose session was not found sends nothing', sent.length === 0 && !since(sendFrom, m => m.fn === 'launchSend').length);
+    srow(0).querySelector('.ap-start').click();
+    const sd = await waitFor(m => m.ev === 'call' && m.fn === 'launchSend'); await sleep(60);
+    check('send: Send is a deck call with the page and the row, nothing else (never Swift\'s new-tile path), and says where it went and when it is typed', !!sd && JSON.stringify(sd.args) === '["lp-5e5e2222cccc","1"]' && sent.join() === '1'
+      && fl() === 'Sent to "NT · 1 Night check": it is typed between two of its steps.' && !pane.hidden, [sd && sd.args, sent, fl()]);
+    srow(1).querySelector('.ap-start').click(); await sleep(80);
+    check('send: ...a session that sleeps: said so', sent.join() === '1,2' && fl() === 'Sent to "NT · 2 Builds": the session is woken and it is typed at its prompt.', fl());
+    srow(3).querySelector('.ap-start').click(); await sleep(80);
+    check('send: a row the deck refuses: its words', sent.join() === '1,2,4' && fl() === '"NT 4 Refuser" was not sent: there is no ASK.md at /Users/t/runs/NIGHT 4/4/ASK.md', fl());
+    ss.querySelector('.ap-all').click(); await sleep(40);
+    check('send: Send all asks once more', ss.querySelector('.ap-all').textContent === 'Sure? Send to 3 sessions' && sent.join() === '1,2,4');
+    ss.querySelector('.ap-all').click(); await sleep(200);
+    check('send: ...then sends the rows one after another, and stops at the first the deck refuses, with its words', sent.join() === '1,2,4,1,2,4' && fl() === '"NT 4 Refuser" was not sent: there is no ASK.md at /Users/t/runs/NIGHT 4/4/ASK.md. 2 sent before it; the rest were left.', [sent, fl()]);
+    mark();
+    srow(2).querySelector('.ap-tick').click();
+    const stk = await waitFor(m => m.ev === 'call' && m.fn === 'launchTick');
+    check('send: the tick by hand calls launchTick(id, dir, true)', !!stk && JSON.stringify(stk.args) === '["lp-5e5e2222cccc","3",true]', stk);
+    const SP2 = JSON.parse(JSON.stringify(SP)); SP2.started = 2; SP2.waiting = 2; SP2.when = 'idle'; SP2.rows[0].started = { at: Date.now(), how: 'sent' }; SP2.rows[2].started = { at: Date.now(), how: 'hand' };
+    deckIn(Object.assign({}, base, { launches: [SP2] })); await sleep(40);
+    check('send: a sent row: ticked, Send off, said where it went; one ticked by hand says so; the count moves', srow(0).querySelector('.ap-tick').textContent === '\u2713' && srow(0).querySelector('.ap-start').disabled && /^Sent here .* · to "NT · 1 Night check"$/.test(stt(0))
+      && /^Ticked by hand /.test(stt(2)) && !srow(2).querySelector('.ap-state').classList.contains('bad') && ss.querySelector('.ap-count').textContent === '2 of 4 sent' && ss.querySelector('.ap-all').textContent === 'Send all (2)', [stt(0), stt(2), ss.querySelector('.ap-all').textContent]);
+    check('send: a page that says when: idle says so on Send', /at its idle prompt$/.test(srow(1).querySelector('.ap-start').title), srow(1).querySelector('.ap-start').title);
+    check('send: nothing was started on any press', !sent.includes('START') && !since(sendFrom, m => m.ev === 'launchStart').length);
+    mark();
+    deckIn(Object.assign({}, base, { launches: [] }));
+    const sc = await waitFor(m => m.ev === 'closed'), sn = await waitFor(m => m.ev === 'note'); await sleep(40);
+    check('send: the page left the list: the pane closes and says every row is sent', !!sc && pane.hidden && !$('.ap-launch') && !!sn && /"Night 4 moved" is off the list: every row of it is sent, or it was dismissed\./.test(sn.text), sn);
+    deckIn(Object.assign({}, base, { launches: [SP] }));
+    deckIn({ op: 'open', mode: 'all' }); await sleep(60);
+    check('send: with all the asks and nothing to start: "text to send to sessions" in the bar', title() === 'Asks · text to send to sessions' && !$('.ap-launch').hidden, title());
+    // ---- start rows for sessions that are not Claude's (rows with `ai`; core/deck/deck_launch.cpp launchAgent): the
+    // deck names the account or gives its reason, and the page says either as it is
+    const GP = { id: 'lp-dddd2222eeee', title: 'SHELF RUN 3', run: '/Users/t/runs/SHELF RUN 3', page: null, built: Date.now() - 120000, total: 2, started: 0, waiting: 2,
+      rows: [{ dir: '4', order: 1, tile: 'SHELF3 4 Gemini check', account: '', acct: { id: 'main', label: 'Gemini', abbr: '', ai: 'agy' }, model: 'Opus 5.5, high', modelId: null, effort: null, does: 'checks', started: null, tileId: null, rename: '/rename SHELF3 4 Gemini check', ai: 'agy', why: null },
+        { dir: '5', order: 2, tile: 'SHELF3 5 Codex check', account: '', acct: null, model: '', modelId: null, effort: null, does: '', started: null, tileId: null, rename: '', ai: 'codex', why: 'Codex is not installed on this computer' }] };
+    deckIn(Object.assign({}, base, { launches: [GP] }));
+    deckIn({ op: 'open', mode: 'launch:lp-dddd2222eeee' }); await sleep(60);
+    const gs = $('.ap-launch');
+    const grow = n => gs.querySelectorAll('.ap-lnrow')[n];
+    const gtip = grow(0).querySelector('.ap-start').title;
+    check('launch, other kinds: a Gemini row says its account and can be started; the tip says what Start opens and that the model is the program\'s own', grow(0).querySelector('.ap-meta').textContent === 'Gemini · Opus 5.5, high'
+      && !grow(0).querySelector('.ap-start').disabled && /^A new Gemini tile, named "SHELF3 4 Gemini check"; its ask is typed at its first prompt; it starts on the program's own model/.test(gtip) && !grow(0).querySelector('.ap-cren').hidden, [grow(0).querySelector('.ap-meta').textContent, gtip]);
+    check('launch, other kinds: a row the deck cannot start says the deck\'s own reason; no Copy rename where the program has none; no Start all with one row to start',
+      grow(1).querySelector('.ap-start').disabled && grow(1).querySelector('.ap-state').textContent === 'Codex is not installed on this computer: Start is off, Copy ask still works' && grow(1).querySelector('.ap-state').classList.contains('bad')
+      && grow(1).querySelector('.ap-start').title === 'Codex is not installed on this computer' && grow(1).querySelector('.ap-cren').hidden && gs.querySelector('.ap-all').hidden,
+      [grow(1).querySelector('.ap-state').textContent, grow(1).querySelector('.ap-cren').hidden, gs.querySelector('.ap-all').hidden]);
+    }
   } catch (e) {
     check('the driver ran to its end', false, String(e && e.stack || e));
   }

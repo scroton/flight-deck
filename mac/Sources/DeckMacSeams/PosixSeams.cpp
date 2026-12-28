@@ -134,6 +134,11 @@ bool PosixFiles::write(const std::string& path, const std::string& bytes) {
   Fd f(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
   return f.fd >= 0 && writeAll(f.fd, bytes.data(), bytes.size());
 }
+// bytes at the end of the file, whoever else has it open (the board's record): the system's own append
+bool PosixFiles::append(const std::string& path, const std::string& bytes) {
+  Fd f(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644));
+  return f.fd >= 0 && writeAll(f.fd, bytes.data(), bytes.size());
+}
 // lib/statefile.js writeAtomic: a temp file beside the target, flushed to the disk, renamed over it. A crash leaves
 // the old file or the new one, never half of either. (0600 for the temp: state can name sessions and folders.)
 bool PosixFiles::writeAtomic(const std::string& path, const std::string& text) {

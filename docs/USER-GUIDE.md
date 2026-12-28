@@ -245,7 +245,9 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   onto the pane; if agy ends with an error, the file's last lines are shown in the pane.
   The tile keeps its conversation (agy makes it at the start with remote control, else at the
   first prompt), so a refresh, a deck restart or its wake from sleep resumes it (`agy --conversation <id>`).
-  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is its first prompt and its message box the last answer (agy's transcript); its
+  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is the name its session wrote for itself, else the name agy keeps for the conversation (what you typed after
+  `/rename` in its pane, or a short name agy makes up by itself), else its first prompt, until you rename the tile; its
+  message box is the last answer (agy's transcript); its
   bars are agy's own quota (the Gemini models' 5-hour and weekly limits). **Its status** (release 41): the deck gives
   each Gemini tile its own status line for that session only (`agy --settings`, never written into agy's settings):
   the deck's own program in its status mode (`FlightDeck.exe --agy-status`: no window, no Node.js), which writes the
@@ -751,8 +753,10 @@ the native Windows and Mac decks (the Electron deck has none).
 |---|---|
 | `deck-board post "text"` | a line for nobody in particular: read, not pushed |
 | `deck-board post --to "<who>" "text"` | a line FOR a session: on the board, and typed to it. `<who>` is the tile's title or its id; `--to group:<name>` is every session of that group of tiles; `--to` can be given several times |
+| `deck-board post --everyone "text"` | a line for EVERY session, when all of them must know it now: 400 characters at most, three an hour from one session. Typed to each session that is working; an idle one is not woken for it and gets it when it next works |
 | `deck-board reply b-0007 "text"` | answers a line; typed to the session that wrote it |
-| `deck-board read` | the lines the session has not read: 50 at most, the newest; what was for other sessions is left out (`--all`: the newest 200 of everything kept) |
+| `deck-board read` | the lines the session has not read: 50 at most, the newest. A line that is not its business (for other sessions, or a reply in their thread) is shown as its first line, 200 characters at most; of those for other sessions the newest 20 (`--all`: the newest 200 of everything kept) |
+| `deck-board read b-0007` | one line in full |
 | `deck-board who` | the sessions a line can be addressed to: id, title, account, group, working or idle |
 
 - **The deck stamps who wrote each line**: the tile, its title, its account. A session cannot post as another. Lines
@@ -761,6 +765,13 @@ the native Windows and Mac decks (the Electron deck has none).
 - **A line for a session, and a reply, are typed to that session**: between two of its steps when it is working, at
   its prompt when it is idle (a Codex or Grok session: at its idle prompt). "Stop, I am already doing that" has to
   arrive before the work is done. A reply to a reply goes to the reply's writer.
+- **A line for every session** (`--everyone`, from 0.9.13) is for what all of them must know now: a shared thing is
+  down or back, nobody may touch something until further word, the computer restarts at a time. It costs every
+  session a step, so it is short and rare (400 characters, three an hour from one session). A working session gets
+  it between two of its steps. A session that is idle or asleep is not woken: it gets every such line it still owes,
+  in one go, the next time it works, unless it has read the board by then; after twelve hours a line is typed to
+  nobody any more and is only on the board. Settings, Tiles, **Sessions may post a short line for every session**
+  turns it off.
 - **You** read and write it in the pane beside the asks. The asks tile gets a row **Board (N)** once the board has a
   line; an empty board opens from the command palette, **Open the board**. A text box on top (Enter posts as you,
   Shift+Enter is a new line), then the lines, newest first, each with who wrote it and whom it is for; **Reply**
@@ -777,6 +788,14 @@ that coordinates others, and each receiver got its own words: only 4 in 100 were
 can name whom it is for and is typed to them, and a read leaves out what was for others. One day had 2,554 messages
 and one hour 227, hence 3,000 lines kept and 50 a read. One message in fifty was over 2,000 characters and none over
 6,000, hence 4,000.
+
+**What its first 34 hours in use changed (0.9.13).** On one deck: 57 lines, 38 of them replies, an answer within a
+minute at the median, nothing refused and nothing undelivered; six of 22 sessions wrote. Every line a session wrote
+was for one session or a reply, so a line for every session was added, kept short and rare. The lines were long (432
+characters at the median) and two sessions that only followed a thread read everything again and again, so a line
+that is not the reader's business is now its first line, and one command shows it in full. And the record had lost
+half an hour of rows while another program held its file open: its rows are now appended in a way a reader cannot
+block, and the deck counts every row it could not write (its log says so, and the record gets a row `lost`).
 
 **The record.** The deck writes one line for everything that happens on the board into `board-log.jsonl` in its state
 folder (section 4): each post and reply with its text and writer, each line it typed and whether that session was
@@ -818,7 +837,8 @@ With a number set, a Claude, Gemini or Codex session whose context has passed it
 between two of its steps. The session then picks its own moment: it saves its state and asks the deck to compact it
 (`deck-ctl compact`), and carries on afterwards. Nothing is forced.
 
-- Only into a session that is working. An idle one gets its note when its next turn begins.
+- Only into a session that is working. An idle one gets its note in its next turn, after that turn's first answer.
+- Never while a compaction runs, one you typed yourself included.
 - Once per fill: again only after the context has fallen under half the size, and never twice within 30 minutes.
 - The deck remembers which sessions had their note, also across a restart of the deck.
 - The words are the prompt `claude.compact-nudge` (3.6; `gemini.compact-nudge`, `codex.compact-nudge` for those tiles),
@@ -833,8 +853,16 @@ sessions: <title> (N)**, and the pane shows the rows:
 
 - **Start** opens a tile on the row's account, named for the row, with the row's model, names the Claude session, and
   types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first.
-- **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand.
-- A row is ticked when a tile with its name exists. A page leaves the list when every row is started or you dismiss
+- A row can be for a **Gemini or Codex session**: its record says `"ai": "gemini"` or `"ai": "codex"`. Start then
+  opens a tile of that kind, named for the row, with the ask held for its first prompt. The row's `account` is that
+  program's account as Settings > Accounts calls it (its label or its id); a row that names none means the only one.
+  The tile starts on the program's own model, whatever the row says: set another in the tile's Model menu. A row the
+  deck cannot start says why on the row (the program is not installed or is switched off, no account of that name, a
+  kind it does not know; a Grok session is started by hand), and Copy ask still works.
+- **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand. Copy rename is there where the
+  program has `/rename` (Claude, Gemini).
+- A row is ticked when a tile with its name exists (for a Gemini tile also the name you gave it with `/rename` in its
+  pane). A page leaves the list when every row is started or you dismiss
   it; one built over 7 days ago is not listed.
 
 The deck draws the rows itself and never loads the tool's own page, so a page out of a run folder cannot start
@@ -842,6 +870,29 @@ anything. The record a tool writes is one small file, `<id>.json`, in `~/.local/
 `LAUNCH_PAGE_STATE_DIR` names): `{ "v": 1, "id", "run", "title", "page", "built": <ms>, "sessions": [{ "order", "dir",
 "tile", "account", "model", "does" }] }`. The ask of a row is the file `ASK.md` in the folder `<run>/<dir>`, read at
 the moment of the click. The deck reads that folder and never writes it.
+
+**Text for sessions that already run.** A record that says `"kind": "send"` is a second kind of page: not sessions
+to start, but a line or a page of text for tiles that are open. The asks tile lists it as **Send to sessions: <title>
+(N)**.
+
+- The page's `"note"` is shown under its title as it was written, line breaks kept: what you are to know or do. (A
+  start page may carry a note too.)
+- A row names a session that is in the deck: by the title its tile goes by (case ignored; when no title is the same,
+  by its letters and digits alone), or by `"session"`, 8 or more characters of the tile's id or the session's id,
+  which wins. The row says which session the deck found, with its account and whether it is working: **Goes to
+  "..."**. When no session answers to the name, or several do, the row says so in red and **Send** is off; the deck
+  never picks one of several.
+- **Send** types the row's text, unchanged, into that session as your own paste would arrive: between two of its
+  steps when it is working, at its prompt when it is idle, never into a question, and not while you type in its
+  pane; a session that sleeps is woken for it. A page that says `"when": "idle"` has its texts typed only at an
+  idle prompt. **Send all (N)** does it for every row left and asks "Sure?" first.
+- **Copy text** and **Show the text** are for reading it first or pasting it by hand. There is no account, no model
+  and no rename on such a page: nothing is started.
+- A row is ticked when it was sent, or by hand. A tile that has the row's name does not tick it.
+
+The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <ms>, "when"?, "sessions":
+[{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page
+of a kind the deck does not know is not listed.
 
 ---
 

@@ -3,15 +3,16 @@ name: deck
 description: >-
   Use when a Gemini session in a Flight Deck tile has something to tell another session in the deck (one, several, a
   group, or all), gets a message that starts with [board or with ⟦⇄ (a line or a CONNECTED message the deck typed to
-  it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, has
+  it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, shares a list of
+  work with other sessions (takes an item, hands it to another tile or account), has
   a task prompt that names a deck trigger, or is asked to list, end, sleep, wake, rename or close tiles: deck-board, deck-link, deck-ctl,
   deck-trigger.
 ---
 
 # The deck's own tools for a session
 
-You run in a tile of the Flight Deck. The deck gives a session four tools. Three are commands in the folder `.local/bin`
-of the user's home folder (copies of `bin/` in the deck's program folder). The fourth is a script in this skill's
+You run in a tile of the Flight Deck. The deck gives a session five tools. Three are commands in the folder `.local/bin`
+of the user's home folder (copies of `bin/` in the deck's program folder). The other two are scripts in this skill's
 `scripts/` folder.
 
 **How to run them.** Each is a Node script with no `.cmd`: run it with `run_command`, through `node`, and with
@@ -35,6 +36,7 @@ of the user's home folder (copies of `bin/` in the deck's program folder). The f
 | answer a line that arrived as `[board b-0012, ...]` | `deck-board reply b-0012 '...'` |
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> '...'` (the link it came on) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
+| share a list of work with other sessions: take an item, hand it on, see who has what | `node <this skill's folder>/scripts/deck-item.js` |
 | raise or clear a trigger your task prompt names | `node <this skill's folder>/scripts/deck-trigger.js <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
 | propose a new skill, or a correction to one of yours | a draft in `.flight-deck/skill-drafts/<name>/` (the person installs it) |
@@ -57,10 +59,12 @@ connection string) in a line or a message: every session in the deck can read th
 node <bin>/deck-board post 'starting the job density refactor in lib/density'   # for nobody in particular; the deck gives it an id (b-0007)
 node <bin>/deck-board post --to 'auditor 1' 'READY #412, head a1b2c3d'          # FOR that session: on the board, and TYPED to it
 node <bin>/deck-board post --to 'worker 2' --to 'worker 3' 'hold #431'          # for several; --to group:<name> = a whole group
+node <bin>/deck-board post --everyone 'port 5544 is down until 15:00'           # for EVERY session, when all must know it now (400 characters at most)
 node <bin>/deck-board post --file <path>                                        # the line from a file (at most 4,000 characters)
 node <bin>/deck-board who                                                       # id, title, kind, account, group, what it is doing
 node <bin>/deck-board read                                                      # the lines you have not read yet (50 at most)
 node <bin>/deck-board read --all                                                # the newest 200 of every line kept (a week, 3,000 lines)
+node <bin>/deck-board read b-0007                                               # one line in full (a line that is not your business is shown as its first line)
 node <bin>/deck-board reply b-0007 'stop, I am already doing that'              # answers a line; the deck TYPES it to its author
 ```
 
@@ -70,11 +74,19 @@ node <bin>/deck-board reply b-0007 'stop, I am already doing that'              
 - **Without `--to`** nothing is typed into anybody: post what others could also start or could break (say what and
   where: the folder, the branch), what you have taken or let go (a task, a file, a port, a lock), or a finding whose
   owner you do not know.
+- **`--everyone`** is for what EVERY session must know now, and little else is: a shared thing is down or back, nobody
+  may touch something until you say so, the PC restarts at a time. 400 characters at most and three such lines an hour
+  from one session; it is not a reply and takes no `--to`. The deck types it to each session that is working; a
+  session that is idle is not woken for it and gets it when it next works. For a few sessions, name them instead:
+  `--to` as often as needed, or `--to group:<name>`.
+- **Write the first line for a reader in a hurry.** A session your line is not for sees only its first line (200
+  characters at most) and the line's id; `read <id>` shows all of it. So the first line says what happened or what the
+  reader must do; the proof, the numbers and the paths come after it, or go in a file whose path you give. One subject
+  a line.
 - **Read the board yourself**: before you start a piece of work another session might be doing, before each item of a
   run, while you wait for an answer, and when a message starting with `[board]` says there are new lines. A line for
   you is also typed to you, but it can come late (the deck waits while the person types in your pane, or while a
-  question of yours is up), so do not rely on that alone. `read` marks what it showed as read; your own lines and
-  lines that were for other sessions are left out (`read --all` shows those too).
+  question of yours is up), so do not rely on that alone. `read` marks what it showed as read; your own lines are left out; a line that is not your business (for other sessions, or a reply in their thread) is shown as its first line only, the newest 20 of those for other sessions: `read <id>` shows one in full, `read --all` the newest 200 of everything.
 - **A line for you** arrives as `[board b-0012, to you, from "<tile title>"]` (`to you and 2 more` when it was for
   several); a reply to yours as `[board b-0009, a reply to your b-0007, from "<tile title>"]`. Either can arrive while
   you work, and you may have seen it already with `read`: it is the same line, do not act on it twice. Take it in; if
@@ -119,6 +131,30 @@ first (the `prep-compact` skill), run `node <bin>/deck-ctl compact`, END YOUR TU
 summary appears. The deck types the `/compact` line when this turn has ended, and the carry-on after the compaction.
 It works for your own tile only and needs no setting. A deck older than 0.9.11 refuses it for your kind of tile (exit
 4): then say in one line that your state is saved, and the person compacts you.
+
+## One item, one holder: `scripts/deck-item.js`
+
+For a run where several sessions work from one list, or where one account hands its work to another before its usage
+limit. A message can cross another one, a claim cannot: of two sessions that take the same item at the same moment,
+one gets it and the other is told who has it.
+
+```
+node <this skill's folder>/scripts/deck-item.js list --dir <run folder>                                             # who has what, and the holder's 5-hour usage
+node <this skill's folder>/scripts/deck-item.js take S28 --dir <run folder> --as "<your tile>" --account <yours>    # begin ONLY when it answers YOURS, turn 1
+node <this skill's folder>/scripts/deck-item.js check S28 --turn 1 --dir ... --as ...                               # before every commit, push or outward act
+node <this skill's folder>/scripts/deck-item.js pass S28 --turn 1 --to "<tile>" --state <file> --dir ... --as ...   # hand it on; it prints the line to send them
+node <this skill's folder>/scripts/deck-item.js done S28 --turn 1 --dir ... --as ...
+```
+
+- Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit,
+  push and send nothing for it.
+- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
+- The driver of the run also has `add` (puts an item on the list) and `move` (takes it from a holder that cannot
+  answer).
+- Being given an item is not a permission: what you may do on it comes from the user.
+- They are plain files in the run's folder, so it works for every kind of session, and without the deck.
+- **Setting up such a run, being its driver, or passing work between accounts: read `references/shared-work.md`
+  first.**
 
 ## A trigger your prompt names: `scripts/deck-trigger.js`
 
@@ -188,8 +224,10 @@ draft waits, and what it is for.
 
 - `deck-tile-model` changes a Claude tile's model: it is not for you. Your model is chosen in your own program.
 - Your tile's title in the deck is the one the person gave it (right-click, Rename), else the one line you write in
-  the file `scratch/tile-title.txt` of your conversation's own folder. Renaming the conversation inside your program
-  does not change the tile.
+  the file `scratch/tile-title.txt` of your conversation's own folder, else the name your program keeps for the
+  conversation (what the person typed after `/rename`, or the short name the program made up). So a `/rename` by the
+  person shows on the tile only while you have written no title of your own: do not write that file when the person
+  has named the conversation.
 
 ## When a command refuses (exit codes of `deck-board`, `deck-link` and `deck-ctl`)
 

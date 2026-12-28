@@ -1965,6 +1965,12 @@ json D::handleLinkRequest(const json& raw) {
 //     until then the mark was memory only and a restored tile past the size was taken to have had its note.)
 //     Turning the size off forgets every mark: turned on again, every working tile past it is told.
 //   - Not while a /compact is held for the tile: the compaction is on its way.
+//   - Not while a /compact RUNS, or on the figure from before it (2026-12-28; seen 12-27 03:19: the user's own /compact ran for
+//     two minutes, the session said busy, its newest answer was still the 490,000 from before, and the note went in on the
+//     compacted session). The deck cannot tell a /compact typed by hand from any other line, so it goes by what the session
+//     has written: its figure must have changed since this turn began (compactCtxAt), and a Claude session's own turn must
+//     not be over (its transcript: it is at its prompt, a /compact or a background agent keeps it busy). So a session that
+//     begins a turn past the size has its note after that turn's first answer, with the size it has then.
 static const double kCompactNudgeGap = 30 * 60 * 1000.0;
 // 412345 -> "412,000": to the thousand, grouped
 static std::string tokensSaid(double n) {
@@ -1977,7 +1983,6 @@ void D::compactNudgeTick(Tile& t, double at) {
   const json& sv = js::get(settings, "compactNudgeK");
   const double size = sv.is_number() ? sv.get<double>() * 1000 : 0;
   auto mark = [&](bool on) { if (t.compactNoted != on) { t.compactNoted = on; saveState(); } };
-  if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
   // what the tile's context holds, in tokens, whether its session is at work, and whose words it gets: each kind's own.
   // (0.9.11, 2026-12-27: "this needs to be for all agent types". A Codex tile: its session file's newest answer. A
   // Gemini tile: its status program's tokens, where it writes them. A Grok tile gets none: the deck types into Grok only
@@ -1986,10 +1991,16 @@ void D::compactNudgeTick(Tile& t, double at) {
   if (t.s.kind == "claude") { prov = "claude"; state = js::str(js::get(t.meta, "status")); if (t.tail && t.tail->facts().lastContextTokens) { ctx = *t.tail->facts().lastContextTokens; known = true; } }
   else if (t.s.kind == "codex") { prov = "codex"; state = js::str(js::get(t.meta, "codexState")); if (t.codexHasView && t.codexView.ctxTokens > 0) { ctx = t.codexView.ctxTokens; known = true; } }
   else if (t.s.kind == "agy") { prov = "gemini"; state = js::str(js::get(t.meta, "agyState")); const agy::Status* lv = agyLive(t); if (lv && lv->contextTokens) { ctx = *lv->contextTokens; known = true; } }
+  // (looked at with the size off too: turned on in the middle of a /compact, the figure's age is known)
+  if (!known) { if (t.compactCtx < 0) t.compactCtx = 0; }
+  else if (ctx != t.compactCtx) { t.compactCtxAt = t.compactCtx < 0 ? 0 : at; t.compactCtx = ctx; }
+  if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
   if (!known) return;
   if (t.compactNote == 0) t.compactNote = t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
   if (t.compactNote == 2) { if (ctx < size / 2) { t.compactNote = 1; mark(false); } return; }
   if (ctx < size || !t.pty || !held || state != "busy") return;
+  if (t.compactCtxAt < t.s.busySince) return;                          // no answer in this turn yet: the figure is an earlier turn's
+  if (t.s.kind == "claude" && t.tail->facts().turnOverAt) return;      // at its prompt: a /compact runs, or a background agent does
   if (t.compactNoteAt > 0 && at - t.compactNoteAt < kCompactNudgeGap) return;
   for (const json& h : held->forTile(t.s.id)) {
     const std::string st = js::str(js::get(h, "state"));

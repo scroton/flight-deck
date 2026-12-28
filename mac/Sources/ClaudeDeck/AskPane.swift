@@ -73,7 +73,9 @@ struct AskModel {
   var asksUnused: Bool { noAskKind && asks.isEmpty && askLog.isEmpty && launches.isEmpty && boardCount == 0 }
   static let launchPrefix = "launch:"                              // the asks tile's row and the pane's mode for one launch page
   func launch(_ id: String) -> JSONObject? { id.isEmpty ? nil : launches.first { $0.str("id") == id } }
-  var launchWaiting: Int { launches.reduce(0) { $0 + ($1.int("waiting") ?? 0) } }
+  var launchWaiting: Int { launches.reduce(0) { $0 + ($1.str("kind") == "send" ? 0 : ($1.int("waiting") ?? 0)) } }
+  /// the rows still to send, of the pages that are text for sessions that already run (core/deck/launchpages.hpp "send")
+  var launchToSend: Int { launches.reduce(0) { $0 + ($1.str("kind") == "send" ? ($1.int("waiting") ?? 0) : 0) } }
   // Settings -> Asks (ASK_DEFAULTS: every one on)
   var showTile: Bool { (cfg["showTile"] as? Bool) != false }
   var showMarks: Bool { (cfg["showMarks"] as? Bool) != false }
@@ -162,7 +164,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// open in a minimised window: nobody can see it; closed after this, made again when the window comes back
   static let offscreenSeconds: TimeInterval = 120
   /// the deck calls a page's bridge needs (49-asks.js's `deck.*`); nothing else is passed on
-  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss"]
+  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend"]
 
   weak var host: AskPaneHost?
   let view = AskPaneContainer(frame: .zero)                  // over the terminal area; the web view fills it

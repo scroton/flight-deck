@@ -122,6 +122,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ap-bline button { height: 18px; padding: 0 8px; font-size: 11.5px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); margin-left: auto; flex: 0 0 auto; }
 .ap-bline button + button { margin-left: 0; }
 .ap-launch .ap-head { border-left-color: var(--green); }
+.ap-lnote { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); margin: 2px 0 5px; }
 .ap-lnrows { gap: 2px; padding-top: 4px; }
 .ap-lnrow { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--tile-border); background: #121212; padding: 4px 6px 5px; }
 .ap-lnline { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -211,19 +212,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
       const ui = (what, dir) => tell({ ev: 'ui', what, sid: L.id, id: dir || '' });
       if (!el) {
         el = document.createElement('section'); el.className = 'ap-sess ap-launch'; el.dataset.launch = L.id;
-        el.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div>'
+        el.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div><div class="ap-lnote" hidden></div>'
           + '<div class="ap-row"><button type="button" class="ap-all"></button><button type="button" class="ap-dismiss"></button><button type="button" class="ap-open">Open the page</button>'
           + '<span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-lnrows"></div>';
         el.querySelector('.ap-all').addEventListener('click', () => ui('launch-start-all'));
         el.querySelector('.ap-dismiss').addEventListener('click', () => ui('launch-dismiss'));
         el.querySelector('.ap-open').addEventListener('click', () => ui('launch-open'));
-        el.querySelector('.ap-all').title = 'Start every row that is not started yet, one after another. Asks once more before it does.';
-        el.querySelector('.ap-dismiss').title = 'Take this page off the list. The sessions already started stay as they are. Asks once more before it does.';
         el.querySelector('.ap-open').title = "The run's own LAUNCH.html, in the browser";
         list.appendChild(el); lsecs.set(L.id, el);
       }
       el.style.order = String(50000 + L.order);
       set(el.querySelector('.ap-name'), L.name); set(el.querySelector('.ap-meta'), L.meta);
+      { const nt = el.querySelector('.ap-lnote'); nt.hidden = !L.note; set(nt, L.note || ''); }   // the page's note for the person, as it was written
+      el.querySelector('.ap-all').title = L.allTip || ''; el.querySelector('.ap-dismiss').title = L.dismissTip || '';
       set(el.querySelector('.ap-count'), L.count); set(el.querySelector('.ap-flash'), L.flash || '');
       const all = el.querySelector('.ap-all'); all.hidden = !L.allLabel; set(all, L.allLabel || ''); all.classList.toggle('primary', !!L.allSure);
       set(el.querySelector('.ap-dismiss'), L.dismissLabel || 'Dismiss');
@@ -242,7 +243,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
             + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button></div><pre class="ap-lines" hidden></pre>';
           for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show']])
             row.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; ui(what, R.dir); });
-          row.querySelector('.ap-cask').title = 'The ask, as it is in its ASK.md now, onto the clipboard';
           rowsEl.appendChild(row);
         }
         row.style.order = String(i);
@@ -251,9 +251,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         set(row.querySelector('.ap-n'), R.n); set(row.querySelector('.ap-name'), R.tile); set(row.querySelector('.ap-meta'), R.who);
         const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
         const st = row.querySelector('.ap-state'); st.hidden = !R.state; set(st, R.state || ''); st.classList.toggle('bad', !!R.stateBad);
-        const start = row.querySelector('.ap-start'); start.disabled = !R.canStart; start.title = R.startTip || '';
-        row.querySelector('.ap-cren').title = R.rename || '';
-        set(row.querySelector('.ap-show'), R.shown ? 'Hide the ask' : 'Show the ask');
+        const start = row.querySelector('.ap-start'); start.disabled = !R.canStart; start.title = R.startTip || ''; set(start, R.startLabel || 'Start');
+        const cask = row.querySelector('.ap-cask'); set(cask, R.askLabel || 'Copy ask'); cask.title = R.askTip || '';
+        const cren = row.querySelector('.ap-cren'); cren.hidden = !!R.noRename; cren.title = R.rename || '';   // (a send page starts nothing: no rename to copy)
+        set(row.querySelector('.ap-show'), R.showLabel || (R.shown ? 'Hide the ask' : 'Show the ask'));
         const pre = row.querySelector('.ap-lines'); pre.hidden = !(R.shown && R.ask != null); set(pre, R.shown && R.ask != null ? R.ask : '');
       });
     }
@@ -645,7 +646,7 @@ class AskPane {
     if (mode.rfind("launch:", 0) == 0) {
       const json* l = launchById(mode.substr(7));
       if (!l) { note("That launch page is not on the list any more."); return; }
-      launchTitle_ = str(*l, "title");
+      launchTitle_ = str(*l, "title"); launchSendPage_ = str(*l, "kind") == "send";
     }
     else if (mode != "all" && mode != "board" && mode.rfind("log:", 0) != 0 && !askSession(mode)) { note("No questions from this session."); return; }
     if (mode == "board") boardFocusN_++;                  // the keyboard goes to the board's box
@@ -948,6 +949,7 @@ class AskPane {
   std::string launchSure_;                                  // "dismiss\n<page id>" / "all\n<page id>": that button was pressed once and asks "sure?"
   UINT_PTR launchSureT_ = 0;
   std::string launchTitle_;                                 // the page the pane shows alone (said when it leaves the list)
+  bool launchSendPage_ = false;                             // ...and whether it is text for sessions that already run (launchpages.hpp "send")
   bool asksFocused_ = false; std::string asksPick_;
   std::set<std::string> recentOpen_, movedSeen_;
   int askReq_ = 0; unsigned serial_ = 0;
@@ -1343,7 +1345,7 @@ class AskPane {
     // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
     if (!launchModeId().empty() && !launchById(launchModeId())) {
       const std::string was = launchTitle_;
-      closePane(); note((was.empty() ? std::string("That launch page") : "\"" + was + "\"") + " is off the list: every session of it is started, or it was dismissed.", 6000);
+      closePane(); note((was.empty() ? std::string("That launch page") : "\"" + was + "\"") + (launchSendPage_ ? " is off the list: every row of it is sent, or it was dismissed." : " is off the list: every session of it is started, or it was dismissed."), 6000);
       return;
     }
     // what was kept for pages that are gone
@@ -1397,13 +1399,15 @@ class AskPane {
       }
     }
     if (mode_ == "board") { const int nb = (int)num(board_, "count"); barTitle_ = "Board \xC2\xB7 " + (nb ? std::to_string(nb) + " line" + plural(nb) : std::string("nothing on it yet")); }
-    else if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); barTitle_ = "Start sessions \xC2\xB7 " + (l ? str(*l, "title") : launchTitle_); }
-    else if (mode_ == "all") barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + std::to_string(asks_.size()) + " session" + plural((int)asks_.size()) + " waiting" : !launches_.empty() ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 nothing waiting";
+    else if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); if (l) launchSendPage_ = str(*l, "kind") == "send"; barTitle_ = std::string(launchSendPage_ ? "Send to sessions \xC2\xB7 " : "Start sessions \xC2\xB7 ") + (l ? str(*l, "title") : launchTitle_); }
+    else if (mode_ == "all") { bool anyStart = false; for (auto& l : launches_) if (str(l, "kind") != "send") anyStart = true;
+      barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + std::to_string(asks_.size()) + " session" + plural((int)asks_.size()) + " waiting" : !launches_.empty() ? (anyStart ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 text to send to sessions") : "Asks \xC2\xB7 nothing waiting"; }
     else if (!lid.empty()) { const json* e = nullptr; for (auto& x : askLog_) if (str(x, "id") == lid) { e = &x; break; } barTitle_ = e ? askLogName(*e) + " \xC2\xB7 answered " + askTime(obj(*e, "at")) + " \xC2\xB7 read-only" : "Answered"; }
     else { const json* s = askSession(mode_); barTitle_ = s ? askName(*s) + " asks" : "Asks"; }
     const std::string key = khZoom_ + " or " + khAsks_;   // both close every ask screen (asksZoom, asksKey; 2026-11-29)
     barHint_ = mode_ == "board" ? key + " closes \xC2\xB7 Enter posts \xC2\xB7 a reply is typed to the session that wrote the line"
-      : !launchModeId().empty() ? key + " closes \xC2\xB7 Start opens a tile on the row's account, names it and its session, and types its ask"
+      : !launchModeId().empty() ? key + (launchSendPage_ ? " closes \xC2\xB7 Send types a row's text, as it is, into the session the row names, as your own paste would arrive"
+                                                       : " closes \xC2\xB7 Start opens a tile on the row's account, names it and its session, and types its ask")
       : !lid.empty() ? key + " closes \xC2\xB7 it shows here until the session asks again"
       : guest_ ? key + " closes \xC2\xB7 read-only: " + guestWhy_
       : key + " closes \xC2\xB7 Done sends that session its answers";
@@ -1531,9 +1535,12 @@ class AskPane {
         const std::string id = str(l, "id");
         const bool vis = isOpen() && (mode_ == "all" || one == id);
         const int total = (int)num(l, "total"), started = (int)num(l, "started");
-        json L = { { "id", id }, { "order", k++ }, { "hidden", !vis }, { "name", "Start sessions: " + str(l, "title") },
+        // a page of text for sessions that already run (launchpages.hpp "send"): Send in the place of Start, the session
+        // the deck found for each row in the place of an account, no rename
+        const bool send = str(l, "kind") == "send", idleOnly = str(l, "when") == "idle";
+        json L = { { "id", id }, { "order", k++ }, { "hidden", !vis }, { "send", send }, { "name", (send ? "Send to sessions: " : "Start sessions: ") + str(l, "title") }, { "note", str(l, "note") },
           { "meta", join({ str(l, "run"), truthy(obj(l, "built")) ? "built " + askTime(obj(l, "built")) : "" }, " \xC2\xB7 ") },
-          { "count", std::to_string(started) + " of " + std::to_string(total) + " started" }, { "page", obj(l, "page").is_string() && !link_.valid() },
+          { "count", std::to_string(started) + " of " + std::to_string(total) + (send ? " sent" : " started") }, { "page", obj(l, "page").is_string() && !link_.valid() },
           { "flash", launchFlash_.count(id) ? launchFlash_[id] : std::string() }, { "rows", json::array() } };
         int toStart = 0;
         for (auto& r : arr(l, "rows")) {
@@ -1541,24 +1548,55 @@ class AskPane {
           const json& mark = obj(r, "started"); const json& acct = obj(r, "acct");
           const bool isStarted = mark.is_object(), open = obj(r, "tileId").is_string(), hasAcct = acct.is_object();
           const std::string how = str(mark, "how");
+          if (send) {
+            const json& to = obj(r, "to");
+            const bool found = to.is_object() && obj(to, "id").is_string();
+            const std::string toTitle = str(to, "title").empty() ? std::string("(no title)") : str(to, "title"), st = str(to, "state");
+            std::string why = str(to, "why"); if (!why.empty() && why[0] >= 'a' && why[0] <= 'z') why[0] = (char)(why[0] - 32);
+            const std::string doing = st == "busy" ? "working" : st == "asleep" ? "asleep: it is woken for it" : st == "waiting" ? "waiting on a question" : st;
+            const std::string whoIs = join({ str(to, "account"), doing }, ", ");
+            std::string state, tip;
+            if (isStarted) state = (how == "sent" ? "Sent here " : "Ticked by hand ") + askTime(obj(mark, "at")) + (found && how == "sent" ? " \xC2\xB7 to \"" + toTitle + "\"" : "");
+            else if (!found) state = (why.empty() ? std::string("The deck cannot say which session this row is for") : why) + ": Send is off, Copy text still works";
+            else state = "Goes to \"" + toTitle + "\"" + (whoIs.empty() ? std::string() : " (" + whoIs + ")");
+            if (isStarted) tip = "Sent already. Untick it to send it again.";
+            else if (!found) tip = "The deck did not find the session this row names";
+            else tip = "Types this row's text, as it is, into \"" + toTitle + "\"" + (idleOnly ? " at its idle prompt" : ": between two of its steps if it is working, at its prompt if it is idle");
+            json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", "" }, { "does", str(r, "does") },
+              { "started", isStarted }, { "canStart", !isStarted && found && !guest_ }, { "state", state }, { "stateBad", !isStarted && !found }, { "startTip", tip },
+              { "tickTip", isStarted ? "Sent. Click to untick it" : "Not sent. Click to tick it by hand, when you pasted it yourself" },
+              { "startLabel", "Send" }, { "askLabel", "Copy text" }, { "askTip", "The row's text, as it is in its file now, onto the clipboard" }, { "noRename", true }, { "rename", "" },
+              { "shown", launchShown_.count(key) > 0 }, { "showLabel", launchShown_.count(key) > 0 ? "Hide the text" : "Show the text" }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
+            L["rows"].push_back(R);
+            if (!isStarted && found && !guest_) toStart++;
+            continue;
+          }
           const std::string acctName = hasAcct ? (!str(acct, "label").empty() ? str(acct, "label") : str(acct, "id")) : str(r, "account");
           std::string state, tip;
           if (isStarted) state = (how == "deck" ? "Started here " : how == "seen" ? "A tile with this name was seen " : "Ticked by hand ") + askTime(obj(mark, "at")) + (open ? " \xC2\xB7 its tile is open" : "");
+          else if (!hasAcct && !str(r, "why").empty()) state = str(r, "why") + ": Start is off, Copy ask still works";   // (a Gemini or Codex row: the deck's own reason)
           else if (!hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
           if (isStarted) tip = "Started already. Untick it to start it again.";
+          else if (!hasAcct && !str(r, "why").empty()) tip = str(r, "why");
           else if (!hasAcct) tip = "The deck does not know the row's account";
+          else if (!str(r, "ai").empty()) tip = "A new " + acctName + " tile, named \"" + str(r, "tile") + "\"; its ask is typed at its first prompt" + (!str(r, "model").empty() ? "; it starts on the program's own model (the row says \"" + str(r, "model") + "\": set it in the tile's Model menu)" : "");
           else tip = "A new tile on " + acctName + ", named \"" + str(r, "tile") + "\"; its ask is typed at its first prompt" + (obj(r, "modelId").is_string() ? "; model " + str(r, "modelId") + (obj(r, "effort").is_string() ? ", effort " + str(r, "effort") : "") : !str(r, "model").empty() ? "; \"" + str(r, "model") + "\" is not a model the deck knows: the account's default" : "");
           json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", join({ acctName, str(r, "model") }, " \xC2\xB7 ") }, { "does", str(r, "does") },
             { "started", isStarted }, { "canStart", !isStarted && hasAcct && !guest_ }, { "state", state }, { "stateBad", !isStarted && !hasAcct }, { "startTip", tip },
             { "tickTip", isStarted ? "Started. Click to untick it (a tile with this name ticks it again)" : "Not started. Click to tick it by hand" },
-            { "rename", str(r, "rename") }, { "shown", launchShown_.count(key) > 0 }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
+            { "startLabel", "Start" }, { "askLabel", "Copy ask" }, { "askTip", "The ask, as it is in its ASK.md now, onto the clipboard" }, { "noRename", str(r, "rename").empty() },
+            { "rename", str(r, "rename") }, { "shown", launchShown_.count(key) > 0 }, { "showLabel", launchShown_.count(key) > 0 ? "Hide the ask" : "Show the ask" }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
           L["rows"].push_back(R);
           if (!isStarted && hasAcct && !guest_) toStart++;
         }
         // Dismiss and Start all ask once more: the first press turns the button into its question (6 s, or any other press)
         L["dismissLabel"] = launchSure_ == "dismiss\n" + id ? "Sure? Dismiss" : "Dismiss";
         L["allSure"] = launchSure_ == "all\n" + id;
-        L["allLabel"] = toStart < 2 ? std::string() : launchSure_ == "all\n" + id ? "Sure? Start " + std::to_string(toStart) + " sessions" : "Start all (" + std::to_string(toStart) + ")";
+        L["allLabel"] = toStart < 2 ? std::string() : launchSure_ == "all\n" + id ? (send ? "Sure? Send to " : "Sure? Start ") + std::to_string(toStart) + " sessions" : (send ? "Send all (" : "Start all (") + std::to_string(toStart) + ")";
+        L["allTip"] = send ? "Send every row that is not sent yet, one after another: each row's text is typed into the session it names. Asks once more before it does."
+          : "Start every row that is not started yet, one after another: each a new tile on its row's account, named for it, its ask typed at its first prompt. Asks once more before it does.";
+        L["dismissTip"] = send ? "Take this page off the list. What was sent stays sent; building the page again lists it again. Asks once more before it does."
+          : "Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.";
         Ls.push_back(L);
       }
       out["launches"] = Ls;
@@ -1735,19 +1773,32 @@ class AskPane {
       launchStartAll(id, rows, i + 1, ok + 1);
     });
   }
+  // a send page's "Send all": every row that can be sent, one after another; the first the deck refuses stops the rest and says why
+  void launchSendAll(const std::string& id, const std::vector<std::pair<std::string, std::string>>& rows, size_t i, int ok) {
+    if (!deps_.call) return;
+    if (i >= rows.size()) { launchFlash(id, "Sent to " + std::to_string(ok) + " session" + plural(ok) + ": each is typed its text as soon as it can take it.", 8000); return; }
+    std::shared_ptr<bool> alive = alive_;
+    deps_.call("launchSend", json::array({ id, rows[i].first }), [this, alive, id, rows, i, ok](bool good, const json&, const std::string& why) {
+      if (!*alive) return;
+      if (!good) { launchFlash(id, "\"" + rows[i].second + "\" was not sent: " + why + ". " + (ok ? std::to_string(ok) + " sent before it; the" : "The") + " rest were left.", 15000); return; }
+      launchSendAll(id, rows, i + 1, ok + 1);
+    });
+  }
   void launchUi(const std::string& what, const std::string& id, const std::string& dir) {
     const json* l = launchById(id);
     if (!l) return;
+    const bool send = str(*l, "kind") == "send";      // text for sessions that already run: Send in the place of Start
     // a "sure?" stands for one press: this press answers it, or (any other button) takes it back
     const std::string sure = launchSure_;
     if (!sure.empty() && sure != (what == "launch-dismiss" ? "dismiss\n" : what == "launch-start-all" ? "all\n" : "?\n") + id) launchSure(std::string());
     if (what == "launch-dismiss" && sure != "dismiss\n" + id) { launchSure("dismiss\n" + id); return; }
     if (what == "launch-start-all") {
       std::vector<std::pair<std::string, std::string>> rows;
-      for (auto& r : arr(*l, "rows")) if (!obj(r, "started").is_object() && obj(r, "acct").is_object() && !guest_) rows.push_back({ str(r, "dir"), str(r, "tile") });
+      for (auto& r : arr(*l, "rows")) if (!obj(r, "started").is_object() && (send ? obj(obj(r, "to"), "id").is_string() : obj(r, "acct").is_object()) && !guest_) rows.push_back({ str(r, "dir"), str(r, "tile") });
       if (rows.empty()) return;
       if (sure != "all\n" + id) { launchSure("all\n" + id); return; }
       launchSure_.clear(); cancel(launchSureT_); launchSureT_ = 0;
+      if (send) launchSendAll(id, rows, 0, 0); else
       launchStartAll(id, rows, 0, 0);
       return;
     }
@@ -1758,7 +1809,17 @@ class AskPane {
     if (what == "launch-dismiss") { if (deps_.call) deps_.call("launchDismiss", json::array({ id }), [this, alive, id](bool ok, const json&, const std::string& e) { if (*alive && !ok) launchFlash(id, e); }); return; }
     if (what == "launch-open") { const std::string p = str(*l, "page"); if (!p.empty() && deps_.openLink) { std::string u = p; for (char& c : u) if (c == '\\') c = '/'; deps_.openLink(widen("file:///" + u)); } return; }
     if (!r) return;
-    if (what == "launch-start") {
+    if (what == "launch-start" && send) {
+      if (guest_ || !deps_.call) return;
+      deps_.call("launchSend", json::array({ id, dir }), [this, alive, id, tile](bool ok, const json& res, const std::string& e) {
+        if (!*alive) return;
+        if (!ok) { launchFlash(id, "\"" + tile + "\" was not sent: " + e, 12000); return; }
+        const std::string st = str(res, "state"), to = str(res, "title").empty() ? tile : str(res, "title");
+        launchFlash(id, "Sent to \"" + to + "\": " + (str(res, "when") == "idle" ? "it is typed at its idle prompt." : st == "busy" ? "it is typed between two of its steps."
+          : st == "asleep" ? "the session is woken and it is typed at its prompt." : "it is typed at its prompt."), 8000);
+      });
+    }
+    else if (what == "launch-start") {
       if (!deps_.launchStart) return;
       launchFlash(id, "Starting \"" + tile + "\"\xE2\x80\xA6", 20000);
       deps_.launchStart(id, dir, [this, alive, id, tile](bool ok, const std::string& why) {
@@ -1771,12 +1832,12 @@ class AskPane {
       const bool copy = what == "launch-copy-ask";
       if (!copy && launchShown_.count(key)) { launchShown_.erase(key); render(); changed(); return; }
       if (!deps_.call) return;
-      deps_.call("launchAsk", json::array({ id, dir }), [this, alive, id, key, tile, copy](bool ok, const json& res, const std::string& e) {
+      deps_.call("launchAsk", json::array({ id, dir }), [this, alive, id, key, tile, copy, send](bool ok, const json& res, const std::string& e) {
         if (!*alive) return;
         if (!ok) { launchFlash(id, e, 12000); return; }
         const std::string text = str(res, "text");
         launchText_[key] = text;
-        if (copy) { if (deps_.writeClipboard) deps_.writeClipboard(text); launchFlash(id, "The ask of \"" + tile + "\" is on the clipboard (" + show(obj(res, "chars")) + " characters)."); }
+        if (copy) { if (deps_.writeClipboard) deps_.writeClipboard(text); launchFlash(id, std::string(send ? "The text for \"" : "The ask of \"") + tile + "\" is on the clipboard (" + show(obj(res, "chars")) + " characters)."); }
         else { launchShown_.insert(key); render(); changed(); }
       });
     }

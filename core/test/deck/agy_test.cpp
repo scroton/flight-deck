@@ -158,6 +158,58 @@ void testAgy(const std::string& fixtures) {
     const json got = { { "mtimeMs", o.mtimeMs }, { "size", o.size }, { "title", o.title } };
     check("agy ownTitle #" + std::to_string(i++), got == c["out"], got.dump().substr(0, 300));
   }
+  // agy's own name for the conversation (annotations/<id>.pbtxt). Not in lib/agy.js, so these are written here and
+  // not generated
+  check("agy renamePath", agy::renamePath(joinPath("H", "conversations"), "abc") == joinPath(joinPath("H", "annotations"), "abc.pbtxt"), agy::renamePath(joinPath("H", "conversations"), "abc"));
+  {
+    struct Case { const char* what; std::string text; std::string want; };
+    const std::vector<Case> cases = {
+      { "the field as agy writes it", "title:\"Workshop \xC2\xB7 2 Gemini\"  last_user_view_time:{seconds:1798387994  nanos:190277200}  marked_as_unread:false", "Workshop \xC2\xB7 2 Gemini" },
+      { "alone, as right after a /rename", "title:\"Shelf count\"", "Shelf count" },
+      { "octal bytes, an escaped quote and a backslash", "title: \"Caf\\303\\251 \\\"north\\\" a\\\\b\"\n", "Caf\xC3\xA9 \"north\" a\\b" },
+      { "hex and u escapes, single quotes", "title:'\\x41\\u00E9\\U0001f600 it\\'s'", "A\xC3\xA9\xF0\x9F\x98\x80 it's" },
+      { "strings side by side are one", "title: \"Shelf \" 'count'\nmarked_as_unread: false", "Shelf count" },
+      { "not the word inside another string, nor inside a group", "note:\"title:\\\"no\\\"\" inner { title:\"nor this\" } title:\"Yes\"", "Yes" },
+      { "after a comment line", "# title:\"no\"\ntitle:\"Yes\"", "Yes" },
+      { "one line: a line break ends it, a tab is a space", "title:\"First\\tline\\nsecond\"", "First line" },
+      { "no such field", "last_user_view_time:{seconds:5}", "" },
+      { "a title that is no string", "title: 5 marked_as_unread:false", "" },
+      { "bytes that are no UTF-8 become U+FFFD", "title:\"a\\377b\"", "a\xEF\xBF\xBD" "b" },
+    };
+    for (const Case& c : cases) {
+      fake::MemFiles m; m.put("ann.pbtxt", c.text, 5);
+      const agy::OwnTitle o = agy::renamedTitle("ann.pbtxt", nullptr, m);
+      check(std::string("agy renamedTitle: ") + c.what, o.title == c.want && o.mtimeMs == 5 && o.size == (double)c.text.size(), o.title);
+    }
+    fake::MemFiles m;
+    agy::OwnTitle o = agy::renamedTitle("ann.pbtxt", nullptr, m);
+    check("agy renamedTitle: no file - nothing", o.title.empty() && o.mtimeMs == -1, o.title);
+    m.put("ann.pbtxt", "title:\"Shelf count\"", 5);
+    const agy::OwnTitle first = agy::renamedTitle("ann.pbtxt", nullptr, m);
+    m.put("ann.pbtxt", "title:\"Shelf cou", 6);
+    o = agy::renamedTitle("ann.pbtxt", &first, m);
+    check("agy renamedTitle: a file that ends inside the title - what was known stays, to be read again", o.title == "Shelf count" && o.mtimeMs == 5, o.title);
+    o = agy::renamedTitle("ann.pbtxt", nullptr, m);
+    check("agy renamedTitle: ...and with nothing known, nothing", o.title.empty() && o.mtimeMs == -1, o.title);
+    m.put("ann.pbtxt", "", 7);
+    o = agy::renamedTitle("ann.pbtxt", &first, m);
+    check("agy renamedTitle: an empty file - what was known stays", o.title == "Shelf count" && o.mtimeMs == 5, o.title);
+    m.put("ann.pbtxt", "title: ", 8);
+    o = agy::renamedTitle("ann.pbtxt", &first, m);
+    check("agy renamedTitle: the field's name and the file ends - what was known stays", o.title == "Shelf count" && o.mtimeMs == 5, o.title);
+    m.put("ann.pbtxt", "title:\"Other name\"", 9);
+    o = agy::renamedTitle("ann.pbtxt", &first, m);
+    check("agy renamedTitle: a changed file is read", o.title == "Other name" && o.mtimeMs == 9, o.title);
+    agy::OwnTitle kept = o; kept.title = "not read again";
+    o = agy::renamedTitle("ann.pbtxt", &kept, m);
+    check("agy renamedTitle: the same time and size - not read again", o.title == "not read again", o.title);
+    m.put("ann.pbtxt", "marked_as_unread:false", 10);
+    o = agy::renamedTitle("ann.pbtxt", &kept, m);
+    check("agy renamedTitle: a whole file with no title - the name is gone", o.title.empty() && o.mtimeMs == 10, o.title);
+    m.files.erase(fake::norm("ann.pbtxt"));
+    o = agy::renamedTitle("ann.pbtxt", &kept, m);
+    check("agy renamedTitle: the file gone - nothing", o.title.empty() && o.mtimeMs == -1, o.title);
+  }
   i = 0;
   for (const json& c : f["promptText"]) { const std::string got = agy::promptText(c["in"]); check("agy promptText #" + std::to_string(i++) + " " + cut(c["in"]), got == s(c["out"]), got); }
   for (const json& c : f["statusFileFor"]) {

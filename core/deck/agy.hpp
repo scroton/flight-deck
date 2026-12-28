@@ -101,6 +101,14 @@ View transcriptView(const std::string& file, const View* prev, Files& files);
 struct OwnTitle { double mtimeMs = -1, size = -1; std::string title; };
 std::string titlePath(const std::string& convDir, const std::string& id);
 OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files);
+// The name agy keeps for the conversation ITSELF: the `title` field of annotations/<id>.pbtxt beside the conversations
+// folder, a small protobuf text file agy writes anew at each change. It holds what the person typed after `/rename` in
+// the pane, and before that a short name agy makes up by itself; the file does not say which of the two it is. Read as
+// the own title is: one stat a tick, its first 2,048 bytes only when its time or size changed. A file with no such
+// field: an empty title. An empty file, or one that ends inside the title (agy is writing it): what was known stays
+// and the next tick reads again. Not in lib/agy.js (the Electron deck is parked).
+std::string renamePath(const std::string& convDir, const std::string& id);
+OwnTitle renamedTitle(const std::string& file, const OwnTitle* prev, Files& files);
 // A Gemini tile for the restart check and for Pause (lib/agy.js quiet): status "off" | "waiting" | "starting" | "busy" |
 // "idle" - agy's statusLine first (turnOf), without it ("nostatus") the transcript (a prompt, tool call or result this
 // process wrote under two minutes ago) and then the screen (busyVisible); tasks: the names ("47" of <conversation>/task-47)

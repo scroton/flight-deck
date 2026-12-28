@@ -2762,6 +2762,109 @@ static void testLaunchPages() {
     c.deck->shutdown(); }
 }
 
+// ---------------------------------------------------------------- a page of text for sessions that already run (launchpages.hpp "send"; 2026-12-28)
+static void testSendPages() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch");
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\NIGHT 4"), rec = P("C:\\launch\\lp-5e5e0000aaaa.json"), id = "lp-5e5e0000aaaa";
+  // four sessions in the deck: two with a name of their own, two that share one
+  const std::string x = a.claude(w, "claudet"), y = a.claude(w, "claudeu"), z1 = a.claude(w, "claudet"), z2 = a.claude(w, "claudeu");
+  const std::string tx = "NT \xC2\xB7 1 Night check", ty = "NT \xC2\xB7 2 Builds";
+  a.call(w, "renameTile", { x, tx }); a.call(w, "renameTile", { y, ty }); a.call(w, "renameTile", { z1, "Twin" }); a.call(w, "renameTile", { z2, "twin" });
+  const std::string sy = str(a.tile(y)["sessionId"]);
+  const std::string note = "Paste now: the change is tonight.\r\n\r\n\r\n\r\nOne line for each of the sessions below;\tthe second needs it first.  \n";
+  auto record = [&](double built, const char* when) {
+    json j = { { "v", 1 }, { "id", id }, { "kind", "send" }, { "run", run }, { "title", "Night 4: the change is tonight" }, { "note", note }, { "built", built },
+      { "sessions", json::array({
+        { { "order", 1 }, { "dir", "1" }, { "tile", "nt \xC2\xB7 1 night check" }, { "does", "checks the night" }, { "account", ".claude-t" }, { "model", "Opus 5.5" } },
+        { { "order", 2 }, { "dir", "2" }, { "tile", "NT 2 - builds" }, { "does", "builds" } },
+        { { "order", 3 }, { "dir", "3" }, { "tile", "the builds session, by its id" }, { "session", sy } },   // (the rig's ids all begin alike: the whole id; 8 characters are enough in a deck)
+        { { "order", 4 }, { "dir", "4" }, { "tile", "Twin" } },
+        { { "order", 5 }, { "dir", "5" }, { "tile", "1 \xC2\xB7 into NT \xC2\xB7 1 Night check" } },
+        { { "order", 6 }, { "dir", "6" }, { "tile", "anything" }, { "session", "abc" } } }) } };
+    if (when) j["when"] = when;
+    return j.dump();
+  };
+  auto pages = [&](Rig& r) { return r.fresh()["launches"]; };
+  auto err = [&](const json& r) { return str(js::get(r, "error")); };
+  const std::string text1 = "Stop at the next step and read NIGHT.md.\nThen carry on.";
+  a.files.put(run + P("\\1\\ASK.md"), "\xEF\xBB\xBF" "Stop at the next step and read NIGHT.md.\r\nThen carry on.\r\n\r\n");
+  a.files.put(run + P("\\2\\ASK.md"), "Build 12 is the one to ship.");
+  a.files.put(run + P("\\4\\ASK.md"), std::string(20001, 'a'));
+  a.files.put(rec, record(a.clock.t - 60000, nullptr)); a.advance(4500);
+  { const json L = pages(a);
+    check("send pages: listed as its own kind; its note as it was written (line breaks kept, two in a row at most, a tab a space)", L.size() == 1 && L[0]["kind"] == "send" && L[0]["when"] == "now" && L[0]["total"] == 6 && L[0]["waiting"] == 6
+      && L[0]["note"] == "Paste now: the change is tonight.\n\nOne line for each of the sessions below; the second needs it first.", L.dump().substr(0, 500));
+    if (L.size() != 1 || L[0]["rows"].size() != 6) return;
+    const json& R = L[0]["rows"];
+    check("send pages: a row's session is found by its title, case ignored: which tile, its title as the deck has it, its account, what it is doing",
+      js::get(R[0]["to"], "id") == x && js::get(R[0]["to"], "title") == tx && js::get(R[0]["to"], "kind") == "claude" && R[0]["tileId"] == x && js::get(R[0]["to"], "account").is_string() && js::get(R[0]["to"], "state").is_string(), R[0].dump());
+    check("send pages: ...or by its letters and digits alone, when no title is the same", js::get(R[1]["to"], "id") == y && js::get(R[1]["to"], "title") == ty, R[1].dump());
+    check("send pages: ...or by its session's id, which wins over the name", js::get(R[2]["to"], "id") == y && R[2]["session"] == sy, R[2].dump());
+    check("send pages: a name two sessions share is not settled by a guess", !R[3]["to"].contains("id") && str(js::get(R[3]["to"], "why")) == "2 sessions here are named \"Twin\": the row must name one by its id" && R[3]["tileId"].is_null(), R[3].dump());
+    check("send pages: a name no session has: said so (a label made up around a title is not that title)", str(js::get(R[4]["to"], "why")) == "no session in this deck is named \"1 \xC2\xB7 into NT \xC2\xB7 1 Night check\"", R[4].dump());
+    check("send pages: an id under 8 characters names nobody", str(js::get(R[5]["to"], "why")).find("is under 8 characters") != std::string::npos, R[5].dump());
+    check("send pages: a row has no account, model or rename, and a tile that has the row's name does not tick it", !R[0].contains("acct") && !R[0].contains("rename") && !R[0].contains("modelId") && R[0]["started"].is_null() && L[0]["started"] == 0, R[0].dump());
+  }
+  // Send: the row's text, as it is, held for that session as the person's own paste would arrive
+  { const size_t tiles0 = a.fresh()["tiles"].size();
+    const json r = a.res(w, "launchSend", { id, "1" });
+    const json t = a.tile(x);
+    check("send pages: Send holds the row's text for the session it names, as it is, typed as a paste would arrive", js::get(r, "tile") == x && js::get(r, "title") == tx && js::get(r, "chars") == (double)text1.size() && js::get(r, "when") == "now" && js::get(r, "pointer") == false
+      && t["held"].size() == 1 && t["held"][0]["kind"] == "typed" && t["held"][0]["text"] == text1, r.dump() + t["held"].dump().substr(0, 300));
+    const json L = pages(a);
+    check("send pages: ...the row is ticked as sent, with its tile; no tile was started", L.size() == 1 && L[0]["rows"][0]["started"]["how"] == "sent" && L[0]["started"] == 1 && L[0]["waiting"] == 5 && a.fresh()["tiles"].size() == tiles0, L.dump().substr(0, 300));
+    check("send pages: ...and the deck's log says what is held for whom", a.log.all().find("[launch] " + x.substr(0, 8) + ": the text of the row \"nt \xC2\xB7 1 night check\" of the page \"Night 4: the change is tonight\" is held for \"" + tx + "\"") != std::string::npos
+      && a.log.all().find(std::to_string(text1.size()) + " characters: typed as a paste would arrive") != std::string::npos, a.log.all().substr(a.log.all().size() > 400 ? a.log.all().size() - 400 : 0));
+    const std::string sx = str(t["sessionId"]);
+    a.transcript(T_DIR, sx, "", "hi"); a.advance(2100);
+    if (fake::Pty* px = ptyOf(a, sx)) {
+      a.record(T_DIR, px->pid(), sx, "idle"); a.feed(px, "\r\n\xE2\x9D\xAF ");
+      for (int i = 0; i < 80 && px->writes.empty(); i++) a.advance(100);
+      bool typed = false; for (const std::string& s : px->writes) if (s.find("\x1b[200~" + text1 + "\x1b[201~") == 0) typed = true;
+      check("send pages: ...typed into the session at its prompt, as a paste, with nothing added", typed, px->typed().substr(0, 200));
+    } else check("send pages: the session the text is for runs", false);
+  }
+  check("send pages: a row whose session the deck did not find is not sent, and says why", err(a.call(w, "launchSend", { id, "4" })) == "2 sessions here are named \"Twin\": the row must name one by its id"
+    && err(a.call(w, "launchSend", { id, "5" })).find("no session in this deck is named") == 0 && a.tile(z1)["held"].empty() && a.tile(z2)["held"].empty(), a.call(w, "launchSend", { id, "4" }).dump());
+  check("send pages: a row with no text file: said so, and nothing is held", err(a.call(w, "launchSend", { id, "3" })).find("there is no ASK.md at ") == 0 && a.tile(y)["held"].empty(), a.call(w, "launchSend", { id, "3" }).dump());
+  check("send pages: Start is refused on such a page (it starts nothing), and a row or page that is not there is refused", err(a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "2" } } } } }))).find("it starts none") != std::string::npos
+    && err(a.call(w, "launchSend", { id, ".." })).find("not there any more") != std::string::npos && err(a.call(w, "launchSend", { "lp-nope", "1" })).find("not there any more") != std::string::npos);
+  { const json k = a.res(w, "launchAsk", { id, "2" });
+    check("send pages: the text to copy or show is the file as it is; there is no rename", js::get(k, "text") == "Build 12 is the one to ship." && js::get(k, "rename").is_null(), k.dump()); }
+  // the name is looked up each time: one of the two tiles renamed, the row finds the other; a text too long for one paste is pointed at
+  a.call(w, "renameTile", { z2, "Other" });
+  { const json L = pages(a);
+    check("send pages: the name is looked up again each time: one session of that name left, and the row finds it", js::get(L[0]["rows"][3]["to"], "id") == z1, L[0]["rows"][3].dump());
+    const json r = a.res(w, "launchSend", { id, "4" });
+    const json h = a.tile(z1)["held"];
+    check("send pages: a text over the size of one paste: the session is told which file to read", js::get(r, "pointer") == true && h.size() == 1 && str(h[0]["text"]).find("Read the file " + run + P("\\4\\ASK.md") + " in full") == 0, r.dump() + h.dump().substr(0, 200)); }
+  // "when": "idle" on the page: only at the idle prompt
+  const std::string rec2 = record(a.clock.t, "idle");
+  a.files.put(rec, rec2); a.advance(4500);
+  { const json r = a.res(w, "launchSend", { id, "2" });
+    const json h = a.tile(y)["held"];
+    check("send pages: a page that says when: idle has its text typed only at an idle prompt; the marks outlive a rebuild", pages(a).size() == 1 && pages(a)[0]["when"] == "idle" && pages(a)[0]["started"] == 3 && js::get(r, "when") == "idle"
+      && h.size() == 1 && h[0]["kind"] == "next" && h[0]["text"] == "Build 12 is the one to ship.", r.dump() + h.dump()); }
+  // ticked by hand; every row sent or ticked: off the list. Unticked: it stays unticked, though a tile of that name is there
+  for (const char* d : { "3", "5", "6" }) a.call(w, "launchTick", { id, d, true });
+  check("send pages: every row sent or ticked by hand: the page leaves the list", pages(a) == json::array());
+  a.call(w, "launchTick", { id, "1", false }); a.advance(4500);
+  check("send pages: unticked: listed again, and the tile of that name does not tick it back", pages(a).size() == 1 && pages(a)[0]["waiting"] == 1 && pages(a)[0]["rows"][0]["started"].is_null(), pages(a).dump().substr(0, 300));
+  check("send pages: the marks are the deck's own file; the registry is not written", js::get(js::get(js::get(js::get(a.files.getJson(P("C:\\state\\launch-pages.json")), "pages"), id.c_str()), "started"), "2").value("how", std::string()) == "sent"
+    && a.files.get(rec) == rec2, a.files.get(P("C:\\state\\launch-pages.json")).substr(0, 300));
+  // the kinds: one this deck does not know is not listed; "start" is the page as before, and it may carry a note too
+  a.files.put(P("C:\\launch\\lp-0dd0kind0001.json"), json{ { "v", 1 }, { "id", "lp-0dd0kind0001" }, { "kind", "broadcast" }, { "run", run }, { "title", "another kind" }, { "built", a.clock.t }, { "sessions", json::array({ { { "dir", "1" }, { "tile", tx } } }) } }.dump());
+  a.files.put(P("C:\\launch\\lp-0dd0kind0002.json"), json{ { "v", 1 }, { "id", "lp-0dd0kind0002" }, { "kind", "Start" }, { "note", "Start the second one first." }, { "run", run }, { "title", "a start page" }, { "built", a.clock.t + 1 },
+    { "sessions", json::array({ { { "dir", "1" }, { "tile", "NT \xC2\xB7 9 New" }, { "session", "ignored-here" } }, { { "dir", "2" }, { "tile", "NT \xC2\xB7 8 New" } } }) } }.dump());
+  a.advance(4500);
+  { const json L = pages(a);
+    check("send pages: a kind this deck does not know is not listed; \"start\" is the page as before (a tile's name ticks its row there), and it may carry a note",
+      L.size() == 2 && L[0]["id"] == "lp-0dd0kind0002" && L[0]["kind"] == "start" && L[0]["note"] == "Start the second one first." && !L[0].contains("when") && !L[0]["rows"][0].contains("to") && L[0]["rows"][0]["rename"] == "/rename NT \xC2\xB7 9 New" && L[1]["id"] == id, L.dump().substr(0, 400)); }
+  a.deck->shutdown();
+}
+
 // ---------------------------------------------------------------- the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23)
 static void testCompactNudge() {
   Rig a; a.opt.allowClaude = true;
@@ -2794,7 +2897,9 @@ static void testCompactNudge() {
   check("compact note: the context grows on: still the one note for this fill", notes(px) == 1);
   // the idle one is given work: now it gets its note
   status(py, sy, "busy"); a.advance(4000);
-  check("compact note: the idle session begins a turn: its note goes in then", notes(py) == 1 && last(py).find("about 450,000 tokens") != std::string::npos, py->typed());
+  check("compact note: the idle session begins a turn: nothing yet, its figure is the last turn's", notes(py) == 0 && a.tile(y)["held"].empty(), py->typed());
+  a.answer(T_DIR, sy, 455000); a.advance(4000);
+  check("compact note: ...its note goes in after the turn's first answer, with the size it has then", notes(py) == 1 && last(py).find("about 455,000 tokens") != std::string::npos, py->typed());
   // a compaction (the context falls under half the size), then it fills again: but not within half an hour of the last note
   a.answer(T_DIR, sx, 30000); a.advance(3000);
   a.answer(T_DIR, sx, 410000); a.advance(5000);
@@ -2851,7 +2956,8 @@ static void testCompactNudge() {
   if (fake::Pty* qv = ptyOf(b, sv)) {
     check("compact note: ...a session past the size that never had its note: nothing while it is idle", count(qv, "compact when it suits you") == 0);
     b.record(T_DIR, qv->pid(), sv, "busy"); b.advance(6000);
-    check("compact note: ...and its note when it next works (the restart did not lose it)", count(qv, "Context 450,000: compact when it suits you.") == 1, qv->typed().substr(0, 300));
+    b.answer(T_DIR, sv, 452000); b.advance(6000);
+    check("compact note: ...and its note when it next works (the restart did not lose it)", count(qv, "Context 452,000: compact when it suits you.") == 1, qv->typed().substr(0, 300));
     b.advance(40000);
     check("compact note: ...once", count(qv, "compact when it suits you") == 1);
   } else check("compact note: the restarted deck runs the idle session again", false);
@@ -3210,6 +3316,74 @@ static json agyTileJson(const std::string& id, const std::string& conv) {
     { "createdAt", 1 }, { "title", nullptr }, { "userTitle", nullptr }, { "conversationId", conv.empty() ? json() : json(conv) } };
 }
 
+// A Start sessions row for a session that is not Claude's (the record's "ai"; 2026-12-28): the deck says which account
+// its tile would start on or why it starts none, Start opens that kind of tile with the ask held, and a Gemini tile
+// started by hand ticks its row by the name agy keeps for the conversation (a /rename typed in the pane).
+static void testLaunchAgents() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch"); agyInstall(a);
+  a.files.makeDirs(P("C:\\launch"));
+  agyBorn(a, AGY_A, a.clock.t - 3600e3);
+  a.files.put(P("C:\\state\\tiles.json"), json{ { "tiles", json::array({ agyTileJson("g-hand", AGY_A) }) } }.dump());
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\SHELF RUN 3"), rec = P("C:\\launch\\lp-dddd2222eeee.json"), id = "lp-dddd2222eeee";
+  const std::string g = "SHELF3 \xC2\xB7 4 Gemini check", c = "SHELF3 \xC2\xB7 5 Codex check", k = "SHELF3 \xC2\xB7 6 Grok", u = "SHELF3 \xC2\xB7 7 Other",
+    n = "SHELF3 \xC2\xB7 8 Gemini elsewhere", h = "SHELF3 \xC2\xB7 9 By hand";
+  a.files.put(run + P("\\4\\ASK.md"), "Check the shelf counts.\n");
+  a.files.put(rec, json{ { "v", 1 }, { "id", id }, { "run", run }, { "title", "SHELF RUN 3" }, { "built", a.clock.t - 60000 },
+    { "sessions", json::array({
+      { { "order", 1 }, { "dir", "4" }, { "tile", g }, { "ai", "gemini" }, { "model", "Opus 5.5, high" }, { "does", "checks" } },
+      { { "order", 2 }, { "dir", "5" }, { "tile", c }, { "ai", "Codex" } },
+      { { "order", 3 }, { "dir", "6" }, { "tile", k }, { "ai", "grok" } },
+      { { "order", 4 }, { "dir", "7" }, { "tile", u }, { "ai", "Parrot" } },
+      { { "order", 5 }, { "dir", "8" }, { "tile", n }, { "ai", "agy" }, { "account", "Nobody's" } },
+      { { "order", 6 }, { "dir", "9" }, { "tile", h }, { "ai", "gemini" } } }) } }.dump());
+  auto pages = [&](Rig& r) { return r.fresh()["launches"]; };
+  auto err = [&](const json& r) { return str(js::get(r, "error")); };
+  auto start = [&](const char* dir) { return a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", dir } } } } })); };
+  a.advance(4500);
+  { const json L = pages(a);
+    check("launch pages, other kinds: the page is listed with its six rows", L.size() == 1 && L[0]["rows"].size() == 6, L.dump().substr(0, 300));
+    if (L.size() != 1 || L[0]["rows"].size() != 6) return;
+    const json& R = L[0]["rows"];
+    check("launch pages, other kinds: a Gemini row names the Gemini account its tile would start on (none named: the only one), and no model of the deck's list",
+      R[0]["ai"] == "agy" && R[0]["acct"].is_object() && R[0]["acct"]["ai"] == "agy" && str(R[0]["acct"]["label"]).find("Gemini") == 0 && R[0]["why"].is_null()
+      && R[0]["modelId"].is_null() && R[0]["effort"].is_null() && R[0]["model"] == "Opus 5.5, high" && R[0]["rename"] == "/rename " + g, R[0].dump());
+    check("launch pages, other kinds: a Codex row where Codex is not installed says so, and offers no /rename to copy (Codex has none)",
+      R[1]["ai"] == "codex" && R[1]["acct"].is_null() && R[1]["why"] == "Codex is not installed on this computer" && R[1]["rename"] == "", R[1].dump());
+    check("launch pages, other kinds: a Grok row is started by hand", R[2]["ai"] == "grok" && R[2]["acct"].is_null() && str(R[2]["why"]).find("A Grok session is started by hand") == 0, R[2].dump());
+    check("launch pages, other kinds: a kind the deck does not know is said by its word", R[3]["ai"] == "parrot" && R[3]["acct"].is_null() && R[3]["why"] == "The row is for \"parrot\", which is no kind of session this deck starts", R[3].dump());
+    check("launch pages, other kinds: a Gemini account that is not in Settings is not swapped for another", R[4]["acct"].is_null() && R[4]["why"] == "No Gemini account in Settings > Accounts is called \"Nobody's\"", R[4].dump());
+  }
+  // Start on the Gemini row: an agy tile, named for the row, its ask held for its first prompt
+  const size_t before = a.ptys.spawned.size();
+  const std::string x = str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "4" } } } } })));
+  check("launch pages, other kinds: Start on a Gemini row answers with its tile", !x.empty(), x);
+  if (x.empty()) return;
+  { const json t = a.tile(x);
+    const PtySpawn sp = a.ptys.spawned.back();
+    bool named = false; for (const std::string& s : sp.args) if (s == "--name" || s == "--model" || s == "--effort") named = true;
+    check("launch pages, other kinds: Start opens a GEMINI tile (agy itself), named for the row, with no Claude option", a.ptys.spawned.size() == before + 1 && sp.file == agyExePath() && !named
+      && t["kind"] == "agy" && t["title"] == g, t.dump().substr(0, 300));
+    check("launch pages, other kinds: ...its ask is held for its first prompt", t["held"].size() == 1 && t["held"][0]["kind"] == "next" && t["held"][0]["text"] == "Check the shelf counts.", t["held"].dump().substr(0, 200));
+    const json L = pages(a);
+    check("launch pages, other kinds: ...the row is started (by the deck) and names its tile", L.size() == 1 && L[0]["rows"][0]["started"]["how"] == "deck" && L[0]["rows"][0]["tileId"] == x, L.dump().substr(0, 300));
+    check("launch pages, other kinds: ...the deck's log says what was started and on what", a.log.all().find("[launch] " + x.substr(0, 8) + ": \"" + g + "\" started on Gemini") != std::string::npos,
+      a.log.all().substr(a.log.all().size() > 400 ? a.log.all().size() - 400 : 0));
+  }
+  check("launch pages, other kinds: a row whose tile is open is not started twice", err(start("4")).find("is open already") != std::string::npos, start("4").dump());
+  check("launch pages, other kinds: Start on the Codex row is refused with the row's reason", err(start("5")) == "Codex is not installed on this computer", start("5").dump());
+  check("launch pages, other kinds: Start on the Grok row is refused", err(start("6")).find("A Grok session is started by hand") == 0, start("6").dump());
+  check("launch pages, other kinds: Start on a row of an unknown kind is refused", err(start("7")).find("The row is for \"parrot\"") == 0, start("7").dump());
+  check("launch pages, other kinds: Start on a row whose Gemini account is not there is refused", err(start("8")) == "No Gemini account in Settings > Accounts is called \"Nobody's\"", start("8").dump());
+  // a Gemini tile started by hand: the person types /rename in its pane, agy writes that name, and the row is ticked
+  a.files.put(P("C:\\agy\\annotations\\") + AGY_A + ".pbtxt", "title:\"SHELF3 \\302\\267 9 By hand\"");
+  check("launch pages, other kinds: the tile started by hand goes by the name agy keeps for it", a.tile("g-hand")["title"] == h, a.tile("g-hand").value("title", json()).dump());
+  a.advance(4500);
+  { const json L = pages(a);
+    check("launch pages, other kinds: ...and the row of that name is ticked as seen, with its tile", L.size() == 1 && L[0]["rows"][5]["started"].is_object() && L[0]["rows"][5]["started"]["how"] == "seen" && L[0]["rows"][5]["tileId"] == "g-hand",
+      L.dump().substr(0, 600)); }
+}
+
 static void testAgyPresent() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);
   const std::string EXE = agyExePath();
@@ -3266,6 +3440,21 @@ static void testAgyPresent() {
     check("agy: the rename cleared - the session's own title again", r.tile(id)["title"] == "Printer repair", r.tile(id).value("title", json()).dump());
     r.files.put(TT, "  \n");
     check("agy: a blank title file - the prompt's first line again", r.tile(id)["title"] == "Fix the printer", r.tile(id).value("title", json()).dump());
+    // agy's own name for the conversation (annotations/<id>.pbtxt: what the person typed after /rename in the pane, or
+    // the short name agy made up) shows where the prompt's first line did; the session's own title and a rename in the
+    // deck both stay ahead of it
+    const std::string AN = P("C:\\agy\\annotations\\") + AGY_A + ".pbtxt";
+    r.files.put(AN, "title:\"Workshop \\302\\267 2 Gemini\"  last_user_view_time:{seconds:1798387994  nanos:190277200}  marked_as_unread:false");
+    check("agy: agy's own name for the conversation (a /rename in the pane) replaces the prompt's first line", r.tile(id)["title"] == "Workshop \xC2\xB7 2 Gemini", r.tile(id).value("title", json()).dump());
+    r.files.put(TT, "Printer repair\n");
+    check("agy: the session's own title stays ahead of agy's name", r.tile(id)["title"] == "Printer repair", r.tile(id).value("title", json()).dump());
+    r.files.put(TT, "  \n");
+    r.call(w, "renameTile", { id, "A name given here" });
+    check("agy: a rename in the deck beats agy's name", r.tile(id)["title"] == "A name given here", r.tile(id).value("title", json()).dump());
+    r.call(w, "renameTile", { id, "" });
+    check("agy: the rename cleared - agy's name again", r.tile(id)["title"] == "Workshop \xC2\xB7 2 Gemini", r.tile(id).value("title", json()).dump());
+    r.files.put(AN, "last_user_view_time:{seconds:1798387995}");
+    check("agy: no title in agy's file - the prompt's first line again", r.tile(id)["title"] == "Fix the printer", r.tile(id).value("title", json()).dump());
   }
 
   // ---- the statusLine bridge: turn, model, effort, context, quota
@@ -4120,6 +4309,33 @@ static void cxInstall(Rig& r) {
   r.env.env.emplace_back("SLACK_MCP_TOKEN", "secret-x"); r.env.env.emplace_back("KEEP", "k");
   r.files.put(cxExe(), "MZ");
 }
+// A start row for a Codex session where Codex is installed (testLaunchAgents has the row where it is not): the row
+// names the account, Start opens a Codex tile named for the row with the ask held (2026-12-28)
+static void testLaunchCodexRow() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch"); cxInstall(a);
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\SHELF RUN 4"), id = "lp-eeee3333ffff", c = "SHELF4 \xC2\xB7 5 Codex build";
+  a.files.put(run + P("\\5\\ASK.md"), "Build the shelf report.\n");
+  a.files.put(P("C:\\launch\\") + id + ".json", json{ { "v", 1 }, { "id", id }, { "run", run }, { "title", "SHELF RUN 4" }, { "built", a.clock.t - 60000 },
+    { "sessions", json::array({ { { "order", 1 }, { "dir", "5" }, { "tile", c }, { "ai", "codex" }, { "does", "builds" } } }) } }.dump());
+  a.advance(4500);
+  const json L = a.fresh()["launches"];
+  const bool listed = L.size() == 1 && L[0]["rows"].size() == 1;
+  check("launch pages, a Codex row: the row names the Codex account its tile would start on, and has no /rename to copy", listed && L[0]["rows"][0]["ai"] == "codex" && L[0]["rows"][0]["acct"].is_object()
+    && L[0]["rows"][0]["acct"]["ai"] == "codex" && str(L[0]["rows"][0]["acct"]["label"]).find("Codex") == 0 && L[0]["rows"][0]["why"].is_null() && L[0]["rows"][0]["rename"] == "", L.dump().substr(0, 500));
+  if (!listed) return;
+  const size_t before = a.ptys.spawned.size();
+  const std::string x = str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "5" } } } } })));
+  check("launch pages, a Codex row: Start answers with its tile", !x.empty(), x);
+  if (x.empty()) return;
+  const json t = a.tile(x);
+  const PtySpawn sp = a.ptys.spawned.back();
+  check("launch pages, a Codex row: Start opens a CODEX tile, named for the row, its ask held for its first prompt", a.ptys.spawned.size() == before + 1 && sp.file == cxExe() && t["kind"] == "codex" && t["title"] == c
+    && t["held"].size() == 1 && t["held"][0]["kind"] == "next" && t["held"][0]["text"] == "Build the shelf report.", t.dump().substr(0, 400));
+  const json L2 = a.fresh()["launches"];
+  check("launch pages, a Codex row: ...and its only row started, the page is off the list", L2.empty(), L2.dump().substr(0, 300));
+}
 static json cxTileJson(const std::string& id, const std::string& session) {
   return { { "id", id }, { "kind", "codex" }, { "account", nullptr }, { "sessionId", nullptr }, { "cwd", P("C:\\home\\codex") }, { "pinned", true }, { "group", nullptr },
     { "createdAt", 1 }, { "title", nullptr }, { "userTitle", nullptr }, { "codexSession", session.empty() ? json() : json(session) } };
@@ -4825,6 +5041,48 @@ static void testLooksBeside() {
   check("looks: ...and the worker's late answers change nothing", r.tile(id)["lastText"] == "the text before the pause" && r.tile(id)["pause"]["state"] == "pausing", r.tile(id)["pause"].dump());
   r.deck->shutdown(); r.worker.finishQuick();
 }
+// ---- the note and a /compact that RUNS (2026-12-28; the false alarm of 2026-12-27 03:19): the session is busy, its figure is
+// still the one from before, and the deck was never told of the /compact (typed by hand, or typed by the deck and so no
+// longer held)
+static void testCompactNudgeRunning() {
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  const std::string kNote = "A note from the deck, not from your user:";
+  auto notes = [&](fake::Pty* p) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(kNote) != std::string::npos) n++; return n; };
+  auto put = [&](const std::string& sid, const json& rec) { const std::string f = a.transcriptPath(T_DIR, sid); a.files.put(f, a.files.get(f) + rec.dump() + "\n"); };
+  auto turnEnds = [&](const std::string& sid) { put(sid, { { "type", "system" }, { "subtype", "turn_duration" }, { "timestamp", "2027-01-15T08:01:01.000Z" } }); };
+  auto compacted = [&](const std::string& sid) {
+    put(sid, { { "type", "system" }, { "subtype", "compact_boundary" }, { "timestamp", "2027-01-15T08:03:00.000Z" } });
+    put(sid, { { "type", "user" }, { "timestamp", "2027-01-15T08:03:00.000Z" }, { "message", { { "role", "user" }, { "content", "<local-command-stdout>Compacted</local-command-stdout>" } } } });
+  };
+  auto says = [&](const std::string& sid, const char* text) { put(sid, { { "type", "user" }, { "timestamp", "2027-01-15T08:03:05.000Z" }, { "message", { { "role", "user" }, { "content", text } } } }); };
+  const std::string x = a.claude(w), y = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]);
+  a.transcript(T_DIR, sx, "compacted by hand", "hi"); a.transcript(T_DIR, sy, "a helper keeps it busy", "hi"); a.advance(2100);
+  fake::Pty* px = ptyOf(a, sx); fake::Pty* py = ptyOf(a, sy);
+  auto status = [&](fake::Pty* p, const std::string& sid, const char* st) { a.record(T_DIR, p->pid(), sid, st); };
+  // the size is off while both work past it; x's turn ends, y's too, but a background agent keeps y busy
+  status(px, sx, "busy"); status(py, sy, "busy"); a.advance(3000);
+  a.answer(T_DIR, sx, 490000); a.answer(T_DIR, sy, 480000); a.advance(3000);
+  turnEnds(sx); turnEnds(sy); status(px, sx, "idle"); a.advance(3000);
+  // a /compact by hand in x: busy, and nothing in the transcript until it is done. The size is set just then.
+  status(px, sx, "busy"); a.advance(3000);
+  a.call(w, "saveSettings", json::array({ { { "compactNudgeK", 400 } } })); a.advance(60000);
+  check("compact note, a /compact runs: busy on the figure from before it: no note", a.tile(x)["status"] == "busy" && notes(px) == 0 && a.tile(x)["held"].empty(), px->typed() + a.tile(x)["held"].dump());
+  check("compact note, a helper keeps it busy: at its prompt, its own turn over: no note", a.tile(y)["status"] == "busy" && notes(py) == 0 && a.tile(y)["held"].empty(), py->typed() + a.tile(y)["held"].dump());
+  // it is done; the carry-on begins a turn: still the old figure until its first answer
+  compacted(sx); status(px, sx, "idle"); a.advance(3000);
+  says(sx, "Carry on"); status(px, sx, "busy"); a.advance(5000);
+  check("compact note, just compacted: the carry-on's turn, no answer yet: no note", notes(px) == 0 && a.tile(x)["held"].empty(), px->typed());
+  a.answer(T_DIR, sx, 84000); a.advance(5000);
+  check("compact note, just compacted: its first answer is small: no note", notes(px) == 0);
+  a.answer(T_DIR, sx, 405000); a.advance(5000);
+  check("compact note, ...and full again in that turn: the note, with the size it has now", notes(px) == 1 && px->typed().find("about 405,000 tokens") != std::string::npos, px->typed());
+  // y's helper reports and y works again: its note comes with the first answer
+  says(sy, "the helper is done"); a.answer(T_DIR, sy, 485000); a.advance(5000);
+  check("compact note, the session works again: its note", notes(py) == 1 && py->typed().find("about 485,000 tokens") != std::string::npos, py->typed());
+  a.deck->shutdown();
+}
 // ---- the note "think about compacting" for a Codex and a Gemini tile, and their own `deck-ctl compact` (0.9.11; the user
 // 2026-12-27: "this needs to be for all agent types"; deck_more.cpp compactNudgeTick, handleCtlRequest)
 static void testAgentCompactNudge() {
@@ -4846,8 +5104,10 @@ static void testAgentCompactNudge() {
     cxAppend(r, CX_A, ctx(250000) + cxEv(r, { { "type", "task_complete" }, { "last_agent_message", "Done." } })); r.advance(9000);
     check("agent compact note (codex): idle and past the size: no note (it waits for its person)", notes(p) == 0 && r.tile(id)["codexState"] == "idle", r.tile(id).value("codexState", json()).dump() + " " + p->typed().substr(0, 200));
     cxAppend(r, CX_A, cxEv(r, { { "type", "task_started" } }) + cxUser(r, "go on")); r.advance(12000);
+    check("agent compact note (codex): a turn begins: nothing yet, the figure is the last turn's", notes(p) == 0, p->typed().substr(0, 200));
+    cxAppend(r, CX_A, ctx(255000)); r.advance(12000);
     check("agent compact note (codex): at work and past the size: the note once, as if typed, its tokens in it, in the words for such a tile",
-      notes(p) == 1 && last(p).find("about 250,000 tokens") != std::string::npos && last(p).find("`deck-ctl compact` (through node, as the deck skill says)") != std::string::npos && r.tile(id)["codexState"] == "busy",
+      notes(p) == 1 && last(p).find("about 255,000 tokens") != std::string::npos && last(p).find("`deck-ctl compact` (through node, as the deck skill says)") != std::string::npos && r.tile(id)["codexState"] == "busy",
       r.tile(id).value("codexState", json()).dump() + " " + r.tile(id)["held"].dump().substr(0, 300));
     cxAppend(r, CX_A, ctx(300000)); r.advance(12000);
     check("agent compact note (codex): the context grows on: still the one note for this fill", notes(p) == 1);
@@ -5718,7 +5978,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testBoardScenarios();        // the board every session can post to and read (board_scenarios.cpp)
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)
@@ -5726,6 +5986,6 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAgentAccountScenarios();
   testAnyAiScenarios(root);
   testKeysScenarios();
-  scenario("agent compact note", testAgentCompactNudge); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }
