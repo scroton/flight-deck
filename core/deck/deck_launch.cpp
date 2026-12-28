@@ -1,6 +1,7 @@
 // core/deck/deck_launch.cpp — session launch pages on Deck::Impl (launchpages.hpp says what they are): the look at
 // their folder, meta.launches, and what a row's buttons do - Start (a new tile on the row's account, named for the
-// row, its ask typed at its first prompt), the ask to copy or show, the tick by hand, the page dismissed.
+// row, its ask typed at its first prompt), the ask to copy or show, the tick by hand, the page dismissed. And the
+// second kind, text for sessions that already run: which session a row is for, and Send.
 #include "deck_impl.hpp"
 
 #include <algorithm>
@@ -61,6 +62,25 @@ void D::launchScanTick() {
   if (!launchLookOut) { *look = launchLookAt(*files, *plan); then(); }
 }
 
+// A send page's row: the session it is for. The id the row names wins (a title can change, an id cannot); else the
+// title, case ignored; else the title by its letters and digits alone ("nt 2 builds" finds "NT \xC2\xB7 2 Builds").
+// Several answering is never settled by a guess: the row says so and Send is off.
+Tile* D::launchTarget(const LaunchRow& r, std::string& why) const {
+  why.clear();
+  if (!r.session.empty()) {
+    if (r.session.size() < 8) { why = "the row's session id \"" + r.session + "\" is under 8 characters"; return nullptr; }
+    const std::vector<Tile*> hits = sessionsNamed(r.session, true);
+    if (hits.size() == 1) return hits[0];
+    why = hits.empty() ? "no session in this deck has an id that starts with \"" + r.session + "\"" : std::to_string(hits.size()) + " sessions here have an id that starts with \"" + r.session + "\"";
+    return nullptr;
+  }
+  std::vector<Tile*> hits = sessionsNamed(r.tile);
+  if (hits.empty()) hits = sessionsNamed(r.tile, false, true);
+  if (hits.size() == 1) return hits[0];
+  why = hits.empty() ? "no session in this deck is named \"" + r.tile + "\"" : std::to_string(hits.size()) + " sessions here are named \"" + r.tile + "\": the row must name one by its id";
+  return nullptr;
+}
+
 json D::launchView() const {
   if (!launches) return json::array();
   return launches->view([this](const std::string& name) -> json {
@@ -72,7 +92,14 @@ json D::launchView() const {
     if (!hit) hit = accountById(accounts, want);
     if (!hit) return nullptr;
     return json{ { "id", hit->id }, { "label", hit->label }, { "abbr", hit->abbr } };
-  }, &models);
+  }, &models, [this](const LaunchRow& r) -> json {
+    std::string why;
+    const Tile* t = launchTarget(r, why);
+    if (!t) return json{ { "why", why } };
+    const Account* a = acctById(t->s.account);
+    return json{ { "id", t->s.id }, { "title", boardTitle(*t) }, { "kind", t->s.kind }, { "state", boardState(*t) },
+      { "account", a ? json(!a->label.empty() ? a->label : a->id) : t->s.account ? json(*t->s.account) : json() } };
+  });
 }
 
 std::string D::launchStart(const json& spec) {
@@ -83,6 +110,7 @@ std::string D::launchStart(const json& spec) {
   const LaunchRow* row = launches->row(id, dir);
   if (!page || !row) throw std::runtime_error("that launch page, or that row of it, is not there any more");
   if (!opt.allowClaude) throw std::runtime_error("starting Claude sessions is switched off in the native local deck (allowClaude)");
+  if (page->send) throw std::runtime_error("that page is text for sessions that already run: it starts none (Send types a row's text into its session)");
   const LaunchRow r = *row;                            // (a look may replace the page while the tile starts)
   { const auto titles = launchTitles(); const auto live = titles.find(r.tile);
     if (live != titles.end()) throw std::runtime_error("a tile named \"" + r.tile + "\" is open already"); }
@@ -130,7 +158,40 @@ json D::launchAsk(const std::string& id, const std::string& dir) {
   std::string why;
   const std::string text = launches->askText(id, dir, why);
   if (text.empty()) throw std::runtime_error(why);
-  return { { "text", text }, { "path", launches->askPath(id, dir) }, { "chars", (double)units(text) }, { "rename", "/rename " + row->tile } };
+  const LaunchPage* page = launches->page(id);
+  return { { "text", text }, { "path", launches->askPath(id, dir) }, { "chars", (double)units(text) }, { "rename", page && page->send ? json() : json("/rename " + row->tile) } };
+}
+
+// Send on a row of a send page: the row's text, as it is in its ASK.md now and with nothing added, held for the session
+// the row names - typed as the person's own paste would arrive: between two of its steps when it works, at its prompt
+// when it is idle, not while the person types in its pane, never into a question (held.cpp "typed"); a session that
+// sleeps is woken for it. A page that says "when": "idle" has it typed only at the idle prompt ("next"). The person
+// pressed Send on a row that shows which session it goes to: it is theirs to send, as a paste by hand is.
+json D::launchSend(const std::string& id, const std::string& dir) {
+  if (!launches) throw std::runtime_error("this deck lists no launch pages");
+  const LaunchPage* page = launches->page(id);
+  const LaunchRow* row = launches->row(id, dir);
+  if (!page || !row) throw std::runtime_error("that page, or that row of it, is not there any more");
+  if (!page->send) throw std::runtime_error("that page starts new sessions: it sends nothing to one that runs");
+  if (!held) throw std::runtime_error("this deck holds no prompts");
+  const LaunchRow r = *row; const bool idle = page->idle; const std::string pageTitle = page->title;
+  std::string why;
+  Tile* t = launchTarget(r, why);
+  if (!t) throw std::runtime_error(why);
+  std::string text = launches->askText(id, dir, why);
+  if (text.empty()) throw std::runtime_error(why);
+  const std::string file = launches->askPath(id, dir);
+  const size_t chars = units(text);
+  const bool pointer = chars > kHeldMax;               // too long for one paste: the session is told where it is
+  if (pointer) text = "Read the file " + file + " in full and do what it asks: it is text for this session, too long to paste here.";
+  const std::string tid = t->s.id, title = boardTitle(*t), state = boardState(*t);
+  held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", text } });   // (throws its own words: the page says them)
+  launches->markStarted(id, dir, "sent", tid);
+  logEvent("launch", id8(tid) + ": the text of the row \"" + r.tile + "\" of the page \"" + pageTitle + "\" is held for \"" + title + "\" (" + state + "), "
+    + (pointer ? "over " + std::to_string(kHeldMax) + " characters, so it is told to read " + file : std::to_string(chars) + " characters")
+    + (idle ? ": typed at its idle prompt" : ": typed as a paste would arrive"));
+  pushMeta();
+  return { { "tile", tid }, { "title", title }, { "state", state }, { "chars", (double)chars }, { "when", idle ? "idle" : "now" }, { "pointer", pointer } };
 }
 
 void D::launchTick(const std::string& id, const std::string& dir, bool on) {

@@ -835,7 +835,8 @@ With a number set, a Claude, Gemini or Codex session whose context has passed it
 between two of its steps. The session then picks its own moment: it saves its state and asks the deck to compact it
 (`deck-ctl compact`), and carries on afterwards. Nothing is forced.
 
-- Only into a session that is working. An idle one gets its note when its next turn begins.
+- Only into a session that is working. An idle one gets its note in its next turn, after that turn's first answer.
+- Never while a compaction runs, one you typed yourself included.
 - Once per fill: again only after the context has fallen under half the size, and never twice within 30 minutes.
 - The deck remembers which sessions had their note, also across a restart of the deck.
 - The words are the prompt `claude.compact-nudge` (3.6; `gemini.compact-nudge`, `codex.compact-nudge` for those tiles),
@@ -859,6 +860,29 @@ anything. The record a tool writes is one small file, `<id>.json`, in `~/.local/
 `LAUNCH_PAGE_STATE_DIR` names): `{ "v": 1, "id", "run", "title", "page", "built": <ms>, "sessions": [{ "order", "dir",
 "tile", "account", "model", "does" }] }`. The ask of a row is the file `ASK.md` in the folder `<run>/<dir>`, read at
 the moment of the click. The deck reads that folder and never writes it.
+
+**Text for sessions that already run.** A record that says `"kind": "send"` is a second kind of page: not sessions
+to start, but a line or a page of text for tiles that are open. The asks tile lists it as **Send to sessions: <title>
+(N)**.
+
+- The page's `"note"` is shown under its title as it was written, line breaks kept: what you are to know or do. (A
+  start page may carry a note too.)
+- A row names a session that is in the deck: by the title its tile goes by (case ignored; when no title is the same,
+  by its letters and digits alone), or by `"session"`, 8 or more characters of the tile's id or the session's id,
+  which wins. The row says which session the deck found, with its account and whether it is working: **Goes to
+  "..."**. When no session answers to the name, or several do, the row says so in red and **Send** is off; the deck
+  never picks one of several.
+- **Send** types the row's text, unchanged, into that session as your own paste would arrive: between two of its
+  steps when it is working, at its prompt when it is idle, never into a question, and not while you type in its
+  pane; a session that sleeps is woken for it. A page that says `"when": "idle"` has its texts typed only at an
+  idle prompt. **Send all (N)** does it for every row left and asks "Sure?" first.
+- **Copy text** and **Show the text** are for reading it first or pasting it by hand. There is no account, no model
+  and no rename on such a page: nothing is started.
+- A row is ticked when it was sent, or by hand. A tile that has the row's name does not tick it.
+
+The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <ms>, "when"?, "sessions":
+[{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page
+of a kind the deck does not know is not listed.
 
 ---
 

@@ -133,6 +133,9 @@ struct Tile {
   // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
   // note goes in when it passes), 2 = said for this fill; and when it was last held.
   int compactNote = 0; double compactNoteAt = 0;
+  // the context figure the note goes by, and when the deck saw it change (0 = it was there at the first look: its age is
+  // not known). A figure older than the turn that runs is no measure of it: a /compact at work, or one just done.
+  double compactCtx = -1, compactCtxAt = 0;
   bool compactNoted = false;               // ...2, kept with the tile (tiles.json `compactNoted`): a restart of the deck knows it
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
@@ -537,6 +540,8 @@ struct Deck::Impl {
   json launchView() const;
   std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask
   json launchAsk(const std::string& id, const std::string& dir);
+  Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
+  json launchSend(const std::string& id, const std::string& dir);     // a send page's row: its text held for that session, typed as a paste would arrive
   void launchTick(const std::string& id, const std::string& dir, bool on);
   void launchDismiss(const std::string& id);
   Viewer viewer;
@@ -1008,6 +1013,9 @@ struct Deck::Impl {
   void boardDeliverTo(const BoardLine& line);                    // a line with addressees: typed to each of them
   size_t boardTellAll();                                         // lines for every session: typed to each WORKING session that still owes them; how many were told
   std::vector<Tile*> boardFor(const json& names, const std::string& meId);   // --to: titles, ids, group:<name> -> the tiles; throws the words for the asker
+  // the sessions one name stands for: a tile's id or its session's (whole, or 8 characters or more of its start), or the
+  // title it goes by, case ignored. byId: ids only. loose: titles compared by their letters and digits alone.
+  std::vector<Tile*> sessionsNamed(const std::string& want, bool byId = false, bool loose = false) const;
   void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
   json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
   json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane

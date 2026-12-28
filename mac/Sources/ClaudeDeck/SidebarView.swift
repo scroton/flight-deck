@@ -646,8 +646,9 @@ final class AsksTileView: NSView {
     NSAttributedString(string: "Asks", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: n > 0 ? .semibold : .medium), .foregroundColor: n > 0 ? Theme.fg : Theme.fgDim])
       .draw(at: CGPoint(x: glyph.maxX + 6, y: y))
     // a guest (another deck serves the pages): they show read-only (windows/src/sidebar.cpp, the same words)
-    let toStart = model.launchWaiting
-    let countText = model.guest ? (n > 0 ? "\(n) waiting · read-only" : "read-only") : (n > 0 ? "\(n) waiting" : toStart > 0 ? "\(toStart) to start" : "nothing waiting")
+    let toStart = model.launchWaiting, toSend = model.launchToSend
+    let toDo = toStart > 0 && toSend > 0 ? "\(toStart) to start · \(toSend) to send" : toSend > 0 ? "\(toSend) to send" : toStart > 0 ? "\(toStart) to start" : "nothing waiting"
+    let countText = model.guest ? (n > 0 ? "\(n) waiting · read-only" : "read-only") : (n > 0 ? "\(n) waiting" : toDo)
     let count = NSAttributedString(string: countText,
                                    attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: n > 0 ? Theme.attention : Theme.fgFaint])
     count.draw(at: CGPoint(x: right - count.size().width, y: y + 1))
@@ -682,7 +683,8 @@ final class AsksTileView: NSView {
       let age = NSAttributedString(string: model.age(l["built"]), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgFaint])
       age.draw(at: CGPoint(x: right - age.size().width, y: y))
       let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
-      let name = NSAttributedString(string: "Start sessions: \(l.str("title")) (\(l.int("waiting") ?? 0))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
+      let lead = l.str("kind") == "send" ? "Send to sessions" : "Start sessions"   // (a page of text for sessions that already run)
+      let name = NSAttributedString(string: "\(lead): \(l.str("title")) (\(l.int("waiting") ?? 0))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
       name.draw(with: CGRect(x: x0 + 2, y: y, width: max(20, right - age.size().width - 6 - (x0 + 2)), height: AsksTileView.rowH), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
       y += AsksTileView.rowH
     }

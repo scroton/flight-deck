@@ -22,6 +22,21 @@
 // or it is dismissed; a rebuild after a dismissal lists it again while a row is still to start. A record older than
 // kLaunchKeepMs is not listed.
 //
+// A SECOND KIND, FOR SESSIONS THAT ALREADY RUN (2026-12-28, of a start page bent into "paste this line into each
+// of the 5 tiles": "a different version that sessions can send, that will preserve the instructions and check the name
+// correctly"). A record that says "kind": "send" is a page of TEXT FOR OPEN TILES - "Send to sessions: <title>":
+//   - "note": what the person is to know or do, shown under the title as it was written (its line breaks kept). Any
+//     page may carry one; before, such words had only the title to go in.
+//   - a row's "tile" names a session that is IN the deck: the title it goes by (case ignored), or - "session" - 8 or
+//     more characters of its tile's or its session's id, which wins (a title can change, an id cannot). The deck says
+//     on the row which session it found, or that none or several answer to the name; it never guesses among several.
+//   - no account, no model, no rename: nothing is started. Send types the row's text (<run>/<dir>/ASK.md, as it is)
+//     into that session as the person's paste would arrive - between two of its steps when it works, at its prompt
+//     when it is idle ("when": "idle" on the page: only at its idle prompt).
+//   - a tile that has a row's name does NOT tick the row (on a start page it does): here the tile is there from the
+//     first moment. A row is ticked by Send, or by hand.
+// A kind this deck does not know is not listed: it could not say what its buttons would do.
+//
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
 #pragma once
 #include "seams.hpp"
@@ -39,6 +54,7 @@ constexpr double kLaunchKeepMs = 7 * 24 * 3600e3;   // a page built longer ago t
 constexpr uint64_t kLaunchRecordMax = 256 * 1024;   // a record is a few KB; anything larger is not one
 constexpr size_t kLaunchRowsMax = 60;
 constexpr size_t kLaunchAskMax = 200 * 1024;        // an ASK.md is a few KB
+constexpr size_t kLaunchNoteMax = 2000;             // a page's note for the person, in bytes
 
 std::string launchStateDir(Files& files, Env& env);   // LAUNCH_PAGE_STATE_DIR, else <home>/.local/state/launch-pages
 bool launchIdOk(const std::string& id);               // [A-Za-z0-9_-]{4,64}
@@ -53,8 +69,8 @@ struct LaunchLook {
 };
 LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan);
 
-struct LaunchRow { std::string dir, tile, account, model, does, cwd; double order = 0; };
-struct LaunchPage { std::string id, run, title, page; double built = 0; std::vector<LaunchRow> rows; };
+struct LaunchRow { std::string dir, tile, account, model, does, cwd, session; double order = 0; };   // session: a send row's id (8+ characters), "" = by its title
+struct LaunchPage { std::string id, run, title, page, note; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows; };   // send: text for open tiles; idle: typed only at an idle prompt
 
 class LaunchFeed {
  public:
@@ -66,7 +82,10 @@ class LaunchFeed {
   bool seeTiles(const std::map<std::string, std::string>& titles);
   // meta.launches: the pages to list, newest first. `account`: what the deck knows of a row's account ({ id, label, abbr }
   // or null: no such account here).
-  json view(const std::function<json(const std::string& account)>& account, const ModelList* models = nullptr) const;   // models: the deck's own list (none: the built-in rows)
+  // `target`: the session a send page's row is for, as the deck finds it now ({ id, title, ... }, or { why } when none
+  // or several answer to the row's name).
+  json view(const std::function<json(const std::string& account)>& account, const ModelList* models = nullptr,   // models: the deck's own list (none: the built-in rows)
+            const std::function<json(const LaunchRow& row)>& target = nullptr) const;
   const LaunchPage* page(const std::string& id) const;
   const LaunchRow* row(const std::string& id, const std::string& dir) const;
   bool started(const std::string& id, const std::string& dir) const;

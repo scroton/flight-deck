@@ -2752,7 +2752,7 @@ static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogSta
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
   "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink", "boardPost",
-  "deckSkills", "installDeckSkills", "skillDraftRead", "skillDraftInstall", "skillDraftDiscard", "codexAnswer", "launchAsk", "launchTick", "launchDismiss" };   // (these two: a remote desk's, not a phone's - call() below)
+  "deckSkills", "installDeckSkills", "skillDraftRead", "skillDraftInstall", "skillDraftDiscard", "codexAnswer", "launchAsk", "launchTick", "launchDismiss", "launchSend" };   // (these two: a remote desk's, not a phone's - call() below)
 
 // main.js savePastedImage: png / jpeg / gif / webp, 20 MB at most, in <stateDir>/paste (the deck's own folder: the
 // core has no temp folder of its own). "" + why when refused.
@@ -2976,6 +2976,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "askDone") { reply(c, rid, doneAsk(idArg(0), arg(1)));
   // ---- session launch pages (launchpages.hpp): a row's ask to copy or show, its tick, the page dismissed
   } else if (fn == "launchAsk") { reply(c, rid, launchAsk(js::str(arg(0)), js::str(arg(1))));
+  } else if (fn == "launchSend") { reply(c, rid, launchSend(js::str(arg(0)), js::str(arg(1))));   // a send page's row: its text typed into the session it names
   } else if (fn == "launchTick") { launchTick(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2))); reply(c, rid, true);
   } else if (fn == "publishedModels") { reply(c, rid, setPublishedModels(arg(0)));   // the shell's, with its update check (never a remote's: not in REMOTE_ACTIONS)
   } else if (fn == "launchDismiss") { launchDismiss(js::str(arg(0))); reply(c, rid, true);

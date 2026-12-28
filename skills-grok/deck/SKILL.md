@@ -1,11 +1,11 @@
 ---
 name: deck
-description: "Use when a Grok session in a Flight Deck tile has something to tell another session in the deck (one, several, a group, or all), gets a message that starts with [board or with ⟦⇄ (a line or a CONNECTED or CLOSED message the deck typed to it), must answer one, wants to see what other sessions posted or who is in the deck, has a task prompt that names a deck trigger, or is asked to list, end, sleep, wake, rename or close tiles: deck-board, deck-link, deck-ctl, deck-trigger."
+description: "Use when a Grok session in a Flight Deck tile has something to tell another session in the deck (one, several, a group, or all), gets a message that starts with [board or with ⟦⇄ (a line or a CONNECTED or CLOSED message the deck typed to it), must answer one, wants to see what other sessions posted or who is in the deck, shares a list of work with other sessions (takes an item, hands it to another tile or account), has a task prompt that names a deck trigger, or is asked to list, end, sleep, wake, rename or close tiles: deck-board, deck-link, deck-ctl, deck-trigger."
 ---
 
 # The deck's own tools for a session
 
-You run in a tile of the Flight Deck. The deck gives a session four tools. Three are commands in `~/.local/bin` (copies of `bin/` in the deck's program folder). The fourth is a script in this skill's `scripts/` folder.
+You run in a tile of the Flight Deck. The deck gives a session five tools. Three are commands in `~/.local/bin` (copies of `bin/` in the deck's program folder). The other two are scripts in this skill's `scripts/` folder.
 
 Run them with your shell tool. Each is a Node script with no `.cmd`, so call it through `node`: `node "$HOME/.local/bin/deck-board" ...`. The lines below write `<bin>` for `"$HOME/.local/bin"`. Words in `<...>` stand for a value: put the real one in, in quotes. Text with quotes or several lines goes through `--file <path>`.
 
@@ -19,6 +19,7 @@ Run them with your shell tool. Each is a Node script with no `.cmd`, so call it 
 | see what others posted, or who is in the deck and what each is doing | `deck-board read`, `deck-board who` |
 | answer a line that arrived as `[board b-0012, ...]` | `deck-board reply b-0012 "..."` |
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> "..."` (the link it came on) |
+| share a list of work with other sessions: take an item, hand it on, see who has what | `node "<skill directory>/scripts/deck-item.js"` |
 | raise or clear a trigger your task prompt names | `node "<skill directory>/scripts/deck-trigger.js" <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
 | propose a new skill, or a correction to one of yours | a draft in `.flight-deck/skill-drafts/<name>/` (the person installs it) |
@@ -69,6 +70,25 @@ The command writes its request into this session's own folder, `.flight-deck/lin
 - After **CONNECTED**: tell the user in one line that you have it. Opened by the user: send nothing until they, or the what-for line, give you something to send. Opened by the other session: wait for its message and answer what it asks. Opened by you: send your first message.
 - After **CLOSED**: the link is over. Do not answer it, and send nothing more on it.
 - **Opening one:** the title is the tile's title as the deck shows it, matched ignoring case; a session id needs at least 8 characters. `--why` is required: the other session and the user both see it, and the message says a SESSION opened the link. After `connect`, end your turn: your own CONNECTED message arrives when it ends, and you send your first message then (not in the `connect` turn too, or it goes twice). `connect` wakes a sleeping session: never go through idle tiles one after another, `deck-board who` lists them. If the user turned this off (Settings → Tiles), the deck refuses: say so, and in a run that bars questions to the user write it where the run keeps its open decisions.
+
+## One item, one holder: `scripts/deck-item.js`
+
+For a run where several sessions work from one list, or where one account hands its work to another before its usage limit. A message can cross another one, a claim cannot: of two sessions that take the same item at the same moment, one gets it and the other is told who has it.
+
+```text
+node "<skill directory>/scripts/deck-item.js" list --dir <run folder>                                             # who has what, and the holder's 5-hour usage
+node "<skill directory>/scripts/deck-item.js" take S28 --dir <run folder> --as "<your tile>" --account <yours>    # begin ONLY when it answers YOURS, turn 1
+node "<skill directory>/scripts/deck-item.js" check S28 --turn 1 --dir ... --as ...                               # before every commit, push or outward act
+node "<skill directory>/scripts/deck-item.js" pass S28 --turn 1 --to "<tile>" --state <file> --dir ... --as ...   # hand it on; it prints the line to send them
+node "<skill directory>/scripts/deck-item.js" done S28 --turn 1 --dir ... --as ...
+```
+
+- Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit, push and send nothing for it.
+- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
+- The driver of the run also has `add` (puts an item on the list) and `move` (takes it from a holder that cannot answer).
+- Being given an item is not a permission: what you may do on it comes from the user.
+- They are plain files in the run's folder, so it works for every kind of session, and without the deck.
+- **Setting up such a run, being its driver, or passing work between accounts: read `references/shared-work.md` first.**
 
 ## A trigger your prompt names: `scripts/deck-trigger.js`
 

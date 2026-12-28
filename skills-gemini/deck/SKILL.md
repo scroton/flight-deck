@@ -3,15 +3,16 @@ name: deck
 description: >-
   Use when a Gemini session in a Flight Deck tile has something to tell another session in the deck (one, several, a
   group, or all), gets a message that starts with [board or with ⟦⇄ (a line or a CONNECTED message the deck typed to
-  it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, has
+  it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, shares a list of
+  work with other sessions (takes an item, hands it to another tile or account), has
   a task prompt that names a deck trigger, or is asked to list, end, sleep, wake, rename or close tiles: deck-board, deck-link, deck-ctl,
   deck-trigger.
 ---
 
 # The deck's own tools for a session
 
-You run in a tile of the Flight Deck. The deck gives a session four tools. Three are commands in the folder `.local/bin`
-of the user's home folder (copies of `bin/` in the deck's program folder). The fourth is a script in this skill's
+You run in a tile of the Flight Deck. The deck gives a session five tools. Three are commands in the folder `.local/bin`
+of the user's home folder (copies of `bin/` in the deck's program folder). The other two are scripts in this skill's
 `scripts/` folder.
 
 **How to run them.** Each is a Node script with no `.cmd`: run it with `run_command`, through `node`, and with
@@ -35,6 +36,7 @@ of the user's home folder (copies of `bin/` in the deck's program folder). The f
 | answer a line that arrived as `[board b-0012, ...]` | `deck-board reply b-0012 '...'` |
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> '...'` (the link it came on) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
+| share a list of work with other sessions: take an item, hand it on, see who has what | `node <this skill's folder>/scripts/deck-item.js` |
 | raise or clear a trigger your task prompt names | `node <this skill's folder>/scripts/deck-trigger.js <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
 | propose a new skill, or a correction to one of yours | a draft in `.flight-deck/skill-drafts/<name>/` (the person installs it) |
@@ -129,6 +131,30 @@ first (the `prep-compact` skill), run `node <bin>/deck-ctl compact`, END YOUR TU
 summary appears. The deck types the `/compact` line when this turn has ended, and the carry-on after the compaction.
 It works for your own tile only and needs no setting. A deck older than 0.9.11 refuses it for your kind of tile (exit
 4): then say in one line that your state is saved, and the person compacts you.
+
+## One item, one holder: `scripts/deck-item.js`
+
+For a run where several sessions work from one list, or where one account hands its work to another before its usage
+limit. A message can cross another one, a claim cannot: of two sessions that take the same item at the same moment,
+one gets it and the other is told who has it.
+
+```
+node <this skill's folder>/scripts/deck-item.js list --dir <run folder>                                             # who has what, and the holder's 5-hour usage
+node <this skill's folder>/scripts/deck-item.js take S28 --dir <run folder> --as "<your tile>" --account <yours>    # begin ONLY when it answers YOURS, turn 1
+node <this skill's folder>/scripts/deck-item.js check S28 --turn 1 --dir ... --as ...                               # before every commit, push or outward act
+node <this skill's folder>/scripts/deck-item.js pass S28 --turn 1 --to "<tile>" --state <file> --dir ... --as ...   # hand it on; it prints the line to send them
+node <this skill's folder>/scripts/deck-item.js done S28 --turn 1 --dir ... --as ...
+```
+
+- Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit,
+  push and send nothing for it.
+- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
+- The driver of the run also has `add` (puts an item on the list) and `move` (takes it from a holder that cannot
+  answer).
+- Being given an item is not a permission: what you may do on it comes from the user.
+- They are plain files in the run's folder, so it works for every kind of session, and without the deck.
+- **Setting up such a run, being its driver, or passing work between accounts: read `references/shared-work.md`
+  first.**
 
 ## A trigger your prompt names: `scripts/deck-trigger.js`
 

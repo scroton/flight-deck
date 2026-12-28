@@ -112,6 +112,32 @@ void D::boardDeliver(const BoardLine& reply) {
 // a tile a line can be for: a session's (never a plain terminal, a web page or a program tile: nothing is typed there)
 static bool boardSession(const Tile& t) { return t.s.kind == "claude" || D::agentKind(t.s.kind); }
 
+// a title by its letters and digits alone: "NT \xC2\xB7 2 Builds" and "nt 2 - builds" are one name. (Every
+// byte of a character outside ASCII is kept but the middle dot, the bullet, the dashes and the no-break space.)
+static std::string nameKey(const std::string& s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); i++) {
+    const unsigned char c = (unsigned char)s[i];
+    if (c < 0x80) { if (std::isalnum(c)) out += (char)std::tolower(c); continue; }
+    if (s.compare(i, 2, "\xC2\xB7") == 0 || s.compare(i, 2, "\xC2\xA0") == 0) { i += 1; continue; }
+    if (s.compare(i, 3, "\xE2\x80\xA2") == 0 || s.compare(i, 3, "\xE2\x80\x93") == 0 || s.compare(i, 3, "\xE2\x80\x94") == 0) { i += 2; continue; }
+    out += (char)c;
+  }
+  return out;
+}
+std::vector<Tile*> D::sessionsNamed(const std::string& want, bool byId, bool loose) const {
+  std::vector<Tile*> hits;
+  const std::string lw = lowerAscii(js::trim(want)), key = loose ? nameKey(want) : std::string();
+  if (lw.empty() || (loose && key.size() < 3)) return hits;
+  for (auto& tp : tiles) { Tile& t = *tp;
+    if (!boardSession(t) || localOnly(t)) continue;
+    if (loose) { if (nameKey(boardTitle(t)) == key) hits.push_back(&t); continue; }
+    const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
+    if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
+    if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || (!byId && lowerAscii(boardTitle(t)) == lw)) hits.push_back(&t); }
+  return hits;
+}
+
 // --to: each name is a tile's title, its id or its session id (8 characters are enough), or group:<name> for every
 // session of that group. The asker itself is never among them. Throws the words for the asker.
 std::vector<Tile*> D::boardFor(const json& names, const std::string& meId) {
@@ -127,12 +153,7 @@ std::vector<Tile*> D::boardFor(const json& names, const std::string& meId) {
       if (!any) throw std::runtime_error("no session is in a group named \"" + js::trim(want.substr(6)) + "\" (deck-board who lists the sessions and their groups)");
       continue;
     }
-    std::vector<Tile*> hits;
-    for (auto& tp : tiles) { Tile& t = *tp;
-      if (!boardSession(t) || localOnly(t)) continue;
-      const std::string sid = t.s.sessionId ? lowerAscii(*t.s.sessionId) : std::string();
-      if (lowerAscii(t.s.id) == lw || (!sid.empty() && sid == lw)) { hits.assign(1, &t); break; }
-      if ((lw.size() >= 8 && (lowerAscii(t.s.id).rfind(lw, 0) == 0 || (!sid.empty() && sid.rfind(lw, 0) == 0))) || lowerAscii(boardTitle(t)) == lw) hits.push_back(&t); }
+    const std::vector<Tile*> hits = sessionsNamed(want);
     if (hits.empty()) throw std::runtime_error("no session answers to \"" + want + "\" (deck-board who lists them)");
     if (hits.size() > 1) throw std::runtime_error(std::to_string(hits.size()) + " sessions answer to \"" + want + "\": name it by its id (deck-board who shows the ids)");
     if (hits[0]->s.id == meId) throw std::runtime_error("\"" + want + "\" is this session's own tile");

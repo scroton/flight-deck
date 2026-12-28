@@ -1151,6 +1151,58 @@ if (Want 'launch') {
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }
 
+# ---------------------------------------------------------------- 12a3. a page of text for sessions that already run (2026-12-28; launchpages.hpp "send")
+# The same registry, a record that says kind "send": "Send to sessions: <title>", its note for the person under the name,
+# and on each row which session the deck found for it. A test deck has no session (its tiles are cmd.exe), so every row
+# here says that it found none and Send is off: what Send types into a session is the core suite's (scenario "send pages").
+if (Want 'sendpage') {
+  '== sendpage: a page of text for sessions that already run - its name and note, a row that finds no session, Copy text, Show the text, the tick'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $w = New-Temp 'sendpage'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'NIGHT 4'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '1'), (Join-Path $run '2'), $askDir, $dl | Out-Null
+  [IO.File]::WriteAllText((Join-Path $run '1\ASK.md'), "Stop at the next step.`r`n", $u8)
+  $hm = New-Temp 'home'
+  $sid = 'lp-5e5e2222cccc'
+  $rec = @{ v = 1; id = $sid; kind = 'send'; run = $run; title = 'Night 4 moved'; note = "Paste now: the change is tonight.`nThe second row first."; built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000)
+    sessions = @(@{ order = 1; dir = '1'; tile = 'NT 1 Night check'; does = 'checks the night'; account = '.claude-aa' },
+                 @{ order = 2; dir = '2'; tile = 'NT 2 Builds'; session = 'abcd1234'; does = 'builds' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$sid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $st = New-Temp 'st'
+  $do = "wait 2500; dump zones; zone asks launch:$sid; wait 900; ask dump; ask native; shot shell-send-open; " +
+    "ask nclick ui launch-copy-rename 0; wait 200; ask nclick ui launch-start 0; wait 400; ask nclick ui launch-start-all 0; wait 300; " +
+    "ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; ask nclick ui launch-show 0; wait 900; ask native; shot shell-send-shown; " +
+    "ask nclick ui launch-tick 0; wait 900; ask native; ask nclick ui launch-tick 1; wait 1500; ask dump; dump zones"
+  try {
+    $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
+    $log = Run 'sendpage' $do $st $hm '--allow-claude' -WindowShot
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'the asks tile has a row for the page' ($log -match ('(?m)^zone asks launch:' + $sid + ' '))
+    Check 'a click on the row opens that page alone: "Send to sessions" in the bar' ($log -match "ask pane: mode 'launch:$sid' open 1 title 'Send to sessions . Night 4 moved'")
+    Check 'the pane draws its name, its note for the person as it was written, and its count in "sent"; no Send all with nothing to send' ($log -match '"name":"Send to sessions: Night 4 moved"' -and $log -match '"note":"Paste now: the change is tonight\.\\nThe second row first\."' -and
+      $log -match '"count":"0 of 2 sent"' -and $log -match '"all":""')
+    Check 'a row whose name no session has says so, and Send is off; an id no session has likewise (no account line)' (
+      $log -match '"canStart":false,"dir":"1","shown":false,"started":false,"state":"No session in this deck is named \\"NT 1 Night check\\": Send is off, Copy text still works","tile":"NT 1 Night check","who":""' -and
+      $log -match '"canStart":false,"dir":"2","shown":false,"started":false,"state":"No session in this deck has an id that starts with \\"abcd1234\\": Send is off, Copy text still works","tile":"NT 2 Builds","who":""')
+    Check 'the buttons are Send, Copy text and Show the text; there is no Copy rename' ($log -match '"words":\{"copy":"Copy text","rename":false,"show":"Show the text","start":"Send"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
+    Check 'Send on a row with no session sends nothing, and nothing is ever started from such a page' ($log -notmatch 'launchSend' -and $log -notmatch 'newTile')
+    Check 'Copy text asks the deck for the file as it is now and puts it on the clipboard' ($log -match ('call launchAsk \["' + $sid + '","1"\]') -and $log -match "(?m)^clipboard 'Stop at the next step\.'\s*$" -and $log -match '"flash":"The text for \\"NT 1 Night check\\" is on the clipboard \(22 characters\)\."')
+    Check 'Show the text shows it under its row' ($log -match '"ask":"Stop at the next step\.","canStart":false,"dir":"1","shown":true' -and $log -match '"show":"Hide the text"')
+    Check 'a tick by hand: the row counts as sent' ($log -match ('call launchTick \["' + $sid + '","1",true\]') -and $log -match '"count":"1 of 2 sent"' -and $log -match '"canStart":false,"dir":"1","shown":true,"started":true,"state":"Ticked by hand ')
+    Check 'every row ticked: the page leaves the list and the pane closes, saying every row is sent' ($log -match "(?s)call launchTick \[`"$sid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -match 'is off the list: every row of it is sent, or it was dismissed' -and
+      $log -notmatch ('(?s)call launchTick \["' + $sid + '","2",true\].*\nzone asks launch:'))
+    Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+    # ---- the same page in the WEB pane
+    $st2 = New-Temp 'st'
+    $sel = "[...document.querySelectorAll('.ap-launch')].map(s => [s.querySelector('.ap-name').textContent, s.querySelector('.ap-lnote').textContent, s.querySelector('.ap-count').textContent, s.querySelector('.ap-all').hidden, [...s.querySelectorAll('.ap-lnrow')].map(r => [r.querySelector('.ap-start').textContent, r.querySelector('.ap-start').disabled, r.querySelector('.ap-cask').textContent, r.querySelector('.ap-cren').hidden, r.querySelector('.ap-show').textContent, r.querySelector('.ap-state').textContent])])"
+    $doW = "wait 2500; zone asks launch:$sid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-start'); wait 500; ask host document.querySelector('.ap-launch .ap-cask'); wait 900; dump clipboard; ask dump"
+    $logW = Run 'sendpage-web' $doW $st2 $hm '--allow-claude --ask-pane web' -WindowShot
+    Check 'the web pane: the run ended cleanly' ($logW -match '(?m)^exit 0')
+    Check 'the web pane draws the page: its name, its note, its count, and on each row Send (off), Copy text, no rename, Show the text, why no session' (
+      $logW -match 'ask eval [^\n]*Send to sessions: Night 4 moved[^\n]*Paste now: the change is tonight\.[^\n]*The second row first\.[^\n]*0 of 2 sent[^\n]*Send[^\n]{1,6}true[^\n]{1,6}Copy text[^\n]{1,6}true[^\n]{1,6}Show the text[^\n]{1,8}No session in this deck is named')
+    Check 'the web pane: Send on a row with no session sends nothing; Copy text puts the text on the clipboard' ($logW -notmatch 'launchSend' -and $logW -notmatch 'newTile' -and $logW -match "(?m)^clipboard 'Stop at the next step\.'\s*$")
+  } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
+}
+
 # ---------------------------------------------------------------- 12b. the NATIVE ask pane (askcards.hpp, the default): a REAL page
 # The deck's board (core/deck/board.hpp) in the ask pane: the asks tile's row, the lines newest first with who wrote each,
 # a line written from the pane (Enter posts), a reply. A scratch deck with a board file put there; no session is started.

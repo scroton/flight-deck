@@ -19,6 +19,22 @@ std::string line(const json& v, size_t max) {
   if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); }
   return s;
 }
+// a page's note for the person, as it was written: its line breaks kept (two in a row at most), every other control
+// character a space, trimmed, at most `max` bytes (cut at a character's start)
+std::string noteText(const json& v, size_t max) {
+  if (!v.is_string()) return std::string();
+  std::string s; int breaks = 0;
+  for (unsigned char c : v.get<std::string>()) {
+    if (c == '\r') continue;
+    if (c == '\n') { while (!s.empty() && s.back() == ' ') s.pop_back(); if (++breaks <= 2 && !s.empty()) s += '\n'; continue; }
+    const char ch = c < 0x20 || c == 0x7F ? ' ' : (char)c;
+    if (ch != ' ') breaks = 0;
+    s += ch;
+  }
+  while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
+  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); }
+  return s;
+}
 // a folder as the record names it: trimmed, '\' or '/' kept as written, no trailing separator
 std::string folder(const json& v) {
   std::string s = v.is_string() ? js::trim(v.get<std::string>()) : std::string();
@@ -38,6 +54,11 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
   LaunchPage p; p.id = id;
   p.run = folder(js::get(j, "run"));
   if (!absolutePath(p.run)) return false;
+  // the kind: none or "start" = sessions to start; "send" = text for sessions that run. Any other is not this deck's to list.
+  { const std::string kind = lowerAscii(line(js::get(j, "kind"), 40));
+    if (kind == "send") p.send = true; else if (!kind.empty() && kind != "start") return false; }
+  p.idle = p.send && lowerAscii(line(js::get(j, "when"), 40)) == "idle";
+  p.note = noteText(js::get(j, "note"), kLaunchNoteMax);
   p.title = line(js::get(j, "title"), 200);
   if (p.title.empty()) p.title = baseName(p.run);
   p.page = folder(js::get(j, "page"));
@@ -53,6 +74,7 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     if (twice) continue;
     r.tile = line(js::get(s, "tile"), 200);
     if (r.tile.empty()) r.tile = r.dir;
+    r.session = p.send ? lowerAscii(line(js::get(s, "session"), 80)) : std::string();
     r.account = line(js::get(s, "account"), 120);
     r.model = line(js::get(s, "model"), 80);
     r.does = line(js::get(s, "does"), 600);
@@ -180,6 +202,7 @@ bool LaunchFeed::seeTiles(const std::map<std::string, std::string>& titles) {
   titles_ = titles;
   bool marked = false;
   for (const auto& kv : pages_) {
+    if (kv.second.send) continue;                      // text for tiles that are open already: a tile's being there says nothing
     State& st = state_[kv.first];
     for (const LaunchRow& r : kv.second.rows) {
       if (st.started.count(r.dir)) continue;
@@ -228,7 +251,7 @@ bool LaunchFeed::listed(const LaunchPage& p) const {
   for (const LaunchRow& r : p.rows) if (!it->second.started.count(r.dir)) return true;
   return false;                                        // every row is started
 }
-json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models) const {
+json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models, const std::function<json(const LaunchRow& row)>& target) const {
   std::vector<const LaunchPage*> list;
   for (const auto& kv : pages_) if (listed(kv.second)) list.push_back(&kv.second);
   std::stable_sort(list.begin(), list.end(), [](const LaunchPage* a, const LaunchPage* b) { return a->built > b->built; });
@@ -239,14 +262,24 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
     for (const LaunchRow& r : p->rows) {
       json mark = nullptr;
       if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) { mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++; } }
+      if (p->send) {
+        // text for a session that runs: who it is for, as the deck finds that session now (no account, model or rename)
+        json to = target ? target(r) : json();
+        if (!to.is_object()) to = nullptr;
+        const json tid = to.is_object() && js::get(to, "id").is_string() ? js::get(to, "id") : json();
+        rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "session", r.session.empty() ? json() : json(r.session) }, { "does", r.does },
+          { "started", mark }, { "to", to }, { "tileId", tid } });
+        continue;
+      }
       const auto live = titles_.find(r.tile);
       std::string model, effort; launchModel(r.model, model, effort, models);
       rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", account ? account(r.account) : json() },
         { "model", r.model }, { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) }, { "does", r.does },
         { "started", mark }, { "tileId", live == titles_.end() ? json() : json(live->second) }, { "rename", "/rename " + r.tile } });
     }
-    out.push_back({ { "id", p->id }, { "title", p->title }, { "run", p->run }, { "page", p->page.empty() ? json() : json(p->page) }, { "built", num(p->built) },
+    out.push_back({ { "id", p->id }, { "kind", p->send ? "send" : "start" }, { "title", p->title }, { "note", p->note }, { "run", p->run }, { "page", p->page.empty() ? json() : json(p->page) }, { "built", num(p->built) },
       { "total", (int)p->rows.size() }, { "started", started }, { "waiting", (int)p->rows.size() - started }, { "rows", rows } });
+    if (p->send) out.back()["when"] = p->idle ? "idle" : "now";
   }
   return out;
 }

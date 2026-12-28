@@ -98,6 +98,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ap-bline button { height: 18px; padding: 0 8px; font-size: 11.5px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); margin-left: auto; flex: 0 0 auto; }
 .ap-bline button + button { margin-left: 0; }
 .ap-launch .ap-head { border-left-color: var(--green); }
+.ap-lnote { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); margin: 2px 0 5px; }
 .ap-lnrows { gap: 2px; padding-top: 4px; }
 .ap-lnrow { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--tile-border); background: #121212; padding: 4px 6px 5px; }
 .ap-lnline { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -139,6 +140,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     launchAsk: (id, dir) => call('launchAsk', [id, dir]),
     launchTick: (id, dir, on) => call('launchTick', [id, dir, on]),
     launchDismiss: id => call('launchDismiss', [id]),
+    launchSend: (id, dir) => call('launchSend', [id, dir]),   // a page of text for sessions that already run: a row's text typed into the session it names
     launchStart: (id, dir) => new Promise((res, rej) => { const r = ++rid; pending.set(r, { res, rej }); tell({ ev: 'launchStart', rid: r, id, dir }); }),
     launchOpen: id => tell({ ev: 'launchOpen', id }),
   };
@@ -313,7 +315,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
     if (launchModeId() && !launchById(launchModeId())) {
       const was = launchTitle;
-      closeAskPane(); paneNote(`${was ? `"${was}"` : 'That launch page'} is off the list: every session of it is started, or it was dismissed.`, 6000);
+      closeAskPane(); paneNote(`${was ? `"${was}"` : 'That launch page'} is off the list: ${launchSendPage ? 'every row of it is sent' : 'every session of it is started'}, or it was dismissed.`, 6000);
       paintLaunches();                              // (its section goes)
       return;
     }
@@ -371,13 +373,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const nb = st.board ? (st.board.count || 0) : 0;
     const lnid = launchModeId();
     if (askPaneMode === 'board') bar.textContent = `Board · ${nb ? `${nb} line${plural(nb)}` : 'nothing on it yet'}`;
-    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${st.asks.length} session${plural(st.asks.length)} waiting` : st.launches.length ? 'Asks · sessions to start' : 'Asks · nothing waiting';
-    else if (lnid) { const l = launchById(lnid); if (l) launchTitle = l.title || ''; bar.textContent = `Start sessions · ${launchTitle}`; }
+    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${st.asks.length} session${plural(st.asks.length)} waiting` : st.launches.length ? (st.launches.some(l => l.kind !== 'send') ? 'Asks · sessions to start' : 'Asks · text to send to sessions') : 'Asks · nothing waiting';
+    else if (lnid) { const l = launchById(lnid); if (l) { launchTitle = l.title || ''; launchSendPage = l.kind === 'send'; } bar.textContent = `${launchSendPage ? 'Send to sessions' : 'Start sessions'} · ${launchTitle}`; }
     else if (lid) { const e = st.askLog.find(x => x.id === lid); bar.textContent = e ? `${askLogName(e)} · answered ${askTime(e.at)} · read-only` : 'Answered'; }
     else { const s = askSession(askPaneMode); bar.textContent = s ? `${askName(s)} asks` : 'Asks'; }
     const key = `${askKh().zoom || 'Cmd+Shift+Enter'} or ${askKh().asks || 'Cmd+Shift+A'}`;   // both close every ask screen (asksZoom; 2026-11-29)
     hint.textContent = askPaneMode === 'board' ? `${key} closes · Enter posts · a reply is typed to the session that wrote the line`
-      : lnid ? `${key} closes · Start opens a tile on the row's account, names it and its session, and types its ask`
+      : lnid ? (launchSendPage ? `${key} closes · Send types a row's text, as it is, into the session the row names, as your own paste would arrive`
+                               : `${key} closes · Start opens a tile on the row's account, names it and its session, and types its ask`)
       : lid ? `${key} closes · it shows here until the session asks again`
       : st.guest ? `${key} closes · read-only: ${st.guestWhy || 'another deck is serving the ask pages'}`
         : `${key} closes · Done sends that session its answers`;
@@ -666,6 +669,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   const launchFlashes = new Map(); // page id -> { text, timer }
   let launchSure = '', launchSureT = 0;   // 'dismiss\n<page id>' / 'all\n<page id>': that button was pressed once and asks "sure?"
   let launchTitle = '';            // the page the pane shows alone (said when it leaves the list)
+  let launchSendPage = false;      // ...and whether it is text for sessions that already run (core/deck/launchpages.hpp "send")
   const joinDot = parts => parts.filter(Boolean).join(' · ');
   const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
   function launchFlash(id, text, ms = 6000) {
@@ -678,7 +682,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (v) launchSureT = setTimeout(() => { launchSureT = 0; launchSure = ''; paintLaunches(); }, 6000);
     paintLaunches();
   }
-  const launchCanStart = r => !(r.started && typeof r.started === 'object') && !!(r.acct && typeof r.acct === 'object') && !st.guest;
+  // a row can be started when the deck has its account; a send page's row can be sent when the deck found the session it names
+  const launchFound = r => !!(r.to && typeof r.to === 'object' && typeof r.to.id === 'string');
+  const launchCanStart = (r, send) => !(r.started && typeof r.started === 'object') && (send === true ? launchFound(r) : !!(r.acct && typeof r.acct === 'object')) && !st.guest;
+  // a send page's "Send all": every row that can be sent, one after another; the first the deck refuses stops the rest and says why
+  async function launchSendAll(id, rows) {
+    let ok = 0;
+    for (let i = 0; i < rows.length; i++) {
+      try { await deck.launchSend(id, rows[i].dir); ok++; }
+      catch (e) { launchFlash(id, `"${rows[i].tile}" was not sent: ${e.message || e}. ${ok ? `${ok} sent before it; the` : 'The'} rest were left.`, 15000); return; }
+    }
+    launchFlash(id, `Sent to ${ok} session${plural(ok)}: each is typed its text as soon as it can take it.`, 8000);
+  }
   // every row that can be started, one after another; the first that is refused stops the rest and says why
   async function launchStartAll(id, rows) {
     let ok = 0;
@@ -692,6 +707,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   async function launchUi(what, id, dir) {
     const l = launchById(id);
     if (!l) return;
+    const send = l.kind === 'send';                   // text for sessions that already run: Send in the place of Start
     // a "sure?" stands for one press: this press answers it, or (any other button) takes it back
     const sure = launchSure;
     if (sure && sure !== (what === 'launch-dismiss' ? 'dismiss\n' : what === 'launch-start-all' ? 'all\n' : '?\n') + id) setLaunchSure('');
@@ -702,18 +718,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
       return;
     }
     if (what === 'launch-start-all') {
-      const rows = (l.rows || []).filter(launchCanStart).map(r => ({ dir: r.dir, tile: r.tile }));
+      const rows = (l.rows || []).filter(r => launchCanStart(r, send)).map(r => ({ dir: r.dir, tile: r.tile }));
       if (!rows.length) return;
       if (sure !== 'all\n' + id) { setLaunchSure('all\n' + id); return; }
       launchSure = ''; clearTimeout(launchSureT);
-      launchStartAll(id, rows);
+      if (send) launchSendAll(id, rows); else launchStartAll(id, rows);
       return;
     }
     if (what === 'launch-open') { deck.launchOpen(id); return; }
     const r = (l.rows || []).find(x => x.dir === dir);
     if (!r) return;
     const key = id + '\n' + dir, tile = r.tile || '';
-    if (what === 'launch-start') {
+    if (what === 'launch-start' && send) {
+      if (!launchCanStart(r, true)) return;
+      try {
+        const res = await deck.launchSend(id, dir) || {};
+        launchFlash(id, `Sent to "${res.title || tile}": ` + (res.when === 'idle' ? 'it is typed at its idle prompt.' : res.state === 'busy' ? 'it is typed between two of its steps.'
+          : res.state === 'asleep' ? 'the session is woken and it is typed at its prompt.' : 'it is typed at its prompt.'), 8000);
+      } catch (e) { launchFlash(id, `"${tile}" was not sent: ${e.message || e}`, 12000); }
+    } else if (what === 'launch-start') {
       if (!launchCanStart(r)) return;
       launchFlash(id, `Starting "${tile}"…`, 20000);
       try { await deck.launchStart(id, dir); launchFlash(id, `"${tile}" is starting, named so: its ask is typed at its first prompt.`); }
@@ -726,7 +749,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const res = await deck.launchAsk(id, dir);
         const text = String((res && res.text) || '');
         launchText.set(key, text);
-        if (copy) { deck.writeClipboard(text); launchFlash(id, `The ask of "${tile}" is on the clipboard (${res && res.chars != null ? res.chars : text.length} characters).`); }
+        if (copy) { deck.writeClipboard(text); launchFlash(id, `${send ? 'The text for' : 'The ask of'} "${tile}" is on the clipboard (${res && res.chars != null ? res.chars : text.length} characters).`); }
         else { launchShown.add(key); paintLaunches(); }
       } catch (e) { launchFlash(id, String(e.message || e), 12000); }
     } else if (what === 'launch-tick') { try { await deck.launchTick(id, dir, !(r.started && typeof r.started === 'object')); } catch (e) { launchFlash(id, String(e.message || e)); } }
@@ -741,14 +764,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
       let el = launchSecs.get(id);
       if (!el) {
         el = document.createElement('section'); el.className = 'ap-sess ap-launch'; el.dataset.launch = id;
-        el.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div>'
+        el.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div><div class="ap-lnote" hidden></div>'
           + '<div class="ap-row"><button type="button" class="ap-all"></button><button type="button" class="ap-dismiss"></button><button type="button" class="ap-open">Open the page</button>'
           + '<span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-lnrows"></div>';
         el.querySelector('.ap-all').addEventListener('click', () => launchUi('launch-start-all', id, ''));
         el.querySelector('.ap-dismiss').addEventListener('click', () => launchUi('launch-dismiss', id, ''));
         el.querySelector('.ap-open').addEventListener('click', () => launchUi('launch-open', id, ''));
-        el.querySelector('.ap-all').title = 'Start every row that is not started yet, one after another: each a new tile on its row\'s account. Asks once more before it does.';
-        el.querySelector('.ap-dismiss').title = 'Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.';
         el.querySelector('.ap-open').title = "The run's own LAUNCH.html, in the browser";
         askList.appendChild(el); launchSecs.set(id, el);
       }
@@ -756,13 +777,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
       el.hidden = !(askOpen() && (askPaneMode === 'all' || one === id));
       if (el.hidden) return;
       const rows = Array.isArray(L.rows) ? L.rows : [];
-      const toStart = rows.filter(launchCanStart).length;
-      set(el.querySelector('.ap-name'), `Start sessions: ${L.title || ''}`);
+      // a page of text for sessions that already run ("send"): Send in the place of Start, the session the deck found for
+      // each row in the place of an account, no rename (windows/src/asks.hpp render, the same words)
+      const send = L.kind === 'send', idleOnly = L.when === 'idle';
+      const toStart = rows.filter(r => launchCanStart(r, send)).length;
+      set(el.querySelector('.ap-name'), `${send ? 'Send to sessions' : 'Start sessions'}: ${L.title || ''}`);
       set(el.querySelector('.ap-meta'), joinDot([L.run || '', L.built ? `built ${askTime(L.built)}` : '']));
-      set(el.querySelector('.ap-count'), `${L.started || 0} of ${L.total || 0} started`);
+      { const nt = el.querySelector('.ap-lnote'); nt.hidden = !L.note; set(nt, L.note || ''); }   // the page's note for the person, as it was written
+      set(el.querySelector('.ap-count'), `${L.started || 0} of ${L.total || 0} ${send ? 'sent' : 'started'}`);
+      el.querySelector('.ap-all').title = send ? 'Send every row that is not sent yet, one after another: each row\'s text is typed into the session it names. Asks once more before it does.'
+        : 'Start every row that is not started yet, one after another: each a new tile on its row\'s account. Asks once more before it does.';
+      el.querySelector('.ap-dismiss').title = send ? 'Take this page off the list. What was sent stays sent; building the page again lists it again. Asks once more before it does.'
+        : 'Take this page off the list. The sessions already started stay as they are; building the page again lists it again. Asks once more before it does.';
       const fl = launchFlashes.get(id); set(el.querySelector('.ap-flash'), fl ? fl.text : '');
       const all = el.querySelector('.ap-all'), allSure = launchSure === 'all\n' + id;
-      all.hidden = toStart < 2; set(all, toStart < 2 ? '' : allSure ? `Sure? Start ${toStart} sessions` : `Start all (${toStart})`); all.classList.toggle('primary', allSure);
+      all.hidden = toStart < 2; set(all, toStart < 2 ? '' : allSure ? `Sure? ${send ? 'Send to' : 'Start'} ${toStart} sessions` : `${send ? 'Send' : 'Start'} all (${toStart})`); all.classList.toggle('primary', allSure);
       set(el.querySelector('.ap-dismiss'), launchSure === 'dismiss\n' + id ? 'Sure? Dismiss' : 'Dismiss');
       el.querySelector('.ap-open').hidden = !(typeof L.page === 'string' && L.page) || st.remote;
       const rowsEl = el.querySelector('.ap-lnrows');
@@ -779,11 +808,36 @@ button { font: inherit; color: inherit; cursor: pointer; }
             + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button></div><pre class="ap-lines" hidden></pre>';
           for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show']])
             row.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; launchUi(what, id, R.dir); });
-          row.querySelector('.ap-cask').title = 'The ask, as it is in its ASK.md now, onto the clipboard';
           rowsEl.appendChild(row);
         }
         row.style.order = String(i);
         const key = id + '\n' + R.dir;
+        if (send) {
+          const mark = R.started && typeof R.started === 'object' ? R.started : null, to = R.to && typeof R.to === 'object' ? R.to : {}, found = launchFound(R);
+          const toTitle = to.title || '(no title)', why = to.why ? to.why.charAt(0).toUpperCase() + to.why.slice(1) : '';
+          const doing = to.state === 'busy' ? 'working' : to.state === 'asleep' ? 'asleep: it is woken for it' : to.state === 'waiting' ? 'waiting on a question' : (to.state || '');
+          const whoIs = [to.account || '', doing].filter(Boolean).join(', ');
+          let state = '';
+          if (mark) state = (mark.how === 'sent' ? 'Sent here ' : 'Ticked by hand ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
+          else if (!found) state = `${why || 'The deck cannot say which session this row is for'}: Send is off, Copy text still works`;
+          else state = `Goes to "${toTitle}"` + (whoIs ? ` (${whoIs})` : '');
+          row.classList.toggle('started', !!mark);
+          const tick = row.querySelector('.ap-tick'); set(tick, mark ? '\u2713' : '');
+          tick.title = mark ? 'Sent. Click to untick it' : 'Not sent. Click to tick it by hand, when you pasted it yourself';
+          set(row.querySelector('.ap-n'), `${R.order != null ? R.order : i + 1}.`); set(row.querySelector('.ap-name'), R.tile || ''); set(row.querySelector('.ap-meta'), '');
+          const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
+          const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', !mark && !found);
+          const start = row.querySelector('.ap-start'); set(start, 'Send'); start.disabled = !launchCanStart(R, true);
+          start.title = mark ? 'Sent already. Untick it to send it again.' : !found ? 'The deck did not find the session this row names'
+            : `Types this row's text, as it is, into "${toTitle}"` + (idleOnly ? ' at its idle prompt' : ': between two of its steps if it is working, at its prompt if it is idle');
+          const cask = row.querySelector('.ap-cask'); set(cask, 'Copy text'); cask.title = "The row's text, as it is in its file now, onto the clipboard";
+          row.querySelector('.ap-cren').hidden = true;      // nothing is started: no rename to copy
+          const shown = launchShown.has(key);
+          set(row.querySelector('.ap-show'), shown ? 'Hide the text' : 'Show the text');
+          const pre = row.querySelector('.ap-lines'); pre.hidden = !(shown && launchText.has(key)); set(pre, shown && launchText.has(key) ? launchText.get(key) : '');
+          return;
+        }
+        { const cask = row.querySelector('.ap-cask'); set(cask, 'Copy ask'); cask.title = 'The ask, as it is in its ASK.md now, onto the clipboard'; set(row.querySelector('.ap-start'), 'Start'); row.querySelector('.ap-cren').hidden = false; }
         const mark = R.started && typeof R.started === 'object' ? R.started : null, acct = R.acct && typeof R.acct === 'object' ? R.acct : null;
         const open = typeof R.tileId === 'string';
         const acctName = acct ? (acct.label || acct.id || '') : (R.account || '');
