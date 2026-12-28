@@ -1000,11 +1000,13 @@ struct Deck::Impl {
   json handleCtlRequest(const json& raw, const json& parties);   // bin/deck-ctl: a session managing tiles (settings.sessionsMayManage)
   // ---- the board (board.hpp, deck_board.cpp): lines every session can post and read; a reply is typed to its line's author
   Board board;
+  size_t boardLogLost = 0;                                       // rows of the record that could not be written since the last one that could
   void initBoard();
   void saveBoard();
   json boardView();                                              // meta.board: the newest lines, for the pane
   void boardDeliver(const BoardLine& reply);
   void boardDeliverTo(const BoardLine& line);                    // a line with addressees: typed to each of them
+  size_t boardTellAll();                                         // lines for every session: typed to each WORKING session that still owes them; how many were told
   std::vector<Tile*> boardFor(const json& names, const std::string& meId);   // --to: titles, ids, group:<name> -> the tiles; throws the words for the asker
   void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
   json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)

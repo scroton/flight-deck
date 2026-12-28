@@ -1166,8 +1166,15 @@ if (Want 'board') {
   [IO.File]::WriteAllText((Join-Path $st 'local\board.json'), ($seed | ConvertTo-Json -Depth 6 -Compress), $u8)
   $do = "wait 2500; dump zones; zone asks board; wait 900; ask dump; ask native; shot shell-board-open; ask nclick bbox; wait 300; text hello from the pane; wait 300; ask native; key enter; wait 1200; ask native; " +
     "ask nclick ui board-reply 2; wait 400; ask native; text and an answer; wait 300; ask nclick ui board-post 0; wait 1200; ask native; shot shell-board-posted; ask nclick ui board-post 0; wait 500; ask native; zone asks board; wait 500; ask dump"
-  $log = Run 'board' $do $st $hm '--no-claude' -WindowShot
+  # (0.9.13) another program holds the board's record open to read for the whole run, as a session reading or watching it
+  # does: until 0.9.12 every row was lost while it did (the deck wrote the file back whole and asked for it alone)
+  $rec = Join-Path $st 'local\board-log.jsonl'
+  $held = [IO.File]::Open($rec, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try { $log = Run 'board' $do $st $hm '--no-claude' -WindowShot } finally { $held.Close() }
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  $recText = if (Test-Path $rec) { [IO.File]::ReadAllText($rec) } else { '' }
+  $deckLog = if (Test-Path (Join-Path $st 'local\deck.log')) { [IO.File]::ReadAllText((Join-Path $st 'local\deck.log')) } else { '' }
+  Check 'the record is written while another program holds it open to read: both lines are rows of it, none is lost' (($recText -match '"ev":"post","id":"b-0003"') -and ($recText -match '"ev":"reply","id":"b-0004"') -and ($recText -notmatch '"ev":"lost"') -and ($deckLog -notmatch 'could not be written'))
   Check 'the asks tile has a row for the board' ($log -match '(?m)^zone asks board ')
   Check 'a click on the row opens the board alone in the ask pane' ($log -match "ask pane: mode 'board' open 1 title 'Board . 2 lines'")
   Check 'the pane shows the lines newest first: who wrote each, its account, what it answers' ($log -match '"lines":\[\{"id":"b-0002","meta":"codex [^"]*claudeaa [^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"stop, that one is mine","who":"the other one"\},\{"id":"b-0001","meta":"claudeaa [^"]*","open":false,"replyTo":"","text":"starting the job density refactor","who":"density refactor"\}\]')

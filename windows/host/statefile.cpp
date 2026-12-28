@@ -174,6 +174,17 @@ bool WinFiles::removeDir(const std::string& path) { return removeEmptyDir(path);
 bool WinFiles::copy(const std::string& from, const std::string& to) { return copyFile(from, to); }
 bool WinFiles::writeAtomic(const std::string& path, const std::string& text) { return host::writeAtomic(path, text); }
 bool WinFiles::write(const std::string& path, const std::string& bytes) { return writeFile(path, bytes); }
+// bytes at the end of a file other programs may be reading (the board's record): opened for append with every kind of
+// sharing, as the deck's own log is (winseams.cpp), where writeFile asks for the file alone and is refused by a reader
+bool WinFiles::append(const std::string& path, const std::string& bytes) {
+  stall::Scope doing("file append", path);
+  HANDLE h = CreateFileW(W(path).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  bool ok = true; size_t off = 0;
+  while (ok && off < bytes.size()) { DWORD n = 0; ok = WriteFile(h, bytes.data() + off, (DWORD)std::min<size_t>(bytes.size() - off, 1 << 20), &n, nullptr) != 0; off += n; }
+  CloseHandle(h);
+  return ok;
+}
 // emptied while another process holds it open for append (writeFile opens with no sharing and would be refused)
 bool WinFiles::truncate(const std::string& path) {
   stall::Scope doing("file truncate", path);

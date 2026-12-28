@@ -39,6 +39,7 @@ class PosixFiles : public core::Files {
   bool copy(const std::string& from, const std::string& to) override;
   bool writeAtomic(const std::string& path, const std::string& text) override;   // temp file, fsync, rename
   bool write(const std::string& path, const std::string& bytes) override;
+  bool append(const std::string& path, const std::string& bytes) override;       // O_APPEND: the board's record
   bool rename(const std::string& from, const std::string& to) override;          // rename(2): atomic
   bool isLink(const std::string& path) override;                                 // lstat(2): S_ISLNK
   std::string realPath(const std::string& path) override;                        // realpath(3); "" when it is not there

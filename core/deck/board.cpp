@@ -43,14 +43,14 @@ int Board::numOf(const std::string& id) {
 }
 
 void Board::load(const json& j) {
-  lines_.clear(); seen_.clear(); hinted_.clear(); next_ = 1;
+  lines_.clear(); seen_.clear(); hinted_.clear(); told_.clear(); next_ = 1;
   if (!j.is_object()) return;
   if (j.contains("lines") && j["lines"].is_array()) for (const json& x : j["lines"]) {
     if (!x.is_object()) continue;
     BoardLine l;
     l.n = (int)num(x, "n"); l.at = num(x, "at"); l.user = x.contains("user") && x["user"] == json(true);
     l.tile = str(x, "tile"); l.title = str(x, "title"); l.account = str(x, "account"); l.kind = str(x, "kind"); l.session = str(x, "session");
-    l.replyTo = (int)num(x, "replyTo"); l.text = str(x, "text");
+    l.replyTo = (int)num(x, "replyTo"); l.text = str(x, "text"); l.all = x.contains("all") && x["all"] == json(true);
     if (x.contains("to") && x["to"].is_array()) for (const json& t : x["to"]) if (!str(t, "tile").empty()) l.to.push_back({ str(t, "tile"), str(t, "title") });
     if (l.n <= 0 || l.text.empty() || (!lines_.empty() && l.n <= lines_.back().n)) continue;
     lines_.push_back(l);
@@ -61,7 +61,7 @@ void Board::load(const json& j) {
     if (!j.contains(k) || !j[k].is_object()) return;
     for (auto it = j[k].begin(); it != j[k].end(); ++it) if (it.value().is_number()) into[it.key()] = (int)it.value().get<double>();
   };
-  marks("seen", seen_); marks("hinted", hinted_);
+  marks("seen", seen_); marks("hinted", hinted_); marks("told", told_);
 }
 
 json Board::toJSON() const {
@@ -71,13 +71,15 @@ json Board::toJSON() const {
     if (l.user) x["user"] = true;
     else { x["tile"] = l.tile; x["title"] = l.title; x["account"] = l.account; x["kind"] = l.kind; x["session"] = l.session; }
     if (l.replyTo) x["replyTo"] = l.replyTo;
+    if (l.all) x["all"] = true;
     if (!l.to.empty()) { x["to"] = json::array(); for (const auto& t : l.to) x["to"].push_back({ { "tile", t.first }, { "title", t.second } }); }
     L.push_back(x);
   }
-  json s = json::object(), h = json::object();
+  json s = json::object(), h = json::object(), t = json::object();
   for (const auto& kv : seen_) s[kv.first] = kv.second;
   for (const auto& kv : hinted_) h[kv.first] = kv.second;
-  return { { "v", 1 }, { "next", next_ }, { "lines", L }, { "seen", s }, { "hinted", h } };
+  for (const auto& kv : told_) t[kv.first] = kv.second;
+  return { { "v", 1 }, { "next", next_ }, { "lines", L }, { "seen", s }, { "hinted", h }, { "told", t } };
 }
 
 const BoardLine* Board::line(int n) const {
@@ -85,18 +87,28 @@ const BoardLine* Board::line(int n) const {
   return nullptr;
 }
 
-const BoardLine& Board::post(const json& author, const std::string& raw, int replyTo, double now, const std::vector<std::pair<std::string, std::string>>& to) {
+const BoardLine& Board::post(const json& author, const std::string& raw, int replyTo, double now, const std::vector<std::pair<std::string, std::string>>& to, bool all) {
   const std::string text = clean(raw);
   if (text.empty()) throw std::runtime_error("an empty line");
   if (units(text) > kBoardTextMax) throw std::runtime_error("over " + std::to_string(kBoardTextMax) + " characters: put the long part in a file and post its path");
   if (replyTo && !line(replyTo)) throw std::runtime_error("no line " + idOf(replyTo) + " on the board (it may be over a week old; deck-board read --all shows what is kept)");
   BoardLine l;
   if (to.size() > kBoardToMax) throw std::runtime_error("a line can be for " + std::to_string(kBoardToMax) + " sessions at most");
-  l.n = next_++; l.at = now; l.replyTo = replyTo; l.text = text; l.to = to;
-  if (author.is_object() && author.contains("user") && author["user"] == json(true)) l.user = true;
+  const bool user = author.is_object() && author.contains("user") && author["user"] == json(true);
+  if (!user && str(author, "id").empty()) throw std::runtime_error("the deck does not know who is posting");
+  if (all) {                                           // for every session: it costs each of them a step, so short and rare
+    if (replyTo) throw std::runtime_error("a reply goes to the session whose line it answers, not to every session");
+    if (!to.empty()) throw std::runtime_error("a line is for every session (--everyone) or for the sessions named with --to, not both");
+    if (units(text) > kBoardEveryoneMax) throw std::runtime_error("a line for every session holds " + std::to_string(kBoardEveryoneMax) + " characters (this one has " + std::to_string(units(text))
+      + "): say what every session must know or do, and put the rest in a file or in a second line and name it");
+    size_t mine = 0;
+    if (!user) for (const BoardLine& o : lines_) if (o.all && !o.user && o.tile == str(author, "id") && now - o.at < 3600000.0) mine++;
+    if (mine >= kBoardEveryonePerHour) throw std::runtime_error("a session posts " + std::to_string(kBoardEveryonePerHour) + " lines for every session in an hour at most: name who this one is for with --to, or post it for nobody in particular");
+  }
+  l.n = next_++; l.at = now; l.replyTo = replyTo; l.text = text; l.to = to; l.all = all;
+  if (user) l.user = true;
   else {
     l.tile = str(author, "id"); l.title = str(author, "title"); l.account = str(author, "account"); l.kind = str(author, "kind"); l.session = str(author, "sessionId");
-    if (l.tile.empty()) throw std::runtime_error("the deck does not know who is posting");
     seen_[l.tile] = std::max(seen(l.tile), 0);       // (its own line never counts as unread for it: unread() leaves it out)
   }
   lines_.push_back(l);
@@ -110,6 +122,52 @@ std::vector<const BoardLine*> Board::unread(const std::string& tile, bool all) c
   std::vector<const BoardLine*> out;
   const int after = all ? 0 : seen(tile);
   for (const BoardLine& l : lines_) if (l.n > after && (all || ((l.user || l.tile != tile) && (l.to.empty() || isFor(l, tile))))) out.push_back(&l);
+  return out;
+}
+
+std::vector<const BoardLine*> Board::others(const std::string& tile) const {
+  std::vector<const BoardLine*> out; const int after = seen(tile);
+  for (const BoardLine& l : lines_) if (l.n > after && !l.to.empty() && !isFor(l, tile) && (l.user || l.tile != tile)) out.push_back(&l);
+  return out;
+}
+
+bool Board::concerns(const BoardLine& l, const std::string& tile) const {
+  if (l.user || l.tile == tile || isFor(l, tile)) return true;
+  if (!l.to.empty()) return false;                     // for other sessions
+  if (!l.replyTo) return true;                         // for nobody in particular, or for every session
+  const BoardLine* q = line(l.replyTo);                // a reply: its thread's own business, unless the thread is this tile's
+  return q && !q->user && q->tile == tile;
+}
+
+std::string Board::brief(const BoardLine& l) {
+  const std::string& s = l.text;
+  size_t end = s.find('\n'); if (end == std::string::npos) end = s.size();
+  size_t i = 0, n = 0, space = 0;
+  while (i < end) {
+    size_t j = i; const auto cp = js::nextCodePoint(s, j); const size_t u = cp >= 0x10000 ? 2 : 1;
+    if (n + u > kBoardBriefMax) break;
+    if (cp == ' ') space = i;
+    n += u; i = j;
+  }
+  size_t cut = i;
+  if (cut < end && space > cut * 3 / 4) cut = space;   // at a word's end, when one is near
+  if (cut >= s.size()) return s;
+  const std::string head = js::trim(s.substr(0, cut));
+  return head + " [+" + std::to_string(units(s) - units(head)) + " characters: deck-board read " + idOf(l.n) + "]";
+}
+
+int Board::told(const std::string& tile) const { const auto it = told_.find(tile); return it == told_.end() ? 0 : it->second; }
+bool Board::startTold(const std::string& tile) {
+  if (tile.empty() || told_.count(tile)) return false;
+  told_[tile] = newest();
+  return true;
+}
+std::vector<const BoardLine*> Board::owed(const std::string& tile, double now) const {
+  std::vector<const BoardLine*> out;
+  const auto it = told_.find(tile);
+  if (it == told_.end()) return out;                   // (a tile the board has not met: startTold comes first)
+  const int after = std::max(it->second, seen(tile));
+  for (const BoardLine& l : lines_) if (l.all && l.n > after && (l.user || l.tile != tile) && now - l.at <= kBoardEveryoneFreshMs) out.push_back(&l);
   return out;
 }
 
@@ -129,16 +187,16 @@ bool Board::prune(double now, const std::vector<std::string>& liveTiles) {
       if (std::find(liveTiles.begin(), liveTiles.end(), it->first) == liveTiles.end()) { it = m.erase(it); changed = true; } else ++it;
     }
   };
-  sweep(seen_); sweep(hinted_);
+  sweep(seen_); sweep(hinted_); sweep(told_);
   return changed;
 }
 
-std::string Board::show(const BoardLine& l, const std::string& me, double now) {
+std::string Board::show(const BoardLine& l, const std::string& me, double now, bool firstLineOnly) {
   std::string who;
   if (l.user) who = "the person at the deck";
   else if (!me.empty() && l.tile == me) who = "you";
   else who = "\"" + (l.title.empty() ? std::string("(no title)") : l.title) + "\"" + (l.kind.empty() || l.kind == "claude" ? "" : " (" + l.kind + ")") + (l.account.empty() ? "" : " on " + l.account);
-  std::string text = l.text;
+  std::string text = firstLineOnly ? brief(l) : l.text;
   for (size_t p = 0; (p = text.find('\n', p)) != std::string::npos; p += 6) text.replace(p, 1, "\n      ");
   std::string to;                                        // who it is for: you first, then up to three titles
   if (!l.to.empty()) {
@@ -149,12 +207,13 @@ std::string Board::show(const BoardLine& l, const std::string& me, double now) {
     if (more) to += " and " + std::to_string(more) + " more";
     to = "  (to " + to + ")";
   }
+  if (l.all) to = "  (to every session)";
   return idOf(l.n) + "  " + ago(now - l.at) + "  " + who + (l.replyTo ? "  (reply to " + idOf(l.replyTo) + ")" : "") + to + ":\n      " + text;
 }
 
 json Board::view(const BoardLine& l) {
   return { { "id", idOf(l.n) }, { "n", l.n }, { "at", l.at }, { "user", l.user }, { "tile", l.user ? json() : json(l.tile) }, { "title", l.title }, { "account", l.account },
-    { "kind", l.kind }, { "replyTo", l.replyTo ? json(idOf(l.replyTo)) : json() }, { "to", [&] { json a = json::array(); for (const auto& t : l.to) a.push_back(t.second.empty() ? std::string("(no title)") : t.second); return a; }() }, { "text", l.text } };
+    { "kind", l.kind }, { "replyTo", l.replyTo ? json(idOf(l.replyTo)) : json() }, { "to", [&] { json a = json::array(); if (l.all) a.push_back("every session"); for (const auto& t : l.to) a.push_back(t.second.empty() ? std::string("(no title)") : t.second); return a; }() }, { "all", l.all }, { "text", l.text } };
 }
 
 }}  // namespace deck::core

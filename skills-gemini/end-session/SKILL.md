@@ -39,6 +39,10 @@ An empty sweep is a good result. Never invent something to save.
 
 - **Finish what is one step from done** and already allowed: save, copy the file to where the user will look for it, commit
   if the project's rules and the user's instructions let you. Never `git add -A`: only this session's files.
+- **A commit your command sandbox refuses** (git answers that it cannot create `.git/index.lock`: the sandbox lets no
+  command write a `.git` folder) is not the user's to run. Where your instructions allow that folder's commit outside
+  the sandbox, run the `git add` and the `git commit` again, each as its own command with `BypassSandbox: true`. Only
+  where they do not is it **Left for you**: the files are saved, say so, and give the one command.
 - **Stop what this session started** and nobody needs any more (`manage_task`, `manage_subagents`: kill). Take over a
   subagent's unmerged edits first. Touch nothing another session started.
 - **What needs the user's word is not yours to do:** a push, a merge, a release, a message to someone, a deletion, a

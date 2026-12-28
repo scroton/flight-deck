@@ -121,6 +121,8 @@ struct MemFiles : Files {
   std::string realPath(const std::string& path) override { return dead.count(norm(path)) ? std::string() : Files::realPath(path); }
   bool writeAtomic(const std::string& path, const std::string& text) override { note("write", path); atomicWrites++; put(path, text); return true; }
   bool write(const std::string& path, const std::string& bytes) override { put(path, bytes); return true; }
+  std::set<std::string> busy;                              // (files another program holds: an append to one fails)
+  bool append(const std::string& path, const std::string& bytes) override { if (busy.count(norm(path))) return false; auto it = files.find(norm(path)); put(path, (it == files.end() ? std::string() : it->second.data) + bytes); return true; }
   bool rename(const std::string& from, const std::string& to) override { auto it = files.find(norm(from)); if (it == files.end()) return false; Entry e = it->second; files.erase(it); files[norm(to)] = e; return true; }
 };
 

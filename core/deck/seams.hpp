@@ -79,6 +79,10 @@ class Files {
   // fs.appendFileSync, for a small record the deck alone writes (the board's: deck_board.cpp). The default reads the
   // file and writes it back longer, which is right everywhere and fine for a file kept under a few MB; a shell may
   // override it with a real append.
+  // fs.appendFileSync: bytes added at the end of a file OTHER programs may have open to read (the board's record). This
+  // default reads the file and writes all of it back - right for a test's files in memory, and wrong on a disk: on
+  // Windows write() opens the file for itself alone, so a session that had board-log.jsonl open lost the deck its rows
+  // for half an hour (2026-12-28 06:57 to 07:27). A shell overrides it with the system's own append.
   virtual bool append(const std::string& path, const std::string& bytes) { std::string was; read(path, was); return write(path, was + bytes); }
   // fs.truncateSync(path, 0) on a file ANOTHER process may hold open for append (a Gemini tile's stderr file, 2026-12-11):
   // the writer goes on from the new end. The default is write(path, ""); a shell whose write() opens the file for
