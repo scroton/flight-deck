@@ -542,6 +542,7 @@ struct Deck::Impl {
   std::unique_ptr<AskFeed> asks; bool asksSeenInit = false; json asksSeen;
   // session launch pages (launchpages.hpp, deck_launch.cpp): listed with the asks
   std::unique_ptr<LaunchFeed> launches; bool launchLookOut = false;
+  bool launchLookDrop = false;             // the look that is out is older than ctlSend's own look: its answer is not applied
   void initLaunch();
   void launchScanTick();
   std::map<std::string, std::string> launchTitles() const;

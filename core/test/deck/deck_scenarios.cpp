@@ -2949,6 +2949,25 @@ static void testSendPagesBySession() {
   { const json h2 = a.tile(y)["held"]; const json m = mark();
     check("a session's own send: the person's own Send of that row still types the text with nothing added, and its mark names no session",
       h2.size() == 1 && h2[0]["text"] == text && js::get(m, "how") == "sent" && js::get(m, "by").is_null(), h2.dump() + m.dump()); }
+  // a page built a moment ago, sent before the deck's own look at the folder (every kAskScanMs): the deck looks itself
+  {
+    const std::string id2 = "lp-6a6a1111cccc", run2 = P("C:\\runs\\NIGHT 7");
+    auto listed = [&](const std::string& want) { const json m = a.fresh(); for (const auto& L : m["launches"]) if (L["id"] == want) return true; return false; };
+    // (a probe record tells when the deck has just looked: the next look is then a whole interval away)
+    a.files.put(P("C:\\launch\\lp-6a6a2222dddd.json"), json{ { "v", 1 }, { "id", "lp-6a6a2222dddd" }, { "kind", "send" }, { "run", run2 }, { "title", "A probe" }, { "built", a.clock.t },
+      { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", "N6 other" } } }) } }.dump());
+    for (int i = 0; i < 60 && !listed("lp-6a6a2222dddd"); i++) a.advance(100);
+    a.files.put(run2 + P("\\1\\ASK.md"), "Night 7 starts an hour later.");
+    a.files.put(P("C:\\launch\\") + id2 + ".json", json{ { "v", 1 }, { "id", id2 }, { "kind", "send" }, { "by", z }, { "run", run2 }, { "title", "Night 7: an hour later" }, { "built", a.clock.t },
+      { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", "N6 planner" } } }) } }.dump());
+    const bool before = listed(id2);
+    const json soon = ask(z, sz, { { "op", "ctl.send" }, { "page", id2 } });
+    const json hx = a.tile(x)["held"];
+    check("a session's own send: a page built a moment ago is found though the deck has not looked at the folder since (it looks itself)",
+      listed("lp-6a6a2222dddd") && !before && js::get(soon, "ok") == true && hx.size() == 1 && str(hx[0]["text"]).find("Night 7 starts an hour later.") != std::string::npos, soon.dump() + hx.dump());
+    const json junk = ask(z, sz, { { "op", "ctl.send" }, { "page", "not a page id" } });
+    check("a session's own send: words that are no page id are refused as before", js::get(junk, "ok") == false && err(junk).find("no page") == 0, junk.dump());
+  }
   a.deck->shutdown();
 }
 

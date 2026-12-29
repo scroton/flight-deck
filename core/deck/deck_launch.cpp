@@ -59,7 +59,14 @@ void D::launchScanTick() {
     if (changed) pushMeta();
   };
   launchLookOut = lookBeside([files, plan, look] { *look = launchLookAt(*files, *plan); },
-    [this, then, asked](bool ran) { launchLookOut = false; slowLookSaid("the launch pages' folder", asked); if (ran) then(); });
+    [this, then, asked](bool ran) {
+      launchLookOut = false; slowLookSaid("the launch pages' folder", asked);
+      // (a look that was out while a session's own send looked at the folder itself is older than what the deck knows
+      //  now: applied, it would take away a page built since, and with it the mark of the row just sent. It is
+      //  dropped; the next tick looks again.)
+      const bool drop = launchLookDrop; launchLookDrop = false;
+      if (ran && !drop) then();
+    });
   if (!launchLookOut) { *look = launchLookAt(*files, *plan); then(); }
 }
 
@@ -310,6 +317,17 @@ json D::ctlSend(const json& raw, const std::string& me) {
   const std::string want = js::trim(js::truthy(js::get(raw, "row")) ? js::toString(js::get(raw, "row")) : std::string());
   if (pid.empty()) return no("which page? its id, as the tool that built it printed it (lp-...)");
   const LaunchPage* page = launches->page(pid);
+  // A page built a moment ago: the folder is looked at every kAskScanMs, and the session that built the page asks
+  // in the same breath (the first live try, two real sessions, found it: one of the two was refused). So before
+  // "no page", the deck looks itself, here and now: a few small files, and only for an id of a record's shape.
+  if (!page && launchIdOk(pid)) {
+    if (launchLookOut) launchLookDrop = true;          // (the look beside the main thread listed the folder before this one)
+    LaunchLook look = launchLookAt(*sm.files, *launches->lookPlan());
+    bool changed = launches->apply(look);
+    if (launches->seeTiles(launchTitles())) changed = true;
+    if (changed) pushMeta();
+    page = launches->page(pid);
+  }
   if (!page) return no("no page \"" + pid + "\" is listed in this deck");
   if (!page->send) return no("that page starts new sessions: only the person at the deck starts them");
   if (page->by.empty()) return no("that page's record does not say which session made it (\"by\"): only the person's Send sends it");
