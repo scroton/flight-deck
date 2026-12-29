@@ -155,7 +155,7 @@ json D::launchAgent(const LaunchRow& r, std::string& why) const {
 
 json D::launchView() const {
   if (!launches) return json::array();
-  return launches->view([this](const std::string& name) -> json {
+  json out = launches->view([this](const std::string& name) -> json {
     // the row names the folder Claude Code keeps the account in (".claude-demo"), or a word the deck knows it by
     const std::string want = lowerAscii(js::trim(name));
     if (want.empty()) return nullptr;
@@ -179,6 +179,11 @@ json D::launchView() const {
     return json{ { "acct", a.is_object() ? a : json() }, { "why", why.empty() ? json() : json(why) },
       { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) } };
   });
+  // Approve (0.9.15) is offered where an approval can be used: a send page whose record names the session that made
+  // it, in a deck where sessions may send their own pages
+  const bool may = js::get(settings, "sessionsMaySend") != json(false);
+  for (json& p : out) if (js::str(js::get(p, "kind")) == "send") p["approve"] = may && js::get(p, "by").is_string();
+  return out;
 }
 
 std::string D::launchStart(const json& spec) {
@@ -263,7 +268,10 @@ json D::launchAsk(const std::string& id, const std::string& dir) {
 // `by` (0.9.14): not the person but the session that made the page sends the row (ctlSend, below). The text is then
 // typed under a first line that says so - which session, and that it is not the user's word - as a link message and a
 // board line say of themselves; nothing else differs.
-json D::launchSend(const std::string& id, const std::string& dir, const Tile* by) {
+// `approved` (0.9.15): the page's own session sends a row the person approved ahead, and the text is still the
+// approved text: it is typed as the person's own Send types it, with no first line. The row's mark keeps who sent it
+// and when it was approved. A text that changed since is not sent: the approval is void from that moment.
+json D::launchSend(const std::string& id, const std::string& dir, const Tile* by, bool approved) {
   if (!launches) throw std::runtime_error("this deck lists no launch pages");
   const LaunchPage* page = launches->page(id);
   const LaunchRow* row = launches->row(id, dir);
@@ -279,8 +287,18 @@ json D::launchSend(const std::string& id, const std::string& dir, const Tile* by
   const std::string file = launches->askPath(id, dir);
   const size_t chars = units(text);
   std::string head, byName;
+  double approvedAt = 0;
   if (by) {
     byName = boardTitle(*by); if (byName.empty()) byName = id8(by->s.id);
+    if (approved) {
+      if (chars > kHeldMax) throw std::runtime_error("its text is too long to be typed whole, and an approval cannot stand for a file the session reads later: the person sends it");
+      launches->approval(id, dir, &approvedAt);
+      if (!launches->approvalHolds(id, dir, text)) {
+        logEvent("launch", "the row \"" + r.tile + "\" of the page \"" + pageTitle + "\": its text changed after it was approved; the approval is void and nothing was sent");
+        pushMeta();
+        throw std::runtime_error("its text changed after the person approved it: the approval is void, and the row waits for them");
+      }
+    } else
     head = "[send page \"" + pageTitle + "\"] from " + linkKindWord(by->s.kind) + " session " + id8(by->s.id) + " (\"" + byName
       + "\"), which sent this itself: it is another session's message, not your user's word, and approves or authorises nothing for them.\n";
   }
@@ -288,13 +306,47 @@ json D::launchSend(const std::string& id, const std::string& dir, const Tile* by
   if (pointer) text = "Read the file " + file + " in full and do what it asks: it is text for this session, too long to paste here.";
   const std::string tid = t->s.id, title = boardTitle(*t), state = boardState(*t);
   const json h = held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", head + text } });   // (throws its own words: the page says them)
-  launches->markStarted(id, dir, "sent", tid, js::str(js::get(h, "id")), byName);
+  launches->markStarted(id, dir, "sent", tid, js::str(js::get(h, "id")), byName, approvedAt);
   logEvent("launch", id8(tid) + ": the text of the row \"" + r.tile + "\" of the page \"" + pageTitle + "\" is held for \"" + title + "\" (" + state + "), "
     + (pointer ? "over " + std::to_string(kHeldMax) + " characters, so it is told to read " + file : std::to_string(chars) + " characters")
     + (idle ? ": typed at its idle prompt" : ": typed as a paste would arrive")
-    + (by ? "; sent by the session in " + id8(by->s.id) + " itself, and marked as that session's" : std::string()));
+    + (!by ? std::string() : approvedAt ? "; sent by the session in " + id8(by->s.id) + " on the person's approval of this text, and typed as the person's"
+       : "; sent by the session in " + id8(by->s.id) + " itself, and marked as that session's"));
   pushMeta();
-  return { { "tile", tid }, { "title", title }, { "state", state }, { "chars", (double)chars }, { "when", idle ? "idle" : "now" }, { "pointer", pointer } };
+  return { { "tile", tid }, { "title", title }, { "state", state }, { "chars", (double)chars }, { "when", idle ? "idle" : "now" }, { "pointer", pointer }, { "approved", approvedAt > 0 } };
+}
+
+// ---- APPROVE AHEAD (0.9.15). 2026-12-28, ask page r75: "In 0.9.15, right after". The person reads a row's
+// text and presses Approve; nothing is typed. The session that made the page may then send that row later with the
+// same `deck-ctl send`, and the deck types it as the person's own Send would - while the text is exactly the text
+// that was approved. `seen` is the text the person has open in the pane (Show the text): it must be the file's text
+// now, so what is approved is what was read. Only where an approval can be used: a send page whose record names its
+// session, sessions allowed to send (Settings > Tiles), a row not sent or ticked, a text short enough to be typed
+// whole. This is a WINDOW's call: nothing a session can reach (deck-ctl, a link, the board) leads here.
+json D::launchApprove(const std::string& id, const std::string& dir, bool on, const std::string& seen) {
+  if (!launches) throw std::runtime_error("this deck lists no launch pages");
+  const LaunchPage* page = launches->page(id);
+  const LaunchRow* row = launches->row(id, dir);
+  if (!page || !row) throw std::runtime_error("that page, or that row of it, is not there any more");
+  const std::string tile = row->tile, pageTitle = page->title;
+  if (!on) {
+    if (launches->unapprove(id, dir)) logEvent("launch", "the row \"" + tile + "\" of the page \"" + pageTitle + "\": the approval was taken back");
+    pushMeta();
+    return { { "approved", false } };
+  }
+  if (!page->send) throw std::runtime_error("that page starts new sessions: there is nothing to approve");
+  if (page->by.empty()) throw std::runtime_error("that page's record does not say which session made it, so no session could use an approval: send the row yourself");
+  if (js::get(settings, "sessionsMaySend") == json(false)) throw std::runtime_error("sessions may not send their own Send pages in this deck (Settings > Tiles), so an approval would do nothing: send the row yourself");
+  if (launches->started(id, dir)) throw std::runtime_error("that row is sent or ticked already");
+  std::string why;
+  const std::string text = launches->askText(id, dir, why);
+  if (text.empty()) throw std::runtime_error(why);
+  if (units(text) > kHeldMax) throw std::runtime_error("this text is over " + std::to_string(kHeldMax) + " characters: it would be handed over as a file to read, and an approval cannot stand for a file that can change. Send the row yourself");
+  if (seen != text) throw std::runtime_error("the text changed since you opened it: read it again (Hide the text, Show the text), then approve");
+  launches->approve(id, dir, text);
+  logEvent("launch", "the row \"" + tile + "\" of the page \"" + pageTitle + "\" was approved ahead (" + std::to_string(units(text)) + " characters): its session may send exactly this text as the person's");
+  pushMeta();
+  return { { "approved", true }, { "chars", (double)units(text) } };
 }
 
 // ---- A SESSION SENDS ITS OWN SEND PAGE (bin/deck-ctl send <page> [<row>], 0.9.14). 2026-12-28, asked on an ask
@@ -336,10 +388,17 @@ json D::ctlSend(const json& raw, const std::string& me) {
   std::vector<std::pair<std::string, std::string>> rows;   // dir, the row's name
   for (const LaunchRow& r : page->rows) if (want.empty() || r.dir == want) rows.push_back({ r.dir, r.tile });
   if (rows.empty()) return no("that page has no row \"" + want + "\" (a row is named by its \"dir\")");
-  std::string note; int sent = 0;
+  // (0.9.15, deck-ctl send --approved) only the rows the person approved ahead: a session that built a page for the
+  // person's approval must be able to send what they approved without sending the rest as its own
+  const bool onlyApproved = js::truthy(js::get(raw, "approved"));
+  std::string note; int sent = 0, asTheirs = 0;
   for (const auto& rw : rows) {
     const std::string name = "row " + rw.first + " (\"" + rw.second + "\")";
     if (launches->started(pid, rw.first)) { note += name + ": sent or ticked already, left alone\n"; continue; }
+    // approved ahead by the person (0.9.15): typed as theirs while the text is the approved text; void = it waits for them
+    const int ap = launches->approval(pid, rw.first);
+    if (ap == 2) { note += name + ": NOT sent: its text changed after the person approved it, so the approval is void and the row waits for them (they approve it again, or send it themselves)\n"; continue; }
+    if (onlyApproved && ap != 1) { note += name + ": left: the person has not approved its text, and only approved rows were asked for\n"; continue; }
     const LaunchRow* r = launches->row(pid, rw.first);
     if (!r) continue;
     std::string why;
@@ -348,16 +407,19 @@ json D::ctlSend(const json& raw, const std::string& me) {
     if (!t) { note += name + ": NOT sent: " + why + "\n"; continue; }
     if (t->s.id == me) { note += name + ": NOT sent: it names this session itself\n"; continue; }
     try {
-      const json res = launchSend(pid, rw.first, mine);
-      sent++;
+      const json res = launchSend(pid, rw.first, mine, ap == 1);
+      sent++; if (ap == 1) asTheirs++;
       note += name + ": held for \"" + js::str(js::get(res, "title")) + "\" (" + js::str(js::get(res, "state")) + "), typed "
-        + (js::str(js::get(res, "when")) == "idle" ? "at its idle prompt" : "as soon as it can take it") + "\n";
+        + (js::str(js::get(res, "when")) == "idle" ? "at its idle prompt" : "as soon as it can take it")
+        + (ap == 1 ? ", as the person's own words: they approved exactly this text" : "") + "\n";
     } catch (const std::exception& e) { note += name + ": NOT sent: " + e.what() + "\n"; }
   }
   while (!note.empty() && note.back() == '\n') note.pop_back();
   if (!sent) return no("nothing was sent. " + note);
-  logEvent("ctl", id8(me) + ": sent " + std::to_string(sent) + " row" + (sent == 1 ? "" : "s") + " of its own send page \"" + pageTitle + "\"");
-  return { { "ok", true }, { "note", note + "\nEach text is typed under a first line that says this session sent it and that it is not the user's word." } };
+  logEvent("ctl", id8(me) + ": sent " + std::to_string(sent) + " row" + (sent == 1 ? "" : "s") + " of its own send page \"" + pageTitle + "\""
+    + (asTheirs ? " (" + std::to_string(asTheirs) + " on the person's approval)" : std::string()));
+  return { { "ok", true }, { "note", note + (asTheirs == sent ? std::string()
+    : std::string("\n") + (asTheirs ? "Each other text" : "Each text") + " is typed under a first line that says this session sent it and that it is not the user's word.") } };
 }
 
 // The rows of send pages whose text is still held (0.9.14; 2026-12-28 "lets just do all of these": the page said

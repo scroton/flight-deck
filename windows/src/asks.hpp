@@ -243,8 +243,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
           row.innerHTML = '<div class="ap-lnline"><button type="button" class="ap-tick"></button><span class="ap-n"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
             + '<div class="ap-does"></div><div class="ap-state"></div>'
             + '<div class="ap-row"><button type="button" class="ap-start primary">Start</button><button type="button" class="ap-cask">Copy ask</button>'
-            + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button></div><pre class="ap-lines" hidden></pre>';
-          for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show']])
+            + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button><button type="button" class="ap-appr" hidden></button></div><pre class="ap-lines" hidden></pre>';
+          for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show'], ['ap-appr', 'launch-approve']])
             row.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; ui(what, R.dir); });
           rowsEl.appendChild(row);
         }
@@ -258,6 +258,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const cask = row.querySelector('.ap-cask'); set(cask, R.askLabel || 'Copy ask'); cask.title = R.askTip || '';
         const cren = row.querySelector('.ap-cren'); cren.hidden = !!R.noRename; cren.title = R.rename || '';   // (a send page starts nothing: no rename to copy)
         set(row.querySelector('.ap-show'), R.showLabel || (R.shown ? 'Hide the ask' : 'Show the ask'));
+        // (0.9.15) a send row the person may approve ahead: its session then sends exactly that text as theirs
+        const appr = row.querySelector('.ap-appr'); appr.hidden = !R.approveLabel; set(appr, R.approveLabel || ''); appr.disabled = !R.canApprove; appr.title = R.approveTip || '';
         const pre = row.querySelector('.ap-lines'); pre.hidden = !(R.shown && R.ask != null); set(pre, R.shown && R.ask != null ? R.ask : '');
       });
     }
@@ -1560,11 +1562,22 @@ class AskPane {
             const std::string doing = st == "busy" ? "working" : st == "asleep" ? "asleep: it is woken for it" : st == "waiting" ? "waiting on a question" : st;
             const std::string whoIs = join({ str(to, "account"), doing }, ", ");
             std::string state, tip;
+            // 0.9.15: a row approved ahead (launchpages.hpp "A ROW THE PERSON APPROVED AHEAD"). The page says whether
+            // an approval can do anything here ("approve"); the row says whether one stands, or went void when its
+            // text changed. Approving needs the text on show: the person approves what they read, and the deck
+            // compares what this pane showed with the file as it is now.
+            const json& ap = obj(r, "approved");
+            const bool mayApprove = truthy(obj(l, "approve")) && !isStarted, apOn = mayApprove && ap.is_object() && !truthy(obj(ap, "void")),
+              apVoid = mayApprove && ap.is_object() && truthy(obj(ap, "void")), textShown = launchShown_.count(key) > 0 && launchText_.count(key) > 0;
+            const std::string apAt = ap.is_object() ? askTime(obj(ap, "at")) : std::string();
             // 0.9.14: what became of the held text (a deck from before it says nothing of this, and the row is as it was)
             bool notTyped = false;
             if (isStarted) {
               const std::string sentBy = str(mark, "by");   // (0.9.14) the page's own session sent it, marked as its own
-              state = (how != "sent" ? std::string("Ticked by hand ") : sentBy.empty() ? std::string("Sent here ") : "Sent by its session \"" + sentBy + "\", marked as that session's, ")
+              const bool asYours = !sentBy.empty() && obj(mark, "approved").is_number();   // (0.9.15) ... or as the person's: they approved that text
+              state = (how != "sent" ? std::string("Ticked by hand ") : sentBy.empty() ? std::string("Sent here ")
+                  : asYours ? "Sent by its session \"" + sentBy + "\" as your own words (you approved this text " + askTime(obj(mark, "approved")) + "), "
+                  : "Sent by its session \"" + sentBy + "\", marked as that session's, ")
                 + askTime(obj(mark, "at")) + (found && how == "sent" ? " \xC2\xB7 to \"" + toTitle + "\"" : "");
               const std::string hn = str(mark, "note");
               if (how != "sent") {}
@@ -1574,11 +1587,19 @@ class AskPane {
             }
             else if (!found) state = (why.empty() ? std::string("The deck cannot say which session this row is for") : why) + ": Send is off, Copy text still works";
             else state = "Goes to \"" + toTitle + "\"" + (whoIs.empty() ? std::string() : " (" + whoIs + ")");
+            if (apVoid) state = "The text changed after you approved it (" + apAt + "): the approval is void. Read it and approve again, or send it yourself";
+            else if (apOn) state += " \xC2\xB7 you approved this text " + apAt + ": its session may send it as yours";
+            const std::string approveLabel = !mayApprove ? std::string() : apOn ? "Approved " + apAt : apVoid ? std::string("Approve again") : std::string("Approve");
+            const std::string approveTip = !mayApprove ? std::string() : guest_ ? std::string("Only the deck's own person approves a text")
+              : apOn ? std::string("You approved exactly this text: the session that made this page may send it, and the deck types it as yours. Click to take the approval back")
+              : !textShown ? std::string("Show the text first: you approve what you have read")
+              : std::string("Approve exactly this text: the session that made this page may then send it, and the deck types it as yours, with no \"from a session\" line. Nothing is typed now");
             if (isStarted) tip = "Sent already. Untick it to send it again.";
             else if (!found) tip = "The deck did not find the session this row names";
             else tip = "Types this row's text, as it is, into \"" + toTitle + "\"" + (idleOnly ? " at its idle prompt" : ": between two of its steps if it is working, at its prompt if it is idle");
             json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", "" }, { "does", str(r, "does") },
-              { "started", isStarted }, { "canStart", !isStarted && found && !guest_ }, { "state", state }, { "stateBad", (!isStarted && !found) || notTyped }, { "startTip", tip },
+              { "started", isStarted }, { "canStart", !isStarted && found && !guest_ }, { "state", state }, { "stateBad", (!isStarted && !found) || notTyped || apVoid }, { "startTip", tip },
+              { "approveLabel", approveLabel }, { "approveTip", approveTip }, { "canApprove", mayApprove && !guest_ && (apOn || textShown) }, { "approved", apOn },
               { "tickTip", isStarted ? "Sent. Click to untick it" : "Not sent. Click to tick it by hand, when you pasted it yourself" },
               { "startLabel", "Send" }, { "askLabel", "Copy text" }, { "askTip", "The row's text, as it is in its file now, onto the clipboard" }, { "noRename", true }, { "rename", "" },
               { "shown", launchShown_.count(key) > 0 }, { "showLabel", launchShown_.count(key) > 0 ? "Hide the text" : "Show the text" }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
@@ -1869,6 +1890,20 @@ class AskPane {
       });
     }
     else if (what == "launch-tick") { if (deps_.call) deps_.call("launchTick", json::array({ id, dir, !obj(*r, "started").is_object() }), [](bool, const json&, const std::string&) {}); }
+    else if (what == "launch-approve" && send) {
+      // (0.9.15) approve the text this pane shows, or take a standing approval back. What was shown goes with the call:
+      // the deck refuses when the file says something else by now, so nobody approves a text they did not read.
+      if (guest_ || !deps_.call) return;
+      const json& ap = obj(*r, "approved");
+      const bool stands = ap.is_object() && !truthy(obj(ap, "void"));
+      if (!stands && !(launchShown_.count(key) && launchText_.count(key))) { launchFlash(id, "Show the text of \"" + tile + "\" first: you approve what you have read.", 8000); return; }
+      deps_.call("launchApprove", json::array({ id, dir, !stands, stands ? std::string() : launchText_[key] }), [this, alive, id, tile, stands](bool ok, const json& res, const std::string& e) {
+        if (!*alive) return;
+        if (!ok) { launchFlash(id, "\"" + tile + "\" was not approved: " + e, 12000); return; }
+        launchFlash(id, stands ? "The approval of the text for \"" + tile + "\" was taken back."
+          : "Approved for \"" + tile + "\" (" + show(obj(res, "chars")) + " characters): the page's session may send exactly this text as yours. Nothing was typed.", 8000);
+      });
+    }
   }
   void ui(const std::string& what, const std::string& sid, const std::string& id) {
     if (what.rfind("board-", 0) == 0) { boardUi(what, sid, id); return; }

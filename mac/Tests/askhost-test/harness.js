@@ -435,6 +435,8 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
         : { ok: true, value: { tile: 'T' + m.args[1], title: m.args[1] === '1' ? 'NT · 1 Night check' : 'NT · 2 Builds', state: m.args[1] === '1' ? 'busy' : 'asleep', chars: 22, when: 'now', pointer: false } }; }
       if (m.fn === 'launchAsk') return { ok: true, value: { text: 'Stop at the next step.', chars: 22, rename: null } };
       if (m.fn === 'launchTick' || m.fn === 'launchDismiss') return { ok: true, value: null };
+      if (m.fn === 'launchApprove') return m.args[1] === '4' ? { ok: false, error: 'the text changed since you opened it: read it again (Hide the text, Show the text), then approve' }
+        : { ok: true, value: m.args[2] ? { approved: true, chars: 22 } : { approved: false } };
       return { ok: false, error: 'unexpected call ' + m.fn };
     };
     deckIn(Object.assign({}, base, { launches: [SP] }));
@@ -499,6 +501,45 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     const SP6 = JSON.parse(JSON.stringify(SP3)); SP6.rows[0].started = { at: Date.now() - 60000, how: 'sent', wait: true, typed: null, note: null, by: 'N6 planner' };
     deckIn(Object.assign({}, base, { launches: [SP6] })); await sleep(40);
     check('send: a row that its own session sent says which session, and that the text was marked as that session\'s', /^Sent by its session "N6 planner", marked as that session's, .* · not typed yet$/.test(stt(0)), stt(0));
+    // 0.9.15: a row approved ahead. The page says whether an approval can do anything (approve: true); the row says
+    // whether one stands or went void. Row 2's text is on show since "Show the text" above; row 1's is not.
+    const apb = n => srow(n).querySelector('.ap-appr');
+    deckIn(Object.assign({}, base, { launches: [SP] })); await sleep(40);
+    check('approve: a page that does not offer it shows no Approve button', apb(0).hidden && apb(1).hidden && apb(3).hidden);
+    const AP = JSON.parse(JSON.stringify(SP)); AP.approve = true; AP.by = 'T9';
+    deckIn(Object.assign({}, base, { launches: [AP] })); await sleep(40);
+    check('approve: a page that offers it: Approve on each row, off until the row\'s text is on show, and it says why', !apb(0).hidden && apb(0).textContent === 'Approve' && apb(0).disabled && /^Show the text first/.test(apb(0).title)
+      && !apb(1).hidden && apb(1).textContent === 'Approve' && !apb(1).disabled && /^Approve exactly this text/.test(apb(1).title) && /Nothing is typed now$/.test(apb(1).title), [apb(0).title, apb(1).title, apb(1).disabled]);
+    mark();
+    apb(0).click(); await sleep(60);
+    check('approve: a press on a row whose text is not on show calls nothing', !since(sendFrom, m => m.fn === 'launchApprove').length);
+    apb(1).click();
+    const av = await waitFor(m => m.ev === 'call' && m.fn === 'launchApprove'); await sleep(60);
+    check('approve: Approve is a deck call with the page, the row, true and the text this page showed; nothing is sent, and the page says so', !!av && JSON.stringify(av.args) === '["lp-5e5e2222cccc","2",true,"Stop at the next step."]'
+      && fl() === 'Approved for "NT 2 Builds" (22 characters): the page\'s session may send exactly this text as yours. Nothing was typed.' && since(sendFrom, m => m.fn === 'launchSend').length === 6, [av && av.args, fl()]);
+    const AP2 = JSON.parse(JSON.stringify(AP)); AP2.rows[1].approved = { at: Date.now() - 30000, void: false };
+    deckIn(Object.assign({}, base, { launches: [AP2] })); await sleep(40);
+    check('approve: a row whose approval stands says when, and what its session may do', /^Approved \S/.test(apb(1).textContent) && !apb(1).disabled && /Click to take the approval back$/.test(apb(1).title)
+      && /^Goes to "NT · 2 Builds" \(claudeaa, asleep: it is woken for it\) · you approved this text \S.*: its session may send it as yours$/.test(stt(1)) && !srow(1).querySelector('.ap-state').classList.contains('bad') && apb(0).textContent === 'Approve', [apb(1).textContent, stt(1)]);
+    mark();
+    apb(1).click();
+    const au = await waitFor(m => m.ev === 'call' && m.fn === 'launchApprove'); await sleep(60);
+    check('approve: a press on a standing approval takes it back: false and no text', !!au && JSON.stringify(au.args) === '["lp-5e5e2222cccc","2",false,""]' && fl() === 'The approval of the text for "NT 2 Builds" was taken back.', [au && au.args, fl()]);
+    const AP3 = JSON.parse(JSON.stringify(AP)); AP3.rows[1].approved = { at: Date.now() - 30000, void: true };
+    deckIn(Object.assign({}, base, { launches: [AP3] })); await sleep(40);
+    check('approve: a text that changed after the approval: void, said as something wrong, and the button asks again', apb(1).textContent === 'Approve again' && !apb(1).disabled
+      && /^The text changed after you approved it \(\S.*\): the approval is void\. Read it and approve again, or send it yourself$/.test(stt(1)) && srow(1).querySelector('.ap-state').classList.contains('bad'), [apb(1).textContent, stt(1)]);
+    mark();
+    srow(3).querySelector('.ap-show').click();
+    await waitFor(m => m.ev === 'call' && m.fn === 'launchAsk'); await sleep(60);
+    apb(3).click(); await sleep(80);
+    check('approve: a row the deck refuses: its words', fl() === '"NT 4 Refuser" was not approved: the text changed since you opened it: read it again (Hide the text, Show the text), then approve', fl());
+    const AP4 = JSON.parse(JSON.stringify(AP)); AP4.started = 1; AP4.waiting = 3; AP4.rows[1].started = { at: Date.now() - 1000, how: 'sent', wait: false, typed: Date.now(), note: null, by: 'N6 planner', approved: Date.now() - 60000 };
+    deckIn(Object.assign({}, base, { launches: [AP4] })); await sleep(40);
+    check('approve: a row its session sent on the approval says so: as the person\'s own words, and when they approved', /^Sent by its session "N6 planner" as your own words \(you approved this text \S.*\), .* · to "NT · 2 Builds" · typed \S.*$/.test(stt(1))
+      && apb(1).hidden && !/marked as that session/.test(stt(1)), stt(1));
+    deckIn(Object.assign({}, base, { guest: true, guestWhy: 'another deck serves', launches: [AP2] })); await sleep(40);
+    check('approve: read-only here: the button is off', !apb(1).hidden && apb(1).disabled && /^Only the deck/.test(apb(1).title), apb(1).title);
     deckIn(Object.assign({}, base, { launches: [SP2] })); await sleep(40);
     check('send: nothing was started on any press', !sent.includes('START') && !since(sendFrom, m => m.ev === 'launchStart').length);
     mark();

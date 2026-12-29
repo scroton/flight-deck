@@ -141,6 +141,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
     launchTick: (id, dir, on) => call('launchTick', [id, dir, on]),
     launchDismiss: id => call('launchDismiss', [id]),
     launchSend: (id, dir) => call('launchSend', [id, dir]),   // a page of text for sessions that already run: a row's text typed into the session it names
+    // (0.9.15) approve a send row's text ahead, or take the approval back: `seen` is the text this page showed, and the deck
+    // refuses when the file says something else by now
+    launchApprove: (id, dir, on, seen) => call('launchApprove', [id, dir, on, seen]),
     launchStart: (id, dir) => new Promise((res, rej) => { const r = ++rid; pending.set(r, { res, rej }); tell({ ev: 'launchStart', rid: r, id, dir }); }),
     launchOpen: id => tell({ ev: 'launchOpen', id }),
   };
@@ -763,6 +766,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
         else { launchShown.add(key); paintLaunches(); }
       } catch (e) { launchFlash(id, String(e.message || e), 12000); }
     } else if (what === 'launch-tick') { try { await deck.launchTick(id, dir, !(r.started && typeof r.started === 'object')); } catch (e) { launchFlash(id, String(e.message || e)); } }
+    else if (what === 'launch-approve' && send) {
+      // (0.9.15) approve the text this page shows, or take a standing approval back. What was shown goes with the call:
+      // the deck refuses when the file says something else by now, so nobody approves a text they did not read.
+      if (st.guest) return;
+      const ap = r.approved && typeof r.approved === 'object' ? r.approved : null, stands = !!ap && !ap.void;
+      if (!stands && !(launchShown.has(key) && launchText.has(key))) { launchFlash(id, `Show the text of "${tile}" first: you approve what you have read.`, 8000); return; }
+      try {
+        const res = await deck.launchApprove(id, dir, !stands, stands ? '' : launchText.get(key)) || {};
+        launchFlash(id, stands ? `The approval of the text for "${tile}" was taken back.`
+          : `Approved for "${tile}" (${res.chars != null ? res.chars : launchText.get(key).length} characters): the page's session may send exactly this text as yours. Nothing was typed.`, 8000);
+      } catch (e) { launchFlash(id, `"${tile}" was not approved: ${e.message || e}`, 12000); }
+    }
   }
   function paintLaunches() {
     const one = launchModeId();
@@ -815,8 +830,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
           row.innerHTML = '<div class="ap-lnline"><button type="button" class="ap-tick"></button><span class="ap-n"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
             + '<div class="ap-does"></div><div class="ap-state"></div>'
             + '<div class="ap-row"><button type="button" class="ap-start primary">Start</button><button type="button" class="ap-cask">Copy ask</button>'
-            + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button></div><pre class="ap-lines" hidden></pre>';
-          for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show']])
+            + '<button type="button" class="ap-cren">Copy rename</button><button type="button" class="ap-show"></button><button type="button" class="ap-appr" hidden></button></div><pre class="ap-lines" hidden></pre>';
+          for (const [cls, what] of [['ap-tick', 'launch-tick'], ['ap-start', 'launch-start'], ['ap-cask', 'launch-copy-ask'], ['ap-cren', 'launch-copy-rename'], ['ap-show', 'launch-show'], ['ap-appr', 'launch-approve']])
             row.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; launchUi(what, id, R.dir); });
           rowsEl.appendChild(row);
         }
@@ -828,11 +843,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
           const doing = to.state === 'busy' ? 'working' : to.state === 'asleep' ? 'asleep: it is woken for it' : to.state === 'waiting' ? 'waiting on a question' : (to.state || '');
           const whoIs = [to.account || '', doing].filter(Boolean).join(', ');
           let state = '';
+          // 0.9.15: a row approved ahead (core/deck/launchpages.hpp "A ROW THE PERSON APPROVED AHEAD"). The page says whether an
+          // approval can do anything here (L.approve); the row says whether one stands, or went void when its text changed.
+          // Approving needs the text on show: the person approves what they read.
+          const shown = launchShown.has(key), textShown = shown && launchText.has(key);
+          const may = L.approve === true && !mark, ap = may && R.approved && typeof R.approved === 'object' ? R.approved : null;
+          const apOn = !!ap && !ap.void, apVoid = !!ap && !!ap.void, apAt = ap ? askTime(ap.at) : '';
           // 0.9.14: what became of the held text (a deck from before it says nothing of this, and the row is as it was)
           let notTyped = false;
           if (mark) {
-            // (0.9.14) mark.by: the page's own session sent it, marked as its own
-            state = (mark.how !== 'sent' ? 'Ticked by hand ' : mark.by ? `Sent by its session "${mark.by}", marked as that session's, ` : 'Sent here ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
+            // (0.9.14) mark.by: the page's own session sent it, marked as its own; (0.9.15) or as the person's: they approved that text
+            state = (mark.how !== 'sent' ? 'Ticked by hand ' : mark.by && typeof mark.approved === 'number' ? `Sent by its session "${mark.by}" as your own words (you approved this text ${askTime(mark.approved)}), `
+              : mark.by ? `Sent by its session "${mark.by}", marked as that session's, ` : 'Sent here ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
             if (mark.how !== 'sent') { /* ticked by hand: nothing was held */ }
             else if (typeof mark.typed === 'number') state += ` · typed ${askTime(mark.typed)}` + (mark.note ? ` (${mark.note})` : '');
             else if (mark.note) { state += ` · ${mark.note}`; notTyped = true; }
@@ -840,19 +862,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
           }
           else if (!found) state = `${why || 'The deck cannot say which session this row is for'}: Send is off, Copy text still works`;
           else state = `Goes to "${toTitle}"` + (whoIs ? ` (${whoIs})` : '');
+          if (apVoid) state = `The text changed after you approved it (${apAt}): the approval is void. Read it and approve again, or send it yourself`;
+          else if (apOn) state += ` · you approved this text ${apAt}: its session may send it as yours`;
           row.classList.toggle('started', !!mark);
           const tick = row.querySelector('.ap-tick'); set(tick, mark ? '\u2713' : '');
           tick.title = mark ? 'Sent. Click to untick it' : 'Not sent. Click to tick it by hand, when you pasted it yourself';
           set(row.querySelector('.ap-n'), `${R.order != null ? R.order : i + 1}.`); set(row.querySelector('.ap-name'), R.tile || ''); set(row.querySelector('.ap-meta'), '');
           const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
-          const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', (!mark && !found) || notTyped);
+          const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', (!mark && !found) || notTyped || apVoid);
           const start = row.querySelector('.ap-start'); set(start, 'Send'); start.disabled = !launchCanStart(R, true);
           start.title = mark ? 'Sent already. Untick it to send it again.' : !found ? 'The deck did not find the session this row names'
             : `Types this row's text, as it is, into "${toTitle}"` + (idleOnly ? ' at its idle prompt' : ': between two of its steps if it is working, at its prompt if it is idle');
           const cask = row.querySelector('.ap-cask'); set(cask, 'Copy text'); cask.title = "The row's text, as it is in its file now, onto the clipboard";
           row.querySelector('.ap-cren').hidden = true;      // nothing is started: no rename to copy
-          const shown = launchShown.has(key);
           set(row.querySelector('.ap-show'), shown ? 'Hide the text' : 'Show the text');
+          { const appr = row.querySelector('.ap-appr'); appr.hidden = !may; set(appr, !may ? '' : apOn ? `Approved ${apAt}` : apVoid ? 'Approve again' : 'Approve');
+            appr.disabled = !may || st.guest || !(apOn || textShown);
+            appr.title = !may ? '' : st.guest ? "Only the deck's own person approves a text"
+              : apOn ? 'You approved exactly this text: the session that made this page may send it, and the deck types it as yours. Click to take the approval back'
+              : !textShown ? 'Show the text first: you approve what you have read'
+              : 'Approve exactly this text: the session that made this page may then send it, and the deck types it as yours, with no "from a session" line. Nothing is typed now'; }
           const pre = row.querySelector('.ap-lines'); pre.hidden = !(shown && launchText.has(key)); set(pre, shown && launchText.has(key) ? launchText.get(key) : '');
           return;
         }

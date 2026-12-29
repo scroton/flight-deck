@@ -40,6 +40,14 @@
 //     that it is not the user's word. A record without it is the person's alone to send.
 // A kind this deck does not know is not listed: it could not say what its buttons would do.
 //
+// A ROW THE PERSON APPROVED AHEAD (0.9.15; 2026-12-28, of a send he reads in the evening and its session sends
+// in the night when its condition is met: "In 0.9.15, right after"). Approve on a send page's row types nothing: the
+// deck keeps WHEN and the sha256 of the row's text as it would be typed then. When the session that made the page
+// later sends that row (deck-ctl send), and the text is still that text, it is typed as the person's own Send types
+// it - no first line - and the row says who sent it and when it was approved. A text that changed since makes the
+// approval VOID: the row waits for the person again (the look at the folder reads the approved rows' texts and says
+// so on the row before anybody sends). Only a window's call approves: no session can approve a row.
+//
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
 #pragma once
 #include "seams.hpp"
@@ -64,13 +72,20 @@ bool launchIdOk(const std::string& id);               // [A-Za-z0-9_-]{4,64}
 bool launchDirOk(const std::string& dir);             // one folder name: no separator, no "..", 1 to 80 bytes
 
 // One look at the folder (any thread; nothing of the feed is touched): the names, a stat of each, a read of each that changed.
-struct LaunchLookPlan { std::string dir; std::map<std::string, std::pair<double, uint64_t>> known; };   // id -> (mtimeMs, size)
+// asks (0.9.15): the rows the person approved ahead and nobody sent yet - "<page id>\n<dir>" and the row's ASK.md; the
+// look reads each and gives the hash of its text (launchTextHash), for the feed to see whether the approval still stands
+struct LaunchLookPlan { std::string dir; std::map<std::string, std::pair<double, uint64_t>> known; std::vector<std::pair<std::string, std::string>> asks; };   // id -> (mtimeMs, size)
 struct LaunchLook {
   struct File { std::string id; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; json data; };
   bool dirThere = false;
   std::vector<File> files;
+  std::map<std::string, std::string> askHash;         // of plan.asks: those that could be read
 };
 LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan);
+// A row's text as it is typed: the file without a BOM, with one kind of line end, its end trimmed. "" + why when it
+// cannot be given. And the hash an approval keeps of it (sha256, hex).
+std::string launchAskRead(Files& files, const std::string& file, std::string& why);
+std::string launchTextHash(const std::string& text);
 
 // session: a send row's id (8+ characters), "" = by its title. ai: the kind of session a START row is for, from the
 // record's "ai": "" = Claude (none named, or "claude"), "agy" ("gemini" or "agy"), "codex", "grok"; any other word is
@@ -101,7 +116,15 @@ class LaunchFeed {
   bool started(const std::string& id, const std::string& dir) const;
   // `heldId`: a send page's row - the held prompt its text became (0.9.14: the row says what became of it)
   // `by`: the row was sent by its page's own session (0.9.14): that session's name, for the row to say
-  void markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId = std::string(), const std::string& by = std::string());
+  // `approvedAt` (0.9.15): the row went out on the person's approval of that moment
+  void markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId = std::string(), const std::string& by = std::string(), double approvedAt = 0);
+  // A row approved ahead (0.9.15). approve: `text` is the row's text now (askText); false when there is no such row or
+  // it is started already. approval: 0 none, 1 it stands, 2 void (its text changed since). approvalHolds: `text` is
+  // what would be typed now - true when it is the approved text; when it is not, the approval is void from here on.
+  bool approve(const std::string& id, const std::string& dir, const std::string& text);
+  bool unapprove(const std::string& id, const std::string& dir);
+  int approval(const std::string& id, const std::string& dir, double* at = nullptr) const;
+  bool approvalHolds(const std::string& id, const std::string& dir, const std::string& text);
   // the held prompts of sent rows that nothing is known of yet; and what became of one: typed (when; `note` = the held
   // prompt's own, if it has one), or not typed (typedAt 0, `note` says why)
   std::vector<std::string> heldOpen() const;
@@ -112,8 +135,9 @@ class LaunchFeed {
   std::string askPath(const std::string& id, const std::string& dir) const;
   std::string askText(const std::string& id, const std::string& dir, std::string& why) const;
  private:
-  struct Mark { double at = 0; std::string how, tile, held, by; double typed = 0; std::string note; };
-  struct State { std::map<std::string, Mark> started; double dismissed = 0; };
+  struct Mark { double at = 0; std::string how, tile, held, by; double typed = 0; std::string note; double approved = 0; };
+  struct Approval { double at = 0; std::string hash; bool gone = false; };   // gone: the text is no longer the approved one
+  struct State { std::map<std::string, Mark> started; std::map<std::string, Approval> approved; double dismissed = 0; };
   bool listed(const LaunchPage& p) const;
   void load();
   void save();

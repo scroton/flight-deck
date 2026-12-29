@@ -164,7 +164,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// open in a minimised window: nobody can see it; closed after this, made again when the window comes back
   static let offscreenSeconds: TimeInterval = 120
   /// the deck calls a page's bridge needs (49-asks.js's `deck.*`); nothing else is passed on
-  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend"]
+  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove"]
 
   weak var host: AskPaneHost?
   let view = AskPaneContainer(frame: .zero)                  // over the terminal area; the web view fills it

@@ -548,7 +548,8 @@ sessions running in the Dock; Cmd+Q quits and asks first.
 - **Sessions may send their own Send pages** (Tiles; on by default, 0.9.14): the session that made a Send page
   (section 3.11) may send it itself with `deck-ctl send <page id>`. Each text is then typed under a first line that
   says which session sent it and that it is not your word, so the session that gets it treats it as another
-  session's message and not as your instruction. Off: such a page waits for your own Send.
+  session's message and not as your instruction. A row you approved ahead (the row's Approve button, 0.9.15) is
+  typed as yours. Off: such a page waits for your own Send, and its rows show no Approve button.
 - **Sessions may manage tiles** (Tiles; off by default): lets a session run `deck-ctl` in its own tile to list the
   tiles and end, sleep, wake, rename or close another one (never its own; a working tile is closed only with
   `--force`). It is how a clean-up script works on a native deck, with no port open: the request goes through a folder
@@ -927,6 +928,17 @@ to start, but a line or a page of text for tiles that are open. The asks tile li
   session's**. A session sends only a page whose record names its tile as the maker (`"by"`), never a row for
   itself, and never a row that is sent or ticked already. Settings > Tiles > "Sessions may send their own Send
   pages" turns it off.
+- **Approve** (0.9.15): on a page whose record names its maker (`"by"`), each row has an Approve button after Show
+  the text. It is off until the row's text is on show: you approve what you have read. A press types nothing. It
+  lets the session that made the page send exactly that text later with `deck-ctl send`, and the deck then types it
+  as yours, with no first line. The row says **you approved this text** with the time, and after it went **Sent by
+  its session "..." as your own words (you approved this text ...)**. A press on **Approved ...** takes the approval
+  back. The approval is for the text as you read it: when the row's file changes afterwards, the row says in red
+  that the approval is void, the button says **Approve again**, and the session's send leaves that row alone.
+  `deck-ctl send <page id> --approved` sends only the rows you approved; without `--approved` the other rows go too,
+  marked as that session's. There is no command for a session to approve a row: only your press in the deck's window
+  does. A text over 20,000 characters cannot be approved. A page without `"by"` shows no Approve button, and neither
+  does a deck where "Sessions may send their own Send pages" is off.
 
 The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <ms>, "when"?, "by"?, "sessions":
 [{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page

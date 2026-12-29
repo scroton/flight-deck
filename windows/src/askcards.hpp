@@ -230,7 +230,7 @@ class CardsView {
       json rows = json::array();
       if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"])
         rows.push_back({ { "dir", s(R, "dir") }, { "tile", s(R, "tile") }, { "who", s(R, "who") }, { "started", b(R, "started") }, { "canStart", b(R, "canStart") }, { "state", s(R, "state") },
-          { "words", { { "start", s(R, "startLabel") }, { "copy", s(R, "askLabel") }, { "show", s(R, "showLabel") }, { "rename", !b(R, "noRename") } } },   // what its buttons say (a send page: Send, Copy text, no rename)
+          { "words", { { "start", s(R, "startLabel") }, { "copy", s(R, "askLabel") }, { "show", s(R, "showLabel") }, { "rename", !b(R, "noRename") }, { "approve", s(R, "approveLabel") }, { "canApprove", b(R, "canApprove") } } },   // what its buttons say (a send page: Send, Copy text, no rename)
           { "shown", b(R, "shown") }, { "ask", R.contains("ask") && R["ask"].is_string() ? json(R["ask"].get<std::string>().substr(0, 80)) : json() } });
       o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "note", s(L, "note") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows },
         { "dismiss", s(L, "dismissLabel") }, { "all", s(L, "allLabel") } });
@@ -838,7 +838,9 @@ class CardsView {
       bx += launchButton(g, bx, cy, s(R, "askLabel").empty() ? std::string("Copy ask") : s(R, "askLabel"), "launch-copy-ask", id, dir, widen(s(R, "askTip")), false, false, K_LROW) + 4;
       if (!b(R, "noRename")) bx += launchButton(g, bx, cy, "Copy rename", "launch-copy-rename", id, dir, widen(s(R, "rename")), false, false, K_LROW) + 4;
       const bool shown = b(R, "shown");
-      launchButton(g, bx, cy, !s(R, "showLabel").empty() ? s(R, "showLabel") : shown ? std::string("Hide the ask") : std::string("Show the ask"), "launch-show", id, dir, L"", false, false, K_LROW);
+      bx += launchButton(g, bx, cy, !s(R, "showLabel").empty() ? s(R, "showLabel") : shown ? std::string("Hide the ask") : std::string("Show the ask"), "launch-show", id, dir, L"", false, false, K_LROW) + 4;
+      // (0.9.15) a send row the person may approve ahead (asks.hpp "approveLabel"): off until its text is on show
+      if (!s(R, "approveLabel").empty()) launchButton(g, bx, cy, s(R, "approveLabel"), "launch-approve", id, dir, widen(s(R, "approveTip")), !b(R, "canApprove"), false, K_LROW);
       cy += 22 + 6;
       if (shown && R.contains("ask") && R["ask"].is_string()) {
         auto t = plain(g, R["ask"].get<std::string>(), Font{ L"Consolas", 12, 400, false }, 16.8f, std::max(60.f, tw - 14), true);

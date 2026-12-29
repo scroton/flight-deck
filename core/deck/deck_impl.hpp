@@ -551,7 +551,12 @@ struct Deck::Impl {
   json launchAsk(const std::string& id, const std::string& dir);
   Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
   json launchAgent(const LaunchRow& row, std::string& why) const;     // a start row for a Gemini or Codex session: { id, label, abbr, ai } of its account; null + why when Start cannot open it
-  json launchSend(const std::string& id, const std::string& dir, const Tile* by = nullptr);     // a send page's row: its text held for that session, typed as a paste would arrive
+  // a send page's row: its text held for that session, typed as a paste would arrive. `by`: its page's own session
+  // sends it (0.9.14); with `approved` on the person's approval of exactly this text (0.9.15): typed as theirs
+  json launchSend(const std::string& id, const std::string& dir, const Tile* by = nullptr, bool approved = false);
+  // Approve on a send page's row (0.9.15; a window's call, never a session's): nothing is typed; `seen` is the text
+  // the person has open, and it must be the row's text now
+  json launchApprove(const std::string& id, const std::string& dir, bool on, const std::string& seen);
   json ctlSend(const json& raw, const std::string& me);               // bin/deck-ctl send: a session sends its OWN send page, each text marked as that session's (0.9.14)
   void launchHeldLook();                                               // ...and what became of that held text since (0.9.14): the row says it
   void launchTick(const std::string& id, const std::string& dir, bool on);

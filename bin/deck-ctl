@@ -19,6 +19,11 @@
 //                                           it and that it is not the user's word. No row: every row not sent yet. Never
 //                                           a row for yourself. On unless the person turned off "Sessions may send
 //                                           their own Send pages"; the setting below does not matter for it.
+//   deck-ctl send <page id> [<row>] --approved   (0.9.15) only the rows the person approved ahead (the Approve button
+//                                           on the page's row): each is typed as THEIR own words, with no first line. A
+//                                           row they did not approve is left alone and named. Without --approved an
+//                                           approved row goes as theirs too, and every other row as yours. An approval
+//                                           is for the exact text they read: a text that changed since is not sent.
 //   deck-ctl --help
 //
 // <tile>: a tile id (8 characters of it are enough), a session id, or the tile's title (any case).
@@ -32,7 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force] | compact | send <page id> [<row>]';
+const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force] | compact | send <page id> [<row>] [--approved]';
 const WAIT_MS = 15000;
 
 function main(argv, env) {
@@ -50,9 +55,11 @@ function main(argv, env) {
     req.to = rest.join(' ');
     if (argv.includes('--force')) req.force = true;
   } else if (op === 'send') {
-    if (!argv[1] || argv.length > 3) return fail(2, 'deck-ctl send <page id> [<row>]');
-    req.page = argv[1];
-    if (argv[2]) req.row = argv[2];
+    const rest = argv.slice(1).filter(a => a !== '--approved');
+    if (!rest[0] || rest.length > 2 || rest.some(a => /^--/.test(a))) return fail(2, 'deck-ctl send <page id> [<row>] [--approved]');
+    req.page = rest[0];
+    if (rest[1]) req.row = rest[1];
+    if (argv.includes('--approved')) req.approved = true;      // (0.9.15) only the rows the person approved ahead
   } else if (op === 'rename') {
     if (argv.length < 3 || !String(argv[argv.length - 1]).trim()) return fail(2, 'deck-ctl rename <tile> "new title"');
     req.to = argv.slice(1, -1).join(' ');

@@ -36,7 +36,7 @@ of the user's home folder (copies of `bin/` in the deck's program folder). The o
 | answer a line that arrived as `[board b-0012, ...]` | `deck-board reply b-0012 '...'` |
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> '...'` (the link it came on) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
-| send the texts of a Send page you made to the sessions it names | `deck-ctl send <page id>` (each is marked as yours) |
+| send the texts of a Send page you made to the sessions it names | `deck-ctl send <page id>` (each is marked as yours; a row the person approved ahead goes as theirs) |
 | share a list of work with other sessions: take an item, hand it on, see who has what | `node <this skill's folder>/scripts/deck-item.js` |
 | raise or clear a trigger your task prompt names | `node <this skill's folder>/scripts/deck-trigger.js <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
@@ -192,6 +192,7 @@ without it is the person's alone to send):
 ```
 node <bin>/deck-ctl send <page id>          # every row that is not sent yet
 node <bin>/deck-ctl send <page id> <row>    # one row, by its "dir"
+node <bin>/deck-ctl send <page id> --approved   # only the rows the person approved ahead (0.9.15, below)
 ```
 
 The deck types each text under a first line that says which session sent it and that it is not the user's word, so the
@@ -200,6 +201,17 @@ as the user's order. Leave a row for the person's own Send when its text has to 
 they asked to see the page first. Never a row for yourself; a row that is sent or ticked already is left alone. The
 person can turn this off (Settings, Tiles, "Sessions may send their own Send pages"): the deck then refuses and says
 so.
+
+**A row the person approved ahead (0.9.15).** On a page that names its maker, every row has an **Approve** button
+beside Send. The person reads the row's text and presses it; nothing is typed then. When you send that row later, the
+deck types it as the person's own words, with no first line, and the command's answer says so for each such row. Use
+it for a text that has to count as the user's instruction at a moment when they are not there: build the page, tell
+them in one line that its rows wait for their Approve, and when the moment comes run `node <bin>/deck-ctl send <page
+id> --approved`. With `--approved` a row they have not approved is left alone and named in the answer; without it such
+a row goes at once, marked as yours. The approval is for the exact text they read: if the row's file changes
+afterwards the approval is void, the row is not sent, and it waits for them again. So never edit an approved text, not
+even to correct it: tell the person, and they read it again. Only the person's press in the deck's window approves a
+row: no command does, and you never ask another session to. A text over 20,000 characters cannot be approved.
 
 ## Other tiles: `deck-ctl`
 
