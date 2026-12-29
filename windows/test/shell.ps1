@@ -1248,9 +1248,9 @@ if (Want 'sendpage') {
       $log -notmatch ('(?s)call launchApprove.*' + $apShow) -and $log -match ('(?s)' + $apShow + '.*"words":\{"approve":"Approve","canApprove":true,.*' + $apOn))
     Check 'approve: Approve is a deck call with the page, the row, true and the text the pane shows; nothing is sent' (
       $log -match ('(?s)' + $apShow + '.*' + $apOn + '.*' + $apOff) -and $log -notmatch 'call launchSend')
-    Check 'approve: the row says when it was approved and what its session may do, and the page says nothing was typed' (
+    Check 'approve: the row says when it was approved and what its session may do; the page says its session was not told (none is open in a test deck)' (
       $log -match ('(?s)' + $apOn + '.*you approved this text [^"]+: its session may send it as yours".*' + $apOff) -and $log -match ('(?s)' + $apOn + '.*"words":\{"approve":"Approved [^"]+","canApprove":true,.*' + $apOff) -and
-      $log -match '"flash":"Approved for \\"SC 3 Checker\\" \(26 characters\): the page''s session may send exactly this text as yours\. Nothing was typed\."')
+      $log -match '"flash":"Approved for \\"SC 3 Checker\\" \(26 characters\): the page''s session may send exactly this text as yours\. It was not told: it is not open in this deck\."')
     Check 'approve: a press on a standing approval takes it back' ($log -match ('(?s)' + $apOn + '.*' + $apOff + '.*' + $apAgain) -and
       $log -match ('(?s)' + $apOff + '.*"flash":"The approval of the text for \\"SC 3 Checker\\" was taken back\.".*' + $apAgain))
     Check 'approve: the void row approved again, with its text on show: the approval stands' ($log -match ('(?s)' + $apOff + '.*' + $apAgain) -and

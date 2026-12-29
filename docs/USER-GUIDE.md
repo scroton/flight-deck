@@ -929,7 +929,11 @@ to start, but a line or a page of text for tiles that are open. The asks tile li
   itself, and never a row that is sent or ticked already. Settings > Tiles > "Sessions may send their own Send
   pages" turns it off.
 - **Approve** (0.9.15): on a page whose record names its maker (`"by"`), each row has an Approve button after Show
-  the text. It is off until the row's text is on show: you approve what you have read. A press types nothing. It
+  the text. It is off until the row's text is on show: you approve what you have read. A press types nothing into
+  the row's session. The session that made the page is told: one line at its idle prompt (it is woken for it), which
+  names every row approved and not sent yet and the command that sends them. While that line still waits, a second
+  approval, one taken back or a text that changed puts it right; the page says when its session could not be told (it
+  is not open in this deck). The approval
   lets the session that made the page send exactly that text later with `deck-ctl send`, and the deck then types it
   as yours, with no first line. The row says **you approved this text** with the time, and after it went **Sent by
   its session "..." as your own words (you approved this text ...)**. A press on **Approved ...** takes the approval

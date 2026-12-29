@@ -774,8 +774,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
       if (!stands && !(launchShown.has(key) && launchText.has(key))) { launchFlash(id, `Show the text of "${tile}" first: you approve what you have read.`, 8000); return; }
       try {
         const res = await deck.launchApprove(id, dir, !stands, stands ? '' : launchText.get(key)) || {};
+        // (the deck tells the session that made the page, in one line at its idle prompt; when it could not, it says why)
+        const chars = res.chars != null ? res.chars : launchText.get(key).length;
         launchFlash(id, stands ? `The approval of the text for "${tile}" was taken back.`
-          : `Approved for "${tile}" (${res.chars != null ? res.chars : launchText.get(key).length} characters): the page's session may send exactly this text as yours. Nothing was typed.`, 8000);
+          : res.told ? `Approved for "${tile}" (${chars} characters): the page's session "${res.session || ''}" is told, and may send exactly this text as yours. Nothing was typed into "${tile}".`
+          : `Approved for "${tile}" (${chars} characters): the page's session may send exactly this text as yours. It was not told: ${res.why || 'this deck did not say why'}.`, 10000);
       } catch (e) { launchFlash(id, `"${tile}" was not approved: ${e.message || e}`, 12000); }
     }
   }
@@ -881,7 +884,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
             appr.title = !may ? '' : st.guest ? "Only the deck's own person approves a text"
               : apOn ? 'You approved exactly this text: the session that made this page may send it, and the deck types it as yours. Click to take the approval back'
               : !textShown ? 'Show the text first: you approve what you have read'
-              : 'Approve exactly this text: the session that made this page may then send it, and the deck types it as yours, with no "from a session" line. Nothing is typed now'; }
+              : 'Approve exactly this text: the session that made this page is told, and may then send it; the deck types it as yours, with no "from a session" line. Nothing is typed into this row\'s session now'; }
           const pre = row.querySelector('.ap-lines'); pre.hidden = !(shown && launchText.has(key)); set(pre, shown && launchText.has(key) ? launchText.get(key) : '');
           return;
         }

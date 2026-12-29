@@ -208,7 +208,11 @@ person can turn this off (Settings, Tiles, "Sessions may send their own Send pag
 so.
 
 **A row the person approved ahead (0.9.15).** On a page that names its maker, every row has an **Approve** button
-beside Send. The person reads the row's text and presses it; nothing is typed then. When you send that row later, the
+beside Send. The person reads the row's text and presses it; nothing is typed into that row's
+session then. The deck tells YOU, the session that made the page: one line at your idle prompt (you are woken for it),
+`[send page "..."] the person at the deck approved the text of row ...`, naming every row approved and not sent yet
+and the command that sends exactly those. The deck writes that line when they press Approve: it approves nothing but
+those texts, and when your task names a later moment for the send, wait for that moment. When you send that row later, the
 deck types it as the person's own words, with no first line, and the command's answer says so for each such row. Use
 it for a text that has to count as the user's instruction at a moment when they are not there: build the page, tell
 them in one line that its rows wait for their Approve, and when the moment comes run `deck-ctl send <page id>

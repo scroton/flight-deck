@@ -3028,12 +3028,26 @@ static void testSendPagesApproved() {
     check("approve ahead: Approve types nothing; the row says when it was approved, and the deck keeps a hash of the text, not the text",
       js::get(ok1, "approved") == true && a.tile(y)["held"].empty() && js::get(approvedOf("1"), "at").is_number() && js::get(approvedOf("1"), "void") == false && js::get(r, "started").is_null()
       && str(js::get(kept, "hash")).size() == 64 && f.dump().find(t1) == std::string::npos, ok1.dump() + r.dump() + f.dump()); }
+  // the session that made the page is told, in one line at its idle prompt
+  const std::string toldHead = "[send page \"Night 8: the next steps\"] the person at the deck approved the text";
+  const std::string toldTail = ": you may send it as theirs, exactly as approved, with: deck-ctl send " + id + " --approved (only approved rows go, and none whose text changed since). The deck wrote this line when they pressed Approve; it approves nothing else.";
+  auto toldOf = [&]() { std::vector<std::string> out; const json t = a.tile(x); for (const json& h : t["held"]) out.push_back(str(h["text"])); return out; };   // (the view is kept: a list inside a temporary is gone before the loop reads it)
+  { const auto hx = toldOf();
+    check("approve ahead: the page's own session is told in one line, which names the row and the command that sends it",
+      js::get(ok1, "told") == true && js::get(ok1, "session") == "N8 planner" && hx.size() == 1 && hx[0] == toldHead + " of row 1 (\"N8 worker\")" + toldTail
+      && a.log.all().find("its session \"N8 planner\" is told of the approval at its idle prompt") != std::string::npos, ok1.dump() + a.tile(x)["held"].dump()); }
   // a session has no way to approve
   { const json r = ask(x, sx, { { "op", "ctl.approve" }, { "page", id }, { "row", "2" } });
     check("approve ahead: a session has no request that approves a row", js::get(r, "ok") != json(true) && approvedOf("2").is_null(), r.dump()); }
   // the text of an approved row changes: the look at the folder says so on the row, before anybody sends
   a.res(w, "launchApprove", { id, "3", true, t3 });
+  { const auto hx = toldOf();
+    check("approve ahead: a second approval while the line still waits replaces it: one line, both rows",
+      hx.size() == 1 && hx[0].find(toldHead + "s of row 1 (\"N8 worker\"), row 3 (\"N8 worker\"): you may send them as theirs") == 0, a.tile(x)["held"].dump()); }
   a.files.put(run + P("\\3\\ASK.md"), t3b); a.advance(4500);
+  { const auto hx = toldOf();
+    check("approve ahead: a text that changed takes its row out of the line that waits",
+      hx.size() == 1 && hx[0] == toldHead + " of row 1 (\"N8 worker\")" + toldTail, a.tile(x)["held"].dump()); }
   check("approve ahead: a text that changed after the approval makes it void, and the row says so by itself", js::get(approvedOf("3"), "void") == true && js::get(approvedOf("1"), "void") == false, rowOf("3").dump());
   // another session cannot use the approval; the page's own session sends: the approved row as the person's, the others marked, the void one not at all
   { const json r = ask(z, sz, { { "op", "ctl.send" }, { "page", id }, { "row", "1" } });
@@ -3055,6 +3069,7 @@ static void testSendPagesApproved() {
       js::get(m, "how") == "sent" && js::get(m, "by") == "N8 planner" && js::get(m, "approved").is_number() && approvedOf("1").is_null()
       && a.log.all().find("on the person's approval of this text, and typed as the person's") != std::string::npos
       && a.log.all().find("of its own send page \"Night 8: the next steps\" (1 on the person's approval)") != std::string::npos, m.dump()); }
+  check("approve ahead: once the approved row went, the line that still waited is taken away", toldOf().empty(), a.tile(x)["held"].dump());
   { const json r = a.call(w, "launchApprove", { id, "1", true, t1 });
     check("approve ahead: a row that is sent already cannot be approved", err(r).find("sent or ticked already") != std::string::npos, r.dump()); }
   { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "3" } });
@@ -3065,7 +3080,8 @@ static void testSendPagesApproved() {
   a.files.put(run + P("\\2\\ASK.md"), "Stop after step 7.");
   { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "2" } });
     check("approve ahead: a text changed just before the send is not typed, and the approval is void from then on",
-      js::get(r, "ok") == false && err(r).find("its text changed after the person approved it") != std::string::npos && a.tile(z)["held"].size() == 2 && js::get(approvedOf("2"), "void") == true, r.dump() + rowOf("2").dump()); }
+      js::get(r, "ok") == false && err(r).find("its text changed after the person approved it") != std::string::npos && a.tile(z)["held"].size() == 2 && js::get(approvedOf("2"), "void") == true, r.dump() + rowOf("2").dump());
+    check("approve ahead: the line for an approval that went void at the send is taken away too", toldOf().empty(), a.tile(x)["held"].dump()); }
   // taken back: the row is an ordinary one again, and the session's send is its own marked message
   a.res(w, "launchApprove", { id, "2", false, "" });
   { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "2" } }); const json hz = a.tile(z)["held"];
@@ -3080,6 +3096,16 @@ static void testSendPagesApproved() {
     check("approve ahead: ...and its session, asking for the approved rows of the whole page, sends it as the person's; nothing is left of the approvals",
       js::get(r, "ok") == true && hy.size() == 2 && hy[1]["text"] == t3b && str(js::get(r, "note")).find("under a first line") == std::string::npos
       && js::get(js::get(js::get(f, "pages"), id.c_str()), "approved").is_null(), r.dump() + hy.dump() + f.dump()); }
+  // a line that still waits goes when its approval is taken back; a page whose maker is not in this deck: nobody is told
+  a.call(w, "launchTick", { id, "2", false });
+  a.res(w, "launchApprove", { id, "2", true, "Stop after step 7." });
+  { const size_t one = toldOf().size();
+    a.res(w, "launchApprove", { id, "2", false, "" });
+    check("approve ahead: an approval taken back while its line still waits takes the line away", one == 1 && toldOf().empty(), std::to_string(one) + a.tile(x)["held"].dump()); }
+  record("0f0f0f0f-1111-4222-8333-444444444444");
+  { const json r = a.res(w, "launchApprove", { id, "2", true, "Stop after step 7." });
+    check("approve ahead: a page whose session is not open in this deck: the approval stands, nobody is told, and the answer says so",
+      js::get(r, "approved") == true && js::get(r, "told") == false && js::get(r, "why") == "it is not open in this deck" && toldOf().empty() && js::get(approvedOf("2"), "void") == false, r.dump() + rowOf("2").dump()); }
   a.deck->shutdown();
 }
 

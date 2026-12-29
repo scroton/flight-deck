@@ -436,7 +436,7 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
       if (m.fn === 'launchAsk') return { ok: true, value: { text: 'Stop at the next step.', chars: 22, rename: null } };
       if (m.fn === 'launchTick' || m.fn === 'launchDismiss') return { ok: true, value: null };
       if (m.fn === 'launchApprove') return m.args[1] === '4' ? { ok: false, error: 'the text changed since you opened it: read it again (Hide the text, Show the text), then approve' }
-        : { ok: true, value: m.args[2] ? { approved: true, chars: 22 } : { approved: false } };
+        : { ok: true, value: !m.args[2] ? { approved: false } : window.__tellNo ? { approved: true, chars: 22, told: false, session: '', why: 'it is not open in this deck' } : { approved: true, chars: 22, told: true, session: 'NT planner', why: null } };
       return { ok: false, error: 'unexpected call ' + m.fn };
     };
     deckIn(Object.assign({}, base, { launches: [SP] }));
@@ -509,14 +509,14 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     const AP = JSON.parse(JSON.stringify(SP)); AP.approve = true; AP.by = 'T9';
     deckIn(Object.assign({}, base, { launches: [AP] })); await sleep(40);
     check('approve: a page that offers it: Approve on each row, off until the row\'s text is on show, and it says why', !apb(0).hidden && apb(0).textContent === 'Approve' && apb(0).disabled && /^Show the text first/.test(apb(0).title)
-      && !apb(1).hidden && apb(1).textContent === 'Approve' && !apb(1).disabled && /^Approve exactly this text/.test(apb(1).title) && /Nothing is typed now$/.test(apb(1).title), [apb(0).title, apb(1).title, apb(1).disabled]);
+      && !apb(1).hidden && apb(1).textContent === 'Approve' && !apb(1).disabled && /^Approve exactly this text/.test(apb(1).title) && /the session that made this page is told, and may then send it/.test(apb(1).title) && /Nothing is typed into this row's session now$/.test(apb(1).title), [apb(0).title, apb(1).title, apb(1).disabled]);
     mark();
     apb(0).click(); await sleep(60);
     check('approve: a press on a row whose text is not on show calls nothing', !since(sendFrom, m => m.fn === 'launchApprove').length);
     apb(1).click();
     const av = await waitFor(m => m.ev === 'call' && m.fn === 'launchApprove'); await sleep(60);
     check('approve: Approve is a deck call with the page, the row, true and the text this page showed; nothing is sent, and the page says so', !!av && JSON.stringify(av.args) === '["lp-5e5e2222cccc","2",true,"Stop at the next step."]'
-      && fl() === 'Approved for "NT 2 Builds" (22 characters): the page\'s session may send exactly this text as yours. Nothing was typed.' && since(sendFrom, m => m.fn === 'launchSend').length === 6, [av && av.args, fl()]);
+      && fl() === 'Approved for "NT 2 Builds" (22 characters): the page\'s session "NT planner" is told, and may send exactly this text as yours. Nothing was typed into "NT 2 Builds".' && since(sendFrom, m => m.fn === 'launchSend').length === 6, [av && av.args, fl()]);
     const AP2 = JSON.parse(JSON.stringify(AP)); AP2.rows[1].approved = { at: Date.now() - 30000, void: false };
     deckIn(Object.assign({}, base, { launches: [AP2] })); await sleep(40);
     check('approve: a row whose approval stands says when, and what its session may do', /^Approved \S/.test(apb(1).textContent) && !apb(1).disabled && /Click to take the approval back$/.test(apb(1).title)
@@ -540,6 +540,13 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
       && apb(1).hidden && !/marked as that session/.test(stt(1)), stt(1));
     deckIn(Object.assign({}, base, { guest: true, guestWhy: 'another deck serves', launches: [AP2] })); await sleep(40);
     check('approve: read-only here: the button is off', !apb(1).hidden && apb(1).disabled && /^Only the deck/.test(apb(1).title), apb(1).title);
+    window.__tellNo = true;
+    deckIn(Object.assign({}, base, { launches: [AP] })); await sleep(40);
+    mark();
+    apb(1).click();
+    await waitFor(m => m.ev === 'call' && m.fn === 'launchApprove'); await sleep(60);
+    check('approve: a page whose session the deck could not tell: the page says so, and why', fl() === 'Approved for "NT 2 Builds" (22 characters): the page\'s session may send exactly this text as yours. It was not told: it is not open in this deck.', fl());
+    window.__tellNo = false;
     deckIn(Object.assign({}, base, { launches: [SP2] })); await sleep(40);
     check('send: nothing was started on any press', !sent.includes('START') && !since(sendFrom, m => m.ev === 'launchStart').length);
     mark();

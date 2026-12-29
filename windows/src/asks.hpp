@@ -1593,7 +1593,7 @@ class AskPane {
             const std::string approveTip = !mayApprove ? std::string() : guest_ ? std::string("Only the deck's own person approves a text")
               : apOn ? std::string("You approved exactly this text: the session that made this page may send it, and the deck types it as yours. Click to take the approval back")
               : !textShown ? std::string("Show the text first: you approve what you have read")
-              : std::string("Approve exactly this text: the session that made this page may then send it, and the deck types it as yours, with no \"from a session\" line. Nothing is typed now");
+              : std::string("Approve exactly this text: the session that made this page is told, and may then send it; the deck types it as yours, with no \"from a session\" line. Nothing is typed into this row's session now");
             if (isStarted) tip = "Sent already. Untick it to send it again.";
             else if (!found) tip = "The deck did not find the session this row names";
             else tip = "Types this row's text, as it is, into \"" + toTitle + "\"" + (idleOnly ? " at its idle prompt" : ": between two of its steps if it is working, at its prompt if it is idle");
@@ -1900,8 +1900,10 @@ class AskPane {
       deps_.call("launchApprove", json::array({ id, dir, !stands, stands ? std::string() : launchText_[key] }), [this, alive, id, tile, stands](bool ok, const json& res, const std::string& e) {
         if (!*alive) return;
         if (!ok) { launchFlash(id, "\"" + tile + "\" was not approved: " + e, 12000); return; }
+        // (the deck tells the session that made the page, in one line at its idle prompt; when it could not, it says why)
         launchFlash(id, stands ? "The approval of the text for \"" + tile + "\" was taken back."
-          : "Approved for \"" + tile + "\" (" + show(obj(res, "chars")) + " characters): the page's session may send exactly this text as yours. Nothing was typed.", 8000);
+          : truthy(obj(res, "told")) ? "Approved for \"" + tile + "\" (" + show(obj(res, "chars")) + " characters): the page's session \"" + str(res, "session") + "\" is told, and may send exactly this text as yours. Nothing was typed into \"" + tile + "\"."
+          : "Approved for \"" + tile + "\" (" + show(obj(res, "chars")) + " characters): the page's session may send exactly this text as yours. It was not told: " + (str(res, "why").empty() ? std::string("this deck did not say why") : str(res, "why")) + ".", 10000);
       });
     }
   }
