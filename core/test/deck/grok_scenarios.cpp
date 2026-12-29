@@ -8,6 +8,7 @@
 #include "rig.hpp"
 #include "../../deck/deck.hpp"
 #include "../../deck/grok.hpp"
+#include "../../deck/links.hpp"
 #include "../../deck/pause.hpp"
 #include "../../deck/prompts.hpp"
 #include "../../session/jsutil.hpp"
@@ -463,6 +464,95 @@ void testGrokPause() {
   r.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- 0.9.14: a background task holds a Grok tile at "pausing" (as a Gemini tile's open tasks do)
+void testGrokPauseJobs() {
+  Rig r; r.opt.allowClaude = true; gkInstall(r);
+  const ClientId w = r.boot();
+  const Up u = upTile(r, w);
+  const std::string EV = gkDir(u.sid) + S() + "events.jsonl", UP = gkDir(u.sid) + S() + "updates.jsonl";
+  const std::string file = gkCwd() + P("\\.flight-deck\\pause") + S() + u.sid + ".md";
+  const std::string textP = prompts::builtin("grok.pause.deck");
+  gkAdd(r, UP, gkUser(r, u.sid, "Start the watcher", 0)); gkAdd(r, EV, gkEv(r, "turn_started", { { "session_id", u.sid } }));
+  r.advance(2100);
+  gkAdd(r, UP, gkUp(r, u.sid, { { "sessionUpdate", "task_backgrounded" }, { "tool_call_id", "c9" }, { "task_id", "t-9" }, { "command", "ping" }, { "cwd", gkCwd() }, { "output_file", "o" } }, true) + gkSaid(r, u.sid, "It runs."));
+  gkAdd(r, EV, gkEv(r, "turn_ended", { { "outcome", "completed" } }));
+  r.advance(2100);
+  check("grok pause, a task in the background: Pause is taken at its idle prompt", r.res(w, "pauseTile", json::array({ u.id, json::object() })) == true && r.tile(u.id)["pause"]["state"] == "pausing", r.tile(u.id).dump().substr(0, 300));
+  r.advance(1000);
+  gkAdd(r, UP, gkUser(r, u.sid, pauseFill(textP, file, ""), 1)); gkAdd(r, EV, gkEv(r, "turn_started", { { "session_id", u.sid } }));
+  r.advance(2100);
+  gkAdd(r, UP, gkSaid(r, u.sid, "Wrote it.\nPAUSED Grok - " + file)); gkAdd(r, EV, gkEv(r, "turn_ended", { { "outcome", "completed" } }));
+  r.advance(4100);
+  check("grok pause, a task in the background: its PAUSED line while the task still runs -> still pausing", r.tile(u.id)["pause"]["state"] == "pausing", r.tile(u.id)["pause"].dump());
+  gkAdd(r, UP, gkUp(r, u.sid, { { "sessionUpdate", "task_completed" }, { "task_snapshot", { { "task_id", "t-9" }, { "tool_call_id", "c9" }, { "command", "ping" } } }, { "will_wake", false } }, true));
+  r.advance(4100);
+  check("grok pause, a task in the background: the task ended -> paused", r.tile(u.id)["pause"]["state"] == "paused", r.tile(u.id)["pause"].dump());
+  r.deck->shutdown();
+}
+
+// ---------------------------------------------------------------- 0.9.14: deck-ctl compact from a Grok tile, and a Start sessions row for a Grok session
+void testGrokCtlCompact() {
+  Rig r; r.opt.allowClaude = true; gkInstall(r);
+  const ClientId w = r.boot();
+  const Up u = upTile(r, w);
+  const std::string EV = gkDir(u.sid) + S() + "events.jsonl", UP = gkDir(u.sid) + S() + "updates.jsonl";
+  gkAdd(r, UP, gkUser(r, u.sid, "Work on it", 0)); gkAdd(r, EV, gkEv(r, "turn_started", { { "session_id", u.sid } }));
+  r.advance(2100);
+  std::string key; for (const auto& kv : u.p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") key = kv.second;
+  const std::string base = P("C:\\state\\links\\") + u.id + ".1764795610000-c0c0c0";
+  const size_t n0 = u.p->writes.size();
+  r.files.put(base + ".request.json", json{ { "op", "ctl.compact" }, { "tile", u.id }, { "key", key }, { "at", r.clock.t } }.dump());
+  r.advance(kLinksPollMs + 500);
+  const json ans = r.files.getJson(base + ".result.json");
+  r.advance(2500);
+  size_t compacts = 0, others = 0; std::string seen;
+  const json heldNow = r.tile(u.id)["held"];           // (a copy: the tile's own json is gone when the statement ends)
+  for (const json& h : heldNow) { seen += str(h["kind"]) + "/" + str(h["state"]) + ": " + str(h["text"]).substr(0, 40) + " | "; if (str(h["text"]) == "/compact") compacts++; else others++; }
+  check("grok ctl compact: from its own tile the deck holds Grok's bare /compact and the carry-on; nothing is typed while it works",
+    ans.is_object() && ans.value("ok", false) && str(ans["note"]).find("the deck holds /compact for this tile, and the carry-on after it") == 0 && compacts == 1 && others == 1 && u.p->writes.size() == n0, ans.dump() + " " + seen);
+  gkAdd(r, UP, gkSaid(r, u.sid, "Saved my state.")); gkAdd(r, EV, gkEv(r, "turn_ended", { { "outcome", "completed" } }));
+  r.advance(6100);
+  bool typed = false; for (size_t i = n0; i < u.p->writes.size(); i++) if (u.p->writes[i] == as("/compact")) typed = true;
+  check("grok ctl compact: its turn over -> the /compact line is typed at its idle prompt", typed, json(std::vector<std::string>(u.p->writes.begin() + (long long)n0, u.p->writes.end())).dump().substr(0, 300));
+  r.deck->shutdown();
+}
+void testGrokLaunchRow() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch"); gkInstall(a);
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\SHELF RUN 5"), id = "lp-ffff4444aaaa", k = "SHELF5 \xC2\xB7 6 Grok count", m = "SHELF5 \xC2\xB7 7 Grok words";
+  a.files.put(run + P("\\6\\ASK.md"), "Count the shelf labels.\n");
+  a.files.put(run + P("\\7\\ASK.md"), "Read the shelf labels.\n");
+  a.files.put(P("C:\\launch\\") + id + ".json", json{ { "v", 1 }, { "id", id }, { "run", run }, { "title", "SHELF RUN 5" }, { "built", a.clock.t - 60000 },
+    { "sessions", json::array({ { { "order", 1 }, { "dir", "6" }, { "tile", k }, { "ai", "grok" }, { "model", "grok-4.5 \xC2\xB7 high" }, { "does", "counts" } },
+      { { "order", 2 }, { "dir", "7" }, { "tile", m }, { "ai", "Grok" }, { "model", "the strong one" } } }) } }.dump());
+  a.advance(4500);
+  const json L = a.fresh()["launches"];
+  const bool listed = L.size() == 1 && L[0]["rows"].size() == 2;
+  check("launch pages, a Grok row: listed with the Grok account its tile would start on, no /rename to copy, and what Start hands Grok (-m, its effort)", listed && L[0]["rows"][0]["ai"] == "grok" && L[0]["rows"][0]["acct"].is_object()
+    && L[0]["rows"][0]["acct"]["ai"] == "grok" && str(L[0]["rows"][0]["acct"]["label"]).find("Grok") == 0 && L[0]["rows"][0]["why"].is_null() && L[0]["rows"][0]["rename"] == ""
+    && L[0]["rows"][0]["modelId"] == "grok-4.5" && L[0]["rows"][0]["effort"] == "high", L.dump().substr(0, 600));
+  if (!listed) return;
+  check("launch pages, a Grok row: words that are no model name set nothing", L[0]["rows"][1]["modelId"].is_null() && L[0]["rows"][1]["effort"].is_null() && L[0]["rows"][1]["why"].is_null(), L[0]["rows"][1].dump());
+  const size_t before = a.ptys.spawned.size();
+  const std::string x = str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "6" } } } } })));
+  check("launch pages, a Grok row: Start answers with its tile", !x.empty(), x);
+  if (x.empty()) return;
+  { const json t = a.tile(x);
+    const PtySpawn sp = a.ptys.spawned.back();
+    bool mo = false, ef = false;
+    for (size_t i = 0; i + 1 < sp.args.size(); i++) { if (sp.args[i] == "-m" && sp.args[i + 1] == "grok-4.5") mo = true; if (sp.args[i] == "--reasoning-effort" && sp.args[i + 1] == "high") ef = true; }
+    check("launch pages, a Grok row: Start opens a GROK tile (0.9.14), named for the row, on the row's model and effort, its ask held for its first prompt", a.ptys.spawned.size() == before + 1 && sp.file == gkExe() && t["kind"] == "grok" && t["title"] == k
+      && mo && ef && t["held"].size() == 1 && t["held"][0]["kind"] == "next" && t["held"][0]["text"] == "Count the shelf labels.", json(sp.args).dump() + " " + t.dump().substr(0, 400)); }
+  const std::string y = str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "7" } } } } })));
+  { const PtySpawn sp = a.ptys.spawned.back();
+    bool mo = false; for (const std::string& s : sp.args) if (s == "-m" || s == "--reasoning-effort") mo = true;
+    check("launch pages, a Grok row: a row whose words are no name starts on Grok's own model", !y.empty() && !mo && a.tile(y)["kind"] == "grok", json(sp.args).dump()); }
+  const json L2 = a.fresh()["launches"];
+  check("launch pages, a Grok row: ...both rows started, the page is off the list", L2.empty(), L2.dump().substr(0, 300));
+  a.deck->shutdown();
+}
+
 // ---------------------------------------------------------------- Prepare for compaction: the checkpoint, the bare /compact, the carry-on after it
 void testGrokCheckpoint() {
   Rig r; r.opt.allowClaude = true; gkInstall(r);
@@ -560,5 +650,5 @@ void testGrokLists() {
 
 void testGrokScenarios() {
   scenario("grok present", testGrokPresent); scenario("grok fence", testGrokFence); scenario("grok sign-in", testGrokSignIn); scenario("grok resumed", testGrokResumed); scenario("grok limit", testGrokLimit); scenario("grok restore", testGrokRestore); scenario("grok absent", testGrokAbsent);
-  scenario("grok no-claude", testGrokNoClaude); scenario("grok pause", testGrokPause); scenario("grok checkpoint", testGrokCheckpoint); scenario("grok close", testGrokClose); scenario("grok lists", testGrokLists); scenario("grok looks beside", testGrokLooksBeside);
+  scenario("grok no-claude", testGrokNoClaude); scenario("grok pause", testGrokPause); scenario("grok pause, a background task", testGrokPauseJobs); scenario("grok ctl compact", testGrokCtlCompact); scenario("grok launch row", testGrokLaunchRow); scenario("grok checkpoint", testGrokCheckpoint); scenario("grok close", testGrokClose); scenario("grok lists", testGrokLists); scenario("grok looks beside", testGrokLooksBeside);
 }

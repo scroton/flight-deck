@@ -500,6 +500,9 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   // tiles managed by a session (bin/deck-ctl; deck_more.cpp handleCtlRequest): true = a session in a tile may list the
   // tiles and end, sleep, wake, rename or close another one. Off unless somebody turned it on.
   if (get(s, "sessionsMayManage").is_boolean()) next["sessionsMayManage"] = get(s, "sessionsMayManage");
+  // a session sends its own send page, each text marked as that session's (bin/deck-ctl send; deck_launch.cpp ctlSend,
+  // 0.9.14): on unless false
+  if (get(s, "sessionsMaySend").is_boolean()) next["sessionsMaySend"] = get(s, "sessionsMaySend");
   if (get(s, "boardHint").is_boolean()) next["boardHint"] = get(s, "boardHint");   // the board (board.hpp): an idle session is told of new lines; off unless true
   if (get(s, "boardEveryone").is_boolean()) next["boardEveryone"] = get(s, "boardEveryone");   // ... a session may post a line for EVERY session (post --everyone); on unless false
   // the person's own Claude model rows (tilemodel.hpp parseUserModelRows: `Name = id`, `-id`, `word = id`, one a line or `;`):

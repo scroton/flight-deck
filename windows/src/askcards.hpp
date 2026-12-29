@@ -617,7 +617,7 @@ class CardsView {
     // the box: as tall as its text, 40 at least
     {
       EditBox* e = boardBoxMade();
-      e->placeholder = replyTo.empty() ? std::wstring(L"Write to every session in the deck. Enter posts, Shift+Enter is a new line.") : L"Your answer to " + widen(replyTo) + L": it is typed to the session that wrote it. Enter posts.";
+      e->placeholder = replyTo.empty() ? std::wstring(L"Write on the board. Enter posts it for whoever reads the board; Shift+Enter is a new line.") : L"Your answer to " + widen(replyTo) + L": it is typed to the session that wrote it. Enter posts.";
       const float ix = 10, iw = std::max(60.f, W - 20);
       const std::wstring txt = e->text;
       float th = 18.2f;
@@ -631,6 +631,8 @@ class CardsView {
     float x = 10, rowH = 22;
     x += boardButton(g, x, hy, 22, replyTo.empty() ? std::string("Post") : "Reply to " + replyTo, "board-post", "", replyTo.empty() ? std::wstring(L"Put the line on the board. Sessions see it when they read the board.") : std::wstring(L"Put the answer on the board; the deck also types it to the session that wrote that line."), true, K_HEAD) + 4;
     if (!replyTo.empty()) x += boardButton(g, x, hy, 22, "Not a reply", "board-reply-off", "", L"Write a new line instead of an answer", false, K_HEAD) + 4;
+    // the person's own line for every session (0.9.14; core boardPost `all`): not for an answer, and not with the setting off
+    else if (b(B, "everyone")) x += boardButton(g, x, hy, 22, "To every session", "board-post-all", "", L"Put the line on the board and have the deck type it to every session: now to each that is working, to the others when they next work. None is woken for it. 400 characters at most.", false, K_HEAD) + 4;
     const std::string fl = s(B, "flash");
     if (!fl.empty()) {
       const float fw = W - 8 - (x + 6);

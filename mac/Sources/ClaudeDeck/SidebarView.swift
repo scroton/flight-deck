@@ -284,7 +284,14 @@ final class TileListView: NSView, NSDraggingSource, NSTextFieldDelegate {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byCharWrapping; p.lineHeightMultiple = 1.0
     var attrs: [NSAttributedString.Key: Any] = [.font: Theme.titleFont, .foregroundColor: t.asleep ? Theme.fgDim : Theme.fg, .paragraphStyle: p]
     if t.title.isEmpty { attrs[.foregroundColor] = Theme.fgDim; attrs[.obliqueness] = 0.2 }          // .t-title.untitled: dim, italic
-    return NSAttributedString(string: t.displayTitle, attributes: attrs)
+    let s = NSMutableAttributedString(string: t.displayTitle, attributes: attrs)
+    // 0.9.14: a skill draft of this session waits for the person (Settings > Providers > Deck skills): a pencil after
+    // the title (Windows: sidebar.cpp, the "draft" mark). The pane's title bar says it in words.
+    if t.raw["skillDrafts"] != nil {
+      var a = attrs; a[.foregroundColor] = Theme.rgb(0xe0b060); a.removeValue(forKey: .obliqueness)
+      s.append(NSAttributedString(string: " \u{270E}", attributes: a))
+    }
+    return s
   }
   func messageAttr(_ t: Tile) -> NSAttributedString {
     let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping

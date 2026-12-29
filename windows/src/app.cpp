@@ -318,6 +318,8 @@ class App {
   std::set<int> chordPressed; std::set<UINT> chordHeld;
   input::ShiftTap shiftTap;             // a tap of Shift alone = the zoom key (Settings > Layout; shiftTapFlags)
   bool shiftTapWaiting = false; int64_t shiftTapHeldMs = 0;   // a tap that passed, waiting out its quiet moment (TIMER_SHIFTTAP)
+  input::ZoomTwice zoomTwice;           // the zoom key twice in quick succession ends on the grid (zoomKey)
+  int64_t fakeZoomMs = 0, fakeZoomGap = 5000;   // (tests) the zoom key's own clock: each press is this long after the last (`zoomgap <ms>`)
   std::set<std::string> attached;       // ids the socket carries (bridge.js)
   std::string shownKey;                 // the last `shown` message, so it is sent on change only
   std::map<std::string, std::pair<int, int>> sentSize;
@@ -1216,7 +1218,7 @@ class App {
       // the deck's own redraw of these sessions' panes (core D::redrawTiles: once the restore after a restart is over,
       // 2026-12-02) - the same as clicking each pane's name
       else if (name == "view:redraw-tiles" && payload.is_array()) { for (const auto& v : payload) if (v.is_string() && terms.count(v.get<std::string>()) && !cloudPanes.isWeb(v.get<std::string>())) redrawTile(v.get<std::string>()); }
-      else if (name == "view:zoom") { if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected); }
+      else if (name == "view:zoom") zoomKey();
       else if (name == "view:asks") { askSync(); askPane.asksKey(st.selected); }
     }
   }
@@ -1256,6 +1258,9 @@ class App {
     // lists (a foreign or broken one: the deck sends none) draw nothing here
     if (!localMode) { meta.erase("webTiles"); meta.erase("programTiles"); }
     metaGen++;
+    // 0.9.14: Settings is open and the number of skill drafts waiting has moved: its list is asked for again (it was
+    // read once, when Settings opened, and stood still while a session wrote a draft)
+    if (sset.open && sset.draftsAt >= 0) { const int n = skillDraftsNow(); if (n != sset.draftsAt) { sset.draftsAt = n; askDeckSkills(); } }
     askPane.setMeta(meta);
     cloudPanes.setMeta(meta);
     // (No web view is made because a session is asking: on a deck that always has asks waiting that kept a whole
@@ -2462,6 +2467,7 @@ class App {
       // (the attention frame pulses with the animation clock, desk-attn-pulse: its colour is part of what the pane is
       // drawn from, so a pane under attention is drawn again as the colour moves; no other pane is)
       if (t->contains("attention") && (*t)["attention"].is_boolean() && (*t)["attention"].get<bool>()) { o += "\x1!"; o += std::to_string(rgbKey(attnColor())); } else o += "\x1.";
+      o += t->contains("skillDrafts") ? "\x1" "d" : "\x1-";             // the title's " . skill draft" (0.9.14: it was not part of the key)
     } else o += "(no tile)";
     return o;
   }
@@ -4214,13 +4220,17 @@ class App {
       sset.about = aboutLine(s);
       sset.toolHide = st.toolHide;                      // this PC's own, not the deck's (Tiles -> Narrow sidebar)
       for (const char* k : { "claude", "agy", "codex", "grok" }) sset.checks[std::string("set-copyany-") + k] = copyAnywayOn(k);   // ...and this (ProgramDrag)
+      sset.find.set(L""); sset.findFor.clear(); sset.findAt = 0; sset.findGo = false;   // Find a setting starts empty
       sset.open = true; invalidate();
       // Providers -> Deck skills: what is installed, asked apart (the deck reads a hundred small files for it); a deck of
       // an earlier build does not know the call, and the block is not there
-      call("deckSkills", json::array(), [this](bool known, const json& r) { if (known && sset.open) { sset.skills = r; invalidate(); } });
+      sset.draftsAt = skillDraftsNow();
+      askDeckSkills();
     });
     invalidate();
   }
+  int skillDraftsNow() const { const auto it = meta.find("skillDrafts"); return it != meta.end() && it->is_number() ? (int)it->get<double>() : 0; }
+  void askDeckSkills() { call("deckSkills", json::array(), [this](bool known, const json& r) { if (known && sset.open) { sset.skills = r; invalidate(); } }); }
   void closeSettings() {
     closeColorPick(false);                              // the popup goes with the panel
     for (auto& kv : sset.edits) if (st.focusEdit == &kv.second) st.focusEdit = nullptr;
@@ -4292,6 +4302,7 @@ class App {
   // is this box one of a row's - an account row's (its labels too) or an account rule's?
   bool settingsRowEdit(const EditBox* e) const {
     if (!e) return false;
+    if (e == &sset.find) return true;                                    // (0.9.14: the head's Find box is the panel's too)
     for (auto& a : sset.accts) if (e == &a->kw || e == &a->dir || e == &a->label || e == &a->labels) return true;
     for (auto& r : sset.rules) if (e == &r->name || e == &r->who || e == &r->note) return true;
     for (const auto* list : { &sset.webs, &sset.progs }) for (auto& r : *list) if (e == &r->name || e == &r->url || e == &r->command || e == &r->args || e == &r->cwd) return true;
@@ -4319,6 +4330,7 @@ class App {
       const std::string f = key.substr(c + 1);
       return f == "name" ? &list[i]->name : f == "url" ? &list[i]->url : f == "command" ? &list[i]->command : f == "cwd" ? &list[i]->cwd : &list[i]->args;
     }
+    if (key == "find") return &sset.find;                               // Find a setting (0.9.14): the head's box, no setting
     auto it = sset.edits.find(key);
     return it == sset.edits.end() ? nullptr : &it->second;
   }
@@ -4332,7 +4344,14 @@ class App {
     setClipboard(e.text); e.selectAll(); st.focusEdit = &e;
     sset.status = L"Link copied."; invalidate();
   }
-  bool settingsEditKey(EditBox* e, UINT vk, const Mods&) {
+  bool settingsEditKey(EditBox* e, UINT vk, const Mods& mo) {
+    if (sset.open && e == &sset.find) {
+      // Find a setting: Enter goes to the next row that holds the words, Shift+Enter to the one before; Esc clears
+      // the words, and with none to clear shuts Settings as it does in any other box
+      if (vk == VK_RETURN) { sset.findAt += mo.shift ? -1 : 1; sset.findGo = true; invalidate(); return true; }
+      if (vk == VK_ESCAPE) { if (sset.find.text.empty()) closeSettings(); else { sset.find.set(L""); invalidate(); } return true; }
+      return false;
+    }
     if (!sset.open || vk != VK_ESCAPE) return false;
     bool mine = false;
     for (auto& kv : sset.edits) if (e == &kv.second) mine = true;
@@ -4359,6 +4378,7 @@ class App {
     if (!sset.open) return;
     o << "settings [" << sset.box.x << "," << sset.box.y << " " << sset.box.w << "x" << sset.box.h << "] content " << sset.contentH << " scroll " << sset.scroll << " status '" << narrow(sset.status) << "'\n";
     o << "  about '" << narrow(sset.about) << "'\n";   // the last line: the number and the build (release 41)
+    if (!sset.findFor.empty()) o << "  find '" << narrow(sset.findFor) << "' hits " << sset.findHits << " at " << (sset.findHits ? sset.findAt + 1 : 0) << " group '" << sset.findGroup << "'\n";   // Find a setting (0.9.14)
     { std::string op; for (const auto& g : sset.secOpen) op += (op.empty() ? "" : ",") + g;   // how the groups are shown (0.9.11)
       std::string gs; for (const auto& g : sset.groups) gs += (gs.empty() ? "" : ",") + g + ":" + std::to_string(sset.groupCount.count(g) ? sset.groupCount.at(g) : 0);
       o << "  layout " << sset.layout << " group '" << sset.group << "' open '" << op << "' groups " << gs << "\n"; }
@@ -5821,7 +5841,22 @@ class App {
 
   // The zoom key (25-layout.js zoomKey): an open ask screen closes; the asks tile, when it is the selection, opens the
   // asks; else the selected pane zooms, or the grid comes back.
-  void zoomKey() { if (askPane.asksZoom()) return; if (!st.selected.empty()) zoomToggle(st.selected); }
+  // Pressed twice in quick succession (core/input/zoomtwice.hpp; 2026-12-28): when the first press went from one
+  // thing that fills the terminal area to another (an ask screen closed over a zoomed pane, or opened over one), the
+  // second goes to the grid: the screen shut and the zoom off. A test's presses are 5 s apart unless it says `zoomgap`.
+  std::string fillsArea() const { return askPane.isOpen() ? std::string("page") : zoom.empty() ? std::string() : "pane:" + zoom; }
+  void zoomKey() {
+    const int64_t t = testRun() ? (fakeZoomMs += fakeZoomGap) : (int64_t)GetTickCount64();
+    if (zoomTwice.home(t)) {
+      appLog("the zoom key twice in quick succession: back to the grid", "key");
+      if (askPane.isOpen()) askPane.closePane();
+      if (!zoom.empty()) zoomToggle(zoom);
+      return;
+    }
+    const std::string before = fillsArea();
+    if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected);
+    zoomTwice.pressed(t, before, fillsArea());
+  }
   // ---- A tap of Shift alone is another zoom key (Settings > Layout "A tap of Shift alone zooms", off by default; the user
   // 2026-12-09: "the single press and the guards, but not double tapped"). The rule is core/input/shifttap.hpp (the
   // page's copy: renderer/js/84-shifttap.js, used by 85-focus.js); this is what the window knows about the moment:
@@ -7474,6 +7509,7 @@ class App {
       if (s.args.empty() || v.is_discarded()) logLine("BAD FAKESET: " + s.rest); else { fakeMeta[s.args[0]] = v; json m2 = meta; applyMeta(m2); }
     }
     else if (c == "idle") { Shell& sh = shell(); const ULONGLONG nowT = GetTickCount64(); sh.handQuietMs = (ULONGLONG)(num(0) * 60000.0); sh.handRunAt = sh.handAt = nowT; logLine("idle: as if nobody had been here for " + std::to_string((int)num(0)) + " min"); }
+    else if (c == "zoomgap") fakeZoomGap = std::max(0, atoi(s.rest.c_str()));   // (tests) the zoom key's next presses come this many ms after one another (zoomKey; 5000 until said)
     else if (c == "clipbusy") fakeClipBusy = std::max(0, atoi(s.rest.c_str()));   // (tests) ANOTHER program holds the clipboard open through the next n tries (copyOut)
     else if (c == "clipset") { fakeClipboard = widen(s.rest); fakeClipFiles.clear(); fakeClipSeq++; }   // (tests) ANOTHER program copied this: the clipboard's sequence moves (ProgramDrag)
     else if (c == "clip") { std::string t = s.rest; for (size_t at; (at = t.find("\\r")) != std::string::npos;) t.replace(at, 2, "\r"); for (size_t at; (at = t.find("\\n")) != std::string::npos;) t.replace(at, 2, "\n"); fakeClipboard = widen(t); fakeClipFiles.clear(); }   // what a paste will find (the test's own clipboard)

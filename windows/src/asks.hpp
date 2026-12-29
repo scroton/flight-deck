@@ -165,21 +165,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
       boardSec = document.createElement('section'); boardSec.className = 'ap-sess ap-board'; boardSec.style.order = '-1';
       boardSec.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name">Board</span><span class="ap-meta"></span></div>'
         + '<textarea class="ap-bbox" rows="2"></textarea>'
-        + '<div class="ap-row"><button type="button" class="ap-bpost primary">Post</button><button type="button" class="ap-boff" hidden></button><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-blines"></div>';
+        + '<div class="ap-row"><button type="button" class="ap-bpost primary">Post</button><button type="button" class="ap-ball" hidden>To every session</button><button type="button" class="ap-boff" hidden></button><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-blines"></div>';
       const box = boardSec.querySelector('.ap-bbox');
       const post = () => tell({ ev: 'ui', what: 'board-post', sid: '', id: box.value });
       boardSec.querySelector('.ap-bpost').addEventListener('click', post);
+      { const all = boardSec.querySelector('.ap-ball'); all.title = 'Put the line on the board and have the deck type it to every session: now to each that is working, to the others when they next work. None is woken for it. 400 characters at most.';
+        all.addEventListener('click', () => tell({ ev: 'ui', what: 'board-post-all', sid: '', id: box.value })); }
       boardSec.querySelector('.ap-boff').addEventListener('click', () => tell({ ev: 'ui', what: 'board-reply-off', sid: '', id: '' }));
       box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.isComposing) { ev.preventDefault(); post(); } });
       list.appendChild(boardSec);
     }
     const box = boardSec.querySelector('.ap-bbox');
     if (B.clear !== boardSec.dataset.clear) { boardSec.dataset.clear = B.clear; if (B.clear !== '0') box.value = ''; }
-    box.placeholder = B.replyTo ? `Your answer to ${B.replyTo}: it is typed to the session that wrote it. Enter posts.` : 'Write to every session in the deck. Enter posts, Shift+Enter is a new line.';
+    box.placeholder = B.replyTo ? `Your answer to ${B.replyTo}: it is typed to the session that wrote it. Enter posts.` : 'Write on the board. Enter posts it for whoever reads the board; Shift+Enter is a new line.';
     if (B.focus !== boardSec.dataset.focus) { boardSec.dataset.focus = B.focus; box.focus(); }
     set(boardSec.querySelector('.ap-meta'), B.meta); set(boardSec.querySelector('.ap-flash'), B.flash || '');
     set(boardSec.querySelector('.ap-bpost'), B.replyTo ? `Reply to ${B.replyTo}` : 'Post');
     const off = boardSec.querySelector('.ap-boff'); off.hidden = !B.replyTo; set(off, 'Not a reply');
+    boardSec.querySelector('.ap-ball').hidden = !!B.replyTo || !B.everyone;   // a line for every session: not an answer, not with the setting off
     const rowsEl = boardSec.querySelector('.ap-blines');
     const want = new Set(B.lines.map(l => l.id));
     for (const el of [...rowsEl.children]) if (!want.has(el.dataset.id)) el.remove();
@@ -1516,7 +1519,8 @@ class AskPane {
       const json lines = arr(board_, "lines");
       const int nb = (int)num(board_, "count");
       json B = { { "meta", nb ? std::to_string(nb) + " line" + plural(nb) + (truthy(obj(board_, "hint")) ? " \xC2\xB7 idle sessions are told of new lines" : " \xC2\xB7 sessions read it when they choose") : std::string("Nothing on it yet. Sessions post with deck-board; you can write here.") },
-        { "flash", boardFlash_ }, { "replyTo", boardReplyTo_ }, { "clear", std::to_string(boardClearN_) }, { "focus", std::to_string(boardFocusN_) }, { "lines", json::array() } };
+        { "flash", boardFlash_ }, { "replyTo", boardReplyTo_ }, { "clear", std::to_string(boardClearN_) }, { "focus", std::to_string(boardFocusN_) }, { "lines", json::array() },
+        { "everyone", truthy(obj(board_, "everyone")) } };                 // lines for every session are on (Settings): the pane offers the person's own
       for (size_t k = lines.size(); k-- > 0;) {
         const json& l = lines[k];
         const bool user = truthy(obj(l, "user"));
@@ -1556,14 +1560,25 @@ class AskPane {
             const std::string doing = st == "busy" ? "working" : st == "asleep" ? "asleep: it is woken for it" : st == "waiting" ? "waiting on a question" : st;
             const std::string whoIs = join({ str(to, "account"), doing }, ", ");
             std::string state, tip;
-            if (isStarted) state = (how == "sent" ? "Sent here " : "Ticked by hand ") + askTime(obj(mark, "at")) + (found && how == "sent" ? " \xC2\xB7 to \"" + toTitle + "\"" : "");
+            // 0.9.14: what became of the held text (a deck from before it says nothing of this, and the row is as it was)
+            bool notTyped = false;
+            if (isStarted) {
+              const std::string sentBy = str(mark, "by");   // (0.9.14) the page's own session sent it, marked as its own
+              state = (how != "sent" ? std::string("Ticked by hand ") : sentBy.empty() ? std::string("Sent here ") : "Sent by its session \"" + sentBy + "\", marked as that session's, ")
+                + askTime(obj(mark, "at")) + (found && how == "sent" ? " \xC2\xB7 to \"" + toTitle + "\"" : "");
+              const std::string hn = str(mark, "note");
+              if (how != "sent") {}
+              else if (obj(mark, "typed").is_number()) state += " \xC2\xB7 typed " + askTime(obj(mark, "typed")) + (hn.empty() ? std::string() : " (" + hn + ")");
+              else if (!hn.empty()) { state += " \xC2\xB7 " + hn; notTyped = true; }
+              else if (truthy(obj(mark, "wait"))) state += " \xC2\xB7 not typed yet";
+            }
             else if (!found) state = (why.empty() ? std::string("The deck cannot say which session this row is for") : why) + ": Send is off, Copy text still works";
             else state = "Goes to \"" + toTitle + "\"" + (whoIs.empty() ? std::string() : " (" + whoIs + ")");
             if (isStarted) tip = "Sent already. Untick it to send it again.";
             else if (!found) tip = "The deck did not find the session this row names";
             else tip = "Types this row's text, as it is, into \"" + toTitle + "\"" + (idleOnly ? " at its idle prompt" : ": between two of its steps if it is working, at its prompt if it is idle");
             json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", "" }, { "does", str(r, "does") },
-              { "started", isStarted }, { "canStart", !isStarted && found && !guest_ }, { "state", state }, { "stateBad", !isStarted && !found }, { "startTip", tip },
+              { "started", isStarted }, { "canStart", !isStarted && found && !guest_ }, { "state", state }, { "stateBad", (!isStarted && !found) || notTyped }, { "startTip", tip },
               { "tickTip", isStarted ? "Sent. Click to untick it" : "Not sent. Click to tick it by hand, when you pasted it yourself" },
               { "startLabel", "Send" }, { "askLabel", "Copy text" }, { "askTip", "The row's text, as it is in its file now, onto the clipboard" }, { "noRename", true }, { "rename", "" },
               { "shown", launchShown_.count(key) > 0 }, { "showLabel", launchShown_.count(key) > 0 ? "Hide the text" : "Show the text" }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };
@@ -1727,7 +1742,10 @@ class AskPane {
     if (what == "board-reply") { boardReplyTo_ = boardReplyTo_ == sid ? std::string() : sid; boardFocusN_++; if (native_) view_.focusBoard(); render(); changed(); return; }
     if (what == "board-reply-off") { boardReplyTo_.clear(); render(); changed(); return; }
     if (what == "board-go") { if (!sid.empty()) { CloseOpts o; o.toTile = sid; closePane(o); } return; }
-    if (what == "board-post") {
+    if (what == "board-post" || what == "board-post-all") {
+      // "To every session" (0.9.14): the same line, and the deck types it to each session as it works (core boardPost `all`)
+      const bool all = what == "board-post-all";
+      if (all && !boardReplyTo_.empty()) { boardFlash("An answer goes to the session that wrote the line: press Not a reply first.", 6000); return; }
       // the text: the web host sends it with the message; the native pane's box holds it
       std::string text = native_ ? narrow(view_.boardText()) : id;
       size_t a = 0, b = text.size();
@@ -1738,11 +1756,20 @@ class AskPane {
       if (!deps_.call) return;
       std::shared_ptr<bool> alive = alive_;
       const std::string to = boardReplyTo_;
-      deps_.call("boardPost", json::array({ text, to.empty() ? json(nullptr) : json(to) }), [this, alive, to](bool ok, const json& res, const std::string& e) {
+      json args = json::array({ text, to.empty() ? json(nullptr) : json(to) });
+      if (all) args.push_back(true);
+      deps_.call("boardPost", args, [this, alive, to, all](bool ok, const json& res, const std::string& e) {
         if (!*alive) return;
         if (!ok) { boardFlash(e, 12000); return; }
         boardReplyTo_.clear(); boardClearN_++;
         if (native_) view_.boardClear();
+        if (all) {
+          // (a deck before 0.9.14 at the other end of a remote view takes the line and types it to nobody: it says no `everyone`)
+          const int told = (int)num(res, "told");
+          boardFlash(str(res, "id") + (truthy(obj(res, "everyone")) ? " is on the board, for every session: typed now to the " + std::to_string(told) + " that " + (told == 1 ? "is" : "are") + " working, to the others when they next work."
+            : " is on the board. This deck is older than 0.9.14: it was typed to no session."), 9000);
+          return;
+        }
         boardFlash(str(res, "id") + (to.empty() ? " is on the board." : " is on the board. The deck types it to the session that wrote " + to + ", if that session is still here."));
       });
     }

@@ -134,7 +134,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     askClear: id => call('askClear', [id]),
     askDone: (sid, pages) => call('askDone', [sid, pages]),
     writeClipboard: text => { tell({ ev: 'clipboard', text }); return Promise.resolve(); },
-    boardPost: (text, replyTo) => call('boardPost', [text, replyTo || null]),   // the person's own line, or reply, on the board (core/deck/board.hpp)
+    boardPost: (text, replyTo, all) => call('boardPost', all ? [text, null, true] : [text, replyTo || null]),   // the person's own line, or reply, on the board (core/deck/board.hpp)
     // the session launch pages (core/deck/launchpages.hpp). Start is not a deck call from here: Swift makes the tile
     // (the window's own new-tile path) from the page's id and the row's folder, and answers like a call.
     launchAsk: (id, dir) => call('launchAsk', [id, dir]),
@@ -601,14 +601,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
   let boardSec = null, boardReplyTo = '', boardFlashText = '', boardFlashT = 0;
   const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
   function boardFlash(text, ms = 6000) { boardFlashText = text; clearTimeout(boardFlashT); boardFlashT = setTimeout(() => { boardFlashText = ''; paintBoard(); }, ms); paintBoard(); }
-  async function boardSend() {
+  // `all` (0.9.14): the person's own line for every session - the deck types it to each as it works (core boardPost)
+  async function boardSend(all) {
+    all = all === true;
     const box = boardSec && boardSec.querySelector('.ap-bbox');
     const text = box ? box.value.trim() : '';
     if (!text) { boardFlash('Nothing typed.', 3000); return; }
     const to = boardReplyTo;
+    if (all && to) { boardFlash('An answer goes to the session that wrote the line: press Not a reply first.'); return; }
     try {
-      const res = await deck.boardPost(text, to);
+      const res = all ? await deck.boardPost(text, '', true) : await deck.boardPost(text, to);
       boardReplyTo = ''; box.value = '';
+      if (all) {
+        const told = (res && res.told) || 0;
+        boardFlash(`${(res && res.id) || 'It'}${res && res.everyone ? ` is on the board, for every session: typed now to the ${told} that ${told === 1 ? 'is' : 'are'} working, to the others when they next work.` : ' is on the board. This deck is older than 0.9.14: it was typed to no session.'}`, 9000);
+        return;
+      }
       boardFlash(`${(res && res.id) || 'It'}${to ? ` is on the board. The deck types it to the session that wrote ${to}, if that session is still here.` : ' is on the board.'}`);
     } catch (e) { boardFlash(String(e.message || e), 12000); }
   }
@@ -619,9 +627,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
       boardSec = document.createElement('section'); boardSec.className = 'ap-sess ap-board'; boardSec.style.order = '-1';
       boardSec.innerHTML = '<div class="ap-head"><div class="ap-who"><span class="ap-name">Board</span><span class="ap-meta"></span></div>'
         + '<textarea class="ap-bbox" rows="2"></textarea>'
-        + '<div class="ap-row"><button type="button" class="ap-bpost primary">Post</button><button type="button" class="ap-boff" hidden>Not a reply</button><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-blines"></div>';
+        + '<div class="ap-row"><button type="button" class="ap-bpost primary">Post</button><button type="button" class="ap-ball" hidden>To every session</button><button type="button" class="ap-boff" hidden>Not a reply</button><span class="ap-flash" aria-live="polite"></span></div></div><div class="ap-body ap-blines"></div>';
       const box = boardSec.querySelector('.ap-bbox');
-      boardSec.querySelector('.ap-bpost').addEventListener('click', boardSend);
+      boardSec.querySelector('.ap-bpost').addEventListener('click', () => boardSend(false));
+      { const all = boardSec.querySelector('.ap-ball'); all.title = 'Put the line on the board and have the deck type it to every session: now to each that is working, to the others when they next work. None is woken for it. 400 characters at most.'; all.addEventListener('click', () => boardSend(true)); }
       boardSec.querySelector('.ap-boff').addEventListener('click', () => { boardReplyTo = ''; paintBoard(); });
       box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.isComposing) { ev.preventDefault(); boardSend(); } });
       askList.appendChild(boardSec);
@@ -631,11 +640,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const lines = Array.isArray(B.lines) ? B.lines : [];
     const nb = B.count || 0;
     const box = boardSec.querySelector('.ap-bbox');
-    box.placeholder = boardReplyTo ? `Your answer to ${boardReplyTo}: it is typed to the session that wrote it. Enter posts.` : 'Write to every session in the deck. Enter posts, Shift+Enter is a new line.';
+    box.placeholder = boardReplyTo ? `Your answer to ${boardReplyTo}: it is typed to the session that wrote it. Enter posts.` : 'Write on the board. Enter posts it for whoever reads the board; Shift+Enter is a new line.';
     setText(boardSec.querySelector('.ap-meta'), nb ? `${nb} line${plural(nb)}${B.hint ? ' · idle sessions are told of new lines' : ' · sessions read it when they choose'}` : 'Nothing on it yet. Sessions post with deck-board; you can write here.');
     setText(boardSec.querySelector('.ap-flash'), boardFlashText);
     setText(boardSec.querySelector('.ap-bpost'), boardReplyTo ? `Reply to ${boardReplyTo}` : 'Post');
     boardSec.querySelector('.ap-boff').hidden = !boardReplyTo;
+    boardSec.querySelector('.ap-ball').hidden = !!boardReplyTo || B.everyone === false;   // not an answer, not with the setting off
     const rowsEl = boardSec.querySelector('.ap-blines');
     const want = new Set(lines.map(l => l.id));
     for (const el of [...rowsEl.children]) if (!want.has(el.dataset.id)) el.remove();
@@ -818,7 +828,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
           const doing = to.state === 'busy' ? 'working' : to.state === 'asleep' ? 'asleep: it is woken for it' : to.state === 'waiting' ? 'waiting on a question' : (to.state || '');
           const whoIs = [to.account || '', doing].filter(Boolean).join(', ');
           let state = '';
-          if (mark) state = (mark.how === 'sent' ? 'Sent here ' : 'Ticked by hand ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
+          // 0.9.14: what became of the held text (a deck from before it says nothing of this, and the row is as it was)
+          let notTyped = false;
+          if (mark) {
+            // (0.9.14) mark.by: the page's own session sent it, marked as its own
+            state = (mark.how !== 'sent' ? 'Ticked by hand ' : mark.by ? `Sent by its session "${mark.by}", marked as that session's, ` : 'Sent here ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
+            if (mark.how !== 'sent') { /* ticked by hand: nothing was held */ }
+            else if (typeof mark.typed === 'number') state += ` · typed ${askTime(mark.typed)}` + (mark.note ? ` (${mark.note})` : '');
+            else if (mark.note) { state += ` · ${mark.note}`; notTyped = true; }
+            else if (mark.wait) state += ' · not typed yet';
+          }
           else if (!found) state = `${why || 'The deck cannot say which session this row is for'}: Send is off, Copy text still works`;
           else state = `Goes to "${toTitle}"` + (whoIs ? ` (${whoIs})` : '');
           row.classList.toggle('started', !!mark);
@@ -826,7 +845,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
           tick.title = mark ? 'Sent. Click to untick it' : 'Not sent. Click to tick it by hand, when you pasted it yourself';
           set(row.querySelector('.ap-n'), `${R.order != null ? R.order : i + 1}.`); set(row.querySelector('.ap-name'), R.tile || ''); set(row.querySelector('.ap-meta'), '');
           const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
-          const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', !mark && !found);
+          const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', (!mark && !found) || notTyped);
           const start = row.querySelector('.ap-start'); set(start, 'Send'); start.disabled = !launchCanStart(R, true);
           start.title = mark ? 'Sent already. Untick it to send it again.' : !found ? 'The deck did not find the session this row names'
             : `Types this row's text, as it is, into "${toTitle}"` + (idleOnly ? ' at its idle prompt' : ': between two of its steps if it is working, at its prompt if it is idle');

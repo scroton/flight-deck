@@ -35,6 +35,9 @@
 //     when it is idle ("when": "idle" on the page: only at its idle prompt).
 //   - a tile that has a row's name does NOT tick the row (on a start page it does): here the tile is there from the
 //     first moment. A row is ticked by Send, or by hand.
+//   - "by": the tile id of the session that made the page. That session may send the page itself (bin/deck-ctl send,
+//     0.9.14; deck_launch.cpp ctlSend): the same texts, each under a first line that says which session sent it and
+//     that it is not the user's word. A record without it is the person's alone to send.
 // A kind this deck does not know is not listed: it could not say what its buttons would do.
 //
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
@@ -73,7 +76,9 @@ LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan);
 // record's "ai": "" = Claude (none named, or "claude"), "agy" ("gemini" or "agy"), "codex", "grok"; any other word is
 // kept as "?" + the word, and such a row is never started
 struct LaunchRow { std::string dir, tile, account, model, does, cwd, session, ai; double order = 0; };
-struct LaunchPage { std::string id, run, title, page, note; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows; };   // send: text for open tiles; idle: typed only at an idle prompt
+// by: a send page - the tile of the session that made it (the record's "by": the tool writes the tile it ran in). Only
+// that session may send the page itself (deck-ctl send, 0.9.14); "" = nobody but the person
+struct LaunchPage { std::string id, run, title, page, note, by; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows; };   // send: text for open tiles; idle: typed only at an idle prompt
 
 class LaunchFeed {
  public:
@@ -94,14 +99,20 @@ class LaunchFeed {
   const LaunchPage* page(const std::string& id) const;
   const LaunchRow* row(const std::string& id, const std::string& dir) const;
   bool started(const std::string& id, const std::string& dir) const;
-  void markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId);
+  // `heldId`: a send page's row - the held prompt its text became (0.9.14: the row says what became of it)
+  // `by`: the row was sent by its page's own session (0.9.14): that session's name, for the row to say
+  void markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId = std::string(), const std::string& by = std::string());
+  // the held prompts of sent rows that nothing is known of yet; and what became of one: typed (when; `note` = the held
+  // prompt's own, if it has one), or not typed (typedAt 0, `note` says why)
+  std::vector<std::string> heldOpen() const;
+  bool heldDone(const std::string& heldId, double typedAt, const std::string& note);
   void unmark(const std::string& id, const std::string& dir);
   void dismiss(const std::string& id);
   // <run>/<dir>/ASK.md, read now. "" + why when it cannot be given.
   std::string askPath(const std::string& id, const std::string& dir) const;
   std::string askText(const std::string& id, const std::string& dir, std::string& why) const;
  private:
-  struct Mark { double at = 0; std::string how, tile; };
+  struct Mark { double at = 0; std::string how, tile, held, by; double typed = 0; std::string note; };
   struct State { std::map<std::string, Mark> started; double dismissed = 0; };
   bool listed(const LaunchPage& p) const;
   void load();

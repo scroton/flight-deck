@@ -321,6 +321,24 @@ if (Want 'shifttap') {
   Check 'asks: a click in the session, or Enter, ends the asks tile''s selection' ((& $sels $log2) -eq '11110000')
   Check 'asks: after that the zoom key is the zoom''s (the grid comes back; the asks stay shut)' ((& $opens $log2) -eq '10100000' -and (& $zooms $log2) -eq 'ZZZZZ-Z-')
   Check 'asks: scene == whole frame' (NoMismatch $log2)
+
+  # the zoom key twice in quick succession (core/input/zoomtwice.hpp; 2026-12-28): when the first press went from
+  # one thing that fills the terminal area to another, the second goes to the grid. A test's presses are 5 s apart
+  # (every check above) until it says `zoomgap`.
+  $twice = { param($t) [regex]::Matches($t, 'the zoom key twice in quick succession: back to the grid').Count }
+  $log3 = Run 'zoom-twice' ($start + 'tap f6; wait 200; zone asks -; wait 600; ask dump; dump; ' +   # 1  zoomed, the asks open over it
+    'zoomgap 300; tap f6; wait 300; ask dump; dump; ' +             # 2  the key closes the asks onto the zoomed session
+    'tap f6; wait 300; ask dump; dump; ' +                          # 3  a second press right behind it: the grid (a slow one opens the asks again)
+    'tap f6; wait 300; ask dump; dump; ' +                          # 4  the pair is used up: the asks tile is the selection, the asks open (over the grid)
+    'tap f6; wait 300; ask dump; dump; ' +                          # 5  closed onto the grid: no pair
+    'zoomgap 5000; click 700 400; wait 200; tap f6; wait 200; zone asks -; wait 600; tap f6; wait 300; ask dump; dump; ' +   # 6  zoomed again, the asks opened and closed slowly: the zoomed session, the asks tile selected
+    'tap f6; wait 300; ask dump; dump; ' +                          # 7  a slow press opens the asks over the zoomed session
+    'zoomgap 300; tap f6; wait 300; ask dump; dump; ' +             # 8  a quick one behind it: the grid, not the zoomed session
+    'tap f6; wait 300; ask dump; dump') (New-Temp 'st') (New-Temp 'home')   # 9  and the next is a press of its own: the asks
+  Check 'twice: a quick second press after the asks closed onto a zoomed session goes to the grid' ((& $opens $log3).StartsWith('10010') -and (& $zooms $log3).StartsWith('ZZ---'))
+  Check 'twice: a quick second press after the asks opened over a zoomed session goes to the grid too' ((& $opens $log3) -eq '100100101' -and (& $zooms $log3) -eq 'ZZ---ZZ--')
+  Check 'twice: it happened twice, and the log says so' ((& $twice $log3) -eq 2 -and (& $twice $log2) -eq 0)
+  Check 'twice: scene == whole frame' (NoMismatch $log3)
 }
 
 # ---------------------------------------------------------------- 10. with the Claude launch on (HOST-NOTES.md edit 6)
@@ -777,7 +795,7 @@ if (Want 'drafts') {
   $savedHome = $env:CODEX_HOME
   try {
     $env:CODEX_HOME = $null
-    $log = Run 'drafts' ("wait 1500; zone tool settings-btn; wait 1500; sscroll set-btn draft-read:0; wait 300; dump ozones; hozone set-btn draft-install:0; wait 100; shot shell-drafts; " +
+    $log = Run 'drafts' ("wait 1500; zone tool settings-btn; wait 1500; fakeset skillDrafts 3; wait 900; sscroll set-btn draft-read:0; wait 300; dump ozones; hozone set-btn draft-install:0; wait 100; shot shell-drafts; " +
       "ozone set-btn draft-read:0; wait 900; dump ozones; sscroll set-btn draft-install:0; wait 200; shot shell-drafts-read; " +
       "ozone set-btn draft-install:0; wait 900; dump ozones; ozone set-btn draft-discard:2; wait 900; dump ozones") (New-Temp 'st') $hm "--assets `"$root`"" -Size '1400x1500'
   } finally { $env:CODEX_HOME = $savedHome }
@@ -792,6 +810,14 @@ if (Want 'drafts') {
   Check 'Discard asks the deck too (skillDraftDiscard), refused the same way' ($log -match 'call skillDraftDiscard \[\{')
   Check 'nothing was installed and no draft was removed' (@([IO.Directory]::GetFileSystemEntries((Join-Path $hm '.codex\skills'))).Count -eq 0 -and (Test-Path (Join-Path $dd 'night-notes\SKILL.md')) -and (Test-Path (Join-Path $dd 'untitled\SKILL.md')))
   Check 'scene == whole frame in every shot' (NoMismatch $log)
+  # 0.9.14: the list was read once, when Settings opened; now the number of drafts moving while it is open asks for it again
+  Check 'the number of drafts moved while Settings was open: the list is asked for again' (([regex]::Matches($log, 'call deckSkills \[\]')).Count -ge 2)
+  # 0.9.14: a tile whose session left a draft wears a mark in the sidebar's row (a made-up Codex tile, told by the deck that one waits)
+  $logm = Run 'drafts-mark' "click 60 800; wait 1200; faketile kind 'codex'; faketile title 'north'; wait 250; dump zones; faketile skillDrafts 1; wait 300; dump zones; dump tips; shot shell-drafts-mark" (New-Temp 'st') (New-Temp 'home')
+  Check 'the mark''s run ended cleanly' ($logm -match '(?m)^exit 0')
+  Check 'a tile whose session left a draft wears a mark in its row, only once the deck says so' (([regex]::Matches($logm, '(?m)^zone tile \S+ \(draft\) ')).Count -eq 1)
+  Check '...and the mark''s tooltip says where to read the draft' ($logm -match "(?m)^tip tile \S+ \(draft\) 'A skill draft from this session waits for you: Settings > Providers > Deck skills'")
+  Check 'scene == whole frame (the mark)' (NoMismatch $logm)
 }
 
 # ---------------------------------------------------------------- 10b2. what each account sees: the rules table (settings.hpp; core/deck/deck_rules.cpp)
@@ -1168,10 +1194,20 @@ if (Want 'sendpage') {
                  @{ order = 2; dir = '2'; tile = 'NT 2 Builds'; session = 'abcd1234'; does = 'builds' }) }
   [IO.File]::WriteAllText((Join-Path $ldir "$sid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
   $st = New-Temp 'st'
+  # (0.9.14) a second page, made by a session (the record's "by"), one row of it sent by that session already: the
+  # mark is the deck's own, seeded here as the deck would have written it
+  $sid2 = 'lp-5e5e3333dddd'
+  $rec2 = @{ v = 1; id = $sid2; kind = 'send'; by = 'aaaa1111-bbbb-cccc'; run = $run; title = 'Shelf count moved'; built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 90000)
+    sessions = @(@{ order = 1; dir = '1'; tile = 'SC 1 Counter'; does = 'counts' }, @{ order = 2; dir = '2'; tile = 'SC 2 Packer'; does = 'packs' }, @{ order = 3; dir = '3'; tile = 'SC 3 Checker'; does = 'checks' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$sid2.json"), ($rec2 | ConvertTo-Json -Depth 6 -Compress), $u8)
+  New-Item -ItemType Directory -Force (Join-Path $st 'local') | Out-Null
+  $marks = @{ v = 1; pages = @{ $sid2 = @{ started = @{ '1' = @{ at = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 60000); how = 'sent'; tile = ''; by = 'Shelf planner' } } } } }
+  [IO.File]::WriteAllText((Join-Path $st 'local\launch-pages.json'), ($marks | ConvertTo-Json -Depth 8 -Compress), $u8)
   $do = "wait 2500; dump zones; zone asks launch:$sid; wait 900; ask dump; ask native; shot shell-send-open; " +
     "ask nclick ui launch-copy-rename 0; wait 200; ask nclick ui launch-start 0; wait 400; ask nclick ui launch-start-all 0; wait 300; " +
     "ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; ask nclick ui launch-show 0; wait 900; ask native; shot shell-send-shown; " +
-    "ask nclick ui launch-tick 0; wait 900; ask native; ask nclick ui launch-tick 1; wait 1500; ask dump; dump zones"
+    "ask nclick ui launch-tick 0; wait 900; ask native; ask nclick ui launch-tick 1; wait 1500; ask dump; dump zones; " +
+    "zone asks launch:$sid2; wait 900; ask native"
   try {
     $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
     $log = Run 'sendpage' $do $st $hm '--allow-claude' -WindowShot
@@ -1189,8 +1225,10 @@ if (Want 'sendpage') {
     Check 'Show the text shows it under its row' ($log -match '"ask":"Stop at the next step\.","canStart":false,"dir":"1","shown":true' -and $log -match '"show":"Hide the text"')
     Check 'a tick by hand: the row counts as sent' ($log -match ('call launchTick \["' + $sid + '","1",true\]') -and $log -match '"count":"1 of 2 sent"' -and $log -match '"canStart":false,"dir":"1","shown":true,"started":true,"state":"Ticked by hand ')
     Check 'every row ticked: the page leaves the list and the pane closes, saying every row is sent' ($log -match "(?s)call launchTick \[`"$sid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -match 'is off the list: every row of it is sent, or it was dismissed' -and
-      $log -notmatch ('(?s)call launchTick \["' + $sid + '","2",true\].*\nzone asks launch:'))
-    Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+      $log -notmatch ('(?s)call launchTick \["' + $sid + '","2",true\].*\nzone asks launch:' + $sid + ' '))
+    Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 2) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
+    Check 'a row that the page''s own session sent says so, with that session''s name, and counts as sent (0.9.14)' ($log -match '"count":"1 of 3 sent"' -and
+      $log -match '"started":true,"state":"Sent by its session \\"Shelf planner\\", marked as that session''s, ' -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"by": ?"Shelf planner"'))
     # ---- the same page in the WEB pane
     $st2 = New-Temp 'st'
     $sel = "[...document.querySelectorAll('.ap-launch')].map(s => [s.querySelector('.ap-name').textContent, s.querySelector('.ap-lnote').textContent, s.querySelector('.ap-count').textContent, s.querySelector('.ap-all').hidden, [...s.querySelectorAll('.ap-lnrow')].map(r => [r.querySelector('.ap-start').textContent, r.querySelector('.ap-start').disabled, r.querySelector('.ap-cask').textContent, r.querySelector('.ap-cren').hidden, r.querySelector('.ap-show').textContent, r.querySelector('.ap-state').textContent])])"
@@ -1227,8 +1265,8 @@ if (Want 'launchkinds') {
     $log = Run 'launchkinds' $do $st $hm '--allow-claude' -WindowShot
     Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
     Check 'the page is listed and opens as a Start sessions page' ($log -match ('(?m)^zone asks launch:' + $kid + ' ') -and $log -match '"name":"Start sessions: SHELF RUN 3"' -and $log -match '"count":"0 of 2 started"')
-    Check 'a Grok row says it is started by hand, and Start is off' (
-      $log -match '"canStart":false,"dir":"6","shown":false,"started":false,"state":"A Grok session is started by hand \(Start opens Claude, Gemini and Codex tiles\): Start is off, Copy ask still works","tile":"SHELF3 6 Grok"')
+    Check 'a Grok row whose program is not on this computer says so, and Start is off (0.9.14: a Grok row is started like the others)' (
+      $log -match '"canStart":false,"dir":"6","shown":false,"started":false,"state":"Grok is not installed on this computer: Start is off, Copy ask still works","tile":"SHELF3 6 Grok"')
     Check 'a row of a kind the deck does not know says so by its word, and Start is off' (
       $log -match '"canStart":false,"dir":"7","shown":false,"started":false,"state":"The row is for \\"parrot\\", which is no kind of session this deck starts: Start is off, Copy ask still works","tile":"SHELF3 7 Other"')
     Check 'such rows have no Copy rename (a pasted /rename would be read as a prompt there)' ($log -match '"words":\{"copy":"Copy ask","rename":false,"show":"Show the ask","start":"Start"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
@@ -1250,7 +1288,8 @@ if (Want 'board') {
               @{ n = 2; at = ($nowMs - 300000); text = 'stop, that one is mine'; tile = 'gone-tile-2'; title = 'the other one'; account = 'claudeaa'; kind = 'codex'; session = 's2'; replyTo = 1 }) }
   [IO.File]::WriteAllText((Join-Path $st 'local\board.json'), ($seed | ConvertTo-Json -Depth 6 -Compress), $u8)
   $do = "wait 2500; dump zones; zone asks board; wait 900; ask dump; ask native; shot shell-board-open; ask nclick bbox; wait 300; text hello from the pane; wait 300; ask native; key enter; wait 1200; ask native; " +
-    "ask nclick ui board-reply 2; wait 400; ask native; text and an answer; wait 300; ask nclick ui board-post 0; wait 1200; ask native; shot shell-board-posted; ask nclick ui board-post 0; wait 500; ask native; zone asks board; wait 500; ask dump"
+    "ask nclick ui board-reply 2; wait 400; ask native; text and an answer; wait 300; ask nclick ui board-post 0; wait 1200; ask native; shot shell-board-posted; ask nclick ui board-post 0; wait 500; ask native; " +
+    "ask nclick bbox; wait 300; text all hands; wait 300; ask nclick ui board-post-all 0; wait 1200; ask native; zone asks board; wait 500; ask dump"
   # (0.9.13) another program holds the board's record open to read for the whole run, as a session reading or watching it
   # does: until 0.9.12 every row was lost while it did (the deck wrote the file back whole and asked for it alone)
   $rec = Join-Path $st 'local\board-log.jsonl'
@@ -1267,14 +1306,16 @@ if (Want 'board') {
   Check 'Enter posts it as the person''s own line; the box is emptied and the pane says its id' ($log -match 'call boardPost \["hello from the pane",null\]' -and $log -match '"board":\{"box":"","flash":"b-0003 is on the board\.","lines":\[\{"id":"b-0003","meta":"[^"]*","open":false,"replyTo":"","text":"hello from the pane","who":"You"\}')
   Check 'Reply on a line makes the box an answer to it' ($log -match '"board":\{"box":"","flash":"[^"]*","lines":\[[^\]]*\],"meta":"[^"]*","replyTo":"b-0001"\}')
   Check 'the answer is posted as a reply to that line' ($log -match 'call boardPost \["and an answer","b-0001"\]' -and $log -match '"flash":"b-0004 is on the board\. The deck types it to the session that wrote b-0001, if that session is still here\.","lines":\[\{"id":"b-0004","meta":"[^"]*reply to b-0001","open":false,"replyTo":"b-0001","text":"and an answer","who":"You"\}')
-  Check 'Post with an empty box posts nothing and says so' ($log -match '"flash":"Nothing typed\."' -and ([regex]::Matches($log, 'call boardPost ')).Count -eq 2)
+  Check 'Post with an empty box posts nothing and says so' ($log -match '"flash":"Nothing typed\."' -and ([regex]::Matches($log, 'call boardPost ')).Count -eq 3)
+  Check 'To every session (0.9.14) posts the line with the word for all, and the pane says how many sessions it was typed to' ($log -match 'call boardPost \["all hands",null,true\]' -and
+    $log -match '"flash":"b-0005 is on the board, for every session: typed now to the 0 that are working, to the others when they next work\."')
   Check 'a second click on the board''s row closes the pane' ($log -match "(?s)Nothing typed.*ask pane: mode '' open 0")
   # an empty board has no row in the asks tile (every tile of the sidebar stays where it was); the palette opens it
   $st0 = New-Temp 'st'
   $log0 = Run 'board-empty' 'wait 2500; dump zones; tap ctrl+shift+P; wait 300; text Open the board; wait 200; tap enter; wait 900; ask dump; ask native; shot shell-board-empty' $st0 $hm '--no-claude' -WindowShot
   Check 'an empty board: no row in the asks tile' (($log0 -match '(?m)^exit 0') -and ($log0 -notmatch '(?m)^zone asks board '))
   Check 'an empty board: the palette''s "Open the board" opens it, and it says nothing is on it yet' ($log0 -match "ask pane: mode 'board' open 1 title 'Board . nothing on it yet'")
-  Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?5'))
+  Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?6'))
 }
 
 # A page built by the REAL ask_page.py (the ask-page skill, only read) from its own sample spec, in a TEMP skill state
@@ -2461,6 +2502,30 @@ if (Want 'setgroups') {
   $log = Run 'setgroups-narrow' "$open; dump ozones; shot shell-setgroups-narrow" $st2 $hm -Size '640x700'
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'list in a narrow panel: the names are tabs, in more than one row' ($log -match "(?m)^  layout list group 'Graphs' " -and $log -match 'box tab Graphs:on' -and $log -notmatch 'box side ' -and (@([regex]::Matches($log, 'box tab \S+ \[[\d.]+,([\d.]+) ') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)).Count -ge 2)
+}
+# ---------------------------------------------------------------- Find a setting (0.9.14; settings.hpp findNote, the head's box)
+# The words typed into the head's box find the rows that hold them. Every group is closed first: the search must open
+# the hit's group (folding sections), or put it on the page (tabs). Enter steps to the next hit and Shift+Enter back; a
+# word no row has says so; Esc clears the words, and Esc in the empty box shuts Settings as in any other box.
+if (Want 'find') {
+  '== find: Settings > Find a setting - the typed words find their row: its group opens (sections) or comes on the page (tabs); Enter steps; Esc clears, then closes'
+  $hm = New-Temp 'home'
+  $log = Run 'find' ("wait 1500; zone tool settings-btn; wait 1500; ssec none; wait 300; ozone edit set:find; wait 100; text away after; wait 400; dump settings; hozone edit set:set-away; dump ozones; shot shell-find-fold; " +
+    "key esc; wait 200; text zzqx; wait 300; dump ozones; key esc; wait 200; text sidebar; wait 300; dump ozones; key enter; wait 300; dump ozones; key shift+enter; wait 300; dump ozones; " +
+    "key esc; wait 200; slayout tabs; wait 300; ozone set-tab Notifications; wait 300; ozone edit set:find; wait 100; text away after; wait 400; dump settings; dump ozones; shot shell-find-tabs; " +
+    "key esc; wait 200; hozone edit set:find; wait 100; key esc; wait 400; hozone set-btn save; dump focus") (New-Temp 'st') $hm
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'the words find their row: one hit, in Tiles' ($log -match "(?m)^  find 'away after' hits 1 at 1 group 'Tiles'")
+  Check 'folding sections: the hit''s group, closed before, is the one opened' ($log -match "(?m)^  layout fold group '' open 'Tiles' ")
+  Check '...and the row itself is on the page' ($log -notmatch 'NO ZONE: hozone edit set:set-away')
+  Check 'a word no row has: no hit' ($log -match "(?m)^  find 'zzqx' hits 0 at 0 group ''")
+  $sb = [regex]::Matches($log, "(?m)^  find 'sidebar' hits (\d+) at (\d+) ")
+  Check 'a word several rows have: Enter goes to the next, Shift+Enter back to the one before' ($sb.Count -eq 3 -and [int]$sb[0].Groups[1].Value -ge 2 -and $sb[0].Groups[2].Value -eq '1' -and $sb[1].Groups[2].Value -eq '2' -and $sb[2].Groups[2].Value -eq '1')
+  Check 'tabs: the hit''s group is put on the page in place of the one that was there' ($log -match "(?m)^  layout tabs group 'Tiles' " -and $log -match 'box tab Tiles:on')
+  Check 'Esc clears the words and leaves Settings open; Esc in the empty box shuts it' ($log -notmatch 'NO ZONE: hozone edit set:find' -and $log -match 'NO ZONE: hozone set-btn save')
+  Check '...and the closed panel''s box no longer has the keys' ($log -match '(?m)^selected .*  edit -  zoom')
+  Check 'nothing was saved by any of it' ($log -notmatch 'call saveSettings')
+  Check 'scene == whole frame in every shot' (NoMismatch $log)
 }
 if (Want 'scrolldrift') {
   '== scrolldrift: scrolled back in a local pane, new output does not move the view (xterm.js keeps it still); at the bottom it follows'

@@ -82,6 +82,13 @@ void Deck::Impl::skillsNext() {
     if (what.compare(0, 6, "draft-") == 0) *res = skilldrafts::act(what.substr(6), args, src, s, targets, keep, stamp, *files);
     else *res = what == "view" ? skills::view(s, targets, *files) : skills::apply(s, targets, *files, what == "install" ? skills::Mode::Install : skills::Mode::Refresh);
     (*res)["drafts"] = skilldrafts::listOf(skilldrafts::find(src, s, targets, *files));   // as they are afterwards
+    // (0.9.14) the folders Gemini tiles start in - the open tiles' and the standard one, which are the folders the drafts
+    // are looked for in - whose own skills hide the deck's: a line each, after the lines of the kinds
+    if (res->is_object() && res->contains("lines") && (*res)["lines"].is_array()) {
+      std::vector<std::string> folders;
+      for (const skilldrafts::Source& x : src) if (x.kind == "gemini") folders.push_back(dirName(dirName(x.dir)));
+      for (const std::string& l : skills::hiddenLines(s, folders, *files)) (*res)["lines"].push_back(l);
+    }
   };
   const std::shared_ptr<bool> alive = tailAlive;
   const auto over = [this, alive, res, what, job] {

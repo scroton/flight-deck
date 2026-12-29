@@ -13,6 +13,12 @@
 //                                           and the carry-on for after the compaction. Save your state first (the
 //                                           prep-compact skill), run this, END YOUR TURN, and begin no work until the
 //                                           summary appears. Works with the setting below off: it manages no other tile.
+//   deck-ctl send <page id> [<row>]         YOUR OWN send page (0.9.14; a page of text for sessions that already run,
+//                                           whose record names this tile as its maker): the deck types each row's text
+//                                           into the session it names, under a first line that says THIS session sent
+//                                           it and that it is not the user's word. No row: every row not sent yet. Never
+//                                           a row for yourself. On unless the person turned off "Sessions may send
+//                                           their own Send pages"; the setting below does not matter for it.
 //   deck-ctl --help
 //
 // <tile>: a tile id (8 characters of it are enough), a session id, or the tile's title (any case).
@@ -26,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force] | compact';
+const USAGE = 'usage: deck-ctl tiles | end <tile> | sleep <tile> | wake <tile> | rename <tile> "new title" | close <tile> [--force] | compact | send <page id> [<row>]';
 const WAIT_MS = 15000;
 
 function main(argv, env) {
@@ -43,6 +49,10 @@ function main(argv, env) {
     if (!rest.length) return fail(2, USAGE);
     req.to = rest.join(' ');
     if (argv.includes('--force')) req.force = true;
+  } else if (op === 'send') {
+    if (!argv[1] || argv.length > 3) return fail(2, 'deck-ctl send <page id> [<row>]');
+    req.page = argv[1];
+    if (argv[2]) req.row = argv[2];
   } else if (op === 'rename') {
     if (argv.length < 3 || !String(argv[argv.length - 1]).trim()) return fail(2, 'deck-ctl rename <tile> "new title"');
     req.to = argv.slice(1, -1).join(' ');

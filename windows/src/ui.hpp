@@ -490,6 +490,18 @@ struct Settings {
   std::map<std::string, int> groupCount;         // a group's boxes, lists and text boxes, counted by the measuring pass
   std::string pendingScroll;                     // `sscroll` of a control whose group was closed: scrolled to after the next measuring pass
   float headH = 39;                              // the head as last drawn: the tabs' rows are part of it
+  // 0.9.14: Find a setting (the head's box; settings.hpp findNote). Every heading, label and hint of the panel tells
+  // its words to the measuring pass; the ones that hold what is typed are the hits, and the panel goes to one of them:
+  // its group opened (fold) or put on the page (tabs, list), the row 120 px under the head. Enter: the next hit,
+  // Shift+Enter: the one before. Never part of what Save sends.
+  EditBox find;
+  struct Found { std::string group; std::wstring text; float y = -1; };   // y: its place in the content; -1 = its group is off the page
+  std::vector<Found> findAll;                    // the last measuring pass, in the order of the page; lower case
+  std::wstring findFor;                          // the words the hits were last found for (lower case, trimmed)
+  int findAt = 0, findHits = 0;                  // which hit is the one gone to (0-based); how many there are
+  bool findGo = false;                           // go to hit findAt at the next draw
+  std::string findGroup;                         // that hit's group (a test's `dump settings`)
+  int draftsAt = -1;                             // meta.skillDrafts when the list of drafts was last asked for (app.cpp applyMeta)
   std::vector<OZone> boxes;                      // what the last paint drew whole in view: a checkbox row's label + box, every hint (a test's overlap check)
 };
 void settingsFill(Settings& m, const json& s);                 // openSettings: the controls take the deck's values

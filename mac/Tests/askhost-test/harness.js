@@ -276,7 +276,12 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
         { id: 'b-0002', n: 2, at: t0 - 300000, user: false, tile: 'gone', title: 'the other one', account: 'ts', kind: 'codex', replyTo: 'b-0001', text: 'stop, that one is mine', open: false }] };
       const posted = [];
       window.__reply = m => {
-        if (m.fn === 'boardPost') { posted.push(m.args); return m.args[0] === 'refuse me' ? { ok: false, error: 'an empty line' } : { ok: true, value: { id: 'b-000' + (2 + posted.length) } }; }
+        if (m.fn === 'boardPost') {
+          posted.push(m.args);
+          if (m.args[0] === 'refuse me') return { ok: false, error: 'an empty line' };
+          if (m.args[0] === 'an older deck') return { ok: true, value: { id: 'b-0009' } };   // (a deck before 0.9.14: it knows no third argument)
+          return { ok: true, value: m.args[2] === true ? { id: 'b-000' + (2 + posted.length), everyone: true, sessions: 5, told: 2 } : { id: 'b-000' + (2 + posted.length) } };
+        }
         return { ok: false, error: 'unexpected call ' + m.fn };
       };
       deckIn(Object.assign({}, base, { board: BD }));
@@ -311,6 +316,26 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
         && /^b-0004 is on the board\. The deck types it to the session that wrote b-0001/.test(bs.querySelector('.ap-flash').textContent), bs.querySelector('.ap-flash').textContent);
       box.value = 'refuse me'; bs.querySelector('.ap-bpost').click(); await sleep(80);
       check('board: a refused post: the deck\'s words, and the text stays in the box', bs.querySelector('.ap-flash').textContent === 'an empty line' && box.value === 'refuse me');
+      // "To every session" (0.9.14): the person's own line, typed to each session as it works
+      {
+        const allBtn = bs.querySelector('.ap-ball');
+        check('board: To every session stands beside Post', !!allBtn && !allBtn.hidden && allBtn.textContent === 'To every session' && /None is woken/.test(allBtn.title), allBtn && [allBtn.hidden, allBtn.textContent]);
+        box.value = 'the test port is down until three'; mark();
+        allBtn.click();
+        const c3 = await waitFor(m => m.ev === 'call' && m.fn === 'boardPost'); await sleep(60);
+        check('board: it goes as boardPost(text, null, true); the pane says how many sessions were typed it now', !!c3 && JSON.stringify(c3.args) === '["the test port is down until three",null,true]' && box.value === ''
+          && /is on the board, for every session: typed now to the 2 that are working, to the others when they next work\.$/.test(bs.querySelector('.ap-flash').textContent), [c3 && c3.args, bs.querySelector('.ap-flash').textContent]);
+        box.value = 'an older deck'; mark(); allBtn.click();
+        await waitFor(m => m.ev === 'call' && m.fn === 'boardPost'); await sleep(60);
+        check('board: a deck that does not know it took the line and typed it to nobody: the pane says so', /This deck is older than 0\.9\.14/.test(bs.querySelector('.ap-flash').textContent), bs.querySelector('.ap-flash').textContent);
+        bs.querySelector('.ap-bline[data-id="b-0001"] .ap-breply').click(); await sleep(30);
+        check('board: while answering a line there is no To every session', allBtn.hidden && !bs.querySelector('.ap-boff').hidden);
+        bs.querySelector('.ap-boff').click(); await sleep(30);
+        check('board: Not a reply brings it back', !allBtn.hidden);
+        deckIn(Object.assign({}, base, { board: Object.assign({}, BD, { everyone: false }) })); await sleep(40);
+        check('board: with lines for every session turned off in Settings it is not offered', allBtn.hidden);
+        deckIn(Object.assign({}, base, { board: Object.assign({}, BD, { everyone: true }) })); await sleep(40);
+      }
       mark();
       bs.querySelector('.ap-bline[data-id="b-0001"] .ap-bgo').click();
       const gc = await waitFor(m => m.ev === 'closed');
@@ -461,6 +486,20 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     check('send: a sent row: ticked, Send off, said where it went; one ticked by hand says so; the count moves', srow(0).querySelector('.ap-tick').textContent === '\u2713' && srow(0).querySelector('.ap-start').disabled && /^Sent here .* · to "NT · 1 Night check"$/.test(stt(0))
       && /^Ticked by hand /.test(stt(2)) && !srow(2).querySelector('.ap-state').classList.contains('bad') && ss.querySelector('.ap-count').textContent === '2 of 4 sent' && ss.querySelector('.ap-all').textContent === 'Send all (2)', [stt(0), stt(2), ss.querySelector('.ap-all').textContent]);
     check('send: a page that says when: idle says so on Send', /at its idle prompt$/.test(srow(1).querySelector('.ap-start').title), srow(1).querySelector('.ap-start').title);
+    // 0.9.14: a sent row says what became of its held text
+    const SP3 = JSON.parse(JSON.stringify(SP2)); SP3.rows[0].started = { at: Date.now() - 60000, how: 'sent', wait: true, typed: null, note: null };
+    deckIn(Object.assign({}, base, { launches: [SP3] })); await sleep(40);
+    check('send: a sent row whose text is held still: not typed yet', /^Sent here .* · to "NT · 1 Night check" · not typed yet$/.test(stt(0)) && !srow(0).querySelector('.ap-state').classList.contains('bad'), stt(0));
+    const SP4 = JSON.parse(JSON.stringify(SP3)); SP4.rows[0].started = { at: Date.now() - 60000, how: 'sent', wait: false, typed: Date.now(), note: null };
+    deckIn(Object.assign({}, base, { launches: [SP4] })); await sleep(40);
+    check('send: ...typed: the row says when', /^Sent here .* · to "NT · 1 Night check" · typed \S.*$/.test(stt(0)) && !/not typed/.test(stt(0)) && !srow(0).querySelector('.ap-state').classList.contains('bad'), stt(0));
+    const SP5 = JSON.parse(JSON.stringify(SP3)); SP5.rows[0].started = { at: Date.now() - 60000, how: 'sent', wait: false, typed: null, note: 'not typed: its held text was removed first' };
+    deckIn(Object.assign({}, base, { launches: [SP5] })); await sleep(40);
+    check('send: ...removed before its turn: the row says so, as something wrong', / · not typed: its held text was removed first$/.test(stt(0)) && srow(0).querySelector('.ap-state').classList.contains('bad'), stt(0));
+    const SP6 = JSON.parse(JSON.stringify(SP3)); SP6.rows[0].started = { at: Date.now() - 60000, how: 'sent', wait: true, typed: null, note: null, by: 'N6 planner' };
+    deckIn(Object.assign({}, base, { launches: [SP6] })); await sleep(40);
+    check('send: a row that its own session sent says which session, and that the text was marked as that session\'s', /^Sent by its session "N6 planner", marked as that session's, .* · not typed yet$/.test(stt(0)), stt(0));
+    deckIn(Object.assign({}, base, { launches: [SP2] })); await sleep(40);
     check('send: nothing was started on any press', !sent.includes('START') && !since(sendFrom, m => m.ev === 'launchStart').length);
     mark();
     deckIn(Object.assign({}, base, { launches: [] }));

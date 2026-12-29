@@ -182,7 +182,12 @@ struct Tile {
   // a Gemini tile's title: the session's own name, else agy's name for the conversation, else its first prompt's first
   // line (main.js agyTitleOf has the first and the last). The session's own name stays ahead: agy names EVERY
   // conversation by itself, and that name would hide each session's own title
-  std::string agyTitle() const { return !agyOwnTitle.title.empty() ? agyOwnTitle.title : !agyRenamed.title.empty() ? agyRenamed.title : agyHasView ? agyView.title : std::string(); }
+  agy::RenameBy agyRenameBy;               // whether that name is the person's: agy's history holds their /rename of it (agy.hpp renameBy; 0.9.14)
+  // the person's /rename in the pane; else the session's own line; else the name agy made up; else the first prompt's first line
+  std::string agyTitle() const {
+    if (agyRenameBy.person && !agyRenamed.title.empty() && agyRenameBy.title == agyRenamed.title) return agyRenamed.title;
+    return !agyOwnTitle.title.empty() ? agyOwnTitle.title : !agyRenamed.title.empty() ? agyRenamed.title : agyHasView ? agyView.title : std::string();
+  }
   bool agyWaiting = false; std::string agyTail; double agyQuietUntil = 0, agyWaitSince = 0;
   std::string agyRecent;                   // the newest 64 KB it wrote: its screen, read only without the statusLine bridge (agy.hpp busyVisible)
   std::optional<bool> agyRemote;           // its OWN remote control: on / off; none = as Settings (agy.hpp planRemote; 2026-12-11)
@@ -537,6 +542,7 @@ struct Deck::Impl {
   std::unique_ptr<AskFeed> asks; bool asksSeenInit = false; json asksSeen;
   // session launch pages (launchpages.hpp, deck_launch.cpp): listed with the asks
   std::unique_ptr<LaunchFeed> launches; bool launchLookOut = false;
+  bool launchLookDrop = false;             // the look that is out is older than ctlSend's own look: its answer is not applied
   void initLaunch();
   void launchScanTick();
   std::map<std::string, std::string> launchTitles() const;
@@ -545,7 +551,9 @@ struct Deck::Impl {
   json launchAsk(const std::string& id, const std::string& dir);
   Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
   json launchAgent(const LaunchRow& row, std::string& why) const;     // a start row for a Gemini or Codex session: { id, label, abbr, ai } of its account; null + why when Start cannot open it
-  json launchSend(const std::string& id, const std::string& dir);     // a send page's row: its text held for that session, typed as a paste would arrive
+  json launchSend(const std::string& id, const std::string& dir, const Tile* by = nullptr);     // a send page's row: its text held for that session, typed as a paste would arrive
+  json ctlSend(const json& raw, const std::string& me);               // bin/deck-ctl send: a session sends its OWN send page, each text marked as that session's (0.9.14)
+  void launchHeldLook();                                               // ...and what became of that held text since (0.9.14): the row says it
   void launchTick(const std::string& id, const std::string& dir, bool on);
   void launchDismiss(const std::string& id);
   Viewer viewer;
@@ -1022,7 +1030,7 @@ struct Deck::Impl {
   std::vector<Tile*> sessionsNamed(const std::string& want, bool byId = false, bool loose = false) const;
   void boardLog(json ev);                                        // one line of the board's record (board.hpp kBoardLogFile)
   json handleBoardRequest(const json& raw, const json& parties); // bin/deck-board (through the links' inbox)
-  json boardPost(const std::string& text, const std::string& replyTo);   // the person at the deck, from the pane
+  json boardPost(const std::string& text, const std::string& replyTo, bool all = false);   // the person at the deck, from the pane (`all`: for every session, 0.9.14)
   void boardTick();
   void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
   json linksView(const std::string& id);

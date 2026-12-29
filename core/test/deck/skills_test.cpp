@@ -350,8 +350,30 @@ void testOptions() {
   f.put(P(ROOT + "\\.git"), "gitdir: x");
   { const DeckOptions o = buildDeckOptions(h, env, f).options; check("builder: ...from a source checkout: on a click only", o.skillsInstall && !o.skillsRefresh); }
 }
+// (0.9.14) a folder's own skill of the same name hides the deck's in a Gemini session started there: Settings says so
+void testHidden() {
+  fake::MemFiles f;
+  sk::Shipped s; s.version = 3;
+  for (const char* n : { "deck", "end-session", "ask-page" }) {
+    sk::Skill k; k.name = n; const std::string text = std::string(n) + " as shipped\n";
+    k.files["SKILL.md"] = { text, sk::hashOf(text) }; s.kinds["gemini"].push_back(k);
+  }
+  { sk::Skill k; k.name = "deck"; k.files["SKILL.md"] = { "another kind's\n", sk::hashOf("another kind's\n") }; s.kinds["codex"].push_back(k); }
+  const std::string a = joinPath("W", "north"), b = joinPath("W", "south"), c = joinPath("W", "east");
+  const auto at = [](const std::string& folder, const char* name) { return joinPath(joinPath(joinPath(joinPath(folder, ".agents"), "skills"), name), "SKILL.md"); };
+  f.put(at(a, "deck"), "the folder's own deck skill\n");
+  f.put(at(a, "end-session"), "end-session as shipped\r\n");          // the deck's own text (line ends apart): it hides nothing
+  f.put(at(a, "night-notes"), "a skill the deck does not ship\n");
+  f.put(at(b, "deck"), "another\n"); f.put(at(b, "ask-page"), "another\n");
+  const std::vector<std::string> l = sk::hiddenLines(s, { a, b, c, a, "" }, f);
+  check("skills hidden: a folder's own skill of a deck skill's name is said, once a folder; the deck's own text and other names are not", l.size() == 2
+    && l[0] == "Gemini: in " + a + ", the folder's own deck (.agents/skills) is read in place of the deck's. A Gemini session takes a folder's skill before yours of the same name: rename or remove the folder's copy to get the deck's."
+    && l[1].find("Gemini: in " + b + ", the folder's own deck, ask-page (.agents/skills) are read in place of the deck's.") == 0, json(l).dump());
+  sk::Shipped none; none.version = 3;
+  check("skills hidden: a deck that ships no Gemini skill says nothing", sk::hiddenLines(none, { a }, f).empty());
+}
 }  // namespace
 
 void testSkills() {
-  testShipped(); testStatesAndInstall(); testRetired(); testCutOff(); testLinks(); testDeckSkills(); testOptions();
+  testShipped(); testStatesAndInstall(); testRetired(); testCutOff(); testLinks(); testDeckSkills(); testOptions(); testHidden();
 }

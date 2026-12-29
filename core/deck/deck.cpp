@@ -1119,6 +1119,12 @@ void D::agentAddDirs(Tile& t, std::vector<std::string>& args) {
 // Returns the tile's id. Throws for an unknown account, as main.js does.
 std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   const bool withAcct = spec.kind == "claude" || spec.kind == "cloud";
+  // A program's path is kept from the deck's start, or from the last time Settings was opened. When no file is there
+  // any more (an update put the program elsewhere) or none was found then (it was installed since), it is looked for
+  // again before this start (0.9.14): a few stats, and only then.
+  if (spec.kind == "agy" && (agyExePath.empty() || !sm.files->isFile(agyExePath))) agyRecheck();
+  if (spec.kind == "codex" && (codexExePath.empty() || !sm.files->isFile(codexExePath))) codexRecheck();
+  if (spec.kind == "grok" && (grokExePath.empty() || !sm.files->isFile(grokExePath))) grokRecheck();
   if (spec.kind == "agy" && agyExePath.empty()) throw std::runtime_error("Gemini (agy) is not installed on this machine");
   if (spec.kind == "codex" && codexExePath.empty()) throw std::runtime_error("Codex is not installed on this machine");
   if (spec.kind == "grok" && grokExePath.empty()) throw std::runtime_error("Grok is not installed on this machine");
@@ -1216,6 +1222,8 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   s.asleep = false; s.sleptAt = 0; s.waking = false;
   s.browser = spec.kind == "claude" ? (spec.hasBrowser ? spec.browser : hadBrowser) : std::nullopt;
   s.desk = spec.kind == "claude" ? (spec.hasDesk ? spec.desk : hadDesk) : std::nullopt;
+  // (a Start sessions row for a Gemini, Codex or Grok tile names its model: the tile's own from its first start, 0.9.14)
+  if (!existing && (spec.kind == "agy" || spec.kind == "codex" || spec.kind == "grok")) { if (!spec.model.empty()) s.model = spec.model; if (!spec.effort.empty()) s.effort = spec.effort; }
   // the tile's own model and effort stay across every start; a spawn is what applies a pending change
   // (Gemini, Codex and Grok keep theirs too, release 41: agentmodel.hpp; what a kind does not take is dropped here)
   if (spec.kind == "agy") { const std::string m = agy::storedModel(json(s.model ? *s.model : std::string())); if (m.empty()) s.model.reset(); else s.model = m; }   // agy's own id (agy.hpp)
@@ -2876,7 +2884,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "unchildTile") { std::string why; if (unchildTile(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorSend") { std::string why; if (auditorSend(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "auditorDrop") { std::string why; if (auditorDrop(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
-  } else if (fn == "boardPost") { reply(c, rid, boardPost(js::str(arg(0)), arg(1).is_string() ? js::str(arg(1)) : std::string()));   // the person's own line, or reply, on the board
+  } else if (fn == "boardPost") { reply(c, rid, boardPost(js::str(arg(0)), arg(1).is_string() ? js::str(arg(1)) : std::string(), arg(2) == json(true)));   // the person's own line, or reply, on the board
   } else if (fn == "connectTiles") { std::string why; const json r = connectTiles(idArg(0), idArg(1), arg(2).is_string() ? arg(2) : json(""), "user", why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "disconnectLink") { std::string why; if (disconnectLink(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), "user", std::string(), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "sleepTile") { sleepTile(idArg(0), "asked", [later](bool ok) { later(ok); });

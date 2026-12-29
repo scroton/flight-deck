@@ -161,6 +161,48 @@ void testAgy(const std::string& fixtures) {
   // agy's own name for the conversation (annotations/<id>.pbtxt). Not in lib/agy.js, so these are written here and
   // not generated
   check("agy renamePath", agy::renamePath(joinPath("H", "conversations"), "abc") == joinPath(joinPath("H", "annotations"), "abc.pbtxt"), agy::renamePath(joinPath("H", "conversations"), "abc"));
+  // whose name it is (0.9.14): agy's history.jsonl holds the person's /rename lines
+  check("agy historyPath", agy::historyPath(joinPath("H", "conversations")) == joinPath("H", "history.jsonl"), agy::historyPath(joinPath("H", "conversations")));
+  {
+    const auto line = [](const std::string& display, const std::string& conv, bool slash = true) {
+      json o = { { "display", display }, { "timestamp", 1798358892630.0 }, { "workspace", "C:\\w" }, { "conversationId", conv } };
+      if (slash) o["type"] = "slash_command";
+      return o.dump() + "\n";
+    };
+    fake::MemFiles m;
+    agy::RenameBy b = agy::renameBy("h.jsonl", "c1", "Shelf count", nullptr, m);
+    check("agy renameBy: no history file - not known as the person's", !b.person && b.title == "Shelf count" && b.size == -1, std::to_string(b.size));
+    std::string h = line("count the shelf", "c1", false) + line("/rename Shelf count", "c2") + line("/rename Other name", "c1");
+    m.put("h.jsonl", h, 5);
+    b = agy::renameBy("h.jsonl", "c1", "Shelf count", &b, m);
+    check("agy renameBy: another conversation's /rename of the name, and this one's of another name - not the person's", !b.person && b.size == (double)h.size(), std::to_string(b.size));
+    m.watch = true; m.own.clear();
+    b = agy::renameBy("h.jsonl", "c1", "Shelf count", &b, m);
+    size_t reads = 0; for (const std::string& c : m.own) if (c.compare(0, 5, "read ") == 0) reads++;
+    m.watch = false;
+    check("agy renameBy: the file as it was - not read again", !b.person && reads == 0 && m.own.size() == 1, std::to_string(m.own.size()));
+    h += line("/rename   Shelf count  ", "c1");
+    m.put("h.jsonl", h, 6);
+    b = agy::renameBy("h.jsonl", "c1", "Shelf count", &b, m);
+    check("agy renameBy: the person's /rename of exactly this name arrives - theirs (blanks round it do not count)", b.person && b.size == (double)h.size(), std::to_string(b.size));
+    m.put("h.jsonl", h + line("/rename Later name", "c1"), 7);
+    b = agy::renameBy("h.jsonl", "c1", "Shelf count", &b, m);
+    check("agy renameBy: known as theirs, it stays so while it is the name (the file is not looked at)", b.person, "");
+    b = agy::renameBy("h.jsonl", "c1", "Quiet Shelf Tally", &b, m);
+    check("agy renameBy: a new name nobody typed - agy's own", !b.person && b.title == "Quiet Shelf Tally", b.title);
+    b = agy::renameBy("h.jsonl", "c1", "Later name", &b, m);
+    check("agy renameBy: a new name that the newest /rename gave - theirs", b.person, "");
+    b = agy::renameBy("h.jsonl", "c1", "Shelf count", nullptr, m);
+    check("agy renameBy: an earlier /rename's name, a later one typed since - not theirs", !b.person, "");
+    const std::string half = "{\"display\":\"/rename Half\",\"conversationId\":\"c9";
+    m.put("h.jsonl", h + half, 8);
+    b = agy::renameBy("h.jsonl", "c9", "Half", nullptr, m);
+    check("agy renameBy: a last line still being written - not yet, and read again from its start", !b.person && b.size == (double)h.size(), std::to_string(b.size));
+    m.put("h.jsonl", h + half + "\",\"type\":\"slash_command\"}\n", 9);
+    b = agy::renameBy("h.jsonl", "c9", "Half", &b, m);
+    check("agy renameBy: ...and once it is whole, theirs", b.person, "");
+    check("agy renameBy: no name, or no conversation - nothing to ask", !agy::renameBy("h.jsonl", "c1", "", nullptr, m).person && !agy::renameBy("h.jsonl", "", "Shelf count", nullptr, m).person, "");
+  }
   {
     struct Case { const char* what; std::string text; std::string want; };
     const std::vector<Case> cases = {
