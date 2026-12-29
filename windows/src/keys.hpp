@@ -7,6 +7,7 @@
 #include <string>
 #include "../../core/input/keys.hpp"
 #include "../../core/input/shifttap.hpp"
+#include "../../core/input/zoomtwice.hpp"
 #include "../../core/input/newline.hpp"
 
 namespace deck {

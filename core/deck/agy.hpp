@@ -109,6 +109,15 @@ OwnTitle ownTitle(const std::string& file, const OwnTitle* prev, Files& files);
 // and the next tick reads again. Not in lib/agy.js (the Electron deck is parked).
 std::string renamePath(const std::string& convDir, const std::string& id);
 OwnTitle renamedTitle(const std::string& file, const OwnTitle* prev, Files& files);
+// Whose name that is (0.9.14). agy's file does not say, but history.jsonl beside the conversations folder holds every
+// line typed into a pane of that account, one JSON object a line, and a slash command carries its conversation's id and
+// what was typed ("display": "/rename <name>"). The name is the PERSON's when the newest /rename of this conversation
+// there gave exactly it; any other name is one agy made up. One stat a tick while the answer is no: the file is read
+// when the name is a new one (all of it, its last 8 MB when it is longer) and, after that, only what it grew by. A
+// last line agy is still writing is read again at the next tick.
+struct RenameBy { std::string title; double size = -1; bool person = false; };
+std::string historyPath(const std::string& convDir);
+RenameBy renameBy(const std::string& historyFile, const std::string& conv, const std::string& title, const RenameBy* prev, Files& files);
 // A Gemini tile for the restart check and for Pause (lib/agy.js quiet): status "off" | "waiting" | "starting" | "busy" |
 // "idle" - agy's statusLine first (turnOf), without it ("nostatus") the transcript (a prompt, tool call or result this
 // process wrote under two minutes ago) and then the screen (busyVisible); tasks: the names ("47" of <conversation>/task-47)

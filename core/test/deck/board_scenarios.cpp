@@ -460,6 +460,25 @@ void testBoardEveryone() {
       if (j.value("ev", std::string()) == "typed" && j.value("why", std::string()) == "everyone") typed++;
       if (j.value("ev", std::string()) == "refused") refused++; }
     check("board everyone: the record has the post as one for every session, an event for each session a line was typed to, and the refusals", said && typed == 4 && refused == 5, std::to_string(typed) + " typed, " + std::to_string(refused) + " refused"); }
+  // ---- the PERSON's own line for every session, from the pane (0.9.14: boardPost's third argument)
+  auto gv = [](const json& o, const char* k) { return o.is_object() && o.contains(k) ? o[k] : json(); };
+  { const json off = a.call(w, "boardPost", json::array({ "stop at five", nullptr, true }));
+    check("board everyone, the person: with the setting off it is refused in plain words", str(gv(off, "error")) == "lines for every session are turned off in Settings", off.dump()); }
+  a.call(w, "saveSettings", json::array({ { { "boardEveryone", true } } }));
+  status(sy, "busy"); status(sz, "idle"); a.advance(17000);
+  const size_t ty0 = ptyOf(a, sy)->typed().size(), tz1 = ptyOf(a, sz)->typed().size();
+  const json p1 = a.res(w, "boardPost", json::array({ "the person says: stop at five", nullptr, true }));
+  a.advance(3000);
+  check("board everyone, the person: on the board for every session; the answer says how many were typed it now", p1.is_object() && !str(gv(p1, "id")).empty() && gv(p1, "everyone") == json(true) && gv(p1, "told").is_number() && gv(p1, "told").get<double>() >= 1, p1.dump());
+  check("board everyone, the person: typed to the working session as the person's line; the idle one is not woken", ptyOf(a, sy)->typed().substr(ty0).find("to every session, from the person at the deck]") != std::string::npos
+    && ptyOf(a, sy)->typed().substr(ty0).find("the person says: stop at five") != std::string::npos && ptyOf(a, sz)->typed().size() == tz1, ptyOf(a, sy)->typed().substr(ty0).substr(0, 300));
+  { const json lines = a.fresh()["board"]["lines"]; const json last = lines.empty() ? json() : lines.back();
+    check("board everyone, the person: the pane shows it as the person's, for every session", last.is_object() && last["user"] == true && last["all"] == true && last["to"] == json::array({ "every session" }), last.dump()); }
+  check("board everyone, the person: held to 400 characters as a session is; not to a session's three an hour", str(gv(a.call(w, "boardPost", json::array({ std::string(401, 'x'), nullptr, true })), "error")).find("a line for every session holds 400 characters") == 0
+    && !str(gv(a.res(w, "boardPost", json::array({ "two", nullptr, true })), "id")).empty() && !str(gv(a.res(w, "boardPost", json::array({ "three", nullptr, true })), "id")).empty()
+    && !str(gv(a.res(w, "boardPost", json::array({ "four", nullptr, true })), "id")).empty() && !str(gv(a.res(w, "boardPost", json::array({ "five", nullptr, true })), "id")).empty());
+  check("board everyone, the person: an answer is never for every session", str(gv(a.call(w, "boardPost", json::array({ "x", i1, true })), "error")).find("a reply goes to the session whose line it answers") == 0);
+  check("board everyone, the person: a line without it is as before (for whoever reads the board)", !gv(a.res(w, "boardPost", json::array({ "plain" })), "everyone").is_boolean());
 }
 
 // The record's rows are counted when they cannot be written (0.9.13: the office deck lost half an hour of them on

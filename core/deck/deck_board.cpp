@@ -330,16 +330,26 @@ json D::handleBoardRequest(const json& raw, const json& parties) {
 }
 
 // the person at the deck, from the board's pane: a line, or a reply (which is typed to the session it answers)
-json D::boardPost(const std::string& text, const std::string& replyTo) {
+// `all` (0.9.14): the person's own line for EVERY session, as a session's `post --everyone` is - typed now to each
+// session that is working and to the others when they next work, none woken for it, 400 characters at most. The
+// person is not held to a session's three an hour (board.cpp post); the setting boardEveryone turns it off for all.
+json D::boardPost(const std::string& text, const std::string& replyTo, bool all) {
   int to = 0;
   if (!js::trim(replyTo).empty()) { to = Board::numOf(replyTo); if (!to) throw std::runtime_error("no such line: " + replyTo); }
-  const BoardLine l = board.post(json{ { "user", true } }, text, to, now());
+  if (all && js::get(settings, "boardEveryone") == json(false)) throw std::runtime_error("lines for every session are turned off in Settings");
+  size_t sessions = 0;                                 // (every session the board has met owes the new line; one it meets later does not)
+  if (all && !to) for (const auto& tp : tiles) if (boardSession(*tp) && !localOnly(*tp)) { board.startTold(tp->s.id); sessions++; }
+  const BoardLine l = board.post(json{ { "user", true } }, text, to, now(), {}, all);
   saveBoard();
-  { json ev = { { "ev", to ? "reply" : "post" }, { "id", Board::idOf(l.n) }, { "by", boardWho(l) }, { "text", l.text } }; if (to) ev["to"] = Board::idOf(to); boardLog(ev); }
-  logEvent("board", Board::idOf(l.n) + ": the person at the deck " + (to ? "replied to " + Board::idOf(to) : std::string("posted")));
+  { json ev = { { "ev", to ? "reply" : "post" }, { "id", Board::idOf(l.n) }, { "by", boardWho(l) }, { "text", l.text } }; if (to) ev["to"] = Board::idOf(to); if (l.all) ev["everyone"] = true; boardLog(ev); }
+  logEvent("board", Board::idOf(l.n) + ": the person at the deck " + (to ? "replied to " + Board::idOf(to) : l.all ? std::string("posted for every session") : std::string("posted")));
   if (to) boardDeliver(l);
+  size_t told = 0;
+  if (l.all) told = boardTellAll();
   pushMeta();
-  return { { "id", Board::idOf(l.n) } };
+  json out = { { "id", Board::idOf(l.n) } };
+  if (l.all) { out["everyone"] = true; out["sessions"] = (double)sessions; out["told"] = (double)told; }
+  return out;
 }
 
 // every 15 s: old lines go; a session that has begun to work is typed the lines for every session it still owes;

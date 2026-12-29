@@ -73,6 +73,11 @@ std::vector<Item> plan(const Shipped& s, const std::vector<Target>& targets, Fil
 // For Settings: { available, version, lines: [a line per kind of session], missing, older }. `available` false = no
 // skills are shipped with this deck (then the rest is empty): a view shows nothing.
 json view(const Shipped& s, const std::vector<Target>& targets, Files& files);
+// (0.9.14) A Gemini session reads a skill of the folder it works in (<folder>/.agents/skills/<name>) before the person's
+// own of that name, and the person's own folder is where the deck's lie: such a folder hides the deck's skill from
+// every session started in it (on the office PC five of the deck's six were never offered). One line for Settings for
+// each of `folders` that does - the folders Gemini tiles start in. A copy that is the deck's own text hides nothing.
+std::vector<std::string> hiddenLines(const Shipped& s, const std::vector<std::string>& folders, Files& files);
 
 // What the plan allows, done. Install: the missing ones copied, ours updated. Refresh (the deck's start): only ours, and
 // only when the shipped version is HIGHER than the one installed (two decks of different ages never take turns).

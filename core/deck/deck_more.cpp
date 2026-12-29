@@ -196,7 +196,7 @@ void D::initMore() {
     if (!prep && !end) return false;
     return codexQueue(*t, text, prep ? std::string("Prepare for compaction") : std::string("End session"), std::move(done));
   };
-  hd.onChange = [this] { pushMeta(); };
+  hd.onChange = [this] { launchHeldLook(); pushMeta(); };   // (a send page's row follows its held text: deck_launch.cpp)
   hd.later = [this](double ms, std::function<void()> fn) { setTimer(ms, std::move(fn)); };
   held.reset(new HeldPrompts(std::move(hd)));
 
@@ -1191,7 +1191,9 @@ bool D::pauseTile(const std::string& id, bool untilRestart, std::string& why, co
   logEvent("pause", id8(id) + (gem ? " (gemini)" : cdx ? " (codex)" : grk ? " (grok)" : "") + (untilRestart ? " until restart" : "") + (kind != "deck" ? " (" + kind + ")" : "") + ": PAUSE sent (" + file + ")");
   // its placeholders are filled as ever. Esc first, to interrupt the turn - but not into an idle Codex composer (there
   // is nothing to interrupt, and Esc is a key of its own there)
-  typePrompt(id, pauseFill(text, file, ""), !grk && (!cdx || cxTurn != "idle"));   // (never an Esc into a Grok tile)
+  // (0.9.14: nor into a Gemini tile at its idle prompt - until then it got one whatever its state)
+  const bool gemIdle = gem && agyTurn(*t, true) == "idle";
+  typePrompt(id, pauseFill(text, file, ""), !grk && !gemIdle && (!cdx || cxTurn != "idle"));   // (never an Esc into a Grok tile)
   return true;
 }
 // a paused tile, or one that is not (2026-12-01: "allow the resume to be picked even if they haven't been paused")
@@ -1281,13 +1283,14 @@ void D::pauseTick() {
     // a Codex tile (2026-12-16): the same, from its session file (codexView) - its turn (codex.hpp turnOf; its setup
     // screen counts as still starting), the answer it ends on and when, its newest prompt and that prompt's kind. It
     // is "paused" only once its turn is over (hold), and a RESUME goes in when it is idle - never into its setup
-    // screen, never while it starts. Codex names no background tasks in its file: none is waited for.
+    // screen, never while it starts. A background task this process started and has not ended (codex.hpp jobsOf) holds
+    // it at "pausing", as a Gemini tile's open tasks do (0.9.14; a Wi-Fi pause leaves local tasks running).
     if (t->s.kind == "codex") {
       const std::string turn = codexTurn(*t);
       const codex::View* cv = t->codexHasView ? &t->codexView : nullptr;
       const auto rec = pauses.m.find(t->s.id);
       v.running = !!t->pty; v.status = turn == "setup" ? std::string("starting") : turn; v.statusAt = cv ? cv->doneAt : 0;
-      v.hold = turn != "idle";
+      v.hold = turn != "idle" || (!codex::jobsOf(cv, t->s.startedAt).empty() && !(rec != pauses.m.end() && pauseCleanKind(rec->second.kind) == "wifi"));
       v.ready = rec != pauses.m.end() && rec->second.want && turn == "idle";
       v.hasText = cv && !cv->lastText.empty(); v.lastText = v.hasText ? cv->lastText : std::string();
       v.lastAssistantAt = cv ? cv->textAt : 0;
@@ -1300,7 +1303,7 @@ void D::pauseTick() {
       const grok::View* gv = t->grokHasView ? &t->grokView : nullptr;
       const auto rec = pauses.m.find(t->s.id);
       v.running = !!t->pty; v.status = turn == "setup" ? std::string("starting") : turn; v.statusAt = gv ? gv->doneAt : 0;
-      v.hold = turn != "idle";
+      v.hold = turn != "idle" || (!grok::jobsOf(gv, t->s.startedAt).empty() && !(rec != pauses.m.end() && pauseCleanKind(rec->second.kind) == "wifi"));   // (its background tasks too, 0.9.14)
       v.ready = rec != pauses.m.end() && rec->second.want && turn == "idle";
       v.hasText = gv && !gv->lastText.empty(); v.lastText = v.hasText ? gv->lastText : std::string();
       v.lastAssistantAt = gv ? gv->textAt : 0;
@@ -2028,6 +2031,8 @@ void D::compactNudgeTick(Tile& t, double at) {
 //   ctl.close <tile>          never the asking session's own tile; a tile that is working only with force
 //   ctl.compact               the asking session's OWN tile: the /compact line and the carry-on, held for its next turn.
 //                             Not behind the setting: it manages no other tile (2026-12-23, below)
+//   ctl.send <page> [<row>]   the asking session's OWN send page (0.9.14): its texts, each marked as that session's.
+//                             Its own setting, sessionsMaySend (deck_launch.cpp ctlSend)
 // <tile>: a tile id (8 characters of it are enough), a session id, or a tile's title (any case), when one tile answers to it.
 json D::handleCtlRequest(const json& raw, const json& parties) {
   const json who = linkRequester(raw, parties, now(), "deck-ctl");
@@ -2043,9 +2048,10 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
     Tile* mine = nullptr;
     for (auto& tp : tiles) if (tp->s.id == me) mine = &*tp;
     if (!mine) return no("the deck does not know this tile");
-    // (a Gemini or Codex tile too since 0.9.11: its own /compact line and carry-on, the two that Prepare for compaction holds for it)
-    const std::string prov = mine->s.kind == "claude" ? "claude" : mine->s.kind == "agy" ? "gemini" : mine->s.kind == "codex" ? "codex" : "";
-    if (prov.empty()) return no("deck-ctl compact is for a Claude, Gemini or Codex session's tile (this one is " + mine->s.kind + ")");
+    // (a Gemini or Codex tile too since 0.9.11, a Grok tile since 0.9.14: its own /compact line and carry-on, the two
+    // that Prepare for compaction holds for it; both are typed at a Grok tile's idle prompt, as everything is there)
+    const std::string prov = mine->s.kind == "claude" ? "claude" : mine->s.kind == "agy" ? "gemini" : mine->s.kind == "codex" ? "codex" : mine->s.kind == "grok" ? "grok" : "";
+    if (prov.empty()) return no("deck-ctl compact is for a Claude, Gemini, Codex or Grok session's tile (this one is " + mine->s.kind + ")");
     const std::string line = promptText(prov + ".compact"), on = promptText(prov + ".carry-on");
     if (line.empty()) return no("the deck has no /compact line");
     for (const json& h : held->forTile(me)) {
@@ -2062,6 +2068,9 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
     pushMeta();
     return { { "ok", true }, { "note", std::string("the deck holds /compact for this tile") + (added.size() > 1 ? ", and the carry-on after it" : "") + ": it types it when this turn has ended. End your turn now, and begin no work until the summary appears." }, { "held", added } };
   }
+  // ctl.send (0.9.14): the asking session's own send page, each text typed under a line that says who sent it
+  // (deck_launch.cpp ctlSend). It has its own setting (sessionsMaySend, on unless turned off): it manages no tile.
+  if (js::str(js::get(raw, "op")) == "ctl.send") return ctlSend(raw, js::str(who["from"]["id"]));
   if (js::get(settings, "sessionsMayManage") != json(true))
     return no("managing tiles from a session is off: the person at the deck turns it on in Settings > Tiles (\"Sessions may manage tiles\")");
   const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);

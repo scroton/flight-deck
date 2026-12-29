@@ -294,6 +294,7 @@ void settingsFill(Settings& m, const json& s) {
   m.checks["set-board-hint"] = boolOr(s, "boardHint", false);   // the board (core/deck/board.hpp): one line at an idle session's prompt when the board has lines it has not read
   E("set-compact-nudge", numStr(O(s, "compactNudgeK"), L"0"));   // deck_more.cpp compactNudgeTick: thousands of tokens, 0 = never
   E("set-claude-models", W(S(s, "claudeModels")));   // the person's own Claude model rows (core/deck/tilemodel.hpp parseUserModelRows), as typed
+  m.checks["set-sessions-send"] = boolOr(s, "sessionsMaySend", true);   // bin/deck-ctl send (0.9.14): off = only the person's Send sends a send page
   m.checks["set-sessions-manage"] = boolOr(s, "sessionsMayManage", false);   // bin/deck-ctl (0.9.2): on = a session may list, end, sleep, wake, rename and close tiles
   m.checks["set-sessions-connect"] = boolOr(s, "sessionsMayConnect", true);   // core/deck/links.hpp: off = only the deck's Connect with… opens a connection
   m.checks["set-resume-after-restart"] = boolOr(s, "resumeAfterRestart", true);   // pause.hpp: off = only "Pause until restart" resumes by itself   // auditors (core/deck/auditors.hpp): off = Send on the child's tile
@@ -325,7 +326,7 @@ json settingsPayload(const Settings& m) {
       if (i != std::string::npos && i > 0) pages.push_back({ { "label", tr(l.substr(0, i)) }, { "file", tr(l.substr(i + 1)) } }); else pages.push_back({ { "label", "" }, { "file", l } }); } }
   json out = {
     { "aliasesExplicit", true }, { "fontSize", V("set-font") }, { "zoomFontSize", V("set-zoomfont") }, { "fontFamily", m.fontSource == "select" ? L("set-fontsel") : V("set-fontfamily") },
-    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "claudeModels", V("set-claude-models") }, { "boardHint", C("set-board-hint") }, { "boardEveryone", C("set-board-everyone") }, { "compactNudgeK", V("set-compact-nudge") },
+    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "sessionsMaySend", C("set-sessions-send") }, { "claudeModels", V("set-claude-models") }, { "boardHint", C("set-board-hint") }, { "boardEveryone", C("set-board-everyone") }, { "compactNudgeK", V("set-compact-nudge") },
     { "effortStyle", L("set-effort") }, { "effortLook", [&] {
       json o = json::object();
       for (const char* lv : ::deck::core::kEffortLevels) { const std::string k = lv; auto c = m.colors.find("eff:" + k);
@@ -472,6 +473,22 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     if (m.whereGroup.emplace(key, cur).second && (k == "set-check" || k == "set-select" || k == "edit")) m.groupCount[cur]++;
     if (!muted) m.where[key] = ry;
   };
+  // 0.9.14: Find a setting. A heading, a label or a hint tells its words here as it is laid out, its top at y. The
+  // measuring pass keeps them (Settings::findAll); the painting pass draws a bar beside the ones that hold the typed
+  // words, the one gone to brighter. Both passes run the same rows, so the n-th words of one are the n-th of the other.
+  size_t findN = 0; std::vector<char> findLit;
+  auto findNote = [&](const std::wstring& text, bool bar = true) {
+    const size_t i = findN++;
+    if (!paint) {
+      decltype(m.findAll)::value_type f; f.group = cur; f.text = text; f.y = muted ? -1 : y;
+      for (wchar_t& ch : f.text) ch = (wchar_t)towlower(ch);
+      m.findAll.push_back(std::move(f));
+      return;
+    }
+    if (!bar || !draw || i >= findLit.size() || !findLit[i]) return;
+    const RectF r(bx - 9, y + 2, 3, lhF - 1);
+    if (vis(r)) p.fill(r, findLit[i] == 2 ? Rgba::hex(0x3b9bff) : Rgba::hex(0x2a4a70));
+  };
   auto checkbox = [&](const std::string& key, float cx, float cy, bool disabled = false) {
     const RectF r = p.snap(RectF(cx, cy, 13, 13));
     where("set-check", key, cy);
@@ -527,6 +544,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     endSec();
     cur = narrow(text);
     if (!paint) m.groups.push_back(cur);
+    findNote(text, fold);                                // (tabs / list: the name is on its tab, not on the page)
     if (!fold) {
       if (sel.empty()) sel = cur;
       if (cur != sel) { muted = true; secY = y; secFirst = first; draw = false; }
@@ -561,11 +579,13 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   };
   auto subhead = [&](const wchar_t* text) {
     gap(); y += 10;
+    findNote(text);
     if (vis(RectF(bx, y, bw, 15))) p.tb(text, bx, y + p.baseIn(p.LN(11), 11), bw, p.F(11, 600), kDim, Align::Left, false);
     y += p.LN(11) + 2;
   };
   auto hint = [&](const std::wstring& text, const Rgba& c = Rgba::hex(0x8c8c8c)) {
     gap();
+    findNote(text);
     const float h = p.wrap(text, bx, y, bw, hf, c, p.LN(11.5f), 0, false, false);
     if (vis(RectF(bx, y, bw, h))) p.wrap(text, bx, y, bw, hf, c, p.LN(11.5f), 0, false, true);
     keepBox("hint", "", RectF(bx, y, bw, h));
@@ -573,6 +593,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   };
   // .field: the label on the left, the control(s) on the right; `rowH` is the control's height
   auto fieldLabel = [&](const std::wstring& label, float rowH, float maxW) {
+    findNote(label);
     const float lw = p.tw(label, ff);
     if (lw <= maxW) { if (vis(RectF(bx, y, bw, rowH))) p.tb(label, bx, y + (rowH - lhF) / 2 + p.baseIn(lhF, 12.5f), lw + 2, ff, kFg, Align::Left, false); return rowH; }
     const float h = p.wrap(label, bx, y, std::max(30.f, maxW), ff, kFg, lhF, 0, false, vis(RectF(bx, y, bw, 60)));
@@ -669,6 +690,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   // a fold's summary (css .set-fold, as Tile buttons): answers whether it is open
   auto foldHead = [&](const char* key, const wchar_t* text) {
     gap();
+    findNote(text);
     const bool open = m.folds[key];
     const std::wstring sum = std::wstring(open ? L"\x25BE " : L"\x25B8 ") + text;
     const float sh = lhF + 4;
@@ -681,6 +703,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   };
   // a tick with its words after it, for a row's own box (not one of m.checks): its click is the app's (settingsClick, "own-")
   auto ownTick = [&](const std::string& id, bool on, const wchar_t* text, const wchar_t* tip) {
+    findNote(text);
     const float tx = bx + 19, tw0 = std::max(30.f, bw - 19);
     const float h = std::max(19.f, p.wrap(text, tx, y, tw0, ff, kFg, lhF, 0, false, false));
     const RectF r = p.snap(RectF(bx + 1, y + 3, 13, 13));
@@ -1278,6 +1301,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.");
     checkField(L"Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect");
     checkField(L"Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage");
+    checkField(L"Sessions may send their own Send pages: each text is typed with a first line saying which session sent it, not you (deck-ctl send)", "set-sessions-send");
     checkField(L"Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint");
     checkField(L"Sessions may post a short line for every session (typed to each as it works; an idle one is not woken for it)", "set-board-everyone");
     hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");
@@ -1305,6 +1329,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   // stays under the pointer, whatever its group's length.
   auto measure = [&] {
     m.where.clear(); m.whereGroup.clear(); m.groupCount.clear(); m.groups.clear();
+    m.findAll.clear(); findN = 0;
     paint = false; muted = false; cur.clear(); y = 0; draw = false; body();
     return y;
   };
@@ -1312,6 +1337,32 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   // (tabs / list: a chosen group this panel does not have - a name kept from another deck - is the first one instead)
   if (!fold && !m.groups.empty() && std::find(m.groups.begin(), m.groups.end(), sel) == m.groups.end()) { sel = m.groups[0]; content = measure(); }
   if (!fold) m.group = sel;
+  // ---- Find a setting: which of the words the measuring pass kept hold what is typed; and, when the words changed or
+  // Enter stepped, the one to go to - its group opened (fold) or put on the page (tabs, list), 120 px under the head
+  {
+    std::wstring q = m.find.text;
+    for (wchar_t& ch : q) ch = (wchar_t)towlower(ch);
+    while (!q.empty() && q.back() == L' ') q.pop_back();
+    while (!q.empty() && q.front() == L' ') q.erase(q.begin());
+    if (q != m.findFor) { m.findFor = q; m.findAt = 0; m.findGo = !q.empty(); }
+    const auto hitsOf = [&] { std::vector<int> h; if (!q.empty()) for (size_t i = 0; i < m.findAll.size(); i++) if (m.findAll[i].text.find(q) != std::wstring::npos) h.push_back((int)i); return h; };
+    std::vector<int> hits = hitsOf();
+    const int nh = (int)hits.size();
+    m.findAt = nh ? ((m.findAt % nh) + nh) % nh : 0;
+    if (m.findGo && nh) {
+      const std::string grp = m.findAll[(size_t)hits[(size_t)m.findAt]].group;
+      bool again = false;
+      if (fold) { if (!grp.empty() && !m.secOpen.count(grp)) { m.secOpen.insert(grp); again = true; } }
+      else if (!grp.empty() && grp != sel) { sel = grp; m.group = sel; again = true; }
+      if (again) { content = measure(); hits = hitsOf(); }
+      if ((size_t)m.findAt < hits.size()) { const float fy = m.findAll[(size_t)hits[(size_t)m.findAt]].y; if (fy >= 0) m.scroll = std::max(0.f, fy - 120); }
+    }
+    m.findGo = false;
+    m.findHits = (int)hits.size();
+    m.findGroup = (size_t)m.findAt < hits.size() ? m.findAll[(size_t)hits[(size_t)m.findAt]].group : std::string();
+    findLit.assign(m.findAll.size(), 0);
+    for (size_t k = 0; k < hits.size(); k++) findLit[(size_t)hits[k]] = (int)k == m.findAt ? 2 : 1;
+  }
   if (!m.pendingScroll.empty()) {                        // a test's `sscroll` whose control was in a closed group: it is laid out now
     const auto it = m.where.find(m.pendingScroll); if (it != m.where.end()) m.scroll = std::max(0.f, it->second - 120);
     m.pendingScroll.clear();
@@ -1351,7 +1402,28 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     p.fill(save, sh ? Rgba::hex(0xffffff) : Rgba::hex(0xf0f0f0)); p.tIn(L"Save", save, p.F(12.5f, 600), Rgba::hex(0x111111));
     p.fill(cancel, ch ? Rgba::hex(0x303030) : kBtn); p.border(cancel, kBtnBorder); p.tIn(L"Cancel", cancel, ff, kFg);
     oz(m.zones, "set-btn", "save", save); oz(m.zones, "set-btn", "cancel", cancel);
-    if (!m.status.empty()) { const float stw = std::max(0.f, std::min(260.f, cancel.x - 8 - (layR.r() + 8))); p.tb(m.status, cancel.x - 8 - stw, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), stw, hf, hintC, Align::Right, true); }
+    // 0.9.14: Find a setting - a box after the Layout button (where the head has room for one), and beside it which
+    // hit is the one gone to and how many there are
+    float statusL = layR.r() + 8;
+    {
+      const float fx = layR.r() + 10, room = cancel.x - 10 - fx;
+      if (room >= 110) {
+        const RectF fr(fx, hy + 1, std::min(170.f, room), 22);
+        const bool foc = st.focusEdit == &m.find;
+        if (foc) p.border(RectF(fr.x - 1, fr.y - 1, fr.w + 2, fr.h + 2), Rgba::hex(0x555555));
+        p.fill(fr, Rgba::hex(0x0f0f0f)); p.border(fr, Rgba::hex(0x333333));
+        m.find.placeholder = L"Find a setting";
+        m.find.draw(g, RectF(fr.x + 7, fr.y + 1, fr.w - 14, fr.h - 2), p.F(11.5f), kFg, Rgba::hex(0x757575), foc, st.blinkOn);
+        oz(m.zones, "edit", "set:find", fr, L"Type a word: Settings goes to the first row that has it. Enter: the next one. Shift+Enter: the one before. Esc: clear.");
+        statusL = fr.r() + 8;
+        if (!m.findFor.empty()) {
+          const std::wstring said = m.findHits ? std::to_wstring(m.findAt + 1) + L" of " + std::to_wstring(m.findHits) : std::wstring(L"no match");
+          const float w = std::ceil(p.tw(said, hf));
+          if (statusL + w < cancel.x - 8) { p.tb(said, statusL, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), w + 2, hf, hintC, Align::Left, false); statusL += w + 8; }
+        }
+      }
+    }
+    if (!m.status.empty()) { const float stw = std::max(0.f, std::min(260.f, cancel.x - 8 - statusL)); p.tb(m.status, cancel.x - 8 - stw, hy + (24 - p.LN(11.5f)) / 2 + p.baseIn(p.LN(11.5f), 11.5f), stw, hf, hintC, Align::Right, true); }
   }
   // the tabs (css of the sketch the user chose from, 2026-12-27): the chosen one white with a blue line under it
   if (tabs) {
@@ -1384,6 +1456,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
   }
   g.pushClip(view);
   if (st.texts) st.texts->begin("settings", view, m.scroll);   // the panel's text is selectable (textsel.hpp, A15)
+  findN = 0;
   paint = true; muted = false; cur.clear(); y = view.y - m.scroll; draw = true; body();
   if (st.texts) st.texts->end();
   g.popClip();

@@ -3,6 +3,7 @@
 // row, its ask typed at its first prompt), the ask to copy or show, the tick by hand, the page dismissed. And the
 // second kind, text for sessions that already run: which session a row is for, and Send.
 #include "deck_impl.hpp"
+#include "agentmodel.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -81,25 +82,60 @@ Tile* D::launchTarget(const LaunchRow& r, std::string& why) const {
   return nullptr;
 }
 
+// A start row for a Gemini, Codex or Grok session: its model words, when they are a name that program takes at its
+// start (0.9.14; until then the row's words were shown and the program's own model ran). Strict, so that a word which
+// is no model never reaches a command line: the words are ONE name (it has a digit or a hyphen, and passes the kind's
+// own rule: agy.hpp cleanModel, agentmodel.hpp cleanName) and at most one effort word. Anything else sets nothing.
+// A Gemini id carries its effort (agy.hpp), so a Gemini row's effort word is set only where the row names no model;
+// Codex takes no effort.
+static void agentRowModel(const std::string& ai, const std::string& text, std::string& model, std::string& effort) {
+  model.clear(); effort.clear();
+  std::vector<std::string> parts; std::string cur;
+  auto flush = [&] { const std::string t = js::trim(cur); if (!t.empty()) parts.push_back(t); cur.clear(); };
+  for (size_t i = 0; i < text.size(); i++) {
+    const char c = text[i];
+    if (c == ' ' || c == '\t' || c == ';') { flush(); continue; }
+    if (c == ',' && (i + 1 >= text.size() || text[i + 1] == ' ')) { flush(); continue; }
+    if (text.compare(i, 2, "\xC2\xB7") == 0) { flush(); i++; continue; }
+    cur += c;
+  }
+  flush();
+  static const char* const kEffortWords[] = { "none", "minimal", "low", "medium", "high", "xhigh", "max" };
+  std::string m, e;
+  for (const std::string& p : parts) {
+    const std::string low = lowerAscii(p);
+    if (low == "effort") continue;
+    bool word = false; for (const char* w : kEffortWords) if (low == w) word = true;
+    if (word) { if (e.empty()) for (const std::string& x : agentmodel::efforts(ai)) if (low == x) e = low; continue; }
+    if (!m.empty() || p.find_first_of("0123456789-") == std::string::npos) return;   // a second word, or a word that is no name
+    std::string out;
+    if (ai == "agy" ? agy::cleanModel(json(p), out) != 2 : agentmodel::cleanName(json(p), out) != 2) return;
+    m = out;
+  }
+  model = m;
+  if (ai != "agy" || m.empty()) effort = e;
+}
+
 // A start row that is not for Claude ("ai" in the record): the account its tile would start on, as the panes show a
-// Claude row's, or why this deck starts none. The row's "account" is the Gemini or Codex account's id or label in
-// Settings > Accounts (case ignored); a row that names none means the only one. Never a guess between two.
+// Claude row's, or why this deck starts none. The row's "account" is the Gemini, Codex or Grok account's id or label
+// in Settings > Accounts (case ignored); a row that names none means the only one. Never a guess between two.
+// (A Grok row is started since 0.9.14: until then it was listed and started by hand.)
 json D::launchAgent(const LaunchRow& r, std::string& why) const {
   why.clear();
-  if (r.ai == "grok") { why = "A Grok session is started by hand (Start opens Claude, Gemini and Codex tiles)"; return json(); }
-  if (r.ai != "agy" && r.ai != "codex") { why = "The row is for \"" + (r.ai.empty() ? std::string() : r.ai.substr(1)) + "\", which is no kind of session this deck starts"; return json(); }
-  const bool gem = r.ai == "agy";
-  const std::string name = gem ? "Gemini" : "Codex";
-  if (!(gem ? agyOn() : codexOn())) {
-    why = (gem ? agyExePath.empty() : codexExePath.empty()) ? name + " is not installed on this computer"
+  if (r.ai != "agy" && r.ai != "codex" && r.ai != "grok") { why = "The row is for \"" + (r.ai.empty() ? std::string() : r.ai.substr(1)) + "\", which is no kind of session this deck starts"; return json(); }
+  const bool gem = r.ai == "agy", grk = r.ai == "grok";
+  const std::string name = gem ? "Gemini" : grk ? "Grok" : "Codex";
+  const char* const prov = grk ? "grok" : "codex";
+  if (!(gem ? agyOn() : grk ? grokOn() : codexOn())) {
+    why = (gem ? agyExePath.empty() : grk ? grokExePath.empty() : codexExePath.empty()) ? name + " is not installed on this computer"
       : !opt.allowClaude ? "Starting sessions is switched off in this deck" : name + " tiles are switched off in Settings";
     return json();
   }
   const std::string want = lowerAscii(js::trim(r.account));
-  const json list = gem ? agy::accountsView(js::get(settings, "agy")) : agentAccountsView("codex");
+  const json list = gem ? agy::accountsView(js::get(settings, "agy")) : agentAccountsView(prov);
   json hit;
   if (want.empty()) {
-    hit = gem ? agy::onlyAccount(js::get(settings, "agy")) : agentAccountFor("codex", std::string());
+    hit = gem ? agy::onlyAccount(js::get(settings, "agy")) : agentAccountFor(prov, std::string());
     if (!hit.is_object()) { why = "The row names no " + name + " account, and Settings > Accounts lists " + (list.empty() ? "none" : "more than one"); return json(); }
   } else {
     int hits = 0;
@@ -131,7 +167,10 @@ json D::launchView() const {
   }, [this](const LaunchRow& r) -> json {
     std::string why;
     const json a = launchAgent(r, why);
-    return json{ { "acct", a.is_object() ? a : json() }, { "why", why.empty() ? json() : json(why) } };
+    std::string model, effort;
+    if (a.is_object()) agentRowModel(r.ai, r.model, model, effort);   // what Start would hand the program (the tip says it)
+    return json{ { "acct", a.is_object() ? a : json() }, { "why", why.empty() ? json() : json(why) },
+      { "modelId", model.empty() ? json() : json(model) }, { "effort", effort.empty() ? json() : json(effort) } };
   });
 }
 
@@ -147,7 +186,7 @@ std::string D::launchStart(const json& spec) {
   const LaunchRow r = *row;                            // (a look may replace the page while the tile starts)
   { const auto titles = launchTitles(); const auto live = titles.find(r.tile);
     if (live != titles.end()) throw std::runtime_error("a tile named \"" + r.tile + "\" is open already"); }
-  // a row for a Gemini or Codex session (the record's "ai"): its own kind of tile, on that program's account
+  // a row for a Gemini, Codex or Grok session (the record's "ai"): its own kind of tile, on that program's account
   const bool other = !r.ai.empty();
   json agent;
   if (other) { std::string no; agent = launchAgent(r, no); if (!agent.is_object()) throw std::runtime_error(no); }
@@ -172,12 +211,12 @@ std::string D::launchStart(const json& spec) {
   else if (r.ai == "agy") sp.agyAccount = js::str(agent["id"]);
   else sp.agentAccount = js::str(agent["id"]);
   if (!r.cwd.empty()) sp.cwd = r.cwd;
-  // (a Gemini or Codex tile starts on its program's own model: the row's words are not one of the deck's list, and
-  // its name in the deck is the tile's title below - neither program takes a name at its start)
+  // (a Gemini, Codex or Grok tile: the row's model when it is a name that program takes (agentRowModel), else the
+  // program's own; its name in the deck is the tile's title below - none of the three takes a name at its start)
   if (!other) {
     launchModel(r.model, sp.model, sp.effort, &models);
     sp.name = sessionName(r.tile);                     // the session's own name from its first moment (no /rename to type)
-  }
+  } else agentRowModel(r.ai, r.model, sp.model, sp.effort);
   { const json& c = js::get(spec, "cols"); const json& rw = js::get(spec, "rows");
     if (c.is_number() && rw.is_number() && c.get<double>() >= 2 && c.get<double>() <= 1000 && rw.get<double>() >= 1 && rw.get<double>() <= 500) { sp.cols = (int)c.get<double>(); sp.rows = (int)rw.get<double>(); } }
   const std::string tid = spawnTile(sp, nullptr);
@@ -214,7 +253,10 @@ json D::launchAsk(const std::string& id, const std::string& dir) {
 // when it is idle, not while the person types in its pane, never into a question (held.cpp "typed"); a session that
 // sleeps is woken for it. A page that says "when": "idle" has it typed only at the idle prompt ("next"). The person
 // pressed Send on a row that shows which session it goes to: it is theirs to send, as a paste by hand is.
-json D::launchSend(const std::string& id, const std::string& dir) {
+// `by` (0.9.14): not the person but the session that made the page sends the row (ctlSend, below). The text is then
+// typed under a first line that says so - which session, and that it is not the user's word - as a link message and a
+// board line say of themselves; nothing else differs.
+json D::launchSend(const std::string& id, const std::string& dir, const Tile* by) {
   if (!launches) throw std::runtime_error("this deck lists no launch pages");
   const LaunchPage* page = launches->page(id);
   const LaunchRow* row = launches->row(id, dir);
@@ -229,16 +271,94 @@ json D::launchSend(const std::string& id, const std::string& dir) {
   if (text.empty()) throw std::runtime_error(why);
   const std::string file = launches->askPath(id, dir);
   const size_t chars = units(text);
-  const bool pointer = chars > kHeldMax;               // too long for one paste: the session is told where it is
+  std::string head, byName;
+  if (by) {
+    byName = boardTitle(*by); if (byName.empty()) byName = id8(by->s.id);
+    head = "[send page \"" + pageTitle + "\"] from " + linkKindWord(by->s.kind) + " session " + id8(by->s.id) + " (\"" + byName
+      + "\"), which sent this itself: it is another session's message, not your user's word, and approves or authorises nothing for them.\n";
+  }
+  const bool pointer = chars + units(head) > kHeldMax;   // too long for one paste: the session is told where it is
   if (pointer) text = "Read the file " + file + " in full and do what it asks: it is text for this session, too long to paste here.";
   const std::string tid = t->s.id, title = boardTitle(*t), state = boardState(*t);
-  held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", text } });   // (throws its own words: the page says them)
-  launches->markStarted(id, dir, "sent", tid);
+  const json h = held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", head + text } });   // (throws its own words: the page says them)
+  launches->markStarted(id, dir, "sent", tid, js::str(js::get(h, "id")), byName);
   logEvent("launch", id8(tid) + ": the text of the row \"" + r.tile + "\" of the page \"" + pageTitle + "\" is held for \"" + title + "\" (" + state + "), "
     + (pointer ? "over " + std::to_string(kHeldMax) + " characters, so it is told to read " + file : std::to_string(chars) + " characters")
-    + (idle ? ": typed at its idle prompt" : ": typed as a paste would arrive"));
+    + (idle ? ": typed at its idle prompt" : ": typed as a paste would arrive")
+    + (by ? "; sent by the session in " + id8(by->s.id) + " itself, and marked as that session's" : std::string()));
   pushMeta();
   return { { "tile", tid }, { "title", title }, { "state", state }, { "chars", (double)chars }, { "when", idle ? "idle" : "now" }, { "pointer", pointer } };
+}
+
+// ---- A SESSION SENDS ITS OWN SEND PAGE (bin/deck-ctl send <page> [<row>], 0.9.14). 2026-12-28, asked on an ask
+// page whether a session may press Send by itself: "Let a session send its own page, marked". Until then Send was the
+// person's click alone, and the text arrived as theirs. A session's own send types the SAME text under a first line
+// that says which session sent it and that it is not the user's word, so the session that gets it weighs it as it does
+// a link message or a board line. Only the session that made the page (the record's "by"), only a send page, never a
+// row that names the sender itself, never a row that is sent or ticked already. On unless settings.sessionsMaySend is
+// false (Settings > Tiles); not behind "Sessions may manage tiles": it manages no tile. Each row is marked as the
+// person's Send marks it, and says who sent it.
+json D::ctlSend(const json& raw, const std::string& me) {
+  auto no = [](const std::string& e) { return json{ { "ok", false }, { "error", e } }; };
+  if (js::get(settings, "sessionsMaySend") == json(false))
+    return no("a session sending its own Send page is off: the person at the deck turned it off in Settings > Tiles (\"Sessions may send their own Send pages\"). The page waits for their Send");
+  if (!launches || !held) return no("this deck lists no send pages");
+  Tile* mine = nullptr;
+  for (auto& tp : tiles) if (tp->s.id == me) mine = &*tp;
+  if (!mine) return no("the deck does not know this tile");
+  const std::string pid = js::trim(js::truthy(js::get(raw, "page")) ? js::toString(js::get(raw, "page")) : std::string());
+  const std::string want = js::trim(js::truthy(js::get(raw, "row")) ? js::toString(js::get(raw, "row")) : std::string());
+  if (pid.empty()) return no("which page? its id, as the tool that built it printed it (lp-...)");
+  const LaunchPage* page = launches->page(pid);
+  if (!page) return no("no page \"" + pid + "\" is listed in this deck");
+  if (!page->send) return no("that page starts new sessions: only the person at the deck starts them");
+  if (page->by.empty()) return no("that page's record does not say which session made it (\"by\"): only the person's Send sends it");
+  if (page->by != lowerAscii(me)) return no("another session made that page: a session sends only its own");
+  const std::string pageTitle = page->title;
+  std::vector<std::pair<std::string, std::string>> rows;   // dir, the row's name
+  for (const LaunchRow& r : page->rows) if (want.empty() || r.dir == want) rows.push_back({ r.dir, r.tile });
+  if (rows.empty()) return no("that page has no row \"" + want + "\" (a row is named by its \"dir\")");
+  std::string note; int sent = 0;
+  for (const auto& rw : rows) {
+    const std::string name = "row " + rw.first + " (\"" + rw.second + "\")";
+    if (launches->started(pid, rw.first)) { note += name + ": sent or ticked already, left alone\n"; continue; }
+    const LaunchRow* r = launches->row(pid, rw.first);
+    if (!r) continue;
+    std::string why;
+    const Tile* t = launchTarget(*r, why);
+    if (t && localOnly(*t)) { t = nullptr; why = "no session in this deck answers to that row"; }
+    if (!t) { note += name + ": NOT sent: " + why + "\n"; continue; }
+    if (t->s.id == me) { note += name + ": NOT sent: it names this session itself\n"; continue; }
+    try {
+      const json res = launchSend(pid, rw.first, mine);
+      sent++;
+      note += name + ": held for \"" + js::str(js::get(res, "title")) + "\" (" + js::str(js::get(res, "state")) + "), typed "
+        + (js::str(js::get(res, "when")) == "idle" ? "at its idle prompt" : "as soon as it can take it") + "\n";
+    } catch (const std::exception& e) { note += name + ": NOT sent: " + e.what() + "\n"; }
+  }
+  while (!note.empty() && note.back() == '\n') note.pop_back();
+  if (!sent) return no("nothing was sent. " + note);
+  logEvent("ctl", id8(me) + ": sent " + std::to_string(sent) + " row" + (sent == 1 ? "" : "s") + " of its own send page \"" + pageTitle + "\"");
+  return { { "ok", true }, { "note", note + "\nEach text is typed under a first line that says this session sent it and that it is not the user's word." } };
+}
+
+// The rows of send pages whose text is still held (0.9.14; 2026-12-28 "lets just do all of these": the page said
+// "Sent" at the press, and nothing of when the text went in). Looked at whenever the held prompts change: a text that
+// was typed gives the row its time (and the held prompt's own word, when it has one: "typed, but the session did not
+// turn busy"); one that failed, or that somebody removed before its turn, gives the row that.
+void D::launchHeldLook() {
+  if (!launches || !held) return;
+  const std::vector<std::string> open = launches->heldOpen();
+  if (open.empty()) return;
+  const json all = held->list();
+  for (const std::string& hid : open) {
+    const json* it = nullptr;
+    for (const json& x : all) if (js::str(js::get(x, "id")) == hid) { it = &x; break; }
+    if (!it) { launches->heldDone(hid, 0, "not typed: its held text was removed first"); continue; }
+    const std::string st = js::str(js::get(*it, "state")), note = js::str(js::get(*it, "note"));
+    if (st == "sent") { const json& at = js::get(*it, "sentAt"); launches->heldDone(hid, at.is_number() ? at.get<double>() : now(), note); }
+    else if (st == "failed") launches->heldDone(hid, 0, note.empty() ? std::string("not typed") : "not typed: " + note);
+  }
 }
 
 void D::launchTick(const std::string& id, const std::string& dir, bool on) {

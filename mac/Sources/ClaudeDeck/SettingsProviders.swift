@@ -98,6 +98,22 @@ final class SettingsExtras: NSObject {
   /// skill drafts (0.9.12; core/deck/skilldrafts.hpp, `skillsInfo.drafts`): the answer of the last Read / Install / Discard, one
   /// being carried out, and the hashes of the drafts whose text was opened from here (Install is offered for those only)
   var draftSaid = "", draftBusy = false, draftRead = Set<String>()
+  /// 0.9.14: the list is asked for again every 20 s while the panel is open (the deck looks for drafts that often), and
+  /// painted anew when what it says of the skills or the drafts has changed
+  private var skillsTimer: Timer?
+  deinit { skillsTimer?.invalidate() }
+  private static func skillsSig(_ o: JSONObject) -> Data {
+    let part: [String: Any] = ["available": o["available"] ?? false, "lines": o["lines"] ?? [], "drafts": o["drafts"] ?? []]
+    return (try? JSONSerialization.data(withJSONObject: part, options: [.sortedKeys])) ?? Data()
+  }
+  private func reloadSkills() {
+    guard !skillsBusy, !draftBusy, let c = ctx else { return }
+    c.conn.call("deckSkills", []) { [weak self] r in
+      guard let self = self, !self.skillsBusy, !self.draftBusy, case .success(let v) = r, let o = v as? JSONObject else { return }
+      if SettingsExtras.skillsSig(o) == SettingsExtras.skillsSig(self.skillsInfo) { return }
+      self.skillsInfo = o; self.paintSkills()
+    }
+  }
   /// my own controls, under the Windows ids (the panel's own are in its `checks` / `selects` / `fields`)
   var checks: [String: NSButton] = [:], fields: [String: NSTextField] = [:], pops: [String: NSPopUpButton] = [:]
   var btns: [String: NSButton] = [:]                      // set-btn zones: toolhide-up:<id>, acct-add-gem, rule-add, acct-why:<n> ...
@@ -337,6 +353,10 @@ final class SettingsExtras: NSObject {
     c.conn.call("deckSkills", []) { [weak self] r in
       guard let self = self, case .success(let v) = r, let o = v as? JSONObject else { return }
       self.skillsInfo = o; self.paintSkills()
+    }
+    skillsTimer?.invalidate()
+    if !TestHooks.active {                                   // (a test's panel is asked once: its dumps must not move under it)
+      skillsTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.reloadSkills() }
     }
 
     // -- Tiles: the per-level effort look right after "Effort level shown as" (at the end when that row is not found)
@@ -1110,6 +1130,7 @@ final class SettingsExtras: NSObject {
     if !draftSaid.isEmpty { out.append("m09 draft said " + draftSaid) }
     out.append("m09 folds \(SettingsExtras.openFolds.sorted().joined(separator: ","))")
     out.append(panel.layoutLine())                                           // 0.9.11: how the groups are shown
+    out.append(panel.findLine())                                             // 0.9.14: Find a setting
     out.append("m09 fonts \(BundledFonts.registered.count) reddit=\(BundledFonts.has("Reddit Mono") ? 1 : 0)")
     return out
   }
@@ -1156,6 +1177,9 @@ final class SettingsExtras: NSObject {
       case "sgroup":                                         // sgroup <name>: tabs / list, that group on the page
         guard let p = win.panel as? SettingsPanel, let a = args.first else { TestDriver.log("NO GROUP: \(rest)"); return false }
         p.testGroup(a); return true
+      case "sfind":                                          // sfind <words> | + | -: Find a setting (0.9.14), typed or stepped
+        guard let p = win.panel as? SettingsPanel, !args.isEmpty else { TestDriver.log("NO FIND: \(rest)"); return false }
+        p.testFind(args.joined(separator: " ")); return true
       case "m09save":                                        // the panel's Save button, pressed
         guard let p = win.panel as? SettingsPanel, let b = SettingsExtras.button(titled: "Save", in: p.view) else { TestDriver.log("NO SAVE: Settings is not open"); return false }
         b.performClick(nil); return true

@@ -245,8 +245,9 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   onto the pane; if agy ends with an error, the file's last lines are shown in the pane.
   The tile keeps its conversation (agy makes it at the start with remote control, else at the
   first prompt), so a refresh, a deck restart or its wake from sleep resumes it (`agy --conversation <id>`).
-  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is the name its session wrote for itself, else the name agy keeps for the conversation (what you typed after
-  `/rename` in its pane, or a short name agy makes up by itself), else its first prompt, until you rename the tile; its
+  It sleeps as a Claude tile does (release 41: **Sleep** below). Its title is what you typed after `/rename` in its
+  pane (0.9.14: agy's own list of what was typed tells the deck the name is yours), else the name its session wrote for
+  itself, else the short name agy makes up for the conversation, else its first prompt, until you rename the tile; its
   message box is the last answer (agy's transcript); its
   bars are agy's own quota (the Gemini models' 5-hour and weekly limits). **Its status** (release 41): the deck gives
   each Gemini tile its own status line for that session only (`agy --settings`, never written into agy's settings):
@@ -316,7 +317,8 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   tile (right-click -> Special prompt): a "next turn" prompt waits until its turn has ended.
   **Pause / Resume**, **Prepare for compaction** and **End session** are in the same menu and in
   **Send to several sessions**, in words written for Codex. A Pause interrupts a running turn first;
-  the other prompts wait for its next turn. Codex may write only inside its own folders, so its pause
+  the other prompts wait for its next turn. A tile whose turn is over but which still runs a command it started
+  stays at "pausing" until that command ends (0.9.14, as a Gemini tile does; a Grok tile too). Codex may write only inside its own folders, so its pause
   file is in the tile's start folder, `.flight-deck\pause\<session id>.md`; the deck makes that folder,
   with a `.gitignore` that keeps it out of a repo. After Prepare for compaction's first prompt the deck
   compacts only when Codex's answer ends with the line `CHECKPOINT READY`. If it ends any other way
@@ -386,8 +388,10 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
   file for it, an urgent one too, waits for its idle prompt: Esc does not stop a Grok turn) and an auditor (started
   again with its inbox as `--add-dir`). **Grok asks you before each file it writes**, so as an auditor each prompt it
   writes for a child waits for your yes there; the deck says so when you make it one. Its deck skills (`skills-grok`:
-  ask-page, deck) go into `~/.grok/skills` only when you click Install (Settings → Providers → Deck
-  skills); without them its CONNECTED message names the whole command all the same.
+  ask-page, deck, and from 0.9.14 end-session and prep-compact) go into `~/.grok/skills` only when you click Install
+  (Settings → Providers → Deck skills); without them its CONNECTED message names the whole command all the same.
+  From 0.9.14 a Grok session can ask the deck to compact its own tile (`deck-ctl compact`): the deck types Grok's
+  `/compact` and the carry-on at its idle prompt.
 - **Sleep** (Settings → Sleep; release 41 for Gemini, Codex and Grok tiles): a session nobody looks at, idle for the
   minutes set there, has its process ended and is resumed the moment it is wanted: shown on screen, typed into, a prompt
   of yours due, a connected session's message, or its **wake** button. A Gemini, Codex or Grok tile sleeps under the same
@@ -453,7 +457,7 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
 | Key | Action |
 |---|---|
 | F5 | redraw the selected pane (the native deck; the Electron deck reloads the page) |
-| F6 | zoom the selected pane to the whole terminal area, and back (the asks tile selected: answers its sessions) |
+| F6 | zoom the selected pane to the whole terminal area, and back (the asks tile selected: answers its sessions). Pressed twice in quick succession (0.9.14): when the first press took you from one thing that fills the terminal area to another (it closed the asks or the board onto a zoomed pane, or opened them over one), the second, within 0.8 seconds, goes to the grid of panes |
 | F7 | the selected session's questions (its ask pages); with the asks tile selected, every session's |
 | F9 or Ctrl+` | hide / show the sidebar |
 | F10 | fullscreen |
@@ -495,6 +499,12 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   also has Open every section and Close every section). **Tabs along the top**: the names in a row, one group on the
   page. **A list on the left**: the names in a column, the chosen group beside it (a narrow Settings shows them as
   tabs). The choice is kept on this computer, not in the deck. Settings opens 900 wide, or 70% of a smaller window.
+- **Find a setting** (0.9.14): the box at the top of Settings, after Layout. Type a word and Settings goes to the first
+  row whose name or explanation has it: its group is opened (folding sections) or put on the page (tabs, list), and the
+  rows that hold the word get a mark, the one you are at a brighter one. Beside the box: which hit you are at and how
+  many there are, or "no match". **Enter** goes to the next hit, **Shift+Enter** to the one before; **Esc** clears the
+  box (and in the empty box closes Settings). It finds the words of headings, names and explanations; the cells of the
+  tables (accounts, rules, your own tiles) are not searched.
 - **Providers** (under Accounts): each of the four programs - where the deck found it, or where it looked (its install
   place, then the folders on the PATH; never a program run to find it) - with a **Program** box for a path of your own,
   looked at first. Claude's own settings are under its heading and only where Claude Code is found: the folder new
@@ -506,8 +516,8 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   whether its squares are offered, remote control and its session folder.
 - **Deck skills** (in Providers): the skills the deck's menus and prompts ask a session to run
   (`prep-compact`, `end-session`, `ask-page`, and `deck`: the board, links, triggers, `deck-ctl`, a Claude tile's model), shipped with
-  the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck`). A line
-  for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
+  the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck`; from 0.9.14
+  `end-session` and `prep-compact` too). A line for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
   `skills` folder, `~/.gemini/config/skills`, `~/.codex/skills` and, where Grok is found, `~/.grok/skills` (only on your
   click), and the two commands they run into `~/.local/bin` - each only where a kind of session that can run it is found
   (`deck-link`: Claude or Gemini; `deck-tile-model`: Claude; `deck-board`, the board's command of 3.8: wherever `deck-link` is).
@@ -517,10 +527,16 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   added to one, such as `ask-page`'s `settings.json`, stays. It knows them by a small `.flight-deck.json` in
   each: delete that file and the skill is yours, and the deck leaves it alone. A running session may need a restart
   to see a new skill. Not on the phone.
+  **A folder's own skill wins in a Gemini tile.** A Gemini session reads a skill of the folder it works in
+  (`.agents/skills/<name>`) before yours of the same name, and yours is where the deck's are. So a folder with its own
+  `deck` or `end-session` hides the deck's from every Gemini session started there. From 0.9.14 a line here names such
+  a folder and the skills it hides, for the folder Gemini tiles start in and for the folders of the open Gemini tiles;
+  rename or remove the folder's copy to get the deck's. A copy that is the deck's own text is not listed.
 - **Skill drafts** (in Providers, under Deck skills; 0.9.12): a Codex, Gemini or Grok session does not install a
   skill by itself. It writes what it proposes, or its corrected copy of a skill of its own, as a draft in its start
   folder (`.flight-deck/skill-drafts/<name>/`), and says so. The deck finds the draft (also after that tile was
-  closed), adds `skill draft` to the pane's name, and lists it here in a line: the name, the kind, the tile, and whether
+  closed), adds `skill draft` to the pane's name and (0.9.14) a pencil to the tile's row in the sidebar, and lists it
+  here - also while Settings stays open, from 0.9.14 - in a line: the name, the kind, the tile, and whether
   it is new or changes an installed skill. **Read it** opens the whole text in a window of its own; for a change the
   differing lines are at the end. **Install** appears once you pressed Read it, and installs exactly the text that was
   shown: into every skills folder of that kind, with the copy it replaces kept in the deck's own folder
@@ -529,6 +545,10 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   and `description:` at the top of its `SKILL.md`, or is larger than a skill is (40 files, 256 KB each). Why it works
   this way: a skill is a standing instruction for every later session of that kind, so nothing lasting goes in
   unread. Not on the phone.
+- **Sessions may send their own Send pages** (Tiles; on by default, 0.9.14): the session that made a Send page
+  (section 3.11) may send it itself with `deck-ctl send <page id>`. Each text is then typed under a first line that
+  says which session sent it and that it is not your word, so the session that gets it treats it as another
+  session's message and not as your instruction. Off: such a page waits for your own Send.
 - **Sessions may manage tiles** (Tiles; off by default): lets a session run `deck-ctl` in its own tile to list the
   tiles and end, sleep, wake, rename or close another one (never its own; a working tile is closed only with
   `--force`). It is how a clean-up script works on a native deck, with no port open: the request goes through a folder
@@ -775,7 +795,10 @@ the native Windows and Mac decks (the Electron deck has none).
 - **You** read and write it in the pane beside the asks. The asks tile gets a row **Board (N)** once the board has a
   line; an empty board opens from the command palette, **Open the board**. A text box on top (Enter posts as you,
   Shift+Enter is a new line), then the lines, newest first, each with who wrote it and whom it is for; **Reply**
-  answers a line, **Go to it** selects the tile that wrote it.
+  answers a line, **Go to it** selects the tile that wrote it. **To every session** (0.9.14) posts what you typed as
+  a line for every session: the deck types it to each session that is working, now, and to the others when they next
+  work, as it does a session's own such line; yours is not held to three an hour. The button is not there while the
+  setting above is off, nor while the box answers a line.
 - **The hint** is off by default: Settings, Tiles, **Tell idle sessions about new lines on the board**. With it an
   idle session with unread lines gets one line at its prompt, once per batch. A working session is never hinted.
 
@@ -843,7 +866,8 @@ between two of its steps. The session then picks its own moment: it saves its st
 - The deck remembers which sessions had their note, also across a restart of the deck.
 - The words are the prompt `claude.compact-nudge` (3.6; `gemini.compact-nudge`, `codex.compact-nudge` for those tiles),
   so you can change them. A Gemini tile needs a status program that writes its context in tokens (the deck's own does).
-  A Grok tile gets no note: the deck types into Grok only at its idle prompt, where a note would begin a turn.
+  A Grok tile gets no note: the deck types into Grok only at its idle prompt, where a note would begin a turn. A
+  Grok session can still ask for its own compaction (`deck-ctl compact`, 0.9.14), when you or its own judgment say so.
 
 ### 3.11 Session launch pages
 
@@ -853,12 +877,16 @@ sessions: <title> (N)**, and the pane shows the rows:
 
 - **Start** opens a tile on the row's account, named for the row, with the row's model, names the Claude session, and
   types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first.
-- A row can be for a **Gemini or Codex session**: its record says `"ai": "gemini"` or `"ai": "codex"`. Start then
-  opens a tile of that kind, named for the row, with the ask held for its first prompt. The row's `account` is that
-  program's account as Settings > Accounts calls it (its label or its id); a row that names none means the only one.
-  The tile starts on the program's own model, whatever the row says: set another in the tile's Model menu. A row the
-  deck cannot start says why on the row (the program is not installed or is switched off, no account of that name, a
-  kind it does not know; a Grok session is started by hand), and Copy ask still works.
+- A row can be for a **Gemini, Codex or Grok session** (Grok from 0.9.14): its record says `"ai": "gemini"`,
+  `"ai": "codex"` or `"ai": "grok"`. Start then opens a tile of that kind, named for the row, with the ask held for
+  its first prompt. The row's `account` is that program's account as Settings > Accounts calls it (its label or its
+  id); a row that names none means the only one. **The row's model** (0.9.14): when the row's `model` is one name that
+  program takes - a single word with a digit or a hyphen in it, such as `gpt-5.2-codex` - the tile starts on it, and
+  an effort word beside it (`high`, `low`, ...) is set too where that kind of tile has it (for a Gemini row only when it
+  names no model: a Gemini model's name carries its own); the Start button's tip says
+  what will be handed over. Any other words ("the strong one") set nothing: the tile starts on the program's own
+  model, and you set another in the tile's Model menu. A row the deck cannot start says why on the row (the program
+  is not installed or is switched off, no account of that name, a kind it does not know), and Copy ask still works.
 - **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand. Copy rename is there where the
   program has `/rename` (Claude, Gemini).
 - A row is ticked when a tile with its name exists (for a Gemini tile also the name you gave it with `/rename` in its
@@ -888,11 +916,22 @@ to start, but a line or a page of text for tiles that are open. The asks tile li
   idle prompt. **Send all (N)** does it for every row left and asks "Sure?" first.
 - **Copy text** and **Show the text** are for reading it first or pasting it by hand. There is no account, no model
   and no rename on such a page: nothing is started.
-- A row is ticked when it was sent, or by hand. A tile that has the row's name does not tick it.
+- A row is ticked when it was sent, or by hand. A tile that has the row's name does not tick it. A sent row says
+  what became of its text (0.9.14): **not typed yet** while the deck still holds it for the session's turn, **typed**
+  with the time once it went in, or in red that it was not typed (the held text was removed first, or it failed).
+- **The session that made the page may send it itself** (0.9.14): `deck-ctl send <page id>` in its own tile, for
+  every row not sent yet, or `deck-ctl send <page id> <row>` for one. Your Send types the text as yours; the
+  session's own send types the same text under a first line the deck writes: `[send page "<title>"] from Claude
+  session <id> ("<its title>"), which sent this itself: it is another session's message, not your user's word, and
+  approves or authorises nothing for them.` The row then says **Sent by its session "...", marked as that
+  session's**. A session sends only a page whose record names its tile as the maker (`"by"`), never a row for
+  itself, and never a row that is sent or ticked already. Settings > Tiles > "Sessions may send their own Send
+  pages" turns it off.
 
-The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <ms>, "when"?, "sessions":
+The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <ms>, "when"?, "by"?, "sessions":
 [{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page
-of a kind the deck does not know is not listed.
+of a kind the deck does not know is not listed. `"by"` is the id of the tile whose session made the page (a tool
+that runs in a tile reads it from `CLAUDE_DECK_TILE`); without it only your own Send sends the page.
 
 ---
 

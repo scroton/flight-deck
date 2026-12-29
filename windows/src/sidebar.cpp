@@ -1255,6 +1255,11 @@ struct SidebarPainter {
     const AskMark lmark = (kind == "claude" || isAgy) ? linkMark(t) : AskMark();   // a Gemini tile's connections too (30-tiles.js paintLinkMark has no kind test)
     const Font linkF = F(11);
     const float linkWd = lmark.any ? tw(lmark.text, linkF, true) : 0;
+    // 0.9.14: a skill draft of this tile's session waits for the person (meta tile.skillDrafts; Settings > Providers >
+    // Deck skills): a pencil after the link mark. Until now only the zoomed pane's title and the tile's tooltip said it.
+    const bool dmark = t.is_object() && t.contains("skillDrafts");
+    const std::wstring draftText = L"\x270E";
+    const float draftWd = dmark ? tw(draftText, linkF, true) : 0;
     // .tile.renaming: the abbreviation and the age are gone and the title is a 28px input the width of what is left
     const bool renamingT = !id.empty() && st.renaming == id && st.renameEdit;
     const bool showAbbr = !abbr.empty() && !renamingT;
@@ -1263,6 +1268,7 @@ struct SidebarPainter {
     if (cloudTop) { fixed += 13 - 3; items++; }            // .t-cloud: 13px, margin-left -3
     if (mark.any) { fixed += markWd; items++; }
     if (lmark.any) { fixed += linkWd + 4; items++; }
+    if (dmark) { fixed += draftWd + 4; items++; }
     if (showEffort) { fixed += effWd; items++; }
     if (quad) { fixed += quadSz; items++; }
     const float titleAvail = std::max(1.f, cw - fixed - 6.f * (items - 1));
@@ -1284,7 +1290,7 @@ struct SidebarPainter {
     const float markAsc = 1 + baseIn(11, 10), effAsc = 1 + baseIn(13, 10);
     if (mark.any) { asc = std::max(asc, markAsc); desc = std::max(desc, 13 - markAsc); }
     const float linkAsc = baseIn(13, 11);
-    if (lmark.any) { asc = std::max(asc, linkAsc); desc = std::max(desc, 13 - linkAsc); }
+    if (lmark.any || dmark) { asc = std::max(asc, linkAsc); desc = std::max(desc, 13 - linkAsc); }
     if (showEffort) { asc = std::max(asc, effAsc); desc = std::max(desc, 15 - effAsc); }
     const float quadAsc = (quadSz - (gRows - 1)) / gRows;   // a grid with no text: its baseline is the first cell's bottom edge
     if (quad) { asc = std::max(asc, quadAsc); desc = std::max(desc, quadSz - quadAsc); }
@@ -1508,6 +1514,7 @@ struct SidebarPainter {
     }
     if (mark.any) { drawMark(mark, px, base - markAsc); zone("tile", id, RectF(px, base - markAsc, markWd, 13), mark.title); px += markWd + 6; }
     if (lmark.any) { px += 4; tbn(lmark.text, px, base, linkWd + 2, linkF, Rgba::hex(0xa5b4fc)); zone("tile", id, RectF(px, base - linkAsc, linkWd, 13), lmark.title, "link"); px += linkWd + 6; }
+    if (dmark) { px += 4; tbn(draftText, px, base, draftWd + 2, linkF, Rgba::hex(0xe0b060)); zone("tile", id, RectF(px, base - linkAsc, draftWd, 13), L"A skill draft from this session waits for you: Settings > Providers > Deck skills", "draft"); px += draftWd + 6; }
     if (showEffort) {
       const RectF er(px, base - effAsc, effWd, 15); const RectF es = snap(er);
       Rgba ec = Rgba::hex(0xcfcbc4), eb = Rgba::hex(0x4a4a4a), ebg = Rgba::hex(0x1f1f1f);

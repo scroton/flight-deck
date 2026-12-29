@@ -495,6 +495,43 @@ OwnTitle renamedTitle(const std::string& file, const OwnTitle* prev, Files& file
   if (found > 0) o.title = titleLine(viewerUtf8(title));
   return o;
 }
+std::string historyPath(const std::string& convDir) { return joinPath(dirName(convDir), "history.jsonl"); }
+RenameBy renameBy(const std::string& file, const std::string& conv, const std::string& title, const RenameBy* prev, Files& files) {
+  static constexpr uint64_t HISTORY_MAX = 8u * 1024 * 1024;
+  RenameBy o; o.title = title;
+  if (title.empty() || conv.empty()) return o;
+  const bool same = prev && prev->title == title;
+  if (same && prev->person) return *prev;                  // (a name once known as the person's stays so while it is the name)
+  const FileStat st = files.stat(file);
+  if (!st.exists || st.isDir) return o;
+  if (same && prev->size == (double)st.size) return *prev;
+  uint64_t from = same && prev->size >= 0 && (double)st.size > prev->size ? (uint64_t)prev->size : 0;
+  if (st.size - from > HISTORY_MAX) from = st.size - HISTORY_MAX;
+  std::string raw;
+  if (st.size > from && !files.readRange(file, from, st.size - from, raw)) return same ? *prev : o;   // not readable now: the next tick
+  o.size = (double)st.size;
+  bool seen = false, last = false;
+  size_t i = 0;
+  while (i < raw.size()) {
+    size_t j = raw.find('\n', i);
+    const bool whole = j != std::string::npos;
+    if (!whole) j = raw.size();
+    const std::string l = raw.substr(i, j - i);
+    const size_t lineAt = i;
+    i = j + 1;
+    if (l.find("/rename") == std::string::npos || l.find(conv) == std::string::npos) continue;
+    const json r = json::parse(l, nullptr, false);
+    if (r.is_discarded() || !r.is_object()) { if (!whole) o.size = (double)(from + lineAt); continue; }   // (half written: from here next time)
+    if (js::str(js::get(r, "conversationId")) != conv) continue;
+    const std::string d = js::str(js::get(r, "display"));
+    if (d.compare(0, 7, "/rename") != 0 || d.size() < 9 || (d[7] != ' ' && d[7] != '\t')) continue;
+    const std::string name = titleLine(js::trim(d.substr(8)));
+    if (name.empty()) continue;
+    seen = true; last = name == title;
+  }
+  if (seen) o.person = last;
+  return o;
+}
 View transcriptView(const std::string& file, const View* prev, Files& files) {
   const FileStat st = files.stat(file);
   if (!st.exists || st.isDir) return prev ? *prev : View();

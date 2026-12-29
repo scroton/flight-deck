@@ -304,6 +304,29 @@ std::vector<Item> plan(const Shipped& s, const std::vector<Target>& targets, Fil
   return out;
 }
 
+std::vector<std::string> hiddenLines(const Shipped& s, const std::vector<std::string>& folders, Files& files) {
+  std::vector<std::string> out;
+  const auto k = s.kinds.find("gemini");
+  if (k == s.kinds.end() || k->second.empty()) return out;
+  std::set<std::string> seen;
+  for (const std::string& folder : folders) {
+    if (folder.empty() || !seen.insert(pathSep() == '\\' ? lowerAscii(folder) : folder).second) continue;
+    const std::string dir = joinPath(joinPath(folder, ".agents"), "skills");
+    std::string names; size_t n = 0;
+    for (const Skill& sk : k->second) {
+      const std::string f = joinPath(joinPath(dir, sk.name), "SKILL.md");
+      std::string text;
+      if (!files.stat(f).exists || !files.read(f, text)) continue;
+      const auto own = sk.files.find("SKILL.md");
+      if (own != sk.files.end() && own->second.hash == hashOf(text)) continue;   // the deck's own text: nothing is hidden
+      names += (names.empty() ? "" : ", ") + sk.name; n++;
+    }
+    if (n) out.push_back("Gemini: in " + folder + ", the folder's own " + names + " (.agents/skills) " + (n == 1 ? "is" : "are")
+      + " read in place of the deck's. A Gemini session takes a folder's skill before yours of the same name: rename or remove the folder's copy to get the deck's.");
+  }
+  return out;
+}
+
 json view(const Shipped& s, const std::vector<Target>& targets, Files& files) {
   if (!s.any()) return { { "available", false }, { "version", s.version }, { "lines", json::array() }, { "missing", 0 }, { "older", 0 } };
   return viewOf(s, targets, plan(s, targets, files));

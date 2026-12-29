@@ -182,3 +182,13 @@ m09_has m09-layout "one heading clicked: its rows alone" "rows-shown=Layout head
 m09_has m09-layout "tabs: the first group is on the page, with no header and the tabs' row" "rows-shown=Accounts headers=0 tabs=1 list=0"
 m09_has m09-layout "tabs: a picked group's rows alone" "rows-shown=Notifications headers=0 tabs=1 list=0"
 m09_has m09-layout "list: the names in a column, the same group beside it" "rows-shown=Notifications headers=0 tabs=0 list=1"
+# 0.9.14: Find a setting (the head's box; Settings.swift findRun). Driver words: sfind <words> | + | -; `dump m09` says
+# `m09 find ...`. Every group is closed first: the hit's group must be opened by the search. Then the tabs: the hit's
+# group is put on the page. A word no row has says so.
+run m09-find "log:m09 find 'zzqx'" \
+  --after 1200 \
+  --do "$M09_OPEN; ssec none; wait 200; sfind away after; wait 300; dump m09; shot m09-find-fold; sfind +; wait 200; dump m09; slayout tabs; wait 300; sgroup Notifications; wait 200; sfind away after; wait 300; dump m09; shot m09-find-tabs; sfind zzqx; wait 200; dump m09"
+m09_has m09-find "the words find their row, in Tiles" "m09 find 'away after' hits=1 at=1 group=Tiles said='1 of 1'"
+m09_has m09-find "folding sections: the hit's group alone was opened" "rows-shown=Tiles headers="
+m09_has m09-find "tabs: the hit's group is put on the page" "rows-shown=Tiles headers=0 tabs=1 list=0"
+m09_has m09-find "a word no row has: no match" "m09 find 'zzqx' hits=0 at=0 group= said='no match'"

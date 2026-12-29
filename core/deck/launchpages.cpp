@@ -58,6 +58,12 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
   { const std::string kind = lowerAscii(line(js::get(j, "kind"), 40));
     if (kind == "send") p.send = true; else if (!kind.empty() && kind != "start") return false; }
   p.idle = p.send && lowerAscii(line(js::get(j, "when"), 40)) == "idle";
+  if (p.send) {                                        // who made it: a tile's id, or nothing
+    std::string by = lowerAscii(line(js::get(j, "by"), 80));
+    bool ok = by.size() >= 8 && by.size() <= 64;
+    for (char c : by) if (!std::isalnum((unsigned char)c) && c != '-') ok = false;
+    if (ok) p.by = by;
+  }
   p.note = noteText(js::get(j, "note"), kLaunchNoteMax);
   p.title = line(js::get(j, "title"), 200);
   if (p.title.empty()) p.title = baseName(p.run);
@@ -157,6 +163,9 @@ void LaunchFeed::load() {
       if (!launchDirOk(r.key()) || !r.value().is_object()) continue;
       Mark m; const json& at = js::get(r.value(), "at");
       m.at = at.is_number() ? at.get<double>() : 0; m.how = js::str(js::get(r.value(), "how")); m.tile = js::str(js::get(r.value(), "tile"));
+      const json& ty = js::get(r.value(), "typed");
+      m.held = js::str(js::get(r.value(), "held")); m.typed = ty.is_number() ? ty.get<double>() : 0; m.note = js::str(js::get(r.value(), "note"));
+      m.by = js::str(js::get(r.value(), "by"));
       st.started[r.key()] = std::move(m);
     }
     state_[it.key()] = std::move(st);
@@ -168,7 +177,12 @@ void LaunchFeed::save() {
   for (const auto& kv : state_) {
     if (kv.second.started.empty() && !kv.second.dismissed) continue;
     json s = json::object();
-    for (const auto& m : kv.second.started) s[m.first] = { { "at", num(m.second.at) }, { "how", m.second.how }, { "tile", m.second.tile } };
+    for (const auto& m : kv.second.started) {
+      json one = { { "at", num(m.second.at) }, { "how", m.second.how }, { "tile", m.second.tile } };
+      if (!m.second.held.empty()) { one["held"] = m.second.held; if (m.second.typed) one["typed"] = num(m.second.typed); if (!m.second.note.empty()) one["note"] = m.second.note; }
+      if (!m.second.by.empty()) one["by"] = m.second.by;
+      s[m.first] = one;
+    }
     json one = { { "started", s } };
     if (kv.second.dismissed) one["dismissed"] = num(kv.second.dismissed);
     pages[kv.first] = one;
@@ -230,10 +244,27 @@ bool LaunchFeed::started(const std::string& id, const std::string& dir) const {
   const auto it = state_.find(id);
   return it != state_.end() && it->second.started.count(dir) > 0;
 }
-void LaunchFeed::markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId) {
+void LaunchFeed::markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId, const std::string& by) {
   if (!row(id, dir)) return;
-  state_[id].started[dir] = Mark{ clock_->nowMs(), how, tileId };
+  Mark m; m.at = clock_->nowMs(); m.how = how; m.tile = tileId; m.held = heldId; m.by = by;
+  state_[id].started[dir] = std::move(m);
   save();
+}
+std::vector<std::string> LaunchFeed::heldOpen() const {
+  std::vector<std::string> out;
+  for (const auto& kv : state_) for (const auto& m : kv.second.started)
+    if (m.second.how == "sent" && !m.second.held.empty() && !m.second.typed && m.second.note.empty()) out.push_back(m.second.held);
+  return out;
+}
+bool LaunchFeed::heldDone(const std::string& heldId, double typedAt, const std::string& note) {
+  if (heldId.empty()) return false;
+  for (auto& kv : state_) for (auto& m : kv.second.started) {
+    if (m.second.held != heldId) continue;
+    m.second.typed = typedAt; m.second.note = note;
+    save();
+    return true;
+  }
+  return false;
 }
 void LaunchFeed::unmark(const std::string& id, const std::string& dir) {
   const auto it = state_.find(id);
@@ -266,7 +297,17 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
     json rows = json::array(); int started = 0;
     for (const LaunchRow& r : p->rows) {
       json mark = nullptr;
-      if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) { mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++; } }
+      if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) {
+        mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++;
+        // a sent row (0.9.14): what became of its held text. `wait`: it is held still; `typed`: when it went in;
+        // `note`: why it was not typed, or the held prompt's own word on a text it typed
+        if (!m->second.held.empty()) {
+          mark["typed"] = m->second.typed ? num(m->second.typed) : json();
+          mark["note"] = m->second.note.empty() ? json() : json(m->second.note);
+          mark["wait"] = !m->second.typed && m->second.note.empty();
+        }
+        if (!m->second.by.empty()) mark["by"] = m->second.by;   // sent by the page's own session, not by the person (0.9.14)
+      } }
       if (p->send) {
         // text for a session that runs: who it is for, as the deck finds that session now (no account, model or rename)
         json to = target ? target(r) : json();
@@ -279,14 +320,16 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
       const auto live = titles_.find(r.tile);
       if (!r.ai.empty()) {
         // a row for a Gemini, Codex or Grok session: the deck says which account it would start on, or why it starts
-        // none. No model of the deck's list (the row's words are shown as written; the program's own default runs).
+        // none. No model of the deck's list: the row's words are shown as written, and `modelId` / `effort` are what
+        // Start would hand the program when the words are a name it takes (deck_launch.cpp agentRowModel; else its own).
         // "/rename" only where the program has it (Gemini); elsewhere a pasted "/rename ..." would be read as a prompt
         json a = agent ? agent(r) : json();
         json acct = js::get(a, "acct"), why = js::get(a, "why");
         if (!acct.is_object()) acct = nullptr;
         if (!why.is_string()) why = nullptr;
         rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "account", r.account }, { "acct", acct },
-          { "model", r.model }, { "modelId", nullptr }, { "effort", nullptr }, { "does", r.does },
+          { "model", r.model }, { "modelId", js::get(a, "modelId").is_string() ? js::get(a, "modelId") : json() },
+          { "effort", js::get(a, "effort").is_string() ? js::get(a, "effort") : json() }, { "does", r.does },
           { "started", mark }, { "tileId", live == titles_.end() ? json() : json(live->second) }, { "rename", r.ai == "agy" ? "/rename " + r.tile : std::string() },
           { "ai", r.ai[0] == '?' ? r.ai.substr(1) : r.ai }, { "why", why } });
         continue;

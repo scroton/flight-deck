@@ -172,6 +172,7 @@ void D::agyTileInPlace(Tile& t) {
   t.agyHasView = true;
   t.agyOwnTitle = agy::ownTitle(agy::titlePath(convDir, t.agyConversation), &t.agyOwnTitle, *sm.files);   // the name it gave itself, if any
   t.agyRenamed = agy::renamedTitle(agy::renamePath(convDir, t.agyConversation), &t.agyRenamed, *sm.files);   // agy's own name for the conversation (/rename)
+  t.agyRenameBy = agy::renameBy(agy::historyPath(convDir), t.agyConversation, t.agyRenamed.title, &t.agyRenameBy, *sm.files);   // ...and whether the person typed it
 }
 // a permission prompt answered from the phone: agy's statusLine has moved past the tool since the tile began to wait
 bool D::agyWaitingTick() {
@@ -192,6 +193,7 @@ struct AgyWant {
   std::string id; uint64_t start = 0;
   std::string statusFile; std::optional<agy::Status> status;                 // "" = no status to read (no agy running)
   std::string conv, transcript, titleFile, renameFile; bool hasView = false; agy::View view; agy::OwnTitle own, renamed;   // conv "" = no transcript
+  std::string historyFile; agy::RenameBy renameBy, renameByOut;              // whose name `renamed` is (agy.hpp renameBy)
   std::string errFile; uint64_t errRead = 0; bool errLook = false;            // errFile "" = not this look (once a minute)
   // what the job found
   std::optional<agy::Status> statusOut; agy::View viewOut; agy::OwnTitle ownOut, renamedOut;
@@ -240,6 +242,7 @@ void D::agyLook() {
       w.hasView = t.agyHasView; if (t.agyHasView) w.view = t.agyView;
       w.own = t.agyOwnTitle;
       w.renameFile = agy::renamePath(dirs.conversations, t.agyConversation); w.renamed = t.agyRenamed;
+      w.historyFile = agy::historyPath(dirs.conversations); w.renameBy = t.agyRenameBy;
     }
     if (w.statusFile.empty() && w.conv.empty() && w.errFile.empty()) continue;
     wants->push_back(std::move(w));
@@ -255,6 +258,7 @@ void D::agyLook() {
         w.viewOut = agy::transcriptView(w.transcript, w.hasView ? &w.view : nullptr, *files);
         w.ownOut = agy::ownTitle(w.titleFile, &w.own, *files);
         w.renamedOut = agy::renamedTitle(w.renameFile, &w.renamed, *files);
+        w.renameByOut = agy::renameBy(w.historyFile, w.conv, w.renamedOut.title, &w.renameBy, *files);
       }
     },
     [this, wants, at](bool ran) {
@@ -278,8 +282,9 @@ void D::agyLook() {
         }
         if (!w.conv.empty() && t->agyConversation == w.conv && (t->pty || !t->agyHasView)) {
           if (!t->agyHasView || t->agyView.size != w.viewOut.size || t->agyView.title != w.viewOut.title || t->agyOwnTitle.title != w.ownOut.title
-            || t->agyRenamed.title != w.renamedOut.title) changed = true;
+            || t->agyRenamed.title != w.renamedOut.title || t->agyRenameBy.person != w.renameByOut.person) changed = true;
           t->agyView = std::move(w.viewOut); t->agyHasView = true; t->agyOwnTitle = std::move(w.ownOut); t->agyRenamed = std::move(w.renamedOut);
+          t->agyRenameBy = std::move(w.renameByOut);
         }
       }
       if (agyWaitingTick()) changed = true;

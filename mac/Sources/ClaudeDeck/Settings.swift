@@ -132,6 +132,14 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   private var appliedSide: CGFloat = 0                       // the room the list takes from the page now
   private static let sideW: CGFloat = 140
   private var layoutObserver: NSObjectProtocol?
+  // 0.9.14: "Find a setting", the head's box (findRun, findGo, findStep)
+  private let findBox = NSTextField()
+  private let findSaid = NSTextField(labelWithString: "")
+  private var findHits: [(group: String, row: NSView)] = []
+  private var findAt = 0
+  private var findLit: [(NSView, CGColor?)] = []             // the rows tinted now, each with what its layer had before
+  /// a wrapping label's width while no list stands beside the page: what the list layout narrows it FROM (applyLayout)
+  private let wrapBase = NSMapTable<NSTextField, NSNumber>.weakToStrongObjects()
   deinit { if let o = layoutObserver { NotificationCenter.default.removeObserver(o) } }
 
   init(context: DeckPanelContext) {
@@ -153,7 +161,18 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     let layoutBtn = NSButton(title: "Layout \u{25BE}", target: self, action: #selector(layoutClicked(_:))); layoutBtn.bezelStyle = .rounded
     layoutBtn.controlSize = .small; layoutBtn.font = NSFont.systemFont(ofSize: 11)
     layoutBtn.toolTip = "How Settings shows its groups: folding sections, tabs along the top, or a list on the left. Kept on this Mac. A right-click on the Settings button opens the same menu."
-    let head = NSStackView(views: [title, layoutBtn, status, cancel, save]); head.orientation = .horizontal; head.spacing = 8; head.alignment = .centerY; head.distribution = .fill
+    // 0.9.14: a box that finds a setting by its words (Windows: settings.hpp, the head's box)
+    findBox.placeholderString = "Find a setting"; findBox.font = NSFont.systemFont(ofSize: 11); findBox.controlSize = .small
+    findBox.bezelStyle = .roundedBezel; findBox.delegate = self; findBox.lineBreakMode = .byTruncatingTail
+    findBox.toolTip = "Type a word: Settings goes to the first row that has it. Return: the next one. Shift+Return: the one before. Esc: clear."
+    findBox.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let findW = findBox.widthAnchor.constraint(equalToConstant: 170); findW.priority = NSLayoutConstraint.Priority(600); findW.isActive = true
+    findSaid.font = Theme.subFont; findSaid.textColor = Theme.rgb(0x8c8c8c)
+    // (0.9.14: the status alone takes the head's spare room. The Layout button hugged its words no harder than the
+    // status did, and was the one stretched across the head)
+    for v in [title, layoutBtn, findBox, findSaid, cancel, save] as [NSView] { v.setContentHuggingPriority(.defaultHigh, for: .horizontal) }
+    status.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+    let head = NSStackView(views: [title, layoutBtn, findBox, findSaid, status, cancel, save]); head.orientation = .horizontal; head.spacing = 8; head.alignment = .centerY; head.distribution = .fill
     tabsBar.trackingMode = .selectOne; tabsBar.target = self; tabsBar.action = #selector(tabPicked)
     tabsBar.controlSize = .small; tabsBar.font = NSFont.systemFont(ofSize: 11)
     tabsBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -352,6 +371,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     hint("At the deck's next start, each tile still marked paused (the deck's Pause, or a PAUSE pasted into the session) gets the RESUME prompt by itself once its session is up and idle. Off: only \"Pause until restart\" tiles do; the others keep their mark until their next prompt.")
     checkField("Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect", on(s, "sessionsMayConnect", true))   // M15
     checkField("Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage", on(s, "sessionsMayManage", false))   // 0.9.2
+    checkField("Sessions may send their own Send pages: each text is typed with a first line saying which session sent it, not you (deck-ctl send)", "set-sessions-send", on(s, "sessionsMaySend", true))   // 0.9.14
     checkField("Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint", on(s, "boardHint", false))   // the board (core/deck/board.hpp)
     checkField("Sessions may post a short line for every session (typed to each as it works; an idle one is not woken for it)", "set-board-everyone", on(s, "boardEveryone", true))   // 0.9.13 (deck-board post --everyone)
     hint("A tile's menu has Connect with\u{2026}: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\u{2026} does.")
@@ -406,6 +426,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   /// and closed with - and the heading itself is hidden from then on (the header, the tabs or the list say the name).
   private func gatherGroups() {
     groupList = []; natural = [:]
+    findHits = []; findLit = []; wrapBase.removeAllObjects()
     var names: [String: String] = [:]
     for g in SettingsLayout.groups { names[g.0.uppercased()] = g.0 }
     for v in stack.arrangedSubviews {
@@ -489,14 +510,88 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     let side: CGFloat = mode == "list" ? SettingsPanel.sideW : 0
     scrollLead?.constant = side
     if side != appliedSide {                                   // the page beside the list is narrower: its wrapping labels follow
-      let d = side - appliedSide; appliedSide = side
+      let was = appliedSide, d = side - appliedSide; appliedSide = side
+      let full = max(120, width + was)                         // the body's width with no list beside it
       width -= d; extras.width -= d
+      // 0.9.14: a label as wide as the row gives the list its whole width; a label that has a share of its row (a field's
+      // name beside its box) keeps that share. Each label's width without the list is remembered, so that going back
+      // and forth leaves it as it was; a label made while the list stood there is reckoned back from what it got.
       func walk(_ v: NSView) {
-        if let t = v as? NSTextField, t.preferredMaxLayoutWidth > 0 { t.preferredMaxLayoutWidth = max(60, t.preferredMaxLayoutWidth - d) }
+        if let t = v as? NSTextField, t.preferredMaxLayoutWidth > 0 {
+          let now = t.preferredMaxLayoutWidth
+          let base: CGFloat
+          if let b = wrapBase.object(forKey: t) { base = CGFloat(b.doubleValue) }
+          else if was == 0 { base = now }
+          else { base = now >= full - was - 60 ? now + was : now * full / max(1, full - was) }
+          wrapBase.setObject(NSNumber(value: Double(base)), forKey: t)
+          let fit = base >= full - 60 ? base - side : base * (full - side) / full
+          t.preferredMaxLayoutWidth = max(min(base, 40), fit)
+        }
         for c in v.subviews { walk(c) }
       }
       walk(stack)
     }
+  }
+  // ---- 0.9.14: Find a setting. Every row of the page whose words hold what is typed is a hit, and so is a group whose
+  // name does. The panel goes to one of them - its group opened (folding sections) or put on the page (tabs, list), the
+  // row 120 points under the head - and tints the hits, the one gone to more. Return in the box goes to the next,
+  // Shift+Return to the one before, round and round. Windows counterpart: windows/src/settings.hpp (findNote, the
+  // head's box). UNBUILT, UNTESTED on a Mac.
+  private static func words(of row: NSView) -> String {
+    var out: [String] = []
+    func walk(_ v: NSView, top: Bool) {
+      if !top && v.isHidden { return }                         // (the row itself may be off the page: its group is folded)
+      if v is NSPopUpButton { return }
+      if let t = v as? NSTextField { if !t.isEditable { out.append(t.stringValue) } }
+      else if let b = v as? NSButton { out.append(b.title) }
+      for c in v.subviews { walk(c, top: false) }
+    }
+    walk(row, top: true)
+    return out.joined(separator: " ").lowercased()
+  }
+  private func findRun(go: Bool) {
+    for (v, c) in findLit { v.layer?.backgroundColor = c }
+    findLit = []; findHits = []
+    let q = findBox.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+    if q.isEmpty || groupList.isEmpty { findSaid.stringValue = ""; return }
+    for g in groupList {
+      if g.name.lowercased().contains(q) { findHits.append((group: g.name, row: g.header as NSView)) }
+      for r in g.rows where !(natural[ObjectIdentifier(r)] ?? false) && SettingsPanel.words(of: r).contains(q) { findHits.append((group: g.name, row: r)) }
+    }
+    if findHits.isEmpty { findSaid.stringValue = "no match"; return }
+    if findAt < 0 || findAt >= findHits.count { findAt = 0 }
+    findSaid.stringValue = "\(findAt + 1) of \(findHits.count)"
+    for (i, h) in findHits.enumerated() {
+      h.row.wantsLayer = true
+      findLit.append((h.row, h.row.layer?.backgroundColor))
+      h.row.layer?.backgroundColor = Theme.rgb(0x0075ff).withAlphaComponent(i == findAt ? 0.28 : 0.10).cgColor
+    }
+    if go { findGo() }
+  }
+  private func findGo() {
+    guard findAt >= 0, findAt < findHits.count else { return }
+    let h = findHits[findAt]
+    if SettingsLayout.mode == "fold" { var o = SettingsLayout.open; if !o.contains(h.group) { o.insert(h.group); SettingsLayout.open = o } }
+    else { SettingsLayout.group = h.group }
+    applyLayout()
+    root.layoutSubtreeIfNeeded()
+    let r = h.row.convert(h.row.bounds, to: doc)
+    let top = max(0, doc.bounds.height - scroll.contentView.bounds.height)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: min(top, max(0, r.minY - 120)))); scroll.reflectScrolledClipView(scroll.contentView)
+  }
+  private func findStep(_ d: Int) {
+    guard !findHits.isEmpty else { return }
+    findAt = (findAt + d + findHits.count) % findHits.count
+    findRun(go: true)
+  }
+  /// (the driver) sfind <words>: the box typed into; sfind + / sfind -: Return / Shift+Return in it; and what `dump m09`
+  /// says of it
+  func testFind(_ a: String) {
+    if a == "+" { findStep(1) } else if a == "-" { findStep(-1) } else { findBox.stringValue = a; findAt = 0; findRun(go: true) }
+  }
+  func findLine() -> String {
+    let g = findAt < findHits.count ? findHits[findAt].group : ""
+    return "m09 find '\(findBox.stringValue)' hits=\(findHits.count) at=\(findHits.isEmpty ? 0 : findAt + 1) group=\(g) said='\(findSaid.stringValue)'"
   }
   /// a row's own show / hide (the phone's link while there is none, the Deck skills block): the layout's hiding of its
   /// group lies over it
@@ -785,6 +880,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["auditorAutoSend"] = on("set-auditor-autosend"); out["resumeAfterRestart"] = on("set-resume-after-restart")
     out["sessionsMayConnect"] = on("set-sessions-connect")   // M15
     out["sessionsMayManage"] = on("set-sessions-manage")    // 0.9.2 (bin/deck-ctl)
+    out["sessionsMaySend"] = on("set-sessions-send")        // 0.9.14 (bin/deck-ctl send)
     out["boardHint"] = on("set-board-hint")                 // the board
     out["boardEveryone"] = on("set-board-everyone")         // 0.9.13
     out["compactNudgeK"] = val("set-compact-nudge")          // as typed; the core keeps 0 or 20..2000
@@ -870,8 +966,13 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
   // ---- text boxes: Esc closes the panel (a field editor's own Esc would open the completion list); the font box counts once typed in
   func controlTextDidChange(_ obj: Notification) {
     if (obj.object as? NSTextField) === fontBox { fontSource = "box"; paintFont() }
+    if (obj.object as? NSTextField) === findBox { findAt = 0; findRun(go: true) }
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if control === findBox {                                   // Return: the next hit; Esc: the words cleared first, the panel shut only by a second
+      if selector == #selector(NSResponder.insertNewline(_:)) { findStep(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true }
+      if selector == #selector(NSResponder.cancelOperation(_:)), !findBox.stringValue.isEmpty { findBox.stringValue = ""; findRun(go: false); return true }
+    }
     if selector == #selector(NSResponder.cancelOperation(_:)) { close(); return true }
     return false
   }
