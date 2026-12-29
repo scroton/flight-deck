@@ -52,6 +52,7 @@ shell (macOS, new). Expect rough edges.
 - **One AI coding agent or more**, installed and signed in: Claude Code (`claude`), Codex (`codex`), Gemini's
   Antigravity CLI (`agy`) or Grok Build (`grok`). The setup offers each one's own installer.
 - Windows 10 / 11 (x64) for the Windows shell; the WebView2 runtime (part of Windows 11) for the ask and cloud panes.
+- macOS 13 or later for the Mac shell; the release is one universal build, for Apple silicon and Intel.
 - To build: the WinLibs MinGW-w64 g++ on Windows (`winget install BrechtSanders.WinLibs.POSIX.UCRT`); Xcode's clang
   and Swift on a Mac. Node.js only to fetch the two xterm.js files the served pages use (`npm install`).
 

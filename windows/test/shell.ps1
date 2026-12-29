@@ -1185,8 +1185,10 @@ if (Want 'sendpage') {
   '== sendpage: a page of text for sessions that already run - its name and note, a row that finds no session, Copy text, Show the text, the tick'
   $u8 = New-Object Text.UTF8Encoding $false
   $w = New-Temp 'sendpage'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'NIGHT 4'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
-  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '1'), (Join-Path $run '2'), $askDir, $dl | Out-Null
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '1'), (Join-Path $run '2'), (Join-Path $run '3'), $askDir, $dl | Out-Null
   [IO.File]::WriteAllText((Join-Path $run '1\ASK.md'), "Stop at the next step.`r`n", $u8)
+  [IO.File]::WriteAllText((Join-Path $run '2\ASK.md'), "Pack the lower shelf.`n", $u8)        # (0.9.15: the rows approved ahead, below)
+  [IO.File]::WriteAllText((Join-Path $run '3\ASK.md'), "Count the top shelf first.`n", $u8)
   $hm = New-Temp 'home'
   $sid = 'lp-5e5e2222cccc'
   $rec = @{ v = 1; id = $sid; kind = 'send'; run = $run; title = 'Night 4 moved'; note = "Paste now: the change is tonight.`nThe second row first."; built = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 120000)
@@ -1201,13 +1203,19 @@ if (Want 'sendpage') {
     sessions = @(@{ order = 1; dir = '1'; tile = 'SC 1 Counter'; does = 'counts' }, @{ order = 2; dir = '2'; tile = 'SC 2 Packer'; does = 'packs' }, @{ order = 3; dir = '3'; tile = 'SC 3 Checker'; does = 'checks' }) }
   [IO.File]::WriteAllText((Join-Path $ldir "$sid2.json"), ($rec2 | ConvertTo-Json -Depth 6 -Compress), $u8)
   New-Item -ItemType Directory -Force (Join-Path $st 'local') | Out-Null
-  $marks = @{ v = 1; pages = @{ $sid2 = @{ started = @{ '1' = @{ at = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 60000); how = 'sent'; tile = ''; by = 'Shelf planner' } } } } }
+  # (0.9.15) ...and its second row approved ahead, for a text that is not the file's text any more: the deck's own
+  # record of an approval is the time and a fingerprint of the text, so one of another text is seeded here
+  $marks = @{ v = 1; pages = @{ $sid2 = @{ started = @{ '1' = @{ at = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 60000); how = 'sent'; tile = ''; by = 'Shelf planner' } }
+    approved = @{ '2' = @{ at = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 30000); hash = ('0' * 64) } } } } }
   [IO.File]::WriteAllText((Join-Path $st 'local\launch-pages.json'), ($marks | ConvertTo-Json -Depth 8 -Compress), $u8)
   $do = "wait 2500; dump zones; zone asks launch:$sid; wait 900; ask dump; ask native; shot shell-send-open; " +
     "ask nclick ui launch-copy-rename 0; wait 200; ask nclick ui launch-start 0; wait 400; ask nclick ui launch-start-all 0; wait 300; " +
     "ask nclick ui launch-copy-ask 0; wait 900; dump clipboard; ask native; ask nclick ui launch-show 0; wait 900; ask native; shot shell-send-shown; " +
     "ask nclick ui launch-tick 0; wait 900; ask native; ask nclick ui launch-tick 1; wait 1500; ask dump; dump zones; " +
-    "zone asks launch:$sid2; wait 900; ask native"
+    "zone asks launch:$sid2; wait 4500; ask native; " +
+    # (0.9.15) Approve: off until the row's text is on show; then the third row approved, taken back, and the second approved again
+    "ask nclick ui launch-approve 1; wait 500; ask nclick ui launch-show 2; wait 900; ask native; ask nclick ui launch-approve 1; wait 1500; ask native; shot shell-send-approved; " +
+    "ask nclick ui launch-approve 1; wait 1500; ask native; ask nclick ui launch-show 1; wait 900; ask nclick ui launch-approve 0; wait 1500; ask native"
   try {
     $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
     $log = Run 'sendpage' $do $st $hm '--allow-claude' -WindowShot
@@ -1219,7 +1227,7 @@ if (Want 'sendpage') {
     Check 'a row whose name no session has says so, and Send is off; an id no session has likewise (no account line)' (
       $log -match '"canStart":false,"dir":"1","shown":false,"started":false,"state":"No session in this deck is named \\"NT 1 Night check\\": Send is off, Copy text still works","tile":"NT 1 Night check","who":""' -and
       $log -match '"canStart":false,"dir":"2","shown":false,"started":false,"state":"No session in this deck has an id that starts with \\"abcd1234\\": Send is off, Copy text still works","tile":"NT 2 Builds","who":""')
-    Check 'the buttons are Send, Copy text and Show the text; there is no Copy rename' ($log -match '"words":\{"copy":"Copy text","rename":false,"show":"Show the text","start":"Send"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
+    Check 'the buttons are Send, Copy text and Show the text; there is no Copy rename' ($log -match '"words":\{"approve":"","canApprove":false,"copy":"Copy text","rename":false,"show":"Show the text","start":"Send"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
     Check 'Send on a row with no session sends nothing, and nothing is ever started from such a page' ($log -notmatch 'launchSend' -and $log -notmatch 'newTile')
     Check 'Copy text asks the deck for the file as it is now and puts it on the clipboard' ($log -match ('call launchAsk \["' + $sid + '","1"\]') -and $log -match "(?m)^clipboard 'Stop at the next step\.'\s*$" -and $log -match '"flash":"The text for \\"NT 1 Night check\\" is on the clipboard \(22 characters\)\."')
     Check 'Show the text shows it under its row' ($log -match '"ask":"Stop at the next step\.","canStart":false,"dir":"1","shown":true' -and $log -match '"show":"Hide the text"')
@@ -1229,15 +1237,41 @@ if (Want 'sendpage') {
     Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 2) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
     Check 'a row that the page''s own session sent says so, with that session''s name, and counts as sent (0.9.14)' ($log -match '"count":"1 of 3 sent"' -and
       $log -match '"started":true,"state":"Sent by its session \\"Shelf planner\\", marked as that session''s, ' -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"by": ?"Shelf planner"'))
+    # ---- 0.9.15: a row approved ahead (the second page names its maker, so its rows offer Approve; the first does not)
+    $apFile = Get-Content (Join-Path $st 'local\launch-pages.json') -Raw
+    $apShow = 'call launchAsk \["' + $sid2 + '","3"\]'; $apOn = 'call launchApprove \["' + $sid2 + '","3",true,"Count the top shelf first\."\]'
+    $apOff = 'call launchApprove \["' + $sid2 + '","3",false,""\]'; $apAgain = 'call launchApprove \["' + $sid2 + '","2",true,"Pack the lower shelf\."\]'
+    Check 'approve: an approval kept for another text is void once the deck has looked at the file: the row says so, and the button asks again' (
+      $log -match '"dir":"2","shown":false,"started":false,"state":"The text changed after you approved it \([^"]+\): the approval is void\. Read it and approve again, or send it yourself"' -and
+      $log -match '"words":\{"approve":"Approve again","canApprove":false,')
+    Check 'approve: a row that is sent has no Approve; one that is not has it, off until its text is on show' ($log -match '"words":\{"approve":"Approve","canApprove":false,' -and
+      $log -notmatch ('(?s)call launchApprove.*' + $apShow) -and $log -match ('(?s)' + $apShow + '.*"words":\{"approve":"Approve","canApprove":true,.*' + $apOn))
+    Check 'approve: Approve is a deck call with the page, the row, true and the text the pane shows; nothing is sent' (
+      $log -match ('(?s)' + $apShow + '.*' + $apOn + '.*' + $apOff) -and $log -notmatch 'call launchSend')
+    Check 'approve: the row says when it was approved and what its session may do; the page says its session was not told (none is open in a test deck)' (
+      $log -match ('(?s)' + $apOn + '.*you approved this text [^"]+: its session may send it as yours".*' + $apOff) -and $log -match ('(?s)' + $apOn + '.*"words":\{"approve":"Approved [^"]+","canApprove":true,.*' + $apOff) -and
+      $log -match '"flash":"Approved for \\"SC 3 Checker\\" \(26 characters\): the page''s session may send exactly this text as yours\. It was not told: it is not open in this deck\."')
+    Check 'approve: a press on a standing approval takes it back' ($log -match ('(?s)' + $apOn + '.*' + $apOff + '.*' + $apAgain) -and
+      $log -match ('(?s)' + $apOff + '.*"flash":"The approval of the text for \\"SC 3 Checker\\" was taken back\.".*' + $apAgain))
+    Check 'approve: the void row approved again, with its text on show: the approval stands' ($log -match ('(?s)' + $apOff + '.*' + $apAgain) -and
+      $log -match ('(?s)' + $apAgain + '.*"dir":"2","shown":true,"started":false,"state":"No session in this deck is named \\"SC 2 Packer\\": Send is off, Copy text still works .{1,3} you approved this text [^"]+: its session may send it as yours"'))
+    Check 'approve: the deck keeps the time and a fingerprint of the text, never the text; the row taken back is gone from the file' (($apFile -match '"approved": ?\{\s*"2": ?\{') -and
+      ($apFile -match '"hash": ?"[0-9a-f]{64}"') -and ($apFile -notmatch ('"hash": ?"' + ('0' * 64) + '"')) -and ($apFile -notmatch 'Pack the lower shelf') -and ($apFile -notmatch '"3": ?\{\s*"at"'))
     # ---- the same page in the WEB pane
     $st2 = New-Temp 'st'
     $sel = "[...document.querySelectorAll('.ap-launch')].map(s => [s.querySelector('.ap-name').textContent, s.querySelector('.ap-lnote').textContent, s.querySelector('.ap-count').textContent, s.querySelector('.ap-all').hidden, [...s.querySelectorAll('.ap-lnrow')].map(r => [r.querySelector('.ap-start').textContent, r.querySelector('.ap-start').disabled, r.querySelector('.ap-cask').textContent, r.querySelector('.ap-cren').hidden, r.querySelector('.ap-show').textContent, r.querySelector('.ap-state').textContent])])"
-    $doW = "wait 2500; zone asks launch:$sid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-start'); wait 500; ask host document.querySelector('.ap-launch .ap-cask'); wait 900; dump clipboard; ask dump"
+    $sec2 = "[...document.querySelectorAll('.ap-launch')].find(s => s.querySelector('.ap-name').textContent.includes('Shelf count'))"
+    $selA = "[...$sec2.querySelectorAll('.ap-lnrow')].map(r => ['R', r.querySelector('.ap-appr').hidden, r.querySelector('.ap-appr').textContent.slice(0, 8), r.querySelector('.ap-appr').disabled])"
+    $doW = "wait 2500; zone asks launch:$sid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-launch .ap-start'); wait 500; ask host document.querySelector('.ap-launch .ap-cask'); wait 900; dump clipboard; ask dump; " +
+      "zone asks launch:$sid2; wait 3500; ask eval - JSON.stringify($selA); wait 300; ask host $sec2.querySelectorAll('.ap-show')[2]; wait 1200; ask host $sec2.querySelectorAll('.ap-appr')[2]; wait 2000; ask eval - JSON.stringify($selA)"
     $logW = Run 'sendpage-web' $doW $st2 $hm '--allow-claude --ask-pane web' -WindowShot
     Check 'the web pane: the run ended cleanly' ($logW -match '(?m)^exit 0')
     Check 'the web pane draws the page: its name, its note, its count, and on each row Send (off), Copy text, no rename, Show the text, why no session' (
       $logW -match 'ask eval [^\n]*Send to sessions: Night 4 moved[^\n]*Paste now: the change is tonight\.[^\n]*The second row first\.[^\n]*0 of 2 sent[^\n]*Send[^\n]{1,6}true[^\n]{1,6}Copy text[^\n]{1,6}true[^\n]{1,6}Show the text[^\n]{1,8}No session in this deck is named')
     Check 'the web pane: Send on a row with no session sends nothing; Copy text puts the text on the clipboard' ($logW -notmatch 'launchSend' -and $logW -notmatch 'newTile' -and $logW -match "(?m)^clipboard 'Stop at the next step\.'\s*$")
+    Check 'the web pane: a page that names its maker has Approve on each row, off until the text is on show' ($logW -match 'ask eval [^\n]*R[^\n]{1,4}false[^\n]{1,4}Approve[^\n]{1,4}true[^\n]{1,10}R[^\n]{1,4}false[^\n]{1,4}Approve[^\n]{1,4}true[^\n]{1,10}R[^\n]{1,4}false[^\n]{1,4}Approve[^\n]{1,4}true')
+    Check 'the web pane: with its text on show a row is approved: the deck call carries the text, and the button says when' ($logW -match ('call launchApprove \["' + $sid2 + '","3",true,"Count the top shelf first\."\]') -and
+      $logW -match 'ask eval [^\n]*R[^\n]{1,4}false[^\n]{1,4}Approve[^\n]{1,4}true[^\n]{1,10}R[^\n]{1,4}false[^\n]{1,4}Approve[^\n]{1,4}true[^\n]{1,10}R[^\n]{1,4}false[^\n]{1,4}Approved[^\n]{1,4}false')
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }
 
@@ -1269,7 +1303,7 @@ if (Want 'launchkinds') {
       $log -match '"canStart":false,"dir":"6","shown":false,"started":false,"state":"Grok is not installed on this computer: Start is off, Copy ask still works","tile":"SHELF3 6 Grok"')
     Check 'a row of a kind the deck does not know says so by its word, and Start is off' (
       $log -match '"canStart":false,"dir":"7","shown":false,"started":false,"state":"The row is for \\"parrot\\", which is no kind of session this deck starts: Start is off, Copy ask still works","tile":"SHELF3 7 Other"')
-    Check 'such rows have no Copy rename (a pasted /rename would be read as a prompt there)' ($log -match '"words":\{"copy":"Copy ask","rename":false,"show":"Show the ask","start":"Start"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
+    Check 'such rows have no Copy rename (a pasted /rename would be read as a prompt there)' ($log -match '"words":\{"approve":"","canApprove":false,"copy":"Copy ask","rename":false,"show":"Show the ask","start":"Start"\}' -and $log -match 'ask nclick: NO SUCH TARGET ui launch-copy-rename 0')
     Check 'Start on such a row starts nothing; Copy ask still puts the ask on the clipboard' ($log -notmatch 'newTile' -and $log -match "(?m)^clipboard 'Count the shelf\.'\s*$")
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }

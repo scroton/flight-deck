@@ -551,7 +551,19 @@ struct Deck::Impl {
   json launchAsk(const std::string& id, const std::string& dir);
   Tile* launchTarget(const LaunchRow& row, std::string& why) const;   // a send page's row: the session it is for; null + why when none or several answer
   json launchAgent(const LaunchRow& row, std::string& why) const;     // a start row for a Gemini or Codex session: { id, label, abbr, ai } of its account; null + why when Start cannot open it
-  json launchSend(const std::string& id, const std::string& dir, const Tile* by = nullptr);     // a send page's row: its text held for that session, typed as a paste would arrive
+  // a send page's row: its text held for that session, typed as a paste would arrive. `by`: its page's own session
+  // sends it (0.9.14); with `approved` on the person's approval of exactly this text (0.9.15): typed as theirs
+  json launchSend(const std::string& id, const std::string& dir, const Tile* by = nullptr, bool approved = false);
+  // Approve on a send page's row (0.9.15; a window's call, never a session's): nothing is typed; `seen` is the text
+  // the person has open, and it must be the row's text now
+  json launchApprove(const std::string& id, const std::string& dir, bool on, const std::string& seen);
+  // (0.9.15) the page's own session is told of an approval: ONE line at its idle prompt that names every row whose
+  // approval stands and that nobody sent. launchTold: page id -> the line that still waits { tile, held item, its text }.
+  // `fresh`: an approval was just given (a line is due); else only a line that still waits is put right or taken away.
+  struct LaunchTold { std::string tile, held, text; };
+  std::map<std::string, LaunchTold> launchTold;
+  bool launchTell(const std::string& id, bool fresh, std::string& who, std::string& why);
+  void launchTellAgain();                  // every line that still waits, after the pages changed
   json ctlSend(const json& raw, const std::string& me);               // bin/deck-ctl send: a session sends its OWN send page, each text marked as that session's (0.9.14)
   void launchHeldLook();                                               // ...and what became of that held text since (0.9.14): the row says it
   void launchTick(const std::string& id, const std::string& dir, bool on);

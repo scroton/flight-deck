@@ -1,6 +1,7 @@
 // core/deck/launchpages.cpp - session launch pages: the registry folder's look, the list, the deck's own marks
 // (see launchpages.hpp).
 #include "launchpages.hpp"
+#include "hash.hpp"
 #include "tilemodel.hpp"
 #include "util.hpp"
 #include "../session/jsutil.hpp"
@@ -142,8 +143,12 @@ LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan) {
     }
     look.files.push_back(std::move(lf));
   }
+  // the rows approved ahead: is each one's text still the text that was approved? (a file that cannot be read now
+  // says nothing: the next look reads it)
+  for (const auto& a : plan.asks) { std::string why; const std::string t = launchAskRead(files, a.second, why); if (!t.empty()) look.askHash[a.first] = launchTextHash(t); }
   return look;
 }
+std::string launchTextHash(const std::string& text) { return hexOf(sha256(text)); }
 
 LaunchFeed::LaunchFeed(Files* files, Clock* clock, std::string dir, std::string stateFile)
   : files_(files), clock_(clock), dir_(std::move(dir)), stateFile_(std::move(stateFile)) { load(); }
@@ -166,7 +171,16 @@ void LaunchFeed::load() {
       const json& ty = js::get(r.value(), "typed");
       m.held = js::str(js::get(r.value(), "held")); m.typed = ty.is_number() ? ty.get<double>() : 0; m.note = js::str(js::get(r.value(), "note"));
       m.by = js::str(js::get(r.value(), "by"));
+      const json& ap = js::get(r.value(), "approved");
+      m.approved = ap.is_number() ? ap.get<double>() : 0;
       st.started[r.key()] = std::move(m);
+    }
+    const json& a = js::get(it.value(), "approved");
+    if (a.is_object()) for (auto r = a.begin(); r != a.end(); ++r) {
+      if (!launchDirOk(r.key()) || !r.value().is_object()) continue;
+      Approval ap; const json& at = js::get(r.value(), "at");
+      ap.at = at.is_number() ? at.get<double>() : 0; ap.hash = js::str(js::get(r.value(), "hash")); ap.gone = js::get(r.value(), "void") == json(true);
+      if (ap.at > 0 && ap.hash.size() == 64) st.approved[r.key()] = std::move(ap);
     }
     state_[it.key()] = std::move(st);
   }
@@ -175,15 +189,21 @@ void LaunchFeed::save() {
   if (stateFile_.empty()) return;
   json pages = json::object();
   for (const auto& kv : state_) {
-    if (kv.second.started.empty() && !kv.second.dismissed) continue;
+    if (kv.second.started.empty() && kv.second.approved.empty() && !kv.second.dismissed) continue;
     json s = json::object();
     for (const auto& m : kv.second.started) {
       json one = { { "at", num(m.second.at) }, { "how", m.second.how }, { "tile", m.second.tile } };
       if (!m.second.held.empty()) { one["held"] = m.second.held; if (m.second.typed) one["typed"] = num(m.second.typed); if (!m.second.note.empty()) one["note"] = m.second.note; }
       if (!m.second.by.empty()) one["by"] = m.second.by;
+      if (m.second.approved) one["approved"] = num(m.second.approved);
       s[m.first] = one;
     }
     json one = { { "started", s } };
+    if (!kv.second.approved.empty()) {
+      json a = json::object();
+      for (const auto& ap : kv.second.approved) { a[ap.first] = { { "at", num(ap.second.at) }, { "hash", ap.second.hash } }; if (ap.second.gone) a[ap.first]["void"] = true; }
+      one["approved"] = a;
+    }
     if (kv.second.dismissed) one["dismissed"] = num(kv.second.dismissed);
     pages[kv.first] = one;
   }
@@ -193,6 +213,11 @@ void LaunchFeed::save() {
 std::shared_ptr<LaunchLookPlan> LaunchFeed::lookPlan() const {
   auto p = std::make_shared<LaunchLookPlan>();
   p->dir = dir_; p->known = known_;
+  for (const auto& kv : state_) for (const auto& ap : kv.second.approved) {
+    if (ap.second.gone || kv.second.started.count(ap.first)) continue;
+    const std::string f = askPath(kv.first, ap.first);
+    if (!f.empty()) p->asks.push_back({ kv.first + "\n" + ap.first, f });
+  }
   return p;
 }
 bool LaunchFeed::apply(LaunchLook& look) {
@@ -211,6 +236,12 @@ bool LaunchFeed::apply(LaunchLook& look) {
     if (look.dirThere && !now.count(it->first)) { if (state_.erase(it->first)) forgot = true; it = pages_.erase(it); changed = true; } else ++it;
   }
   if (look.dirThere) known_ = std::move(now);
+  // a row approved ahead whose text is not the approved text any more: the approval is void, and the row says so
+  for (auto& kv : state_) for (auto& ap : kv.second.approved) {
+    if (ap.second.gone) continue;
+    const auto h = look.askHash.find(kv.first + "\n" + ap.first);
+    if (h != look.askHash.end() && h->second != ap.second.hash) { ap.second.gone = true; forgot = true; changed = true; }
+  }
   if (forgot) save();
   if (changed && !titles_.empty()) { const auto t = titles_; titles_.clear(); seeTiles(t); }
   return changed;
@@ -244,11 +275,43 @@ bool LaunchFeed::started(const std::string& id, const std::string& dir) const {
   const auto it = state_.find(id);
   return it != state_.end() && it->second.started.count(dir) > 0;
 }
-void LaunchFeed::markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId, const std::string& by) {
+void LaunchFeed::markStarted(const std::string& id, const std::string& dir, const std::string& how, const std::string& tileId, const std::string& heldId, const std::string& by, double approvedAt) {
   if (!row(id, dir)) return;
-  Mark m; m.at = clock_->nowMs(); m.how = how; m.tile = tileId; m.held = heldId; m.by = by;
+  Mark m; m.at = clock_->nowMs(); m.how = how; m.tile = tileId; m.held = heldId; m.by = by; m.approved = approvedAt;
   state_[id].started[dir] = std::move(m);
+  state_[id].approved.erase(dir);                      // (sent or ticked: an approval has nothing left to stand for)
   save();
+}
+bool LaunchFeed::approve(const std::string& id, const std::string& dir, const std::string& text) {
+  if (!row(id, dir) || started(id, dir) || text.empty()) return false;
+  Approval a; a.at = clock_->nowMs(); a.hash = launchTextHash(text);
+  state_[id].approved[dir] = std::move(a);
+  save();
+  return true;
+}
+bool LaunchFeed::unapprove(const std::string& id, const std::string& dir) {
+  const auto it = state_.find(id);
+  if (it == state_.end() || !it->second.approved.erase(dir)) return false;
+  save();
+  return true;
+}
+int LaunchFeed::approval(const std::string& id, const std::string& dir, double* at) const {
+  const auto it = state_.find(id);
+  if (it == state_.end()) return 0;
+  const auto a = it->second.approved.find(dir);
+  if (a == it->second.approved.end()) return 0;
+  if (at) *at = a->second.at;
+  return a->second.gone ? 2 : 1;
+}
+bool LaunchFeed::approvalHolds(const std::string& id, const std::string& dir, const std::string& text) {
+  const auto it = state_.find(id);
+  if (it == state_.end()) return false;
+  const auto a = it->second.approved.find(dir);
+  if (a == it->second.approved.end() || a->second.gone) return false;
+  if (launchTextHash(text) == a->second.hash) return true;
+  a->second.gone = true;
+  save();
+  return false;
 }
 std::vector<std::string> LaunchFeed::heldOpen() const {
   std::vector<std::string> out;
@@ -307,6 +370,7 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
           mark["wait"] = !m->second.typed && m->second.note.empty();
         }
         if (!m->second.by.empty()) mark["by"] = m->second.by;   // sent by the page's own session, not by the person (0.9.14)
+        if (m->second.approved) mark["approved"] = num(m->second.approved);   // ...on the person's approval of that moment (0.9.15): typed as theirs
       } }
       if (p->send) {
         // text for a session that runs: who it is for, as the deck finds that session now (no account, model or rename)
@@ -315,6 +379,9 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
         const json tid = to.is_object() && js::get(to, "id").is_string() ? js::get(to, "id") : json();
         rows.push_back({ { "dir", r.dir }, { "order", num(r.order) }, { "tile", r.tile }, { "session", r.session.empty() ? json() : json(r.session) }, { "does", r.does },
           { "started", mark }, { "to", to }, { "tileId", tid } });
+        // approved ahead (0.9.15): when, and whether the text is still the approved one as far as the deck has looked
+        if (st != state_.end() && !mark.is_object()) { const auto a = st->second.approved.find(r.dir); if (a != st->second.approved.end())
+          rows.back()["approved"] = { { "at", num(a->second.at) }, { "void", a->second.gone } }; }
         continue;
       }
       const auto live = titles_.find(r.tile);
@@ -341,7 +408,7 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
     }
     out.push_back({ { "id", p->id }, { "kind", p->send ? "send" : "start" }, { "title", p->title }, { "note", p->note }, { "run", p->run }, { "page", p->page.empty() ? json() : json(p->page) }, { "built", num(p->built) },
       { "total", (int)p->rows.size() }, { "started", started }, { "waiting", (int)p->rows.size() - started }, { "rows", rows } });
-    if (p->send) out.back()["when"] = p->idle ? "idle" : "now";
+    if (p->send) { out.back()["when"] = p->idle ? "idle" : "now"; out.back()["by"] = p->by.empty() ? json() : json(p->by); }
   }
   return out;
 }
@@ -355,11 +422,15 @@ std::string LaunchFeed::askText(const std::string& id, const std::string& dir, s
   why.clear();
   const std::string f = askPath(id, dir);
   if (f.empty()) { why = "no such row on that launch page"; return std::string(); }
-  const FileStat st = files_->stat(f);
+  return launchAskRead(*files_, f, why);
+}
+std::string launchAskRead(Files& files, const std::string& f, std::string& why) {
+  why.clear();
+  const FileStat st = files.stat(f);
   if (!st.exists || st.isDir) { why = "there is no ASK.md at " + f; return std::string(); }
   if (st.size > kLaunchAskMax) { why = "the ASK.md at " + f + " is too large to be an ask"; return std::string(); }
   std::string text;
-  if (!files_->read(f, text)) { why = "the ASK.md at " + f + " could not be read"; return std::string(); }
+  if (!files.read(f, text)) { why = "the ASK.md at " + f + " could not be read"; return std::string(); }
   if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
   std::string out; out.reserve(text.size());
   for (char c : text) if (c != '\r') out += c;         // one kind of line end: it is typed as a paste

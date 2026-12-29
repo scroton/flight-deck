@@ -2763,6 +2763,7 @@ static void testLaunchPages() {
 }
 
 static void testSendPagesBySession();
+static void testSendPagesApproved();
 // ---------------------------------------------------------------- a page of text for sessions that already run (launchpages.hpp "send"; 2026-12-28)
 static void testSendPages() {
   Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch");
@@ -2968,6 +2969,143 @@ static void testSendPagesBySession() {
     const json junk = ask(z, sz, { { "op", "ctl.send" }, { "page", "not a page id" } });
     check("a session's own send: words that are no page id are refused as before", js::get(junk, "ok") == false && err(junk).find("no page") == 0, junk.dump());
   }
+  a.deck->shutdown();
+}
+
+// ---------------------------------------------------------------- a send page's row, approved ahead (0.9.15; deck_launch.cpp launchApprove)
+static void testSendPagesApproved() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch");
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\NIGHT 8"), id = "lp-7b7b0000aaaa", rec = P("C:\\launch\\") + id + ".json";
+  const std::string x = a.claude(w), y = a.claude(w), z = a.claude(w);
+  a.call(w, "renameTile", { x, "N8 planner" }); a.call(w, "renameTile", { y, "N8 worker" }); a.call(w, "renameTile", { z, "N8 second" });
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]), sz = str(a.tile(z)["sessionId"]);
+  a.transcript(T_DIR, sx, "", "hi"); a.transcript(T_DIR, sy, "", "hi"); a.transcript(T_DIR, sz, "", "hi");
+  a.advance(2100);
+  auto keyOf = [&](const std::string& sid) { fake::Pty* p = ptyOf(a, sid); if (p) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") return kv.second; return std::string(); };
+  const std::string dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](const std::string& tile, const std::string& sid, json req) {
+    const std::string base = tile + ".17647958" + std::to_string(10000 + n++) + "-e1e2e3";
+    req["tile"] = tile; req["key"] = keyOf(sid); req["at"] = a.clock.t;
+    a.files.put(dir + base + ".request.json", req.dump());
+    a.advance(kLinksPollMs + 500);
+    return a.files.getJson(dir + base + ".result.json");
+  };
+  auto err = [](const json& r) { return str(js::get(r, "error")); };
+  auto pageOf = [&]() -> json { const json m = a.fresh(); for (const json& L : m["launches"]) if (L["id"] == id) return L; return json(); };
+  auto rowOf = [&](const std::string& d) -> json { const json L = pageOf(); if (L.is_object()) for (const json& r : L["rows"]) if (r["dir"] == d) return r; return json(); };
+  auto approvedOf = [&](const std::string& d) -> json { return js::get(rowOf(d), "approved"); };
+  const std::string t1 = "Start step 5 now.", t2 = "Stop after step 6.", t3 = "Third text.", t3b = "Third text, changed.";
+  a.files.put(run + P("\\1\\ASK.md"), t1 + "\n"); a.files.put(run + P("\\2\\ASK.md"), t2); a.files.put(run + P("\\3\\ASK.md"), t3);
+  a.files.put(run + P("\\4\\ASK.md"), std::string(20001, 'x'));
+  auto record = [&](const json& by) {
+    json j = { { "v", 1 }, { "id", id }, { "kind", "send" }, { "run", run }, { "title", "Night 8: the next steps" }, { "built", a.clock.t - 60000 },
+      { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", "N8 worker" } }, { { "order", 2 }, { "dir", "2" }, { "tile", "N8 second" } },
+                                  { { "order", 3 }, { "dir", "3" }, { "tile", "N8 worker" } }, { { "order", 4 }, { "dir", "4" }, { "tile", "N8 second" } } }) } };
+    if (!by.is_null()) j["by"] = by;
+    a.files.put(rec, j.dump()); a.advance(4500);
+  };
+  // where an approval could not be used, there is none to give
+  record(nullptr);
+  { const json r = a.call(w, "launchApprove", { id, "1", true, t1 });
+    check("approve ahead: a page whose record names no maker offers no Approve, and the call says why", js::get(pageOf(), "approve") == false && err(r).find("does not say which session made it") != std::string::npos && approvedOf("1").is_null(), r.dump() + pageOf().dump().substr(0, 300)); }
+  record(x);
+  a.call(w, "saveSettings", json::array({ { { "sessionsMaySend", false } } }));
+  { const json r = a.call(w, "launchApprove", { id, "1", true, t1 });
+    check("approve ahead: with sessions' own sends turned off there is no Approve either", js::get(pageOf(), "approve") == false && err(r).find("Settings > Tiles") != std::string::npos && approvedOf("1").is_null(), r.dump()); }
+  a.call(w, "saveSettings", json::array({ { { "sessionsMaySend", true } } }));
+  check("approve ahead: a send page that names its session offers Approve", js::get(pageOf(), "approve") == true && approvedOf("1").is_null(), pageOf().dump().substr(0, 300));
+  // what is approved is what was read
+  { const json r = a.call(w, "launchApprove", { id, "1", true, "Start step 4 now." });
+    check("approve ahead: the text the person has open must be the row's text now", err(r).find("the text changed since you opened it") == 0 && approvedOf("1").is_null(), r.dump()); }
+  { const json r = a.call(w, "launchApprove", { id, "4", true, std::string(20001, 'x') });
+    check("approve ahead: a text too long to be typed whole cannot be approved", err(r).find("over 20000 characters") != std::string::npos && approvedOf("4").is_null(), r.dump()); }
+  const json ok1 = a.res(w, "launchApprove", { id, "1", true, t1 });
+  { const json r = rowOf("1"); const json f = a.files.getJson(P("C:\\state\\launch-pages.json"));
+    const json& kept = js::get(js::get(js::get(js::get(f, "pages"), id.c_str()), "approved"), "1");
+    check("approve ahead: Approve types nothing; the row says when it was approved, and the deck keeps a hash of the text, not the text",
+      js::get(ok1, "approved") == true && a.tile(y)["held"].empty() && js::get(approvedOf("1"), "at").is_number() && js::get(approvedOf("1"), "void") == false && js::get(r, "started").is_null()
+      && str(js::get(kept, "hash")).size() == 64 && f.dump().find(t1) == std::string::npos, ok1.dump() + r.dump() + f.dump()); }
+  // the session that made the page is told, in one line at its idle prompt
+  const std::string toldHead = "[send page \"Night 8: the next steps\"] the person at the deck approved the text";
+  const std::string toldTail = ": you may send it as theirs, exactly as approved, with: deck-ctl send " + id + " --approved (only approved rows go, and none whose text changed since). The deck wrote this line when they pressed Approve; it approves nothing else.";
+  auto toldOf = [&]() { std::vector<std::string> out; const json t = a.tile(x); for (const json& h : t["held"]) out.push_back(str(h["text"])); return out; };   // (the view is kept: a list inside a temporary is gone before the loop reads it)
+  { const auto hx = toldOf();
+    check("approve ahead: the page's own session is told in one line, which names the row and the command that sends it",
+      js::get(ok1, "told") == true && js::get(ok1, "session") == "N8 planner" && hx.size() == 1 && hx[0] == toldHead + " of row 1 (\"N8 worker\")" + toldTail
+      && a.log.all().find("its session \"N8 planner\" is told of the approval at its idle prompt") != std::string::npos, ok1.dump() + a.tile(x)["held"].dump()); }
+  // a session has no way to approve
+  { const json r = ask(x, sx, { { "op", "ctl.approve" }, { "page", id }, { "row", "2" } });
+    check("approve ahead: a session has no request that approves a row", js::get(r, "ok") != json(true) && approvedOf("2").is_null(), r.dump()); }
+  // the text of an approved row changes: the look at the folder says so on the row, before anybody sends
+  a.res(w, "launchApprove", { id, "3", true, t3 });
+  { const auto hx = toldOf();
+    check("approve ahead: a second approval while the line still waits replaces it: one line, both rows",
+      hx.size() == 1 && hx[0].find(toldHead + "s of row 1 (\"N8 worker\"), row 3 (\"N8 worker\"): you may send them as theirs") == 0, a.tile(x)["held"].dump()); }
+  a.files.put(run + P("\\3\\ASK.md"), t3b); a.advance(4500);
+  { const auto hx = toldOf();
+    check("approve ahead: a text that changed takes its row out of the line that waits",
+      hx.size() == 1 && hx[0] == toldHead + " of row 1 (\"N8 worker\")" + toldTail, a.tile(x)["held"].dump()); }
+  check("approve ahead: a text that changed after the approval makes it void, and the row says so by itself", js::get(approvedOf("3"), "void") == true && js::get(approvedOf("1"), "void") == false, rowOf("3").dump());
+  // another session cannot use the approval; the page's own session sends: the approved row as the person's, the others marked, the void one not at all
+  { const json r = ask(z, sz, { { "op", "ctl.send" }, { "page", id }, { "row", "1" } });
+    check("approve ahead: only the session that made the page can use it", js::get(r, "ok") == false && err(r).find("another session made that page") == 0 && a.tile(y)["held"].empty(), r.dump()); }
+  { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "2" }, { "approved", true } });
+    check("approve ahead: asked for the approved rows only, a row the person did not approve is left alone",
+      js::get(r, "ok") == false && err(r).find("row 2 (\"N8 second\"): left: the person has not approved its text") != std::string::npos && a.tile(z)["held"].empty() && js::get(rowOf("2"), "started").is_null(), r.dump()); }
+  const json sent = ask(x, sx, { { "op", "ctl.send" }, { "page", id } });
+  { const json hy = a.tile(y)["held"], hz = a.tile(z)["held"]; const json m = js::get(rowOf("1"), "started"); const std::string note = str(js::get(sent, "note"));
+    check("approve ahead: the page's own session sends an approved row as the person's own Send would: the text alone, with no first line",
+      js::get(sent, "ok") == true && hy.size() == 1 && hy[0]["text"] == t1 && note.find("row 1 (\"N8 worker\"): held for \"N8 worker\"") != std::string::npos
+      && note.find("as the person's own words: they approved exactly this text") != std::string::npos, sent.dump() + hy.dump());
+    check("approve ahead: a row that was not approved is still sent marked as the session's, and the answer tells the two apart",
+      hz.size() == 2 && str(hz[0]["text"]).find("[send page \"Night 8: the next steps\"] from Claude session ") == 0 && str(hz[0]["text"]).find("which sent this itself") != std::string::npos
+      && str(hz[0]["text"]).rfind(t2) == str(hz[0]["text"]).size() - t2.size() && note.find("Each other text is typed under a first line") != std::string::npos, sent.dump() + hz.dump());
+    check("approve ahead: a row whose approval is void is not sent, and the answer says the row waits for the person",
+      note.find("row 3 (\"N8 worker\"): NOT sent: its text changed after the person approved it, so the approval is void") != std::string::npos && js::get(rowOf("3"), "started").is_null(), sent.dump());
+    check("approve ahead: the sent row says who sent it and that it went on the person's approval; the approval is used up",
+      js::get(m, "how") == "sent" && js::get(m, "by") == "N8 planner" && js::get(m, "approved").is_number() && approvedOf("1").is_null()
+      && a.log.all().find("on the person's approval of this text, and typed as the person's") != std::string::npos
+      && a.log.all().find("of its own send page \"Night 8: the next steps\" (1 on the person's approval)") != std::string::npos, m.dump()); }
+  check("approve ahead: once the approved row went, the line that still waited is taken away", toldOf().empty(), a.tile(x)["held"].dump());
+  { const json r = a.call(w, "launchApprove", { id, "1", true, t1 });
+    check("approve ahead: a row that is sent already cannot be approved", err(r).find("sent or ticked already") != std::string::npos, r.dump()); }
+  { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "3" } });
+    check("approve ahead: the void row stays refused when the session asks again", js::get(r, "ok") == false && err(r).find("the approval is void") != std::string::npos && a.tile(y)["held"].size() == 1, r.dump()); }
+  // the text changes between the approval and the send, with no look in between: nothing is sent, the approval is void
+  a.call(w, "launchTick", { id, "2", false });
+  a.res(w, "launchApprove", { id, "2", true, t2 });
+  a.files.put(run + P("\\2\\ASK.md"), "Stop after step 7.");
+  { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "2" } });
+    check("approve ahead: a text changed just before the send is not typed, and the approval is void from then on",
+      js::get(r, "ok") == false && err(r).find("its text changed after the person approved it") != std::string::npos && a.tile(z)["held"].size() == 2 && js::get(approvedOf("2"), "void") == true, r.dump() + rowOf("2").dump());
+    check("approve ahead: the line for an approval that went void at the send is taken away too", toldOf().empty(), a.tile(x)["held"].dump()); }
+  // taken back: the row is an ordinary one again, and the session's send is its own marked message
+  a.res(w, "launchApprove", { id, "2", false, "" });
+  { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "row", "2" } }); const json hz = a.tile(z)["held"];
+    check("approve ahead: an approval taken back leaves the row as it was: the session's own send is marked",
+      js::get(r, "ok") == true && hz.size() == 3 && str(hz[2]["text"]).find("[send page ") == 0 && str(hz[2]["text"]).find("Stop after step 7.") != std::string::npos
+      && str(js::get(r, "note")).find("Each text is typed under a first line") != std::string::npos, r.dump() + hz.dump()); }
+  // approved again, with the text as it is now: sent as the person's
+  a.res(w, "launchApprove", { id, "3", true, t3b });
+  check("approve ahead: approved again with the text as it is now, the approval stands", js::get(approvedOf("3"), "void") == false, rowOf("3").dump());
+  { const json r = ask(x, sx, { { "op", "ctl.send" }, { "page", id }, { "approved", true } }); const json hy = a.tile(y)["held"];
+    const json f = a.files.getJson(P("C:\\state\\launch-pages.json"));
+    check("approve ahead: ...and its session, asking for the approved rows of the whole page, sends it as the person's; nothing is left of the approvals",
+      js::get(r, "ok") == true && hy.size() == 2 && hy[1]["text"] == t3b && str(js::get(r, "note")).find("under a first line") == std::string::npos
+      && js::get(js::get(js::get(f, "pages"), id.c_str()), "approved").is_null(), r.dump() + hy.dump() + f.dump()); }
+  // a line that still waits goes when its approval is taken back; a page whose maker is not in this deck: nobody is told
+  a.call(w, "launchTick", { id, "2", false });
+  a.res(w, "launchApprove", { id, "2", true, "Stop after step 7." });
+  { const size_t one = toldOf().size();
+    a.res(w, "launchApprove", { id, "2", false, "" });
+    check("approve ahead: an approval taken back while its line still waits takes the line away", one == 1 && toldOf().empty(), std::to_string(one) + a.tile(x)["held"].dump()); }
+  record("0f0f0f0f-1111-4222-8333-444444444444");
+  { const json r = a.res(w, "launchApprove", { id, "2", true, "Stop after step 7." });
+    check("approve ahead: a page whose session is not open in this deck: the approval stands, nobody is told, and the answer says so",
+      js::get(r, "approved") == true && js::get(r, "told") == false && js::get(r, "why") == "it is not open in this deck" && toldOf().empty() && js::get(approvedOf("2"), "void") == false, r.dump() + rowOf("2").dump()); }
   a.deck->shutdown();
 }
 
@@ -6154,7 +6292,7 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("send pages, sent by their session", testSendPagesBySession); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a row's model", testLaunchAgentModels); scenario("agy pause, at work", testAgyPauseAtWork); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("send pages, sent by their session", testSendPagesBySession); scenario("send pages, a row approved ahead", testSendPagesApproved); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a row's model", testLaunchAgentModels); scenario("agy pause, at work", testAgyPauseAtWork); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testBoardScenarios();        // the board every session can post to and read (board_scenarios.cpp)
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)
