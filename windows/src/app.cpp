@@ -6958,6 +6958,10 @@ class App {
     KillTimer(hwnd, TIMER_TIP);
     if (tipShown) { TOOLINFOW ti = tipInfo(hwnd); SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&ti); tipShown = false; }
   }
+  // ...and forgotten (0.9.16): a tip hidden because the window stopped being the active one kept its text, so "the same
+  // element still" in updateTip never showed it again while the pointer stayed on that element. Forgotten, the next
+  // move of the pointer starts its wait anew.
+  void dropTip() { hideTip(); tipText.clear(); tipHit = ui::Hit(); }
   // 20-terminals.js paintPaneNames: label.title = `<abbr> (cloud) <title> Â· <the ask mark's title>` (the name in full:
   // the label is cut at 70 % of the pane). Before a pane has a tile to name: createTerm's own hint.
   std::wstring paneNameTip(const std::string& id) {
@@ -8003,6 +8007,11 @@ class App {
         }
       }
     }
+    else if (what.rfind("tipwhere ", 0) == 0) {         // dump tipwhere <x> <y>: the sidebar's tip at that point (dips), as a rest of the pointer there asks for it
+      float px = 0, py = 0;
+      if (sscanf(what.c_str(), "tipwhere %f %f", &px, &py) < 2) o << "tipwhere: wants <x> <y>\n";
+      else { std::string t1 = narrow(sidebar.tooltipAt(px, py)); for (char& ch : t1) if (ch == '\n') ch = '|'; o << "tipwhere " << px << "," << py << " '" << t1 << "'\n"; }
+    }
     else if (what == "tips") { for (const auto& h : sidebar.all()) { const std::wstring tp = sidebar.tooltipAt(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h / 2); if (!tp.empty()) { std::string t1 = narrow(tp); for (char& ch : t1) if (ch == '\n') ch = '|'; o << "tip " << h.kind << " " << h.id << (h.arg.empty() ? "" : " (" + h.arg + ")") << " '" << t1 << "'\n"; } } }
     // dump mem: what this process holds now (windows/test/soak.ps1): private bytes + working set, the text-run cache,
     // and every terminal's lines and cells (what its scroll-back costs), so a soak can say WHICH part grows
@@ -8286,14 +8295,14 @@ class App {
         invalidate(); return 0;
       // the window stops being the active one while the PAGE has the keyboard: no WM_KILLFOCUS comes here for that
       case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && askPane.webFocused()) { webHadFocus = true; windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); hideTip(); stepPreviewCommit(); invalidate(); }
-        else if (LOWORD(w) == WA_INACTIVE && cloudPanes.webFocused()) { cloudHadFocus = cloudPanes.focusedId(); windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); hideTip(); stepPreviewCommit(); invalidate(); }
+        if (LOWORD(w) == WA_INACTIVE && askPane.webFocused()) { webHadFocus = true; windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); dropTip(); stepPreviewCommit(); invalidate(); }
+        else if (LOWORD(w) == WA_INACTIVE && cloudPanes.webFocused()) { cloudHadFocus = cloudPanes.focusedId(); windowFocused = false; chordPressed.clear(); chordHeld.clear(); shiftTapStop(); dropTip(); stepPreviewCommit(); invalidate(); }
         reportWindowState();
         break;
       // The keys go elsewhere: a chord in progress is dropped (its key releases will never arrive here), a walk is
       // committed, a tip is taken down. A drag is ended by WM_CAPTURECHANGED, which the same switch brings.
       // (the keyboard going to the ask pane's page, a child of this window, is not the window losing it)
-      case WM_KILLFOCUS: if (imeInline) imeEnd(); windowFocused = w && IsChild(hwnd, (HWND)w); chordPressed.clear(); chordHeld.clear(); shiftTapStop(); charHigh = 0; hideTip(); stepPreviewCommit(); reportWindowState(); invalidate(); return 0;
+      case WM_KILLFOCUS: if (imeInline) imeEnd(); windowFocused = w && IsChild(hwnd, (HWND)w); chordPressed.clear(); chordHeld.clear(); shiftTapStop(); charHigh = 0; dropTip(); stepPreviewCommit(); reportWindowState(); invalidate(); return 0;
       case WM_KEYDOWN: case WM_SYSKEYDOWN:
         // The press itself was offered to onKeyDown by the message loop BEFORE it was translated (run()); what
         // arrives here is either taken already or not ours. Alt+F4 and Alt+Space stay the window's own.

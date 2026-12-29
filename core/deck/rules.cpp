@@ -91,6 +91,74 @@ std::vector<std::string> accountStateFiles(const Account& a, const std::string& 
   if (win && lower(a.dir) == lower(standardDirOf(home, true))) return { own, homeFile };
   return { own };
 }
+// ---- a Claude session's auto-compact window (rules.hpp)
+// "claude-Opus-5-6[1m]" / "claude-opus-4-5-20251101" -> its plain id, lower case; `big`: it had the [1m] suffix
+static std::string compactModelId(const std::string& model, bool* big = nullptr) {
+  std::string m;
+  for (char c : model) m += (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+  const size_t s = m.find("[1m]");
+  if (big) *big = s != std::string::npos;
+  if (s != std::string::npos) m.erase(s, 4);
+  while (!m.empty() && (m.back() == ' ' || m.back() == '\t')) m.pop_back();
+  if (m.size() > 9 && m[m.size() - 9] == '-') {            // a date at its end: -20251101
+    bool digits = true;
+    for (size_t i = m.size() - 8; i < m.size(); i++) if (m[i] < '0' || m[i] > '9') digits = false;
+    if (digits) m.erase(m.size() - 9);
+  }
+  return m;
+}
+// a size as settings.json or the variable gives it: a count of tokens, or "500k" / "1M"; 0 = none ("auto", anything else)
+static double compactSize(const json& v) {
+  if (v.is_number()) { const double n = v.get<double>(); return n >= 100000 ? n : 0; }
+  if (!v.is_string()) return 0;
+  const std::string s = v.get<std::string>();
+  double n = 0; size_t i = 0;
+  while (i < s.size() && s[i] >= '0' && s[i] <= '9') { n = n * 10 + (s[i] - '0'); i++; }
+  if (i == 0) return 0;
+  if (i + 1 == s.size() && (s[i] == 'k' || s[i] == 'K')) n *= 1000;
+  else if (i + 1 == s.size() && (s[i] == 'm' || s[i] == 'M')) n *= 1000000;
+  else if (i != s.size()) return 0;
+  return n >= 100000 ? n : 0;
+}
+// the models whose own context is 200,000 (the 4.6 pair reaches a million only with its suffix)
+static bool compactOldModel(const std::string& m) {
+  static const char* const k[] = { "claude-3", "opus-4-0", "opus-4-1", "opus-4-5", "opus-4-6", "sonnet-4-0", "sonnet-4-5", "sonnet-4-6", "haiku-3", "haiku-4-5" };
+  for (const char* w : k) if (m.find(w) != std::string::npos) return true;
+  return m == "claude-opus-4" || m == "claude-sonnet-4";
+}
+json claudeCompactConf(const json& settings) {
+  json c = json::object();
+  if (!settings.is_object()) return c;
+  auto at = [](const json& o, const char* k) -> json { return o.is_object() && o.contains(k) ? o[k] : json(); };
+  if (at(settings, "model").is_string()) c["model"] = at(settings, "model");
+  if (const double n = compactSize(at(at(settings, "env"), "CLAUDE_CODE_AUTO_COMPACT_WINDOW"))) c["env"] = n;
+  if (const double n = compactSize(at(settings, "autoCompactWindow"))) c["window"] = n;
+  if (at(settings, "autoCompactEnabled") == json(false)) c["off"] = true;
+  const json ms = at(settings, "modelSettings");
+  if (ms.is_object()) {
+    json models = json::object();
+    for (auto it = ms.begin(); it != ms.end(); ++it)
+      if (const double n = compactSize(at(it.value(), "autoCompactWindow"))) models[compactModelId(it.key())] = n;
+    if (!models.empty()) c["models"] = models;
+  }
+  return c;
+}
+double claudeCompactWindow(const json& conf, const std::string& model) {
+  auto at = [](const json& o, const char* k) -> json { return o.is_object() && o.contains(k) ? o[k] : json(); };
+  bool big = false;
+  std::string m = compactModelId(model, &big);
+  if (m.empty() && at(conf, "model").is_string()) m = compactModelId(at(conf, "model").get<std::string>(), &big);
+  const bool old = compactOldModel(m);
+  const double whole = old && !big ? 200000 : 1000000;         // the model's own context
+  if (at(conf, "off") == json(true)) return whole;
+  double w = 0;
+  if (at(conf, "env").is_number()) w = at(conf, "env").get<double>();
+  if (w <= 0 && !m.empty() && at(at(conf, "models"), m.c_str()).is_number()) w = at(at(conf, "models"), m.c_str()).get<double>();
+  if (w <= 0 && at(conf, "window").is_number()) w = at(conf, "window").get<double>();
+  if (w <= 0) w = old ? whole : 400000;
+  return std::max(100000.0, std::min(whole, w));
+}
+
 std::string aliasHeader(const std::string& product) {
   return "# Claude Code account aliases. Read by userswitch (session moves) and " + product + " (the sidebar).\n"
     "# Edited by " + product + " > Settings > Accounts; hand edits are fine too. One line per keyword:\n"

@@ -132,11 +132,13 @@ struct Tile {
   bool nudging = false;                    // nudgeTile's one-column kick is under way (its 100 ms): the size heal leaves it be
   // the note "think about compacting" (deck_more.cpp compactNudgeTick): 0 = not looked at yet, 1 = under the size (the
   // note goes in when it passes), 2 = said for this fill; and when it was last held.
+  // (3 = the second, firmer note was said too: 0.9.16)
   int compactNote = 0; double compactNoteAt = 0;
   // the context figure the note goes by, and when the deck saw it change (0 = it was there at the first look: its age is
   // not known). A figure older than the turn that runs is no measure of it: a /compact at work, or one just done.
   double compactCtx = -1, compactCtxAt = 0;
   bool compactNoted = false;               // ...2, kept with the tile (tiles.json `compactNoted`): a restart of the deck knows it
+  bool compactNoted2 = false;              // ...3 (`compactNoted2`)
   std::string sizeSaid;                    // the last "[size]" fault said for it (said once until it changes)
   bool hasLastSize = false; int lastCols = 0, lastRows = 0;
   bool resumable = false; double resumableAt = 0;
@@ -1045,6 +1047,9 @@ struct Deck::Impl {
   json boardPost(const std::string& text, const std::string& replyTo, bool all = false);   // the person at the deck, from the pane (`all`: for every session, 0.9.14)
   void boardTick();
   void compactNudgeTick(Tile& t, double at);   // settings.compactNudgeK: the note "think about compacting", once per fill
+  // a Claude tile's auto-compact window (rules.hpp claudeCompactWindow): by the model its session last answered with,
+  // else the tile's own, else its account's
+  double claudeWindowOf(const Tile& t) const;
   json linksView(const std::string& id);
   void startDeskInbox();                    // after the restore: a desk is placed in a window
   void armExitWatchdog();

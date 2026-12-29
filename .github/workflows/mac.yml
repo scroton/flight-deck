@@ -29,6 +29,10 @@ on:
         description: ONLY build the app a release ships (Apple silicon + Intel, zipped), open it from the zip, keep it as an artifact
         type: boolean
         default: false
+      lean:
+        description: with release - skip the driven runs on the zipped app (6 of the job's 13 minutes). For the PRIVATE edition's build, whose minutes are paid - the public build runs them on the same code for free
+        type: boolean
+        default: false
 jobs:
   build:
     if: ${{ !inputs.release }}
@@ -277,7 +281,10 @@ jobs:
           }
           try native "$APP/Contents/MacOS/ClaudeDeck"
           if arch -x86_64 /usr/bin/true 2>/dev/null; then try intel arch -x86_64 "$APP/Contents/MacOS/ClaudeDeck"; else echo "intel: no Rosetta on this runner, the Intel half was not run"; fi
+      # (2026-12-29) `lean` skips this step alone: the build, the start from the zip (both halves), the updater with its
+      # real update from this edition's own latest release, and the installer check all stay
       - name: driven runs on the zipped app's own program
+        if: ${{ !inputs.lean }}
         run: |
           rc=0; CI_RUNS_ONLY=m04,m05,m06,m10,m15,m18 bash mac/tools/ci-run.sh "$APP/Contents/MacOS/ClaudeDeck" > mac/test-out/driven.txt 2>&1 || rc=$?
           grep -E "^FAIL|summary" mac/test-out/driven.txt || true

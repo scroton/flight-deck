@@ -317,7 +317,7 @@ void testClaude(const std::string& fx) {
   r.advance(2000);
   t = r.tile(id);
   check("claude: its record makes it idle; the transcript gives title, model, effort, context", t["status"] == "idle" && t["title"] == "Worklist export" && t["model"] == "claude-fable-5-1" && t["effort"] == "high" && t["lastText"] == "All done.\nSecond line."
-    && t["context"] == 50 && t["fresh"] == false, t.dump());
+    && t["context"] == 25 && t["fresh"] == false, t.dump());   // (100,000 of Claude Code's default 400,000: rules.hpp claudeCompactWindow)
   r.call(w, "pin", { id, false });
   check("claude: the title is saved for the next boot (with the next save)", r.tilesFile()["tiles"][0]["title"] == "Worklist export");
 
@@ -3109,9 +3109,101 @@ static void testSendPagesApproved() {
   a.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- a Claude session's own auto-compact window (0.9.16; rules.hpp claudeCompactWindow)
+// 2026-12-29: "why aren't sessions getting the 'think about compacting' note": a session on a model whose
+// auto-compact size was Claude Code's default was compacted by Claude Code before the deck's note for 400,000 came.
+// And of a session that had its note and went on for ninety minutes: "it looks like it got it and didn't act on it".
+static void testCompactWindow() {
+  { // the rule itself
+    const json none = claudeCompactConf(json());
+    const json set = claudeCompactConf(json::parse(R"({"model":"claude-opus-5-6","modelSettings":{"claude-opus-5-6":{"effortLevel":"xhigh","autoCompactWindow":1000000},
+      "claude-sonnet-5-6":{"effortLevel":"high"},"Claude-Fable-5-2[1m]":{"autoCompactWindow":600000},"claude-opus-4-5-20251101":{"autoCompactWindow":1000000},
+      "claude-haiku-5-5":{"autoCompactWindow":"auto"},"claude-fable-5-1":{"autoCompactWindow":50000}}})"));
+    check("compact window: no settings: 400,000 on a model with a 1M context of its own, 200,000 on the older ones, a million with their [1m]",
+      claudeCompactWindow(none, "claude-sonnet-5-6") == 400000 && claudeCompactWindow(none, "claude-fable-5-2") == 400000 && claudeCompactWindow(none, "") == 400000
+        && claudeCompactWindow(none, "claude-opus-4-5-20251101") == 200000 && claudeCompactWindow(none, "claude-sonnet-4-6") == 200000 && claudeCompactWindow(none, "claude-opus-4-6[1m]") == 1000000,
+      std::to_string(claudeCompactWindow(none, "claude-sonnet-5-6")) + " " + std::to_string(claudeCompactWindow(none, "claude-opus-4-6[1m]")));
+    check("compact window: the model's own line in modelSettings, whatever the case, suffix or date of the key or of the session's model",
+      claudeCompactWindow(set, "claude-opus-5-6") == 1000000 && claudeCompactWindow(set, "claude-opus-5-6[1m]") == 1000000 && claudeCompactWindow(set, "claude-fable-5-2") == 600000
+        && claudeCompactWindow(set, "") == 1000000, set.dump());
+    check("compact window: a model with no size in its line, \"auto\" or a size under 100,000: Claude Code's default",
+      claudeCompactWindow(set, "claude-sonnet-5-6") == 400000 && claudeCompactWindow(set, "claude-haiku-5-5") == 400000 && claudeCompactWindow(set, "claude-fable-5-1") == 400000);
+    check("compact window: never over the model's own context", claudeCompactWindow(set, "claude-opus-4-5") == 200000);
+    const json top = claudeCompactConf(json::parse(R"({"autoCompactWindow":500000,"modelSettings":{"claude-opus-5-6":{"autoCompactWindow":1000000}}})"));
+    check("compact window: the size for every model, under a model's own line", claudeCompactWindow(top, "claude-sonnet-5-6") == 500000 && claudeCompactWindow(top, "claude-opus-5-6") == 1000000);
+    const json env = claudeCompactConf(json::parse(R"({"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"600k"},"autoCompactWindow":500000,"modelSettings":{"claude-opus-5-6":{"autoCompactWindow":1000000}}})"));
+    const json env2 = claudeCompactConf(json::parse(R"({"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"1M"}})")), env3 = claudeCompactConf(json::parse(R"({"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"250000"}})"));
+    check("compact window: the variable in settings.env goes before both (a count, 600k, 1M)",
+      claudeCompactWindow(env, "claude-opus-5-6") == 600000 && claudeCompactWindow(env2, "claude-sonnet-5-6") == 1000000 && claudeCompactWindow(env3, "claude-sonnet-5-6") == 250000, env.dump());
+    const json off = claudeCompactConf(json::parse(R"({"autoCompactEnabled":false,"autoCompactWindow":500000})"));
+    check("compact window: auto-compaction off: the model's whole context", claudeCompactWindow(off, "claude-sonnet-5-6") == 1000000 && claudeCompactWindow(off, "claude-opus-4-5") == 200000);
+    check("compact window: Claude Code compacts about 33,000 under it", claudeCompactAt(400000) == 367000 && claudeCompactAt(1000000) == 967000);
+  }
+  Rig a; a.opt.allowClaude = true;
+  // the account raises one model and leaves the sessions' own (the rig's transcripts: claude-fable-5-1) at the default
+  a.files.put(std::string(T_DIR) + P("\\settings.json"), R"({"model":"claude-opus-5-6","modelSettings":{"claude-opus-5-6":{"autoCompactWindow":1000000}}})");
+  const ClientId w = a.boot();
+  const std::string x = a.claude(w), y = a.claude(w);
+  const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]);
+  a.transcript(T_DIR, sx, "on the default size", "hi"); a.transcript(T_DIR, sy, "a quiet one", "hi");
+  a.advance(2100);
+  fake::Pty* px = ptyOf(a, sx); fake::Pty* py = ptyOf(a, sy);
+  if (!px || !py) { check("compact window: both sessions run", false); return; }
+  auto status = [&](fake::Pty* p, const std::string& sid, const char* st) { a.record(T_DIR, p->pid(), sid, st); };
+  const std::string kNote = "A note from the deck, not from your user:", kNote2 = "A second note from the deck, not from your user:";
+  auto count = [&](fake::Pty* p, const std::string& part) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(part) != std::string::npos) n++; return n; };
+  auto last = [&](fake::Pty* p, const std::string& part) { for (size_t i = p->writes.size(); i-- > 0;) if (p->writes[i].find(part) != std::string::npos) return p->writes[i]; return std::string(); };
+  a.call(w, "saveSettings", json::array({ { { "compactNudgeK", 400 } } }));
+  status(px, sx, "busy"); status(py, sy, "busy"); a.advance(1500);
+  a.answer(T_DIR, sx, 250000); a.answer(T_DIR, sy, 120000); a.advance(4000);
+  check("compact window: the tile's context is counted against the session's auto-compact window, as Claude Code's status line counts it",
+    a.tile(x)["context"] == 63 && a.tile(y)["context"] == 30, a.tile(x)["context"].dump() + " " + a.tile(y)["context"].dump());
+  check("compact window: under three quarters of the window: no note", count(px, kNote) == 0 && a.tile(x)["held"].empty());
+  a.answer(T_DIR, sx, 310000); a.advance(4000);
+  check("compact window: past three quarters of its own window, though under the set 400,000: the note",
+    count(px, kNote) == 1 && last(px, kNote).find("about 310,000 tokens") != std::string::npos && count(px, kNote2) == 0, px->typed());
+  check("compact window: the log says which size decided",
+    a.log.count("[prompts] " + x.substr(0, 8) + ": its context is at 310,000 tokens, past three quarters of its own auto-compact size (400,000; 400,000 is set in Settings): the note to think about compacting is held") == 1,
+    a.log.all().substr(a.log.all().size() > 600 ? a.log.all().size() - 600 : 0));
+  // it goes on: past 85 % of the window, but not within five minutes of the first note
+  a.answer(T_DIR, sx, 345000); a.advance(5000);
+  check("compact window: past 85 % of the window a minute later: no second note yet", count(px, kNote2) == 0 && count(px, kNote) == 1);
+  a.advance(6 * 60 * 1000);
+  status(px, sx, "busy"); status(py, sy, "busy"); a.advance(3000);
+  a.answer(T_DIR, sx, 350000); a.advance(5000);
+  check("compact window: the session went on: when the five minutes were over, the second note, with its size then and the size at which Claude Code compacts by itself",
+    a.tile(x)["status"] == "busy" && count(px, kNote2) == 1 && last(px, kNote2).rfind("\x1b[200~" + kNote2, 0) == 0 && last(px, kNote2).find("about 345,000 tokens") != std::string::npos
+      && last(px, kNote2).find("at about 367,000 tokens") != std::string::npos && last(px, kNote2).find("{") == std::string::npos && last(px, kNote2).find("`deck-ctl compact`") != std::string::npos
+      && count(px, kNote) == 1, px->typed().substr(px->typed().size() > 900 ? px->typed().size() - 900 : 0));
+  check("compact window: the log has the second note",
+    a.log.count("[prompts] " + x.substr(0, 8) + ": its context is at 345,000 tokens and Claude Code compacts it by itself at about 367,000: the second note to compact is held") == 1,
+    a.log.all().substr(a.log.all().size() > 600 ? a.log.all().size() - 600 : 0));
+  { const json tf = a.tilesFile(); json mx = json::object(), my = json::object(); for (const json& t : tf["tiles"]) { if (t["id"] == x) mx = t; if (t["id"] == y) my = t; }
+    check("compact window: both marks are kept with the tile; a session that had no note has none",
+      mx.value("compactNoted", false) == true && mx.value("compactNoted2", false) == true && !my.contains("compactNoted") && !my.contains("compactNoted2"), mx.dump().substr(0, 300)); }
+  a.answer(T_DIR, sx, 360000); a.advance(40 * 60 * 1000);
+  status(px, sx, "busy"); status(py, sy, "busy"); a.advance(3000);
+  a.answer(T_DIR, sx, 365000); a.advance(5000);
+  check("compact window: nothing more for this fill after the two", count(px, kNote) == 1 && count(px, kNote2) == 1, px->typed().substr(px->typed().size() > 400 ? px->typed().size() - 400 : 0));
+  check("compact window: the quiet session got nothing at all", count(py, kNote) == 0 && count(py, kNote2) == 0);
+  // compacted: both marks go, and a new fill is told again
+  a.answer(T_DIR, sx, 40000); a.advance(4000);
+  { const json tf = a.tilesFile(); json mx = json::object(); for (const json& t : tf["tiles"]) if (t["id"] == x) mx = t;
+    check("compact window: compacted (under half of its size): both marks are gone", !mx.contains("compactNoted") && !mx.contains("compactNoted2"), mx.dump().substr(0, 300)); }
+  a.answer(T_DIR, sx, 305000); a.advance(5000);
+  check("compact window: full again: the first note of the new fill", count(px, kNote) == 2 && last(px, kNote).find("about 305,000 tokens") != std::string::npos && count(px, kNote2) == 1, px->typed().substr(px->typed().size() > 400 ? px->typed().size() - 400 : 0));
+  // a /compact is on its way: no second note
+  a.advance(6 * 60 * 1000);
+  status(px, sx, "busy"); a.advance(3000);
+  a.res(w, "holdAdd", { x, { { "kind", "next" }, { "text", "/compact keep the checkpoint" } } });
+  a.answer(T_DIR, sx, 352000); a.advance(5000);
+  check("compact window: a /compact is held for the tile: no second note", count(px, kNote2) == 1, a.tile(x)["held"].dump().substr(0, 300));
+  a.deck->shutdown();
+}
 // ---------------------------------------------------------------- the note "think about compacting" (deck_more.cpp compactNudgeTick; 2026-12-23)
 static void testCompactNudge() {
   Rig a; a.opt.allowClaude = true;
+  a.files.put(std::string(T_DIR) + P("\\settings.json"), R"({"modelSettings":{"claude-fable-5-1":{"autoCompactWindow":1000000}}})");   // (the set size decides here: testCompactWindow has the other case)
   const ClientId w = a.boot();
   const std::string x = a.claude(w), y = a.claude(w), z = a.claude(w);
   const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]), sz = str(a.tile(z)["sessionId"]);
@@ -3125,7 +3217,7 @@ static void testCompactNudge() {
   auto last = [&](fake::Pty* p) { for (size_t i = p->writes.size(); i-- > 0;) if (p->writes[i].find(kNote) != std::string::npos) return p->writes[i]; return std::string(); };
   // no size set: nothing, however large
   a.answer(T_DIR, sx, 450000); a.answer(T_DIR, sy, 450000); a.advance(4000);
-  check("compact note: no size set: nothing is typed, however large the context", notes(px) == 0 && notes(py) == 0 && a.tile(x)["held"].empty() && a.tile(x)["context"] == 100, a.tile(x).dump().substr(0, 300));
+  check("compact note: no size set: nothing is typed, however large the context", notes(px) == 0 && notes(py) == 0 && a.tile(x)["held"].empty() && a.tile(x)["context"] == 45, a.tile(x).dump().substr(0, 300));
   // the size, as Settings sends it (the box's text)
   a.call(w, "saveSettings", json::array({ { { "compactNudgeK", "400" } } }));
   a.advance(4000);
@@ -5360,6 +5452,7 @@ static void testLooksBeside() {
 // longer held)
 static void testCompactNudgeRunning() {
   Rig a; a.opt.allowClaude = true;
+  a.files.put(std::string(T_DIR) + P("\\settings.json"), R"({"modelSettings":{"claude-fable-5-1":{"autoCompactWindow":1000000}}})");
   const ClientId w = a.boot();
   const std::string kNote = "A note from the deck, not from your user:";
   auto notes = [&](fake::Pty* p) { size_t n = 0; for (const std::string& s : p->writes) if (s.find(kNote) != std::string::npos) n++; return n; };
@@ -6300,6 +6393,6 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAgentAccountScenarios();
   testAnyAiScenarios(root);
   testKeysScenarios();
-  scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("compact window", testCompactWindow); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

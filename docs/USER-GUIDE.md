@@ -865,6 +865,15 @@ between two of its steps. The session then picks its own moment: it saves its st
 - Never while a compaction runs, one you typed yourself included.
 - Once per fill: again only after the context has fallen under half the size, and never twice within 30 minutes.
 - The deck remembers which sessions had their note, also across a restart of the deck.
+- **A Claude session is measured against its own auto-compact size** (0.9.16). Claude Code compacts a session by
+  itself when its context reaches that size: 400,000 tokens unless you raised it (`/autocompact 1M` in a session, or
+  `autoCompactWindow` in the account's Claude Code settings, for one model under `modelSettings`). The deck reads that
+  setting. Where three quarters of it is less than your number, the note comes there: with Claude Code's default a
+  session is told at 300,000, not at a 400,000 it would never reach. The percent on a Claude tile's context bar is
+  counted against the same size, as Claude Code's own status line counts it.
+- **A second, firmer note** (0.9.16, Claude tiles): once per fill, at 85 % of the auto-compact size and not within
+  five minutes of the first. It names the size at which Claude Code would compact the session by itself, in the middle
+  of its work and without its state saved. Its words are the deck's own.
 - The words are the prompt `claude.compact-nudge` (3.6; `gemini.compact-nudge`, `codex.compact-nudge` for those tiles),
   so you can change them. A Gemini tile needs a status program that writes its context in tokens (the deck's own does).
   A Grok tile gets no note: the deck types into Grok only at its idle prompt, where a note would begin a turn. A

@@ -140,6 +140,7 @@ void D::saveState(const json& extra) {
     if (claude && !t.titleKept.empty() && t.s.sessionId && t.titleKeptFor == *t.s.sessionId) o["titleKept"] = { { "for", t.titleKeptFor }, { "title", t.titleKept } };   // keepBranchTitle
     if (t.s.kind == "claude") { o["model"] = optJ(t.s.model); o["effort"] = optJ(t.s.effort); }   // tilemodel.hpp: null = the account's default
     if (t.compactNoted) o["compactNoted"] = true;   // it had its note "think about compacting" for this fill (deck_more.cpp compactNudgeTick)
+    if (t.compactNoted2) o["compactNoted2"] = true; // ...and the second, firmer one
     if (t.s.kind == "agy" && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Gemini tile's own model (agy.hpp storedModel); none = agy's default
     if ((t.s.kind == "codex" || t.s.kind == "grok") && t.s.model && !t.s.model->empty()) o["model"] = *t.s.model;   // a Codex or Grok tile's own model (agentmodel.hpp)
     if ((t.s.kind == "agy" || t.s.kind == "grok") && t.s.effort && !t.s.effort->empty()) o["effort"] = *t.s.effort;   // ...and a Gemini or Grok tile's own effort
@@ -204,7 +205,7 @@ void D::loadAccounts() {
 // What refreshAccounts reads for one account: its sign-in's email (.claude.json) and whether its model is a 1M one
 // (settings.json). Nothing of the deck's: any thread may (the minute's refresh is read beside the main thread since
 // 2026-12-17: release 39 stalled on these reads three times, 12-14 to 12-17).
-struct AccountFiles { json email; double contextWindow = 200000; };
+struct AccountFiles { json email; double contextWindow = 200000; json compact; };
 // `state`: where its sign-in is written, in order (rules.hpp accountStateFiles: the standard folder's is ~/.claude.json first)
 static AccountFiles readAccountFiles(Files& files, const std::string& dir, const std::vector<std::string>& state) {
   AccountFiles f;
@@ -219,6 +220,7 @@ static AccountFiles readAccountFiles(Files& files, const std::string& dir, const
     const json j = json::parse(text, nullptr, false);
     const json& m = js::get(j, "model");
     if (m.is_string() && lowerAscii(m.get<std::string>()).find("[1m]") != std::string::npos) f.contextWindow = 1000000;
+    f.compact = claudeCompactConf(j);       // its auto-compact window: what a Claude tile's context is counted against
   }
   return f;
 }
@@ -228,6 +230,7 @@ void D::refreshAccounts() {
 void D::applyAccountFiles(Account& a, const AccountFiles& f) {
   a.email = f.email;
   a.contextWindow = f.contextWindow;
+  a.compact = f.compact;
   a.key = a.email.is_string() ? a.email.get<std::string>() : a.id;
   // its label: the row's own ("id:<id>": two rows can sign in as the same person), else the one kept for its sign-in
   json ab = js::get(js::get(settings, "aliases"), ("id:" + a.id).c_str());
@@ -769,7 +772,7 @@ json D::collectMeta() {
     in.shownBy = shownBy(t);
     if (Entry* w = windowHolding(t.s.id)) in.inWindow = w->index;
     in.held = held ? held->forTile(t.s.id) : json::array();
-    in.contextWindow = acct ? acct->contextWindow : 200000;
+    in.contextWindow = t.s.kind == "claude" ? claudeWindowOf(t) : acct ? acct->contextWindow : 200000;
     in.resumable = isResumable(t, at);
     in.remoteWatching = watching(t.s.id);
     // the folder-trust watch ends once the session has opened: its record alive for THIS run (this process's, or one
@@ -2698,6 +2701,7 @@ void D::restore() {
     { const json& k = js::get(s, "titleKept"); if (js::get(k, "for").is_string() && js::get(k, "title").is_string()) { b.titleKeptFor = js::get(k, "for").get<std::string>(); b.titleKept = js::get(k, "title").get<std::string>(); } }
     if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model"), &models), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
     b.compactNoted = !shell && !isCloud && js::get(s, "compactNoted") == json(true);   // (compactNudgeTick: no second note for the same fill)
+    b.compactNoted2 = b.compactNoted && js::get(s, "compactNoted2") == json(true);
     if (js::get(s, "desk").is_string() && !js::get(s, "desk").get<std::string>().empty()) b.s.desk = js::get(s, "desk").get<std::string>();
     // paused before the restart: a mark "until restart" resumes by itself; with settings.resumeAfterRestart (default on) every one does
     if (!shell && !isCloud) pauses.load(b.s.id, js::get(s, "pause"), js::get(settings, "resumeAfterRestart") != json(false));

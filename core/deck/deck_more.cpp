@@ -1974,7 +1974,24 @@ json D::handleLinkRequest(const json& raw) {
 //     has written: its figure must have changed since this turn began (compactCtxAt), and a Claude session's own turn must
 //     not be over (its transcript: it is at its prompt, a /compact or a background agent keeps it busy). So a session that
 //     begins a turn past the size has its note after that turn's first answer, with the size it has then.
+//   - A Claude session's size is its OWN (0.9.16, 2026-12-29: "why aren't sessions getting the 'think about
+//     compacting' note"): the set size, or three quarters of the session's auto-compact window where that is less
+//     (claudeWindowOf: Claude Code compacts a session by itself near that window, 400,000 by default, so a note held
+//     for 400,000 never came).
+//   - A SECOND, firmer note (0.9.16, 2026-12-29 of a session that had its note at 405,000 and stood at 853,000
+//     ninety minutes later: "it looks like it got it and didn't act on it"): once per fill, at 85 % of the window,
+//     not within kCompactNudgeGap2 of the first. It names the size at which Claude Code compacts by itself. Its words
+//     are the deck's own (no file in prompts/). Claude tiles only.
 static const double kCompactNudgeGap = 30 * 60 * 1000.0;
+static const double kCompactNudgeGap2 = 5 * 60 * 1000.0;
+static const char* const kClaudeCompactNudge2 = "A second note from the deck, not from your user: this session's context is now about {context} tokens, and Claude Code compacts it by itself at about {auto} tokens, in the middle of whatever runs then and without your state saved. Do not leave it to the end of the task: at the next point where nothing is half-written, save your state to a file as the prep-compact skill says, run `deck-ctl compact`, and end your turn; the deck types /compact once the turn has ended, and the carry-on after the compaction. If your user is working with you right now, tell them in one line.";
+double D::claudeWindowOf(const Tile& t) const {
+  const Account* acct = acctById(t.s.account);
+  std::string model;
+  if (t.tail && t.tail->facts().lastModel && t.tail->facts().lastModel->rfind("claude-", 0) == 0) model = *t.tail->facts().lastModel;
+  else if (t.s.model) model = *t.s.model;
+  return claudeCompactWindow(acct ? acct->compact : json(), model);
+}
 // 412345 -> "412,000": to the thousand, grouped
 static std::string tokensSaid(double n) {
   const long long k = (long long)(n / 1000 + 0.5);
@@ -1984,8 +2001,9 @@ static std::string tokensSaid(double n) {
 }
 void D::compactNudgeTick(Tile& t, double at) {
   const json& sv = js::get(settings, "compactNudgeK");
-  const double size = sv.is_number() ? sv.get<double>() * 1000 : 0;
-  auto mark = [&](bool on) { if (t.compactNoted != on) { t.compactNoted = on; saveState(); } };
+  const double set = sv.is_number() ? sv.get<double>() * 1000 : 0;
+  double size = set;
+  auto mark = [&](bool on, bool second = false) { if (t.compactNoted != on || t.compactNoted2 != (on && second)) { t.compactNoted = on; t.compactNoted2 = on && second; saveState(); } };
   // what the tile's context holds, in tokens, whether its session is at work, and whose words it gets: each kind's own.
   // (0.9.11, 2026-12-27: "this needs to be for all agent types". A Codex tile: its session file's newest answer. A
   // Gemini tile: its status program's tokens, where it writes them. A Grok tile gets none: the deck types into Grok only
@@ -1999,15 +2017,31 @@ void D::compactNudgeTick(Tile& t, double at) {
   else if (ctx != t.compactCtx) { t.compactCtxAt = t.compactCtx < 0 ? 0 : at; t.compactCtx = ctx; }
   if (size <= 0) { t.compactNote = 0; mark(false); return; }   // off: turned on later, every tile is looked at anew
   if (!known) return;
-  if (t.compactNote == 0) t.compactNote = t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
-  if (t.compactNote == 2) { if (ctx < size / 2) { t.compactNote = 1; mark(false); } return; }
+  // a Claude session: its own auto-compact window decides with the set size, and where the second note comes
+  double window = 0, size2 = 0;
+  if (prov == "claude") { window = claudeWindowOf(t); size = std::min(set, std::floor(window * 0.75)); size2 = std::floor(window * 0.85); if (size2 <= size) size2 = 0; }
+  if (t.compactNote == 0) t.compactNote = t.compactNoted2 ? 3 : t.compactNoted ? 2 : 1;      // (a restored tile: what its saved record says)
+  if (t.compactNote >= 2 && ctx < size / 2) { t.compactNote = 1; mark(false); return; }
+  if (t.compactNote == 3 || (t.compactNote == 2 && (size2 <= 0 || ctx < size2))) return;
+  const bool second = t.compactNote == 2;
   if (ctx < size || !t.pty || !held || state != "busy") return;
   if (t.compactCtxAt < t.s.busySince) return;                          // no answer in this turn yet: the figure is an earlier turn's
   if (t.s.kind == "claude" && t.tail->facts().turnOverAt) return;      // at its prompt: a /compact runs, or a background agent does
-  if (t.compactNoteAt > 0 && at - t.compactNoteAt < kCompactNudgeGap) return;
+  if (t.compactNoteAt > 0 && at - t.compactNoteAt < (second ? kCompactNudgeGap2 : kCompactNudgeGap)) return;
   for (const json& h : held->forTile(t.s.id)) {
     const std::string st = js::str(js::get(h, "state"));
-    if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { t.compactNote = 2; mark(true); return; }
+    if (st != "sent" && st != "failed" && js::str(js::get(h, "text")).rfind("/compact", 0) == 0) { if (!second) { t.compactNote = 2; mark(true); } return; }
+  }
+  if (second) {
+    std::string text = kClaudeCompactNudge2;
+    for (size_t p = text.find("{context}"); p != std::string::npos; p = text.find("{context}", p)) { const std::string n = tokensSaid(ctx); text.replace(p, 9, n); p += n.size(); }
+    for (size_t p = text.find("{auto}"); p != std::string::npos; p = text.find("{auto}", p)) { const std::string n = tokensSaid(claudeCompactAt(window)); text.replace(p, 6, n); p += n.size(); }
+    t.compactNote = 3; t.compactNoteAt = at;
+    try { held->add(t.s.id, json{ { "kind", "typed" }, { "text", text } }); }
+    catch (const std::exception& e) { logEvent("prompts", id8(t.s.id) + ": the second note to compact was not held: " + e.what()); return; }
+    mark(true, true);
+    logEvent("prompts", id8(t.s.id) + ": its context is at " + tokensSaid(ctx) + " tokens and Claude Code compacts it by itself at about " + tokensSaid(claudeCompactAt(window)) + ": the second note to compact is held for it, typed between two of its steps");
+    return;
   }
   std::string text = promptText(prov + ".compact-nudge");
   if (text.empty()) return;
@@ -2016,7 +2050,9 @@ void D::compactNudgeTick(Tile& t, double at) {
   try { held->add(t.s.id, json{ { "kind", "typed" }, { "text", text } }); }
   catch (const std::exception& e) { logEvent("prompts", id8(t.s.id) + ": the note to think about compacting was not held: " + e.what()); return; }
   mark(true);
-  logEvent("prompts", id8(t.s.id) + ": its context is at " + tokensSaid(ctx) + " tokens, past the " + tokensSaid(size) + " set in Settings: the note to think about compacting is held for it, typed between two of its steps");
+  logEvent("prompts", id8(t.s.id) + ": its context is at " + tokensSaid(ctx) + " tokens, past "
+    + (size < set ? "three quarters of its own auto-compact size (" + tokensSaid(window) + "; " + tokensSaid(set) + " is set in Settings)" : "the " + tokensSaid(size) + " set in Settings")
+    + ": the note to think about compacting is held for it, typed between two of its steps");
 }
 // ---- A SESSION MANAGING THE DECK'S TILES (bin/deck-ctl, 0.9.2). 2026-12-19, of Alex's deck-cleaner skill, which
 // reviews the open tiles, ends the finished sessions and closes them, and reached the Electron deck through Chrome's

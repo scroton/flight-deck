@@ -878,7 +878,9 @@ struct SidebarPainter {
       if (!ok) popOpacity();
       std::wstring cxTip; if (!strcmp(r.key, "context") && !cxLevel.empty()) cxTip = fmt(L" used (%dk of %dk tokens)", (int)(N(cxCtx, "tokens") / 1000 + 0.5), (int)(N(cxCtx, "window") / 1000 + 0.5)) + (cxLevel == "red" ? L": compact at the next safe moment" : cxLevel == "yellow" ? L": prepare for compaction" : L"");
       if (seen && !strcmp(r.key, "week")) cxTip = fmt(L" (its screen said: Weekly limit left: %d%%, at the time on the left)", (int)std::floor(N(O(u, "week"), "left") + 0.5));
-      zone("tile", tileId, bar, (r.has ? W(cfg.name) + fmt(L": %d%%", (int)std::floor(r.used + 0.5)) : W(cfg.name)) + cxTip);
+      // the pointer's band is the bar and half the gap to its neighbours, 7 px in all (0.9.16, 2026-12-29 of a tip
+      // he got over the filled part and not over the grey: a bar is 4 px high; the Mac's band was 7 from its start)
+      zone("tile", tileId, RectF(bar.x, bar.y - 1.5f, bar.w, 7), (r.has ? W(cfg.name) + fmt(L": %d%%", (int)std::floor(r.used + 0.5)) : W(cfg.name)) + cxTip);
       ry += 7;
     }
     if (!note.empty()) wrap(note, x, y + H + 6, w, nf, kFaint, LN(10), 0, false, true);
