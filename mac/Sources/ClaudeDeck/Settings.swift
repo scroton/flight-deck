@@ -240,6 +240,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     "set-effort": [("tag", "tag"), ("color", "color (left border; whole border when selected)"), ("none", "nothing")],
     "set-side": [("left", "left"), ("right", "right")],
     "set-pinside": [("edge", "window edge"), ("centre", "terminal side")],
+    "set-newpane": [("one", "one free cell, the first"), ("fill", "every free cell it can, as one pane"), ("none", "no pane: a tile in the sidebar")],
     "set-driver": [("auto", "auto: whoever is looking (a phone, else a remote desk, else the office deck)"), ("office", "the office deck (the deck's own windows)"),
                    ("phone", "the phone"), ("remote", "the remote desk (for the sessions it shows)")],
     "set-ask-picker": [("alongside", "shown, with a page beside it"), ("pane", "not shown: its questions go on a page")],
@@ -279,6 +280,8 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     selectField("Effort level shown as", "set-effort", s.str("effortStyle"))
     selectField("Sidebar on the", "set-side", s.str("sidebarSide"))
     selectField("Pin sits on the", "set-pinside", s.str("pinSide"))
+    selectField("A new session takes", "set-newpane", ["fill", "none"].contains(s.str("newSessionPane")) ? s.str("newSessionPane") : "one")   // 0.9.18; nothing saved = one
+    hint("When panes are laid out on the grid. One free cell: the first, so the next new session finds the one beside it. Every free cell it can: the first free cell and each free cell that makes a rectangle with it (how it was before 0.9.18). No pane: it is a tile in the sidebar until you place it, and what is on show stays. The sessions a start page starts follow the same choice.")
     selectField("Size is driven by", "set-driver", SettingsPanel.driverMode(s.str("driver")))
     numField("Away after", [("set-away", "minutes with no input on any screen (0 = never); what sessions read as \"away\"", num(s["awayMinutes"], "30"))],
              tip: "The sessions the deck hosts can read where you are (deck-state.json): the office PC, a remote desk, or the phone - wherever you typed last. After this long with no input anywhere it says 'away'.")
@@ -885,7 +888,7 @@ final class SettingsPanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTextViewD
     out["boardEveryone"] = on("set-board-everyone")         // 0.9.13
     out["compactNudgeK"] = val("set-compact-nudge")          // as typed; the core keeps 0 or 20..2000
     out["claudeModels"] = val("set-claude-models")          // as typed (the core keeps 4,000 characters)
-    out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["driver"] = sel("set-driver")
+    out["effortStyle"] = sel("set-effort"); out["sidebarSide"] = sel("set-side"); out["pinSide"] = sel("set-pinside"); out["newSessionPane"] = sel("set-newpane"); out["driver"] = sel("set-driver")
     out["bars"] = bars
     out["barLabels"] = ["time": on("set-lbl-time"), "day": on("set-lbl-day")] as [String: Any]; out["barLabelMode"] = sel("set-lbl-mode")
     out["grid"] = ["rows": val("set-grid-rows"), "cols": val("set-grid-cols")] as [String: Any]

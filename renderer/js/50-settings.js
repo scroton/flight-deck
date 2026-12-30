@@ -352,6 +352,7 @@ async function openSettings() {
   paintToolHide(s.toolHideOrder);  // the order the bottom row's icons leave in (81-toolfold.js)
   $('#set-side').value = s.sidebarSide || 'left';
   $('#set-pinside').value = s.pinSide || 'edge';
+  $('#set-newpane').value = ['fill', 'none'].includes(s.newSessionPane) ? s.newSessionPane : 'one';   // 25-layout.js placeNew (0.9.18); nothing saved = one
   $('#set-driver').value = driverMode(s.driver);   // 80-sidebar.js: 'desk' from an older main reads as 'office'
   if ($('#set-away')) $('#set-away').value = s.awayMinutes ?? 30;   // lib/presence.js: the state file's 'away'
   $('#set-msg-normal').value = (s.msgLines || {}).normal ?? 3;
@@ -672,7 +673,7 @@ $('#settings-save').addEventListener('click', async () => {
     saved = await deck.saveSettings({
       ...rulesToSave(), ...agentsOut,
       aliases, aliasesExplicit: true, accountOrder: split.order, fontSize: $('#set-font').value, zoomFontSize: $('#set-zoomfont').value, fontFamily: effectiveFont(), cwd: $('#set-cwd').value, autoTrust: $('#set-autotrust').checked, resumeChoice: $('#set-resume').value, animations: $('#set-anim').checked, stateLine: $('#set-state-line').checked, auditorAutoSend: $('#set-auditor-autosend').checked, resumeAfterRestart: $('#set-resume-after-restart').checked, sessionsMayConnect: $('#set-sessions-connect').checked,
-      effortStyle: $('#set-effort').value, ...($('#effort-look-rows') && $('#effort-look-rows').children.length ? { effortLook: effortLookFromForm() } : {}), sidebarSide: $('#set-side').value, pinSide: $('#set-pinside').value, driver: $('#set-driver').value, bars,
+      effortStyle: $('#set-effort').value, ...($('#effort-look-rows') && $('#effort-look-rows').children.length ? { effortLook: effortLookFromForm() } : {}), sidebarSide: $('#set-side').value, pinSide: $('#set-pinside').value, newSessionPane: $('#set-newpane').value, driver: $('#set-driver').value, bars,
       barLabels: { time: $('#set-lbl-time').checked, day: $('#set-lbl-day').checked },
       barLabelMode: $('#set-lbl-mode').value,
       grid: { rows: $('#set-grid-rows').value, cols: $('#set-grid-cols').value },

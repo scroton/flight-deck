@@ -318,7 +318,7 @@ class App {
   std::set<int> chordPressed; std::set<UINT> chordHeld;
   input::ShiftTap shiftTap;             // a tap of Shift alone = the zoom key (Settings > Layout; shiftTapFlags)
   bool shiftTapWaiting = false; int64_t shiftTapHeldMs = 0;   // a tap that passed, waiting out its quiet moment (TIMER_SHIFTTAP)
-  input::ZoomTwice zoomTwice;           // the zoom key twice in quick succession ends on the grid (zoomKey)
+  input::ZoomTwice zoomTwice;           // two quick presses that would go there and back end on the grid (areaStep)
   int64_t fakeZoomMs = 0, fakeZoomGap = 5000;   // (tests) the zoom key's own clock: each press is this long after the last (`zoomgap <ms>`)
   std::set<std::string> attached;       // ids the socket carries (bridge.js)
   std::string shownKey;                 // the last `shown` message, so it is sent on change only
@@ -381,6 +381,10 @@ class App {
   json setting(const char* k) const { if (meta.contains("settings") && meta["settings"].is_object() && meta["settings"].contains(k)) return meta["settings"][k]; return json(); }
   float baseFontSize() const { json v = setting("fontSize"); return v.is_number() ? v.get<float>() : 14.f; }
   bool oneWindow() const { json v = setting("oneWindow"); return !(v.is_boolean() && v.get<bool>() == false); }
+  // settings.newSessionPane (0.9.18, 2026-12-30): what a NEW session takes of the grid's free cells. "one" = the
+  // first free cell (the default: nothing saved), "fill" = the first empty region (how it was before 0.9.18),
+  // "none" = no pane.
+  std::string newPaneMode() const { json v = setting("newSessionPane"); const std::string s = v.is_string() ? v.get<std::string>() : std::string(); return s == "fill" || s == "none" ? s : "one"; }
   bool sidebarRight() const { json v = setting("sidebarSide"); return v.is_string() && v.get<std::string>() == "right"; }
   // 30-tiles.js tileTitle
   std::string tileTitle(const json& t) const {
@@ -1219,7 +1223,7 @@ class App {
       // 2026-12-02) - the same as clicking each pane's name
       else if (name == "view:redraw-tiles" && payload.is_array()) { for (const auto& v : payload) if (v.is_string() && terms.count(v.get<std::string>()) && !cloudPanes.isWeb(v.get<std::string>())) redrawTile(v.get<std::string>()); }
       else if (name == "view:zoom") zoomKey();
-      else if (name == "view:asks") { askSync(); askPane.asksKey(st.selected); }
+      else if (name == "view:asks") asksKeyStep();
     }
   }
 
@@ -2017,6 +2021,7 @@ class App {
   L::Cells newRegion() const {
     std::set<int> taken; for (const auto& kv : layout) for (int k : kv.second) taken.insert(k);
     L::Cells free; for (int k : L::fullSet(grid)) if (!taken.count(k)) free.push_back(k);
+    if (!free.empty() && newPaneMode() == "one") return L::Cells{ free[0] };   // one cell: the next new session finds the one beside it
     if (free.empty() || L::isLegal(free, grid)) return free;
     const L::Dims d = L::dims(grid);
     const int r0 = (free[0] - 1) / d.C, c0 = (free[0] - 1) % d.C;
@@ -2026,7 +2031,12 @@ class App {
     L::Cells region; for (int r = r0; r < r0 + h; r++) for (int c = c0; c < c0 + w; c++) region.push_back(r * d.C + c + 1);
     return region;
   }
+  // "none": a new session starts as a tile in the sidebar and what is on show stays. With nothing on show (no pane laid
+  // out, no OTHER session selected: the deck may have made the new one the selection already) it shows as always: an
+  // empty deck's first session is not left hidden.
+  bool newStaysInSidebar(const std::string& id) const { return newPaneMode() == "none" && (!L::isEmpty(layout) || (!st.selected.empty() && st.selected != id && tile(st.selected))); }
   void placeNew(const std::string& id) {
+    if (newStaysInSidebar(id)) { if (testRun()) logLine("new tile " + id + " stays in the sidebar (settings.newSessionPane none)"); scrollTileIntoView(id); invalidate(); return; }
     if (L::isEmpty(layout)) { activate(id, true); return; }
     const L::Cells region = newRegion();
     if (region.empty()) { activate(id, false); return; }
@@ -2039,6 +2049,7 @@ class App {
   bool newPaneSize(int& cols, int& rows) {
     RectF pr = mainRect();
     if (!L::isEmpty(layout)) {
+      if (newPaneMode() == "none") return false;        // it takes no pane: its size is said when it is placed
       const L::Cells region = newRegion();
       if (region.empty()) return false;
       const RectF mr = pr; const L::Rect r = L::rect(region, grid);   // (paneRect's arithmetic)
@@ -5913,21 +5924,32 @@ class App {
   // The zoom key (25-layout.js zoomKey): an open ask screen closes; the asks tile, when it is the selection, opens the
   // asks; else the selected pane zooms, or the grid comes back.
   // Pressed twice in quick succession (core/input/zoomtwice.hpp; 2026-12-28): when the first press went from one
-  // thing that fills the terminal area to another (an ask screen closed over a zoomed pane, or opened over one), the
-  // second goes to the grid: the screen shut and the zoom off. A test's presses are 5 s apart unless it says `zoomgap`.
+  // thing that fills the terminal area to another (an ask screen closed over a zoomed pane, or opened over one) and
+  // the second would bring the first one back, it goes to the grid instead: the screen shut and the zoom off. A
+  // test's presses are 5 s apart unless it says `zoomgap`.
   std::string fillsArea() const { return askPane.isOpen() ? std::string("page") : zoom.empty() ? std::string() : "pane:" + zoom; }
-  void zoomKey() {
+  // Since 0.9.18 (2026-12-30: "the same behavior ... that we have for f6 ... only when done quickly and instead
+  // of f6, its clicking the asks pane OR hitting f7") the asks key (F7) and a click on the asks tile are such presses
+  // too, and the three share one pair (F7 then F6 counts). His exact rule (ask page r82): "in cases where (from any
+  // quick press) it would go ABA where A and B are both fullscreen views ... then instead it goes AB then the full
+  // unzoomed view of the tiles". So the press acts as always, and when it is right behind one that went from A to B
+  // and it brought A back, the screen is shut and the zoom taken off in the same step (nothing is painted between).
+  // A quick press that went anywhere else (a click on another session's row of the asks tile) is a press of its own.
+  template <class F> void areaStep(const char* what, F act) {
     const int64_t t = testRun() ? (fakeZoomMs += fakeZoomGap) : (int64_t)GetTickCount64();
-    if (zoomTwice.home(t)) {
-      appLog("the zoom key twice in quick succession: back to the grid", "key");
+    const bool armed = zoomTwice.armed(t);
+    const std::string before = fillsArea();
+    act();
+    if (zoomTwice.back(armed, fillsArea())) {
+      appLog(std::string(what) + " twice in quick succession: back to the grid", "key");
       if (askPane.isOpen()) askPane.closePane();
       if (!zoom.empty()) zoomToggle(zoom);
       return;
     }
-    const std::string before = fillsArea();
-    if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected);
     zoomTwice.pressed(t, before, fillsArea());
   }
+  void zoomKey() { areaStep("the zoom key", [this] { if (!askPane.asksZoom() && !st.selected.empty()) zoomToggle(st.selected); }); }
+  void asksKeyStep() { askSync(); areaStep("the asks key", [this] { askPane.asksKey(st.selected); }); }   // F7, view:asks
   // ---- A tap of Shift alone is another zoom key (Settings > Layout "A tap of Shift alone zooms", off by default; the user
   // 2026-12-09: "the single press and the guards, but not double tapped"). The rule is core/input/shifttap.hpp (the
   // page's copy: renderer/js/84-shifttap.js, used by 85-focus.js); this is what the window knows about the moment:
@@ -5975,7 +5997,7 @@ class App {
       case WinKey::Redraw: if (!st.selected.empty()) redrawTile(st.selected); return true;
       // 25-layout.js: F6 answers the asks tile when it is the selection, and closes the every-session ask pane
       case WinKey::Zoom: zoomKey(); return true;
-      case WinKey::Asks: askSync(); askPane.asksKey(st.selected); return true;
+      case WinKey::Asks: asksKeyStep(); return true;
       case WinKey::Sidebar: setCollapsed(st.sidebarOpen); return true;
       case WinKey::Fullscreen: toggleFullscreen(); return true;
       case WinKey::Prev: stepTile(-1); return true;
@@ -6515,6 +6537,7 @@ class App {
       if (!tile(lid)) { i++; continue; }
       pendingLaunch.erase(pendingLaunch.begin() + (long long)i);
       ensureTerm(lid);
+      if (newStaysInSidebar(lid)) { if (testRun()) logLine("new tile " + lid + " stays in the sidebar (settings.newSessionPane none)"); continue; }
       // into a free place when there is one; with none it waits in the sidebar (nothing on show is replaced unasked)
       if (L::isEmpty(layout)) { activate(lid, true); continue; }
       const L::Cells region = newRegion();
@@ -6605,7 +6628,12 @@ class App {
     if (k == "past") { togglePull("past"); return; }
     // 49-asks.js: a click on the asks tile is the tile selected and F6 pressed (a row: scrolled to it); the same
     // click on the tile while every session's asks show closes them
-    if (k == "asks") { st.focusInTerminal = false; askSync(); askPane.asksSelect(h.id); askPane.tileClick(h.id); return; }
+    if (k == "asks") {
+      const std::string row = h.id;                     // (a copy: the click redraws the sidebar)
+      st.focusInTerminal = false; askSync(); askPane.asksSelect(row);
+      areaStep("a click on the asks tile", [this, row] { askPane.tileClick(row); });
+      return;
+    }
     if (k == "pane-name") {
       paneTaken(h.id);                                    // the label is part of the pane: its session is the selection and has the keys (20-terminals.js: the wrap's mousedown)
       // click = redraw, after a beat in case a second click makes it a zoom (20-terminals.js)

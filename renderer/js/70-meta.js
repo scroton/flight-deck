@@ -10,6 +10,7 @@ function applyUiSettings(s) {
   // Settings -> Tiles -> Tile buttons (30-tiles.js renderActions). Both callers hand the whole settings (the meta's, a
   // save's answer): none = a deck that predates the setting, and the strip as it was then
   state.settings.tileButtons = s.tileButtons || null;
+  state.settings.newSessionPane = ['fill', 'none'].includes(s.newSessionPane) ? s.newSessionPane : 'one';   // 25-layout.js placeNew (0.9.18); nothing saved = one
   const sig = JSON.stringify([s.effortStyle, s.effortLook, s.sidebarSide, s.pinSide, s.bars, s.barLabels, s.barLabelMode, s.msgLines, s.animations, s.driver, s.oneWindow, s.stepEscape, s.shiftTapZoom, s.toolHideOrder, s.newlineKeys]);   // (every setting read below it)
   if (sig === uiSig) return;
   uiSig = sig;

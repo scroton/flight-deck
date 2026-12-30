@@ -631,6 +631,37 @@ bool D::keepBranchTitle(Tile& t) {
   return learned;
 }
 
+// ---------------------------------------------------------------- a /rename after the tile was named: the last name wins
+// 2026-12-30: "When I type /rename in a session, its deck tile should take the new name too ... also when the
+// tile was named by hand or by a start page: the last name I gave wins." A tile's own name (userTitle) is above the
+// session's, so a /rename typed later never showed. The deck cannot ask Claude Code when a name was typed; it knows
+// the session's name (the newest custom-title record of its transcript) and remembers what that was when the tile
+// got its own name (nameOver). A custom-title that differs from it was written later: the tile takes it. Never: a
+// branch's name that Claude Code made up (namedAsBranch), a session with no custom-title, an auditor or its child
+// (the deck names those, and types the names to the sessions). Only a transcript read to its end counts.
+void D::nameGiven(Tile& t) {
+  t.nameOverKnown = false; t.nameOver.clear();
+  if (!t.s.userTitle || t.s.userTitle->empty() || t.s.kind != "claude") return;
+  if (!t.tail || t.tailBusy || t.tailOffset == 0) return;   // not read yet: the first read says what it is
+  t.nameOverKnown = true; t.nameOver = t.tail->customTitle ? *t.tail->customTitle : std::string();
+}
+bool D::renameWins(Tile& t) {
+  if (!t.s.userTitle || t.s.userTitle->empty()) {            // no name of its own: the session's shows as it is
+    if (!t.nameOverKnown) return false;
+    t.nameOverKnown = false; t.nameOver.clear(); return true;
+  }
+  if (!t.tail || t.tailBusy || t.tailOffset == 0) return false;
+  const std::string own = t.tail->customTitle ? *t.tail->customTitle : std::string();
+  if (!t.nameOverKnown) { t.nameOverKnown = true; t.nameOver = own; return true; }
+  if (own == t.nameOver) return false;
+  t.nameOver = own;
+  const std::string name = js::trim(own);
+  if (name.empty() || t.tail->namedAsBranch() || auditors.isAuditor(t.s.id) || auditors.child(t.s.id) || name == *t.s.userTitle) return true;
+  logEvent("title", "tile " + id8(t.s.id) + ": /rename in its session: \"" + *t.s.userTitle + "\" -> \"" + name + "\" (the last name given wins)");
+  t.s.userTitle = name;
+  return true;
+}
+
 static json quickCwd(Files& files, const std::string& file) {
   std::string head;
   if (!files.readRange(file, 0, 8192, head)) return json();

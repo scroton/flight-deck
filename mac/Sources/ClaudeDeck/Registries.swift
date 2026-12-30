@@ -393,8 +393,8 @@ enum BuiltinKeys {
     case "next": c.step(1)
     case "settings": c.toggleSettings()
     case "redraw": if let s = c.selected { c.redraw(s) }
-    case "zoom": if !c.askPane.asksZoom() { c.toggleZoom() }          // the asks first (25-layout.js): it closes the every-session view
-    case "asks": c.askPane.asksKey(activeTileId: c.selected)
+    case "zoom": WalkAndFocus.zoomKey(c)                              // the asks first (25-layout.js): it closes the every-session view
+    case "asks": WalkAndFocus.asksKey(c)                              // (both: two quick ones end on the grid, WalkAndFocus.areaStep)
     case "devtools": break                                            // Electron's; nothing to open here
     default: return .pass
     }

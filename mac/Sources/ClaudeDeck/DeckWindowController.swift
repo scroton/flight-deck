@@ -388,7 +388,7 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   }
 
   // ------------------------------------------------------------------ the ask pane (AskPane.swift)
-  func sidebarAsks(row: String?) { askPane.tileClick(row: row) }
+  func sidebarAsks(row: String?) { WalkAndFocus.asksTileClick(self, row: row) }
   func sidebarAsksHover() { askPane.prewarm() }
   /// the palette's ask entries (88-palette.js)
   var asks: AskModel { askPane.model }

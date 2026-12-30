@@ -241,7 +241,7 @@ json settingsMeta(const json& s, const json& pagesShown) {
   copy("cwd"); copy("effortStyle");
   copy("effortLook");   // each effort level's own look (core/deck/rules.hpp effortLook; release 41): only once one was saved
   copy("newlineKeys");  // each kind of AI's new-line keys (core/deck/rules.hpp cleanNewlineKeys): only once one was saved
-  copy("sidebarSide"); copy("pinSide"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify"); copy("tileButtons");
+  copy("sidebarSide"); copy("pinSide"); copy("newSessionPane"); copy("bars"); copy("barLabels"); copy("barLabelMode"); copy("msgLines"); copy("notify"); copy("tileButtons");
   o["animations"] = !(get(s, "animations") == false);
   o["stateLine"] = get(s, "stateLine") == true;
   o["driver"] = truthy(get(s, "driver")) ? get(s, "driver") : json("auto");

@@ -134,3 +134,25 @@ run m04-redraw-focus "log:m04 flash" \
 m04_field_is m04-redraw-focus 1 chromeKeys true "focus chrome: the chrome holds the keys"
 m04_field_is m04-redraw-focus 2 chromeKeys false "Enter handed the keyboard to the terminal"
 m04_expect m04-redraw-focus "a bare digit in the chrome placed the tile in cell 3" 'cells=\[3\]' 1
+
+# (8) settings.newSessionPane (0.9.18): what a new session takes of the grid's free cells. The first tile is put in cell 1, so
+#     cells 2, 3 and 4 are free. Nothing saved (the default, "one"): cell 2 only, and the next new session cell 3. "fill":
+#     cells 2 and 4 as one pane. "none": no pane: the layout stays one tile and the new session is a tile in the sidebar.
+M04_ONE="zone new-shell; wait 1200; tap alt+1; wait 300"
+run m04-newpane-one "log:layout grid" \
+  --after 1200 \
+  --do "$M04_ONE; zone new-shell; wait 1500; zone new-shell; wait 1500; dump layout; dump tiles"
+m04_expect m04-newpane-one "nothing saved: the new session takes cell 2 only" '^layout [^g].* cells=\[2\]' 1
+m04_expect m04-newpane-one "...and the next new session cell 3" '^layout [^g].* cells=\[3\]' 1
+m04_expect m04-newpane-one "three tiles" '^tiles: 3$' 1
+run m04-newpane-fill "log:layout grid" \
+  --after 1200 \
+  --do "$M04_ONE; call saveSettings [{'newSessionPane':'fill'}]; wait 800; zone new-shell; wait 1500; dump layout; dump tiles"
+m04_expect m04-newpane-fill "\"fill\": the new session takes the free cells 2 and 4 as one pane" '^layout [^g].* cells=\[2, 4\]' 1
+m04_expect m04-newpane-fill "two tiles" '^tiles: 2$' 1
+run m04-newpane-none "log:layout grid" \
+  --after 1200 \
+  --do "$M04_ONE; call saveSettings [{'newSessionPane':'none'}]; wait 800; zone new-shell; wait 1500; dump layout; dump tiles"
+m04_expect m04-newpane-none "\"none\": the new session takes no pane (one tile is laid out, in cell 1)" '^layout [^g].* cells=' 1
+m04_expect m04-newpane-none "...the first tile is still in cell 1" '^layout [^g].* cells=\[1\]' 1
+m04_expect m04-newpane-none "...and the new session is a tile in the sidebar" '^tiles: 2$' 1

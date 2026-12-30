@@ -557,6 +557,10 @@ json applySettings(const json& D, const json& settings, const json& s, const std
   if (get(s, "newlineKeys").is_object()) next["newlineKeys"] = cleanNewlineKeys(get(s, "newlineKeys"), get(settings, "newlineKeys"));
   if (oneOf(get(s, "sidebarSide"), { "left", "right" })) next["sidebarSide"] = get(s, "sidebarSide");
   if (oneOf(get(s, "pinSide"), { "edge", "centre" })) next["pinSide"] = get(s, "pinSide");
+  // what a new session takes of the grid's free cells (0.9.18; the shells' placeNew): "one" = the first free cell
+  // (absent = this, the default: the user on ask page r82); "fill" = the first empty region, as it was before 0.9.18;
+  // "none" = no pane, it starts as a tile in the sidebar
+  if (oneOf(get(s, "newSessionPane"), { "fill", "one", "none" })) next["newSessionPane"] = get(s, "newSessionPane");
   if (oneOf(get(s, "driver"), { "auto", "phone", "desk" })) next["driver"] = get(s, "driver");
   if (oneOf(get(s, "resumeChoice"), { "ask", "full", "summary", "never" })) next["resumeChoice"] = get(s, "resumeChoice");
   if (get(s, "animations").is_boolean()) next["animations"] = get(s, "animations");

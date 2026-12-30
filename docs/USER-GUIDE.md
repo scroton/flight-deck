@@ -457,8 +457,8 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
 | Key | Action |
 |---|---|
 | F5 | redraw the selected pane (the native deck; the Electron deck reloads the page) |
-| F6 | zoom the selected pane to the whole terminal area, and back (the asks tile selected: answers its sessions). Pressed twice in quick succession (0.9.14): when the first press took you from one thing that fills the terminal area to another (it closed the asks or the board onto a zoomed pane, or opened them over one), the second, within 0.8 seconds, goes to the grid of panes |
-| F7 | the selected session's questions (its ask pages); with the asks tile selected, every session's |
+| F6 | zoom the selected pane to the whole terminal area, and back (the asks tile selected: answers its sessions). Pressed twice in quick succession (0.9.14): when the first press took you from one thing that fills the terminal area to another (it closed the asks or the board onto a zoomed pane, or opened them over one) and the second, within 0.8 seconds, would only bring the first one back, it goes to the grid of panes instead |
+| F7 | the selected session's questions (its ask pages); with the asks tile selected, every session's. F7 and a click on the asks tile follow F6's rule of two quick presses (0.9.18): when the first took you from one thing that fills the terminal area to another (it shut the asks onto a zoomed pane, or opened them over one) and the second, within 0.8 seconds, would only bring the first one back, it goes to the grid of panes instead. The three count as one pair: F7 and then F6 right behind it is such a pair too. A quick second press that goes somewhere else (a click on another session's row of the asks tile) does what it always does |
 | F9 or Ctrl+` | hide / show the sidebar |
 | F10 | fullscreen |
 | F11 / F12 | previous / next tile (wraps) |
@@ -476,7 +476,7 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
 | Ctrl+Shift+C or Ctrl+Insert | copy the selection |
 | Shift+Insert | paste |
 | Right-click in the terminal | copy the selection if there is one, otherwise paste. On a remote desk it may open the browser's own menu instead: choose Paste there |
-| Right-click a tile | rename, pin, group. A row with a `▸` (Prompts, Model, Connected…) opens its further options beside it when you rest the pointer on it for a moment, or at once when you click it; the list you came from stays, with that row marked, and the options can nest (Prompts ▸ Pause ▸ …). Pick an option and every list closes; so does Esc or a click outside. From the keyboard: Right opens, Left closes the last list |
+| Right-click a tile | rename, pin, group. A name given here or by a start page holds until you type `/rename` in a Claude tile's session, and the other way round: the last name you gave wins (an auditor and its children keep the names the deck gave them). A row with a `▸` (Prompts, Model, Connected…) opens its further options beside it when you rest the pointer on it for a moment, or at once when you click it; the list you came from stays, with that row marked, and the options can nest (Prompts ▸ Pause ▸ …). Pick an option and every list closes; so does Esc or a click outside. From the keyboard: Right opens, Left closes the last list |
 | Esc | closes any open panel or menu |
 | Tab / Shift+Tab in a panel (Settings, Move every session, Send to several, the special-prompt form) | the next / previous control; Space ticks a box or presses a button, Up / Down step a list (Alt+Down opens it), Enter presses a button. In the native deck a ring shows which control has the keys once you use them |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) in a text box | undo / redo what was typed (a word at a time) |
@@ -492,6 +492,13 @@ sessions running in the Dock; Cmd+Q quits and asks first.
 
 ### 3.5 Settings worth knowing
 
+- **Where a new session goes** (0.9.18): Settings, Tiles, **A new session takes**. It matters when panes are laid out
+  on the grid and some cells are free. *One free cell, the first* is the default: the next new session then finds
+  the cell beside it free. *Every free cell it can, as one pane* is how it was before 0.9.18: the first free cell
+  and each free cell that makes a rectangle with it. *No pane: a tile in the sidebar*: what is on show stays, also when one session
+  fills the window, and you place the new one when you want it (an empty deck's first session still shows). The
+  sessions a start page starts follow the same choice. With a full grid a new session is a tile in the sidebar,
+  whatever is chosen.
 - **How Settings shows its groups** (0.9.11): Settings has ten groups (Accounts, Providers, Tiles, Layout, Asks, Sleep,
   Notifications, Graphs, Terminal, Phone). Right-click the gear, or press **Layout** at the top of Settings, and pick
   one of three ways. **Folding sections** (the default): every group is a heading; click it to open or close the
@@ -1122,6 +1129,25 @@ The deck keeps that in one small file, and tells every session it starts where t
 - It costs a session nothing until it needs it: nothing is added to your prompts. Tell your sessions
   once, in your global `CLAUDE.md`: *"When you must hand me a file or a link and `CLAUDE_DECK_STATE`
   is set, read that file once and follow its `deliver` line. If it is not set, I am at this PC."*
+
+### 5.8 Cloud sessions
+
+A cloud tile holds a Claude session that runs on claude.ai, not on the deck's PC (in the deck's window its pane is the
+session's own page). The PC has no terminal for it, so the phone shows it in its own way:
+
+- **Its row** has the account, a cloud mark (green while the session works), "waiting for you" or "archived", and the
+  session's own summary of where it stands.
+- **A tap opens a card**, not a terminal: what the session is doing and what it waits for, its model, context and last
+  activity, the summary in full, and **Open on claude.ai**, which opens the session's page to read it and answer it.
+  **Check now** has the deck read its state again (it reads it about once a minute). **Remove the tile** takes the tile
+  away and ends nothing: the session keeps running in the cloud, and New, then Running elsewhere, lists it. The same
+  actions are on the tile's press-and-hold sheet.
+- **New, then "New <account> cloud session…"** (where the deck may make cloud sessions): type the task, which is its
+  first prompt, check the folder on the PC, and press Start. A git folder's repository goes to the cloud with it. The
+  tile opens as the short run that makes the session and turns into its card when the session exists. A run that made
+  none stays, with what it said, and **retry** on its sheet.
+- **Running elsewhere** lists the cloud sessions of your accounts that no tile holds. A tap opens one as a tile at once:
+  nothing is killed, so nothing is asked.
 
 ---
 

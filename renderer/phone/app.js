@@ -249,6 +249,29 @@ function effortOf(t) {
 }
 // the tile kinds that wear an effort, a last answer and their provider's colours (2026-12-17: Codex and Grok too)
 const agentTile = t => !!t && (t.kind === 'claude' || t.kind === 'agy' || t.kind === 'codex' || t.kind === 'grok');
+// Tiles that belong to an account: a Claude session on this machine, or one in the cloud (48-cloud.js).
+const hasAcct = t => !!t && (t.kind === 'claude' || t.kind === 'cloud');
+// CLOUD SESSIONS (2026-12-30). A cloud tile holds a Claude session that runs on claude.ai. Once it has its session
+// (meta cloudId) nothing runs on the PC for it: no terminal, no transcript (core/deck/deck.cpp). The phone shows what the
+// deck knows of it on a card (openCloud), with the way to its page. Before that it is the run of `claude --cloud "<task>"`
+// that makes the session: a terminal like a shell's, which the card replaces when the session exists (applyMeta).
+const cloudTile = t => !!t && t.kind === 'cloud' && !!t.cloudId;
+// (copied word for word from renderer/js/48-cloud.js: parity-unit.js compares them)
+const CLOUD_SVG = '<svg class="cloud-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.4 13.2h7.6a3.2 3.2 0 0 0 .55-6.35A4.4 4.4 0 0 0 4.06 6.3 3.45 3.45 0 0 0 4.4 13.2z"/></svg>';
+// the cloud mark after the account's name on a tile (30-tiles.js .t-cloud): green while the session works
+function cloudMark(busy, sub) {
+  const s = el('span', 't-cloud' + (sub ? ' t-cloud-sub' : '') + (busy ? ' busy' : ''));
+  s.innerHTML = CLOUD_SVG; s.title = 'cloud session: runs on claude.ai, not on this machine';
+  return s;
+}
+const cloudUrlOf = t => t.cloudUrl || `https://claude.ai/code/${t.cloudId}`;
+// what a cloud session is doing, in words (its card; the row says the short ones as every tile does)
+function cloudStateWords(t) {
+  if (t.status === 'archived') return 'archived on claude.ai';
+  if (t.status === 'waiting') return typeof t.waitingFor === 'string' && t.waitingFor.trim() ? `waiting for you: ${t.waitingFor.trim()}` : 'waiting for you';
+  if (t.status === 'busy') return 'working';
+  return 'idle';
+}
 // "its turn is busy" for what a refresh would lose (windows/src/sidebar.cpp: a Codex tile's turn is codexState, a Grok
 // tile's grokState; their status is "shell" while they run)
 const turnBusy = t => !!t && (t.status === 'busy' || (t.kind === 'codex' && t.codexState === 'busy') || (t.kind === 'grok' && t.grokState === 'busy'));
@@ -359,10 +382,11 @@ function applyBars(bars, accountId, opts = {}) {
 function tileEl(t) {
   const e = el('div', 'tile');
   e.dataset.id = t.id;
-  const a = t.kind === 'claude' ? acct(t.account) : null;
-  const agy = isAgy(t);
+  const a = hasAcct(t) ? acct(t.account) : null;   // a cloud session is its Claude account's too
+  const agy = isAgy(t), isCloud = t.kind === 'cloud';
   const busy = tileBusy(t);   // a Gemini tile: agy's statusLine (agyState) too
   if (t.pinned) e.classList.add('pinned');
+  if (isCloud) e.classList.add('claude', 'cloud');   // the provider's tint (30-tiles.js: a cloud tile wears Claude's)
   // its agent's colours (style.css: the one table): a Claude, Gemini, Codex or Grok tile (2026-12-17; a shell stays grey)
   if (agentTile(t)) e.classList.add(t.kind);
   if (agentTile(t) && effortOf(t)) e.classList.add('effort-' + String(effortOf(t)).toLowerCase());
@@ -372,8 +396,8 @@ function tileEl(t) {
   const top = el('div', 't-top');
   if (agy) top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agyAccountLabel(t)));   // the Gemini account's own label
   else if (t.kind === 'codex' || t.kind === 'grok') top.appendChild(el('span', `t-abbr${busy ? ' busy' : ''}`, agentAccountLabel(t)));   // a Codex or Grok tile: its square's label
-  else if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); }
-  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : agy ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'New session'));
+  else if (a && a.abbr) { const s = el('span', `t-abbr${busy ? ' busy' : ''}`, a.abbr); top.appendChild(s); if (isCloud) top.appendChild(cloudMark(busy)); }
+  const title = el('div', 't-title', t.title || (t.kind === 'shell' ? 'PowerShell' : isCloud ? 'New cloud session' : agy ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'New session'));
   if (!t.title && t.kind !== 'shell') title.classList.add('untitled');
   top.appendChild(title);
   if (agentTile(t) && effortOf(t)) { const ef = el('span', 't-effort', effortOf(t)); const mdl = agy ? t.agyModel : t.kind === 'codex' ? t.codexModel : t.kind === 'grok' ? t.grokModel : ''; if (mdl) ef.title = mdl; top.appendChild(ef); }
@@ -382,12 +406,15 @@ function tileEl(t) {
   e.appendChild(top);
 
   let statusText = '';
-  if (t.exited) statusText = t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
+  if (t.exited) statusText = isCloud && !t.cloudId ? 'no cloud session made' : t.exitCode === 0 || t.exitCode == null ? 'exited' : `exited (${t.exitCode})`;
   else if (t.moving) statusText = `moving to ${t.moving}…`;   // a move to another account is out (meta moving, 2026-12-17)
   // a Grok tile: what it waits for; then a Codex or Grok tile's first-run screen (30-tiles.js, windows/src/sidebar.cpp's order)
   else if (t.kind === 'grok' && t.grokState === 'waiting' && t.grokWaitingFor) statusText = ({ permission: 'waits for a yes or no', question: 'asked you something', plan: 'a plan to review', limit: 'usage limit reached' })[t.grokWaitingFor] || 'waiting for you';
   else if (tileWaiting(t)) statusText = 'waiting for you';
-  else if (t.status === 'starting') statusText = 'starting';
+  else if (t.status === 'starting') statusText = isCloud ? 'making the cloud session' : 'starting';
+  else if (t.status === 'archived') statusText = 'archived';
+  // a cloud session the deck could not read (the desktop says why in the tile's tooltip; here its card does)
+  else if (isCloud && t.cloudError) statusText = 'its status could not be read';
   else if (t.kind === 'codex' && t.codexState === 'setup') statusText = 'Codex is setting up its sandbox';
   else if (t.kind === 'grok' && t.grokState === 'setup') statusText = "Grok's first-run screen is up (sign-in, folder trust or a notice): nothing is typed into it";
   // a Gemini tile at its prompt with a background task it started still open: a restart would end it
@@ -396,11 +423,11 @@ function tileEl(t) {
   else if (t.kind === 'codex' && busy && typeof t.codexQuestion === 'string') statusText = 'asked you something';
   else if (t.kind === 'codex' && !busy && Array.isArray(t.codexTasks) && t.codexTasks.length) statusText = t.codexTasks.length === 1 ? '1 job still running' : `${t.codexTasks.length} jobs still running`;
   else if (t.kind === 'grok' && !busy && Array.isArray(t.grokTasks) && t.grokTasks.length) statusText = t.grokTasks.length === 1 ? '1 job still running' : `${t.grokTasks.length} jobs still running`;
-  const showName = t.kind === 'claude' && !(a && a.abbr);
+  const showName = hasAcct(t) && !(a && a.abbr);
   const pausedWords = pauseWords(t);   // "‖ paused", "resuming"...: as the desktop's tile words it (30-tiles.js pauseWords)
   if (showName || statusText || pausedWords || t.diverged) {
     const sub = el('div', 't-sub');
-    if (showName) sub.appendChild(el('span', busy ? 'busy' : '', acctLabel(t.account)));
+    if (showName) { sub.appendChild(el('span', busy ? 'busy' : '', acctLabel(t.account))); if (isCloud) sub.appendChild(cloudMark(busy, true)); }
     if (statusText) {
       const st = el('span', 't-status', statusText);
       if (t.exited) st.classList.add('exited');
@@ -412,7 +439,7 @@ function tileEl(t) {
     e.appendChild(sub);
   }
 
-  if (t.kind === 'claude') {
+  if (hasAcct(t)) {   // (a cloud session too: the account's usage and the session's context, as the desktop's tile)
     const bars = el('div', 't-bars');
     bars.innerHTML = BARS_HTML;
     e.appendChild(bars);
@@ -443,6 +470,8 @@ function tileEl(t) {
   if (agentTile(t) && t.lastText && !busy) {   // a Codex or Grok tile's last answer too (2026-12-17)
     { const m = el('div', 't-msg'); m.appendChild(el('div', 'in', t.lastText.replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'))); e.appendChild(m); }
   }
+  // ...and a cloud session's summary of where it stands, in the same box (30-tiles.js showMsg: hasAcct)
+  if (isCloud && t.lastText && !busy) { const m = el('div', 't-msg'); m.appendChild(el('div', 'in', String(t.lastText).replace(/\r/g, '').split('\n').map(l => l.trimEnd()).filter(l => l.trim()).join('\n'))); e.appendChild(m); }
   // a question Codex asked while it works on, its options as buttons (the desk's renderCodexAsk, 30-tiles.js codexAskView;
   // 2026-12-17): a tap types that option as your answer, through the deck's held path (codexAnswer), the same as typing
   { const v = codexAskView(t);
@@ -463,7 +492,7 @@ function tileEl(t) {
     }
   }
 
-  // Tap opens the terminal, press-and-hold opens the tile's actions. Click is what actually opens
+  // Tap opens the terminal (a cloud session's card: openTile), press-and-hold opens the tile's actions. Click is what actually opens
   // the session — touch devices synthesise one after touchend — so the tile still works if touch
   // events never arrive. The hold only sets a flag that swallows the click that follows it.
   let timer = null, held = false;
@@ -476,7 +505,7 @@ function tileEl(t) {
   e.addEventListener('touchend', cancel);
   e.addEventListener('touchcancel', () => { cancel(); held = false; });
   e.addEventListener('contextmenu', ev => { ev.preventDefault(); held = true; openSheet(t.id); });
-  e.addEventListener('click', () => { if (held) { held = false; return; } openTerm(t.id); });
+  e.addEventListener('click', () => { if (held) { held = false; return; } openTile(t.id); });
   return e;
 }
 
@@ -615,7 +644,7 @@ function askSecP(s) {
     + '<div class="ap-flash"></div>';
   head.querySelector('.ap-done').addEventListener('click', () => askDoneP(sid));
   head.querySelector('.ap-copy').addEventListener('click', () => askCopyP(sid));
-  head.querySelector('.ap-term').addEventListener('click', () => { const t = tileOfSession(sid); if (t) openTerm(t.id); else back(); });
+  head.querySelector('.ap-term').addEventListener('click', () => { const t = tileOfSession(sid); if (t) openTile(t.id); else back(); });
   head.querySelector('.ap-discard').addEventListener('click', () => {
     const n = askDraftN(askOf(sid) || { rounds: [] }); if (!n) return;
     head.querySelector('.ap-row').hidden = true; const c = head.querySelector('.ap-confirm'); c.hidden = false;
@@ -628,7 +657,7 @@ function askSecP(s) {
     const s2 = askOf(sid); if (!s2) return;
     for (const r of s2.rounds) { if (r.sent) continue; const f = askFr.get(r.id); if (f) askPostP(f, { askpage: 'clear' }); try { await call('askClear', r.id); } catch { /* gone */ } }
     head.querySelector('.ap-row').hidden = false; head.querySelector('.ap-confirm').hidden = true;
-    const t = tileOfSession(sid); if (t) openTerm(t.id); else back();
+    const t = tileOfSession(sid); if (t) openTile(t.id); else back();
   });
   sEl.append(head, body);
   $('#asks-list').appendChild(sEl);
@@ -788,6 +817,10 @@ function applyMeta() {
   if (current() === 's-list') renderList();
   if (current() === 's-search') renderSearch();
   if (current() === 's-asks') renderAsks();
+  if (current() === 's-cloud') renderCloud();
+  // a cloud tile opened while it was being made (or before its first meta) is on the terminal screen with nothing behind
+  // it once its session exists: its card takes the terminal's place, in the same step of the stack
+  if (current() === 's-term' && termId && cloudTile(tileById(termId)) && $('#sheet').hidden) cloudTakesTerm();
   if (current() === 's-term') {
     const t = tileById(termId);
     // its questions on an ask page: the "?" button, with the count (or a tick once sent; its last answers after)
@@ -817,12 +850,13 @@ function applyMeta() {
 // pushed on top. Only popstate pops the stack — back() just asks the browser to go back, so the
 // phone's own back gesture and the on-screen ‹ take exactly the same path.
 const stack = ['s-list'];
+let cloudAt = null, cloudSince = 0, cloudSig = '', cloudSeen = false;   // the cloud tile on the card screen, when it was opened, what is painted, whether its tile has been there
 const TABS = new Set(['s-new', 's-search', 's-groups', 's-move', 's-settings']);
 const current = () => stack[stack.length - 1];
 // The app replaces itself whenever the PC's copy changes, which used to mean landing back on the
 // list mid-read. Remember the screen (and which session) and come back to it.
 function rememberWhere(id) {
-  try { sessionStorage.setItem('deck.where', JSON.stringify({ screen: id, term: termId, page: pageAt ? { n: pageAt.n, path: pageAt.path } : null })); } catch { /* private mode */ }
+  try { sessionStorage.setItem('deck.where', JSON.stringify({ screen: id, term: termId, cloud: cloudAt, page: pageAt ? { n: pageAt.n, path: pageAt.path } : null })); } catch { /* private mode */ }
 }
 let restored = false;
 function restoreWhere() {
@@ -831,7 +865,8 @@ function restoreWhere() {
   let w = null;
   try { w = JSON.parse(sessionStorage.getItem('deck.where') || 'null'); } catch { /* ignore */ }
   if (!w || !w.screen || w.screen === 's-list') return;
-  if (w.screen === 's-term') { if (w.term && tileById(w.term)) openTerm(w.term); return; }
+  if (w.screen === 's-term') { if (w.term && tileById(w.term)) openTile(w.term); return; }
+  if (w.screen === 's-cloud') { if (w.cloud && tileById(w.cloud)) openTile(w.cloud); return; }
   if (w.screen === 's-page') { const pg = w.page; if (pg && pg.path) openHtmlPath(pg.path); else if (pg && pg.n != null) openPage(pg.n); else if (typeof pg === 'number') openPage(pg); return; }
   if ($('#' + w.screen)) show(w.screen);
 }
@@ -855,14 +890,14 @@ function show(id) {
   // A session opened FROM a bottom-bar screen (new, search, past, elsewhere…) takes that screen's place
   // in the stack rather than stacking on it: back from the session lands on the list, not on the
   // screen you came through (ruled 2026-09-03).
-  if (id === 's-term' && TABS.has(current()) && current() !== 's-list') {
+  if ((id === 's-term' || id === 's-cloud') && TABS.has(current()) && current() !== 's-list') {   // (a cloud session's card is a session's screen too)
     stack[stack.length - 1] = id;
-    history.replaceState({ screen: id }, '');
+    histStep(() => history.replaceState({ screen: id }, ''));
     paint(id, true);
     return;
   }
   stack.push(id);
-  history.pushState({ screen: id }, '');
+  histStep(() => history.pushState({ screen: id }, ''));
   paint(id, true);
 }
 // A bottom-bar tab is a sibling of the list, not a child of whatever is showing: switching tabs
@@ -873,16 +908,23 @@ function goTab(id) {
   if (current() === id) { if (id !== 's-list') back(); return; }
   if (!TABS.has(id) || current() === 's-list') return show(id);
   stack[stack.length - 1] = id;
-  history.replaceState({ screen: id }, '');
+  histStep(() => history.replaceState({ screen: id }, ''));
   paint(id, true);
 }
-function back() { if (stack.length > 1) history.back(); }
+function back() { if (stack.length > 1) histStep(() => history.back()); }
 // The sheet and the system back: opening a sheet pushes a history entry, so the phone's back
 // closes the sheet rather than leaving the screen; closing it any other way consumes that entry.
 let sheetPushed = false, sheetClosing = false, sheetOpenedAt = 0;
+// A HISTORY STEP WHILE THE SHEET CLOSES (2026-12-30). hideSheet's history.back() lands later, and the browser fixes where
+// it goes when it is called. A screen pushed in the same step (a sheet item that closes the sheet and opens a session:
+// "Open terminal", a page, a new cloud session) was pushed on top of the sheet's entry and then left behind by that back:
+// the session was on screen with the list's entry current, so the next back left the deck's page. And a back() asked for
+// meanwhile went one entry too far. So while the sheet's own back is out, every step of ours waits for its popstate.
+const afterSheet = [];
+const histStep = f => { if (sheetClosing) afterSheet.push(f); else f(); };
 function showSheet() {
   const sheet = $('#sheet');
-  if (sheet.hidden) { try { history.pushState({ sheet: true }, ''); sheetPushed = true; } catch { sheetPushed = false; } }
+  if (sheet.hidden) { sheetPushed = true; histStep(() => { try { history.pushState({ sheet: true }, ''); } catch { sheetPushed = false; } }); }
   sheet.hidden = false;
   sheetOpenedAt = Date.now();
 }
@@ -893,7 +935,7 @@ function hideSheet() {
   if (sheetPushed) { sheetPushed = false; sheetClosing = true; try { history.back(); } catch { sheetClosing = false; } }
 }
 window.addEventListener('popstate', () => {
-  if (sheetClosing) { sheetClosing = false; return; }               // our own back, after a tap closed the sheet
+  if (sheetClosing) { sheetClosing = false; for (const f of afterSheet.splice(0)) f(); return; }   // our own back, after a tap closed the sheet; then what waited for it
   if (sheetPushed) { sheetPushed = false; $('#sheet').hidden = true; return; }   // the system back closes the sheet
   if (stack.length > 1) stack.pop();
   paint(current(), false);
@@ -909,6 +951,7 @@ function onEnter(id) {
   else if (id === 's-settings') renderSettings();
   else if (id === 's-asks') renderAsks();
   else if (id === 's-send') renderSend();
+  else if (id === 's-cloud') renderCloud();
 }
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
 { const b = document.getElementById('term-ask'); if (b) b.addEventListener('click', () => { const t = tileById(termId), s = t ? askOf(askIdOf(t)) : null; if (t && (s || askIdOf(t))) openAsksFor(s ? s.sessionId : t.sessionId || askIdOf(t)); }); }
@@ -1002,7 +1045,8 @@ function driverTitle(m) {
 // the text view, the outbox, the ctrl+End "back to the bottom" chord, bracketed paste — is for a
 // Claude tile only; a shell opened in the text view showed 'no such session' and swallowed every
 // command it ran (2026-09-10, "I can see them but not text into them").
-function isShellTile(id = termId) { const t = id ? tileById(id) : null; return !!(t && t.kind === 'shell'); }
+// (a cloud tile on this screen is the run of `claude --cloud`: a console program with no transcript, as a shell is)
+function isShellTile(id = termId) { const t = id ? tileById(id) : null; return !!(t && (t.kind === 'shell' || t.kind === 'cloud')); }
 function paintDrive() {
   const b = $('#t-drive'); if (!b) return;
   const m = driverMode();
@@ -2182,6 +2226,75 @@ function detachTerm() {
   choiceSig = ''; $('#choicerow').hidden = true; $('#choicerow').textContent = '';
 }
 function fitTerm() { sizeTerminal(); }
+
+// ---------------------------------------------------------------- a cloud session's card
+// The screen of a tile with no terminal. The desktop shows the session's claude.ai page in the tile's pane; a browser
+// desk, which cannot, shows a card with a link (48-cloud.js buildCloudPane), and so does a phone: the same words, with
+// what the deck reads of the session once a minute (its state, model, context, summary, an error) and the tile's actions.
+const CLOUD_OPEN_MS = 5000;                              // a tile just opened from Elsewhere comes with the next meta
+function openTile(id) { if (cloudTile(tileById(id))) openCloud(id); else openTerm(id); }
+function openCloud(id) {
+  cloudAt = id; cloudSince = Date.now(); cloudSig = ''; cloudSeen = false;
+  if (current() === 's-cloud') renderCloud(); else show('s-cloud');
+  setTimeout(() => { if (current() === 's-cloud' && cloudAt === id) renderCloud(); }, CLOUD_OPEN_MS + 200);
+}
+// the terminal screen's tile has turned into a cloud session: the card in its place, the stack as it was
+function cloudTakesTerm() {
+  cloudAt = termId; cloudSince = Date.now(); cloudSig = ''; cloudSeen = false;
+  stack[stack.length - 1] = 's-cloud';
+  histStep(() => history.replaceState({ screen: 's-cloud' }, ''));
+  paint('s-cloud', false);
+}
+// the tile is removed (its session keeps running in the cloud) and the card with it
+function cloudRemove(id) { return call('closeTile', id).then(() => { if (current() === 's-cloud' && cloudAt === id) back(); }); }
+function renderCloud() {
+  const box = $('#cloud-body'), id = cloudAt, t = id ? tileById(id) : null;
+  if (!box) return;
+  if (!cloudTile(t)) {
+    const opening = !t && !!id && !cloudSeen && Date.now() - cloudSince < CLOUD_OPEN_MS;   // (a tile the card has shown and that is gone now was removed)
+    const sig = opening ? 'opening' : 'gone';
+    if (cloudSig === sig) return;
+    cloudSig = sig;
+    $('#cloud-title').textContent = 'Cloud session';
+    box.textContent = '';
+    box.appendChild(el('div', 'empty', opening ? 'opening…' : 'This tile is gone: it was removed, here or at the deck. Its session keeps running on claude.ai.'));
+    return;
+  }
+  cloudSeen = true;
+  const age = t.lastAt ? fmtAge(state.now - t.lastAt) : '';
+  const sig = JSON.stringify([id, t.title, t.account, acctLabel(t.account), t.status, t.waitingFor, t.model, t.context, t.lastText, t.cloudError, t.cloudUrl, age]);
+  if (sig === cloudSig) return;                          // nothing new: the page stays as it is under the finger
+  cloudSig = sig;
+  $('#cloud-title').textContent = t.title || 'Cloud session';
+  box.textContent = '';
+  const card = el('div', 'cloud-card');
+  const head = el('div', 'cc-head'); head.innerHTML = CLOUD_SVG;
+  head.appendChild(document.createTextNode(' Cloud session'));
+  { const who = acctLabel(t.account); if (who) head.appendChild(el('span', 'cc-acct', who)); }
+  card.appendChild(head);
+  card.appendChild(el('div', 'cc-state' + (t.status === 'waiting' ? ' waiting' : t.status === 'busy' ? ' busy' : ''), cloudStateWords(t)));
+  { const facts = [];
+    if (t.model) facts.push(String(t.model));
+    if (typeof t.context === 'number') facts.push(`context ${Math.round(t.context)}%`);
+    if (age) facts.push(age === 'now' ? 'active just now' : `last activity ${age} ago`);
+    if (facts.length) card.appendChild(el('div', 'cc-facts', facts.join(' · '))); }
+  if (t.cloudError) card.appendChild(el('div', 'cc-err', `The deck could not read its status: ${t.cloudError}`));
+  if (t.lastText) {
+    card.appendChild(el('div', 'cc-lbl', 'Where it stands'));
+    card.appendChild(el('div', 'cc-sum', String(t.lastText).replace(/\r/g, '').split('\n').map(l => l.trimEnd()).join('\n').trim()));
+  }
+  card.appendChild(el('div', 'cc-text', 'It runs on claude.ai, not on the deck\'s machine. Open it there to read it and answer it.'));
+  { const a = el('a', 'cc-link', 'Open on claude.ai'); a.href = cloudUrlOf(t); a.target = '_blank'; a.rel = 'noopener'; card.appendChild(a); }
+  { const b = el('button', 'wide cc-check', 'Check now');
+    b.addEventListener('click', () => { b.disabled = true; call('refreshTile', id).then(() => toast('reading its status again'), e => toast(String(e.message || e))).finally(() => { b.disabled = false; }); });
+    card.appendChild(b); }
+  { const b = el('button', 'wide danger cc-remove', 'Remove the tile');
+    b.addEventListener('click', () => { b.disabled = true; cloudRemove(id).catch(e => { b.disabled = false; toast(String(e.message || e)); }); });
+    card.appendChild(b); }
+  card.appendChild(el('div', 'hint', 'Removing the tile ends nothing: the session keeps running in the cloud, and Running elsewhere lists it.'));
+  box.appendChild(card);
+}
+{ const b = document.getElementById('cloud-menu'); if (b) b.addEventListener('click', () => { if (cloudAt && tileById(cloudAt)) openSheet(cloudAt); }); }
 window.addEventListener('resize', () => { if (colsSetting()) applyFonts(); if (current() === 's-term') setTimeout(fitTerm, 60); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (current() === 's-term') setTimeout(fitTerm, 60); });
 
@@ -3862,7 +3975,7 @@ function openSheet(id, mode) {
   const t = tileById(id);
   if (!t) return;
   const sheet = $('#sheet'), box = $('#sheet-actions');
-  $('#sheet-title').textContent = `${t.kind === 'claude' ? acctLabel(t.account) + ' · ' : isAgy(t) ? agyAccountLabel(t) + ' · ' : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) + ' · ' : ''}${t.title || (isAgy(t) ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : 'session')}`;
+  $('#sheet-title').textContent = `${hasAcct(t) ? acctLabel(t.account) + ' · ' : isAgy(t) ? agyAccountLabel(t) + ' · ' : t.kind === 'codex' || t.kind === 'grok' ? agentAccountLabel(t) + ' · ' : ''}${t.title || (isAgy(t) ? 'Gemini' : t.kind === 'codex' ? 'Codex' : t.kind === 'grok' ? 'Grok' : t.kind === 'cloud' ? 'New cloud session' : 'session')}`;
   box.textContent = '';
   showSheet();
   const add = (label, cls, fn) => { const b = el('button', cls, label); b.addEventListener('click', fn); box.appendChild(b); return b; };
@@ -3876,9 +3989,25 @@ function openSheet(id, mode) {
     add('Cancel', '', () => openSheet(id));
     return;
   }
+  // A cloud tile whose session exists: nothing runs here, so nothing here can be lost and nothing asks first (30-tiles.js,
+  // the tile's buttons: reload, browser, close). A session's own rows (prompts, model, sleep, moves) mean nothing for it.
+  if (cloudTile(t)) {
+    if (!(current() === 's-cloud' && cloudAt === id)) add('Open', '', () => { close(); openCloud(id); });
+    add('Open on claude.ai', '', () => { close(); window.open(cloudUrlOf(t), '_blank', 'noopener'); });
+    add(t.pinned ? 'Unpin' : 'Pin', '', () => run(call('pin', id, !t.pinned)));
+    add('Rename', '', () => {
+      close();
+      const v = prompt('Tile title (blank restores the session\'s own)', t.title || '');
+      if (v !== null) call('renameTile', id, v).catch(e => toast(String(e.message || e)));
+    });
+    add('Check now', '', () => run(call('refreshTile', id), 'reading its status again'));
+    add('Remove the tile', 'danger', () => run(cloudRemove(id)));
+    note('Removing the tile ends nothing: the session keeps running in the cloud, and Running elsewhere lists it.');
+    return;
+  }
   const inTerm = termId === id && term;
   divergedRows(t, id, box, add, note);   // a refused move: the choice comes first
-  if (!inTerm) add('Open terminal', '', () => { close(); openTerm(id); });
+  if (!inTerm) add('Open terminal', '', () => { close(); openTile(id); });
   if (!inTerm && t.kind === 'claude' && t.sessionId) add('Pages this session made', '', () => sessionPagesSheet(id));
   if (inTerm) {
     // The session's own menu, in the order ruled 2026-09-03: reading first, then the terminal's
@@ -4085,7 +4214,7 @@ function openSheet(id, mode) {
     }
   }
   if (inTerm) claudeApp();
-  if (t.exited) add('resume', '', () => run(call('restartTile', id)));
+  if (t.exited) add(t.kind === 'cloud' ? 'retry' : 'resume', '', () => run(call('restartTile', id)));   // (a cloud tile that made no session: `claude --cloud` with the same task again)
   // an exited session that runs in another window: end it there and resume it here (Elsewhere's flow; 30-tiles.js bringHere)
   if (t.exited && t.kind === 'claude' && t.elsewhere === 'terminal') add('bring it here', '', () => run(call('bringHere', id)));
   // sleeping is not closing: the session is intact on disk and one tap brings the process back (30-tiles.js, the strip's sleep / wake)
@@ -4098,7 +4227,7 @@ function openSheet(id, mode) {
     if (t.status === 'asleep') add('wake', '', () => run(call('wakeTile', id)));
     else if (t.sleepable) add('sleep', '', () => { close(); call('sleepTile', id).then(ok => { if (!ok) toast(`not put to sleep${t.sleepBlocker ? `: ${t.sleepBlocker}` : ''}`); }).catch(e => toast(String(e.message || e))); });
   }
-  if (!t.exited) {
+  if (!t.exited && t.kind !== 'cloud') {   // (a cloud tile being made has nothing to restart)
     add(inTerm ? 'refresh session' : 'refresh', '', () => {
       if (t.fresh) return run(call('refreshTile', id));
       openSheet(id, { confirm: true, label: 'Refresh', text: turnBusy(t) ? 'Refresh this session? It is busy, so the turn in progress is lost.' : 'Refresh this session? The process restarts and resumes where it was.', run: () => call('refreshTile', id) });
@@ -4268,7 +4397,7 @@ function newTileOnce(btn, args) {
   const was = label ? [...label.childNodes] : null;
   if (label) label.textContent = 'starting…';
   call('newTile', args)
-    .then(id => { if (id) openTerm(id); })
+    .then(id => { if (id) openTile(id); })
     .catch(e => toast(String(e.message || e)))
     .finally(() => {
       newTileBusy = false;
@@ -4304,6 +4433,17 @@ function renderNew() {
       b.appendChild(el('span', '', `New ${a.label} session with the browser`));
       b.appendChild(el('span', 'chev', '›'));
       b.addEventListener('click', () => newTileOnce(b, { kind: 'claude', account: a.id, browser: true }));
+      box.appendChild(b);
+    }
+  }
+  // a cloud session of a Claude account, where the deck may make one (meta cloudOption; the desktop: right-click the
+  // account's button under New): the task first, in a sheet, then the same newTile
+  if (state.cloudOption) {
+    for (const a of claudeAccts) {
+      const b = el('button', 'row new-cloud');
+      b.appendChild(el('span', '', `New ${a.label} cloud session…`));
+      b.appendChild(el('span', 'chev', '›'));
+      b.addEventListener('click', () => newCloudSheet(a));
       box.appendChild(b);
     }
   }
@@ -4350,6 +4490,36 @@ function renderNew() {
       }
     }
   }
+}
+// The task of a new cloud session (48-cloud.js openCloudDialog: the same words). Start runs `claude --cloud "<task>"` on
+// the PC in that folder; its tile opens here as that run, and turns into the session's card when the session exists.
+function newCloudSheet(a) {
+  const box = $('#sheet-actions');
+  $('#sheet-title').textContent = `New cloud session · ${a.label}`;
+  box.textContent = '';
+  showSheet();
+  const ta = el('textarea', 'hold-text cloud-task'); ta.rows = 5; ta.spellcheck = true; ta.placeholder = 'What should it do? This is its first prompt.';
+  box.appendChild(ta);
+  box.appendChild(el('div', 'lbl', 'Folder on the PC'));
+  const folder = el('input', 'sheet-in cloud-folder'); folder.type = 'text'; folder.spellcheck = false; folder.autocomplete = 'off'; folder.setAttribute('autocapitalize', 'off');
+  let lastFolder = ''; try { lastFolder = localStorage.getItem('deck.cloud.cwd') || ''; } catch { /* storage off */ }
+  folder.value = lastFolder || (state.settings && state.settings.cwd) || state.home || '';
+  box.appendChild(folder);
+  box.appendChild(el('div', 'note', 'A git folder\'s repository goes to the cloud with it; any other folder starts the session empty. '
+    + `It runs on claude.ai under ${a.email || a.label}, not on the PC, and keeps going when the deck closes.`));
+  const err = el('div', 'note err', ''); box.appendChild(err);
+  const go = el('button', 'g2 cloud-start', 'Start'); box.appendChild(go);
+  go.addEventListener('click', () => {
+    const task = ta.value.trim();
+    if (!task) { err.textContent = 'Say what it should do.'; return; }
+    if (newTileBusy) return;                             // one start at a time (newTileOnce)
+    newTileBusy = true; go.disabled = true; go.textContent = 'starting…'; err.textContent = '';
+    call('newTile', { kind: 'cloud', account: a.id, task, cwd: folder.value.trim() })
+      .then(id => { try { localStorage.setItem('deck.cloud.cwd', folder.value.trim()); } catch { /* storage off */ } hideSheet(); if (id) openTile(id); })
+      .catch(e => { err.textContent = String(e.message || e); go.disabled = false; go.textContent = 'Start'; })   // the deck says what is wrong (no folder, switched off, too long)
+      .finally(() => { newTileBusy = false; });
+  });
+  { const b = el('button', '', 'Cancel'); b.addEventListener('click', () => hideSheet()); box.appendChild(b); }
 }
 // the colour class of a row of Elsewhere or Past: its agent's (style.css: the one table; the desk's 45-elsewhere.js pullTone)
 const pullToneP = s => { const k = !s || !s.kind || s.kind === 'cloud' || s.cloud ? 'claude' : s.kind; return k === 'claude' || k === 'agy' || k === 'codex' || k === 'grok' ? ` ag-${k}` : ''; };
@@ -4522,14 +4692,21 @@ function renderElsewhere() {
       const r = el('button', 'row pull-row' + pullToneP(s));   // in its agent's colours (2026-12-17)
       const label = el('span', '');
       label.appendChild(document.createTextNode(s.title || s.name || s.sessionId.slice(0, 8)));
-      { const sub = el('span', 'sub'); sub.append(el('span', 'pr-abbr' + (s.status === 'busy' ? ' busy' : ''), s.label), document.createTextNode(` · pid ${s.pid} · ${s.status}`)); label.appendChild(sub); }
+      // a cloud session (the deck lists those no tile holds): no process here, so no pid; the cloud mark and its state
+      { const sub = el('span', 'sub'); sub.append(el('span', 'pr-abbr' + (s.status === 'busy' ? ' busy' : ''), s.label));
+        if (s.cloud) sub.append(cloudMark(s.status === 'busy', true), document.createTextNode(` cloud session · ${s.status === 'busy' ? 'working' : s.status === 'waiting' ? 'waiting for you' : s.status || 'idle'}`));
+        else sub.append(document.createTextNode(` · pid ${s.pid} · ${s.status}`));
+        label.appendChild(sub); }
       r.appendChild(label); r.appendChild(el('span', 'chev', '›'));
       r.addEventListener('click', () => {
+        // a cloud session opens as a tile and keeps running where it is: nothing is killed, so nothing is asked
+        if (s.cloud) { call('adoptSession', s).then(id => { if (id) openCloud(id); }).catch(e => toast(String(e.message || e))); return; }
         if (!confirm(`Bring this session in? The copy running elsewhere (pid ${s.pid}) is killed first.`)) return;
-        call('adoptSession', s).then(id => { if (id) openTerm(id); }).catch(e => toast(String(e.message || e)));
+        call('adoptSession', s).then(id => { if (id) openTile(id); }).catch(e => toast(String(e.message || e)));
       });
       rows.appendChild(r);
     }
+    if (list.some(s => s.cloud)) rows.insertBefore(el('div', 'hint cloud-else', 'A cloud session opens here as a tile and keeps running on claude.ai: nothing is killed.'), rows.firstChild);
     box.appendChild(rows);
   }).catch(e => box.appendChild(el('div', 'empty', String(e.message || e))));
 }
