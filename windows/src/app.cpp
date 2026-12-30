@@ -1261,6 +1261,8 @@ class App {
     // 0.9.14: Settings is open and the number of skill drafts waiting has moved: its list is asked for again (it was
     // read once, when Settings opened, and stood still while a session wrote a draft)
     if (sset.open && sset.draftsAt >= 0) { const int n = skillDraftsNow(); if (n != sset.draftsAt) { sset.draftsAt = n; askDeckSkills(); } }
+    // 0.9.17: ...and Terminal's list of triggers, when a trigger or a prompt that waits for one is other than at the last ask
+    if (sset.open && sset.trigView.is_object() && trigStamp() != sset.trigAt) askTriggers();
     askPane.setMeta(meta);
     cloudPanes.setMeta(meta);
     // (No web view is made because a session is asking: on a deck that always has asks waiting that kept a whole
@@ -4226,11 +4228,48 @@ class App {
       // an earlier build does not know the call, and the block is not there
       sset.draftsAt = skillDraftsNow();
       askDeckSkills();
+      askTriggers();                                    // Terminal -> Triggers, likewise (0.9.17)
     });
     invalidate();
   }
   int skillDraftsNow() const { const auto it = meta.find("skillDrafts"); return it != meta.end() && it->is_number() ? (int)it->get<double>() : 0; }
   void askDeckSkills() { call("deckSkills", json::array(), [this](bool known, const json& r) { if (known && sset.open) { sset.skills = r; invalidate(); } }); }
+  // Terminal -> Triggers (0.9.17): the deck's list as its triggersView() words it. Asked when Settings opens, after
+  // each click there, and again when what the meta says of triggers (each one's row, and the held prompts that name one,
+  // with their tiles' titles) is other than at the last ask.
+  std::string trigStamp() const {
+    std::string s; { const auto it = meta.find("triggers"); if (it != meta.end()) s = it->dump(); }
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& t : meta["tiles"]) {
+      if (!t.is_object()) continue;
+      const auto h = t.find("held"); if (h == t.end() || !h->is_array()) continue;
+      for (const auto& i : *h) if (i.is_object() && str(i, "kind") == "triggered") s += "|" + str(t, "id") + ":" + str(i, "trigger") + ":" + tileTitle(t);
+    }
+    return s;
+  }
+  void askTriggers() {
+    sset.trigAt = trigStamp();
+    call("triggersView", json::array(), [this](bool known, const json& r) { if (known && sset.open && r.is_object()) { sset.trigView = r; invalidate(); } });
+  }
+  const json* trigRow(const std::string& name) const {
+    const auto tr = sset.trigView.is_object() ? sset.trigView.find("triggers") : sset.trigView.end();
+    if (!sset.trigView.is_object() || tr == sset.trigView.end() || !tr->is_array()) return nullptr;
+    for (const auto& t : *tr) if (t.is_object() && str(t, "name") == name) return &t;
+    return nullptr;
+  }
+  // the Add button, or Enter in its box: a new trigger, off
+  void trigAdd() {
+    const std::wstring typed = trim(sset.trigNew.text);
+    if (typed.empty()) { sset.trigSaid = L"Type a name for it first."; invalidate(); return; }
+    const std::string name = narrow(typed);
+    if (trigRow(name)) { sset.trigSaid = widen(name + " is already in the list."); invalidate(); return; }
+    sset.trigSaid.clear();
+    call("triggerDeclare", json::array({ name }), [this](bool ok, const json& r) {
+      if (ok) { sset.trigNew.set(L""); sset.trigSaid.clear(); }
+      else sset.trigSaid = errText(r).find("bad trigger name") != std::string::npos ? std::wstring(L"Not added: a trigger's name is letters, digits, . _ and - only, 64 at most.") : widen("Not added: " + errText(r));
+      askTriggers(); invalidate();
+    });
+    invalidate();
+  }
   void closeSettings() {
     closeColorPick(false);                              // the popup goes with the panel
     for (auto& kv : sset.edits) if (st.focusEdit == &kv.second) st.focusEdit = nullptr;
@@ -4303,6 +4342,7 @@ class App {
   bool settingsRowEdit(const EditBox* e) const {
     if (!e) return false;
     if (e == &sset.find) return true;                                    // (0.9.14: the head's Find box is the panel's too)
+    if (e == &sset.trigNew) return true;                                 // (0.9.17: ...and the box a new trigger is named in)
     for (auto& a : sset.accts) if (e == &a->kw || e == &a->dir || e == &a->label || e == &a->labels) return true;
     for (auto& r : sset.rules) if (e == &r->name || e == &r->who || e == &r->note) return true;
     for (const auto* list : { &sset.webs, &sset.progs }) for (auto& r : *list) if (e == &r->name || e == &r->url || e == &r->command || e == &r->args || e == &r->cwd) return true;
@@ -4331,6 +4371,7 @@ class App {
       return f == "name" ? &list[i]->name : f == "url" ? &list[i]->url : f == "command" ? &list[i]->command : f == "cwd" ? &list[i]->cwd : &list[i]->args;
     }
     if (key == "find") return &sset.find;                               // Find a setting (0.9.14): the head's box, no setting
+    if (key == "trig-new") return &sset.trigNew;                        // Terminal -> Triggers (0.9.17): a new one's name, no setting
     auto it = sset.edits.find(key);
     return it == sset.edits.end() ? nullptr : &it->second;
   }
@@ -4352,6 +4393,7 @@ class App {
       if (vk == VK_ESCAPE) { if (sset.find.text.empty()) closeSettings(); else { sset.find.set(L""); invalidate(); } return true; }
       return false;
     }
+    if (sset.open && e == &sset.trigNew && vk == VK_RETURN) { trigAdd(); return true; }   // Terminal -> Triggers: Enter adds it
     if (!sset.open || vk != VK_ESCAPE) return false;
     bool mine = false;
     for (auto& kv : sset.edits) if (e == &kv.second) mine = true;
@@ -4393,6 +4435,16 @@ class App {
       if (dr != sset.skills.end() && dr->is_array()) for (const auto& x : *dr) if (x.is_object())
         o << "  draft " << x.value("line", std::string()) << (sset.draftRead.count(x.value("hash", std::string())) ? "  [read]" : "") << "\n";
       if (!sset.draftSaid.empty()) o << "  draft said " << narrow(sset.draftSaid) << "\n";
+    }
+    if (sset.trigView.is_object()) {                     // Terminal -> Triggers: the deck's rows, the box, and the answer of the last click
+      const auto tr = sset.trigView.find("triggers");
+      if (tr != sset.trigView.end() && tr->is_array()) {
+        o << "  triggers " << tr->size() << "\n";
+        for (const auto& x : *tr) if (x.is_object()) { const auto v = x.find("value");
+          o << "  trigger " << x.value("name", std::string()) << (v != x.end() && v->is_boolean() && v->get<bool>() ? " on" : " off") << " | " << x.value("line", std::string()) << "\n"; }
+      }
+      o << "  trigger box '" << narrow(sset.trigNew.text) << "'\n";
+      if (!sset.trigSaid.empty()) o << "  triggers said " << narrow(sset.trigSaid) << "\n";
     }
     auto oneLine = [](const std::wstring& t) { std::string v = narrow(t); for (size_t at; (at = v.find('\n')) != std::string::npos;) v.replace(at, 1, "\\n"); return v; };
     for (size_t i = 0; i < sset.webs.size(); i++) { const auto& r = *sset.webs[i]; o << "  own web " << i << " id '" << r.id << "' name '" << narrow(r.name.text) << "' url '" << narrow(r.url.text) << "' removed " << r.removed << " forget " << r.forget << "\n"; }
@@ -4608,6 +4660,25 @@ class App {
           });
           if (testRun() && blockedHere(fn, pick)) sset.draftBusy = false;
         }
+      }
+      // Terminal -> Triggers (0.9.17): a new one; one turned on or off, or removed. At once, with no Save: the deck's
+      // own calls, the ones a session's deck-trigger and the Special prompt form end in
+      else if (h.id == "trig-add") trigAdd();
+      else if (h.id.rfind("trig-on:", 0) == 0 || h.id.rfind("trig-off:", 0) == 0 || h.id.rfind("trig-del:", 0) == 0) {
+        const size_t colon = h.id.find(':');
+        const std::string what = h.id.substr(5, colon - 5), name = h.id.substr(colon + 1);   // on | off | del
+        int waits = 0;
+        if (const json* t = trigRow(name)) { const auto pr = t->find("prompts"); if (pr != t->end() && pr->is_number()) waits = (int)pr->get<double>(); }
+        sset.trigSaid.clear();
+        const json args = what == "del" ? json::array({ name }) : json::array({ name, what == "on" });
+        call(what == "del" ? "triggerRemove" : "triggerSet", args, [this, what, name, waits](bool ok, const json& r) {
+          if (!ok) sset.trigSaid = widen("Not done: " + errText(r));
+          else if (what == "del") sset.trigSaid = widen("Removed " + name + "." + (waits == 0 ? std::string()
+            : waits == 1 ? " One prompt still names it: it stays on its tile, and is typed if a trigger of that name is turned on."
+            : " " + std::to_string(waits) + " prompts still name it: they stay on their tiles, and are typed if a trigger of that name is turned on."));
+          askTriggers(); invalidate();
+        });
+        invalidate();
       }
       // this computer's web pages and programs (settings.hpp): a row added, removed, a removal taken back
       else if (h.id == "own-web-add" || h.id == "own-prog-add") {

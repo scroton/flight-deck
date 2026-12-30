@@ -2761,7 +2761,7 @@ void D::fail(const Client& c, const json& rid, const std::string& error) {
 
 static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogState", "askDraft", "askClear", "askDone", "userInput", "resize", "newTile", "closeTile",
   "moveTile", "divergedChoice", "restartTile", "refreshTile", "renameTile", "pin", "setGroup", "setGroups", "viewHtml", "sessionHtml", "transcript", "externalSessions", "pastSessions",
-  "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
+  "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggersView", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
   "setTileModel", "pauseTile", "resumeTile", "pauseAll", "resumeAll", "makeAuditor", "unmakeAuditor", "setAuditorChild", "unchildTile", "auditorSend", "auditorDrop", "connectTiles", "disconnectLink", "boardPost",
   "deckSkills", "installDeckSkills", "skillDraftRead", "skillDraftInstall", "skillDraftDiscard", "codexAnswer", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove" };   // (these two: a remote desk's, not a phone's - call() below)
@@ -2946,6 +2946,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
     reply(c, rid, added);
   } else if (fn == "holdRemove") { reply(c, rid, held->remove(idArg(0)));
   } else if (fn == "triggersList") { reply(c, rid, triggersList());
+  } else if (fn == "triggersView") { reply(c, rid, triggersView());   // Settings' list of triggers (0.9.17)
   } else if (fn == "triggerDeclare") { reply(c, rid, triggerDeclare(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), remote ? "remote" : "desk"));
   } else if (fn == "triggerSet") { reply(c, rid, triggerSet(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), js::truthy(arg(1)), remote ? "remote" : "desk"));
   } else if (fn == "triggerRemove") { reply(c, rid, triggerRemove(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string()));

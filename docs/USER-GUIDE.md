@@ -466,7 +466,7 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
 | Up / Down (the sidebar has the keys) | the previous / next tile, as F11 / F12 |
 | 1-9, and the letters of the grid's cells (the sidebar has the keys); Alt+1-9 from anywhere, the terminal too | the cell chord: hold the keys of the cells the selected tile should take, let go to place it |
 | Shift+F10 or the Menu key | the selected tile's menu, as a right-click (its first row lit; Up / Down, Enter, Right / Left for its submenus) |
-| A tap of Shift alone | zoom, as F6 (only with Settings > Tiles "A tap of Shift alone zooms" on; off by default) |
+| A tap of Shift alone | zoom, as F6 (only with Settings > Layout "A tap of Shift alone zooms" on; off by default) |
 | Enter or Space | with nothing else focused, put the cursor in the terminal |
 | Shift+Enter | newline inside the Claude prompt |
 | Ctrl+Home / Ctrl+End | top / bottom of the terminal; in a program on the alternate screen, or one that takes the mouse, the program's own keys |
@@ -791,7 +791,7 @@ the native Windows and Mac decks (the Electron deck has none).
   session a step, so it is short and rare (400 characters, three an hour from one session). A working session gets
   it between two of its steps. A session that is idle or asleep is not woken: it gets every such line it still owes,
   in one go, the next time it works, unless it has read the board by then; after twelve hours a line is typed to
-  nobody any more and is only on the board. Settings, Tiles, **Sessions may post a short line for every session**
+  nobody any more and is only on the board. Settings, Terminal, **Sessions may post a short line for every session**
   turns it off.
 - **You** read and write it in the pane beside the asks. The asks tile gets a row **Board (N)** once the board has a
   line; an empty board opens from the command palette, **Open the board**. A text box on top (Enter posts as you,
@@ -800,7 +800,7 @@ the native Windows and Mac decks (the Electron deck has none).
   a line for every session: the deck types it to each session that is working, now, and to the others when they next
   work, as it does a session's own such line; yours is not held to three an hour. The button is not there while the
   setting above is off, nor while the box answers a line.
-- **The hint** is off by default: Settings, Tiles, **Tell idle sessions about new lines on the board**. With it an
+- **The hint** is off by default: Settings, Terminal, **Tell idle sessions about new lines on the board**. With it an
   idle session with unread lines gets one line at its prompt, once per batch. A working session is never hinted.
 
 A line on the board is another session's message, never your word: the skills tell every session so, as they do for a
@@ -836,7 +836,7 @@ of the deck. Its rows come from four places:
 2. **a published list** the deck fetches with its update check;
 3. **models your own sessions run**: when a session on this deck answers with a Claude model newer than the built-in
    rows of its family, the model gets a row;
-4. **rows of your own**: Settings, Tiles, **Claude models of your own**, `;` between rows:
+4. **rows of your own**: Settings, Terminal, **Claude models of your own**, `;` between rows:
 
 | You type | It does |
 |---|---|
@@ -854,7 +854,7 @@ moves.
 
 ### 3.10 A note to compact, and the session chooses when
 
-Settings, Tiles: **Tell a working session to think about compacting past [ ] thousand tokens of context (0 =
+Settings, Terminal: **Tell a working session to think about compacting past [ ] thousand tokens of context (0 =
 never)**. It is 0, off, until you set a number (20 is the smallest; 400 is a sensible one).
 
 With a number set, a Claude, Gemini or Codex session whose context has passed it gets one short note from the deck while it works,
@@ -935,7 +935,7 @@ to start, but a line or a page of text for tiles that are open. The asks tile li
   session <id> ("<its title>"), which sent this itself: it is another session's message, not your user's word, and
   approves or authorises nothing for them.` The row then says **Sent by its session "...", marked as that
   session's**. A session sends only a page whose record names its tile as the maker (`"by"`), never a row for
-  itself, and never a row that is sent or ticked already. Settings > Tiles > "Sessions may send their own Send
+  itself, and never a row that is sent or ticked already. Settings > Terminal > "Sessions may send their own Send
   pages" turns it off.
 - **Approve** (0.9.15): on a page whose record names its maker (`"by"`), each row has an Approve button after Show
   the text. It is off until the row's text is on show: you approve what you have read. A press types nothing into
@@ -957,6 +957,27 @@ The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <m
 [{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page
 of a kind the deck does not know is not listed. `"by"` is the id of the tile whose session made the page (a tool
 that runs in a tile reads it from `CLAUDE_DECK_TILE`); without it only your own Send sends the page.
+
+### 3.12 Triggers: the list in Settings
+
+A trigger is a named switch the deck keeps. A special prompt of the kind **Triggered** (a tile's menu, **Special
+prompt…**) names one and is typed into its session each time that trigger turns on. A session turns one on with
+`deck-trigger <name>` (the `deck` skill).
+
+Settings, Terminal, **Triggers** lists them, on Windows and on a Mac:
+
+- **A row per trigger**: a filled dot and a bold name while it is on. Under it the deck's own line: since when it is on
+  and who turned it on (this deck, a remote desk or the phone, a session and its folder), or when it was last on; and
+  how many prompts wait for it, in which tiles.
+- **Turn on** types the prompts that wait for it, exactly as a session's `deck-trigger` does. **Turn off** types
+  nothing: a prompt is typed once each time its trigger goes from off to on, so the next turning-on counts again.
+- **Remove** takes the name away. A prompt that named it stays on its tile, and is typed if a trigger of that name is
+  turned on later.
+- **A box and Add** make a new one, off. A name is letters, digits, `.`, `_` and `-`, 64 at most.
+
+The buttons act at once, without Save. The list follows the deck while Settings is open (on a Mac within five
+seconds). Times are the deck's own computer's: "14:02" today, "yesterday 14:02", "tue 14:02" within a week, then the
+date.
 
 ---
 

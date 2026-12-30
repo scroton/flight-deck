@@ -3109,6 +3109,72 @@ static void testSendPagesApproved() {
   a.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- Settings' list of triggers (0.9.17; deck_more.cpp triggersView)
+// Until 0.9.17 no screen showed a trigger. The view is the list a Settings panel draws: the four fields of
+// triggersList(), the held prompts that name the trigger, and one line of the deck's own words.
+static void testTriggersView() {
+  Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  const double H = 3600000, M = 60000, D15 = 1799971200000.0;   // 2027-01-15 00:00 UTC, a Friday
+  r.clock.offset = -5 * H;                                       // the deck's own time: five hours behind
+  auto at = [&](double utc) { r.clock.t = utc; r.advance(20); };
+  auto row = [&](const std::string& name) { const json v = r.res(w, "triggersView"); for (const json& t : v["triggers"]) if (t["name"] == name) return t; return json(); };
+  auto line = [&](const std::string& name) { return str(row(name)["line"]); };
+  const std::string x = r.claude(w), y = r.claude(w), u = r.claude(w), z = r.claude(w);
+  r.call(w, "renameTile", { x, "harbor notes" }); r.call(w, "renameTile", { y, "tide chart" }); r.call(w, "renameTile", { u, "kite repairs" });
+  check("triggers view: no trigger: an empty list", r.res(w, "triggersView") == json{ { "triggers", json::array() } }, r.res(w, "triggersView").dump());
+  r.res(w, "triggerDeclare", { "build_green" });
+  { const json t = row("build_green");
+    check("triggers view: a declared trigger: off, never on, no prompt", t["value"] == false && t["at"] == 0 && t["prompts"] == 0 && t["tiles"] == json::array()
+      && t["line"] == "Off; never turned on. No prompt waits for it.", t.dump()); }
+  auto hold = [&](const std::string& tile, const char* trigger) { r.res(w, "holdAdd", { tile, { { "kind", "triggered" }, { "text", "go on with the next part" }, { "trigger", trigger } } }); };
+  hold(x, "build_green");
+  check("triggers view: one prompt waits for it: how many and in which tile", row("build_green")["prompts"] == 1 && row("build_green")["tiles"] == json::array({ "harbor notes" })
+    && line("build_green") == "Off; never turned on. 1 prompt is typed each time it turns on, in \"harbor notes\".", row("build_green").dump());
+  hold(y, "build_green"); hold(u, "build_green"); hold(z, "build_green"); hold(x, "build_green"); hold(y, "some_other");
+  { const json t = row("build_green");
+    check("triggers view: five prompts in four tiles: each tile once, a session with no title said so, the line names three", t["prompts"] == 5 && t["tiles"].size() == 4
+      && t["tiles"][0] == "harbor notes" && t["tiles"][3] == "a session with no title"
+      && t["line"] == "Off; never turned on. 5 prompts are typed each time it turns on, in \"harbor notes\", \"tide chart\", \"kite repairs\" and 1 more.", t.dump()); }
+  check("triggers view: a prompt that named a new trigger made it: listed, off, with its own prompt only", row("some_other")["prompts"] == 1 && row("some_other")["tiles"] == json::array({ "tide chart" })
+    && line("some_other") == "Off; never turned on. 1 prompt is typed each time it turns on, in \"tide chart\".", row("some_other").dump());
+  // ---- since when and who, in the deck's own time
+  at(D15 + 19 * H + 2 * M);
+  r.res(w, "triggerSet", { "build_green", true });
+  check("triggers view: turned on at the deck: since when (its own time, not UTC) and where", line("build_green").rfind("On since 14:02, turned on at this deck. 5 prompts are typed", 0) == 0, line("build_green"));
+  r.res(w, "triggerSet", { "build_green", false });
+  check("triggers view: off again: when it was last on", line("build_green").rfind("Off; last turned on 14:02. 5 prompts", 0) == 0, line("build_green"));
+  const ClientId ph = r.deck->addRemote();
+  at(D15 + 26 * H + 30 * M);
+  check("triggers view: a remote desk may set one", r.call(ph, "triggerSet", { "night_ok", true })["t"] == "ok");
+  at(D15 + 27 * H);
+  check("triggers view: set from a remote desk, the same evening by the deck's own time though the next day by UTC",
+    line("night_ok") == "On since 21:30, turned on from a remote desk or the phone. No prompt waits for it." && line("build_green").rfind("Off; last turned on 14:02.", 0) == 0, line("night_ok") + " | " + line("build_green"));
+  { const json a = r.call(ph, "triggersView");
+    check("triggers view: a remote desk gets the same view", a["t"] == "ok" && a["result"] == r.res(w, "triggersView") && a["result"]["triggers"].size() == 3, a.dump().substr(0, 300)); }
+  at(D15 + 30 * H);
+  check("triggers view: past the deck's midnight: yesterday", line("night_ok").rfind("On since yesterday 21:30,", 0) == 0 && line("build_green").rfind("Off; last turned on yesterday 14:02.", 0) == 0, line("night_ok") + " | " + line("build_green"));
+  r.files.put(P("C:\\state\\trigger-inbox\\drop-1.json"), "{\"name\":\"ready.kite\",\"by\":\"session:kite-shop\"}");
+  r.files.put(P("C:\\state\\trigger-inbox\\drop-2.json"), "{\"name\":\"by_hand\",\"by\":\"session 12\"}");
+  r.advance(4100);
+  check("triggers view: raised by a session: its folder's name, or its own words", line("ready.kite") == "On since 01:00, turned on by a session in kite-shop. No prompt waits for it."
+    && line("by_hand") == "On since 01:00, turned on by session 12. No prompt waits for it.", line("ready.kite") + " | " + line("by_hand"));
+  at(D15 + 4 * 24 * H + 17 * H);
+  check("triggers view: within a week: the day", line("build_green").rfind("Off; last turned on fri 14:02.", 0) == 0 && line("night_ok").rfind("On since fri 21:30,", 0) == 0 && line("ready.kite").rfind("On since sat 01:00,", 0) == 0,
+    line("build_green") + " | " + line("night_ok") + " | " + line("ready.kite"));
+  at(D15 + 7 * 24 * H + 17 * H);
+  check("triggers view: a week and more: the date", line("build_green").rfind("Off; last turned on 2027-01-15.", 0) == 0 && line("night_ok").rfind("On since 2027-01-15,", 0) == 0 && line("ready.kite").rfind("On since sat 01:00,", 0) == 0,
+    line("build_green") + " | " + line("night_ok") + " | " + line("ready.kite"));
+  // ---- the old shapes stay
+  { const json l = r.res(w, "triggersList"); const json m = r.fresh()["triggers"];
+    check("triggers view: triggersList and meta keep their four fields", l.size() == 5 && l == m && l[0].size() == 4 && l[0].contains("name") && l[0].contains("value") && l[0].contains("at") && l[0].contains("by"), l.dump().substr(0, 300));
+    const json v = r.res(w, "triggersView")["triggers"];
+    bool same = v.size() == l.size(); for (size_t i = 0; same && i < l.size(); i++) same = v[i]["name"] == l[i]["name"] && v[i]["value"] == l[i]["value"] && v[i]["at"] == l[i]["at"] && v[i]["by"] == l[i]["by"] && v[i].size() == 7;
+    check("triggers view: every row is a list row plus prompts, tiles and line", same, v.dump().substr(0, 400)); }
+  check("triggers view: removed: gone from the view; the prompts that named it stay with their tiles", r.res(w, "triggerRemove", { "build_green" }) == true && row("build_green").is_null() && r.res(w, "triggersView")["triggers"].size() == 4
+    && r.tile(x)["held"].size() == 2, r.tile(x)["held"].dump().substr(0, 300));
+}
+
 // ---------------------------------------------------------------- a Claude session's own auto-compact window (0.9.16; rules.hpp claudeCompactWindow)
 // 2026-12-29: "why aren't sessions getting the 'think about compacting' note": a session on a model whose
 // auto-compact size was Claude Code's default was compacted by Claude Code before the deck's note for 400,000 came.
@@ -6393,6 +6459,6 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAgentAccountScenarios();
   testAnyAiScenarios(root);
   testKeysScenarios();
-  scenario("compact window", testCompactWindow); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("compact window", testCompactWindow); scenario("triggers view", testTriggersView); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }
