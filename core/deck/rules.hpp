@@ -39,6 +39,7 @@ struct Account {
   // filled by refreshAccounts (file reads; LocalDeck does them)
   json email;                             // null until logged in
   double contextWindow = 200000;
+  json compact;                           // what its settings.json says of the auto-compact window (claudeCompactConf)
   std::string key, label;
   json abbr;
 };
@@ -53,6 +54,21 @@ std::string standardDirOf(const std::string& home, bool win);            // <hom
 // folder is the standard one by another spelling (Windows: case, separators) is started WITH the variable, so its own
 // file comes first, then the home file: the credentials are the same folder's either way.
 std::vector<std::string> accountStateFiles(const Account& a, const std::string& home, bool win);
+// A Claude session's AUTO-COMPACT WINDOW, in tokens: how full its context gets before Claude Code compacts it by
+// itself, and what Claude Code's own status line counts the context against (code.claude.com, model-config, "Context
+// window and auto-compaction"; 2026-12-29: a Sonnet 5.6 tile read 73 % at 300,000 tokens and was compacted at 368,000,
+// while the deck counted against the account's 200,000 and held its note for 400,000).
+//   claudeCompactConf: the parts of an account's settings.json that decide it: { model, env, window, models, off }.
+//   claudeCompactWindow: for a session on `model` ("" = the account's own): settings.env's
+//     CLAUDE_CODE_AUTO_COMPACT_WINDOW, else modelSettings[model].autoCompactWindow, else autoCompactWindow, else Claude
+//     Code's default: 400,000 on the models with a 1M context of their own, 200,000 on the older ones (1,000,000 with
+//     their [1m] suffix). Never over the model's context, never under 100,000. autoCompactEnabled false: the context
+//     itself. The --autocompact flag and a project's or a managed settings file are not looked at.
+json claudeCompactConf(const json& settings);
+double claudeCompactWindow(const json& conf, const std::string& model);
+// about where Claude Code then compacts (measured 2026-12-29 over six days of session records: 368,000 of 400,000,
+// 967,000 to 974,000 of 1,000,000)
+inline double claudeCompactAt(double window) { return window - 33000; }
 // lib/accounts.js HEADER / lineOf / keywordOk / seedLine: the keyword file's header (its lines end "\n"), one keyword's
 // line (rel: the folder as the file writes it), which keywords it may carry (`claude` only for the standard folder), and
 // the line a deck's first start writes into a file that names no account at all

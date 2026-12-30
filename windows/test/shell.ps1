@@ -820,6 +820,32 @@ if (Want 'drafts') {
   Check 'scene == whole frame (the mark)' (NoMismatch $logm)
 }
 
+# ---------------------------------------------------------------- 10b1. a usage bar's tip over the whole bar, and between two bars (0.9.16)
+# 2026-12-29: "mouse over yellow bar ... mouse over grey part; it should display when user mouses over either the
+# filled in or grey part". A bar is 4 px high with 3 px to the next: the pointer's band is 7 px now, as on the Mac.
+if (Want 'bartip') {
+  '== bartip: a tile''s usage bars show their tip over the grey rest too, and in the gap between two bars'
+  $usage = "{'acc1':{'state':'ok','at':1798579000000,'session':{'used':12,'resetsAt':'2026-12-29T23:00:00Z'},'week':{'used':79,'resetsAt':'2026-12-31T05:00:00Z'}}}"
+  $setup = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'bar-s1'; faketile status 'idle'; faketile account 'acc1'; fakeset usage $usage; wait 600; "
+  $log = Run 'bartip' ($setup + "dump zones; dump tips") (New-Temp 'st') (New-Temp 'home')
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  $bands = @([regex]::Matches($log, '(?m)^zone tile \S+ \[(\d+),(\d+) (\d+)x7\]'))
+  Check 'each of the two bars has a band 7 high for the pointer: the bar''s 4 px and half the gap on either side' ($bands.Count -eq 2)
+  Check 'their tips name the bar and its percent' ($log -match "(?m)^tip tile \S+ 'Session \(5 h\): 12%'" -and $log -match "(?m)^tip tile \S+ 'Week: 79%'")
+  if ($bands.Count -eq 2) {
+    $x = [int]$bands[0].Groups[1].Value; $w = [int]$bands[0].Groups[3].Value; $y0 = [int]$bands[0].Groups[2].Value; $y1 = [int]$bands[1].Groups[2].Value
+    $probe = ''; for ($y = $y0 + 1; $y -le $y1 + 5; $y++) { $probe += "dump tipwhere $($x + $w - 3) $y; " }
+    $probe += "dump tipwhere $($x + 3) $($y1 + 3); dump tipwhere $($x + $w - 3) $($y1 + 3); dump tipwhere $($x + $w - 3) $($y0 - 6)"
+    $log2 = Run 'bartip-at' ($setup + $probe) (New-Temp 'st') (New-Temp 'home')
+    $tw = @([regex]::Matches($log2, "(?m)^tipwhere [\d.]+,[\d.]+ '([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+    $n = $y1 + 5 - $y0
+    Check 'at the bars'' grey right end every row from the first bar down to the second gives a tip: none is dead, the gap included' ($tw.Count -eq $n + 3 -and @($tw[0..($n - 1)] | Where-Object { $_ -notmatch '^(Session \(5 h\): 12%|Week: 79%)$' }).Count -eq 0)
+    Check '...the first bar''s, then the second''s' ((@($tw[0..($n - 1)]) -join '|') -match '^(Session \(5 h\): 12%\|)+(Week: 79%\|)*Week: 79%$')
+    Check 'the week bar says the same over its filled part and over its grey rest' ($tw.Count -eq $n + 3 -and $tw[$n] -eq 'Week: 79%' -and $tw[$n + 1] -eq 'Week: 79%')
+    Check 'above the bars there is no bar''s tip' ($tw.Count -eq $n + 3 -and $tw[$n + 2] -notmatch 'Session|Week')
+  }
+}
+
 # ---------------------------------------------------------------- 10b2. what each account sees: the rules table (settings.hpp; core/deck/deck_rules.cpp)
 if (Want 'rules') {
   '== rules: Settings > Accounts > What each account sees - labels and "why" per account, the rules table, what Save sends'
