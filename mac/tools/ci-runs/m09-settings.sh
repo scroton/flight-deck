@@ -170,6 +170,26 @@ else FAILN=$((FAILN + 1)); line="FAIL m09-drafts / something was installed, or t
 echo "$line"
 SUMMARY="$SUMMARY$line
 "
+# 0.9.17: Settings > Terminal > Triggers (SettingsProviders.swift paintTriggers; settings.hpp "Triggers"; as windows/test/shell.ps1
+# -Only triggers). The list is the deck's own (`triggersView`), and each button is a call to the deck at once, with no Save: a new
+# one from the box, turned on, turned off, removed. The scratch deck starts with no trigger.
+run m09-triggers "log:m09 triggers said Removed build_green." \
+  --after 1200 \
+  --do "$M09_OPEN; wait 800; dump m09; dump zones; m09set trig-new build_green; zone set-btn trig-add; wait 1000; dump m09; dump zones; shot m09-triggers; zone set-btn trig-on:build_green; wait 1000; dump m09; dump zones; shot m09-triggers-on; zone set-btn trig-off:build_green; wait 1000; dump m09; zone set-btn trig-del:build_green; wait 1000; dump m09; dump calls"
+m09_has m09-triggers "the panel asks the deck for its triggers" "call triggersView []"
+m09_has m09-triggers "no trigger yet: the block is shown, with no row" "m09 triggers told=1 shown=1 rows=0"
+m09_has m09-triggers "Add is a zone" "zone set-btn trig-add "
+m09_has m09-triggers "Add asks the deck (triggerDeclare)" 'call triggerDeclare ["build_green"]'
+m09_has m09-triggers "the new one is listed in the deck's words, off" "m09 trigger build_green off | Off; never turned on. No prompt waits for it."
+m09_has m09-triggers "its row has Turn on" "zone set-btn trig-on:build_green "
+m09_has m09-triggers "Turn on asks the deck at once (triggerSet)" 'call triggerSet ["build_green",true]'
+m09_has m09-triggers "on: the line says since when" "m09 trigger build_green on | On since "
+m09_has m09-triggers "...and that it was turned on at this deck" "turned on at this deck. No prompt waits for it."
+m09_has m09-triggers "its row then has Turn off" "zone set-btn trig-off:build_green "
+m09_has m09-triggers "off again: when it was last on" "m09 trigger build_green off | Off; last turned on "
+m09_has m09-triggers "Remove asks the deck (triggerRemove)" 'call triggerRemove ["build_green"]'
+m09_has m09-triggers "and the panel says it is removed" "m09 triggers said Removed build_green."
+m09_hasnt m09-triggers "nothing of it went through Save" "call saveSettings"
 # 0.9.11: Settings shows its groups one of three ways (Settings.swift SettingsLayout): folding sections (a test run starts with
 # every one open; `ssec none` = what a first run shows), tabs along the top, a list on the left. Driver words: slayout
 # fold|tabs|list, ssec all|none|<group>, sgroup <name>; `dump m09` says `m09 layout ...`.

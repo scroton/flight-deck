@@ -466,6 +466,10 @@ struct Settings {
   // (getSettings programs: { <kind>: { found, path, looked, typed, typedMissing } }); sent = Providers lists all four,
   // each with a path box (settings.programs), and Save sends them.
   bool claudeFound = true; json programs; bool programsSent = false;
+  // Terminal -> Triggers (0.9.17): what the deck's triggersView() answered (core/deck/deck_more.cpp): `triggers`, a row
+  // each with the deck's own line; null = not (yet) told, or a deck of an earlier build: the block is not there. The box
+  // a new one's name is typed in, the answer of the last click, and what the meta said of triggers at the last ask
+  json trigView; EditBox trigNew; std::wstring trigSaid; std::string trigAt;
   json skills;                                   // what the deck's deckSkills() answered (core/deck/skills.hpp view): `lines` a line for each kind of session; null = not (yet) told: nothing shows
   std::wstring skillsSaid; bool skillsBusy = false;   // under its button: the answer of the last click; a click is being carried out
   // skill drafts (0.9.12; core/deck/skilldrafts.hpp, `skills.drafts`): the answer of the last Read / Install / Discard,

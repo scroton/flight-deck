@@ -877,6 +877,7 @@ struct Deck::Impl {
   void loadTriggers(); void saveTriggers(); void triggersChanged();
   json triggerPub(const std::string& name) const;
   json triggersList() const;
+  json triggersView();                                 // the list as a Settings panel shows it (0.9.17): deck_more.cpp
   json triggerSet(const std::string& name, bool value, const std::string& by);
   json triggerDeclare(const std::string& name, const std::string& by);
   bool triggerRemove(const std::string& name);

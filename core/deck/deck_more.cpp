@@ -65,6 +65,77 @@ json D::triggerPub(const std::string& name) const {
   return { { "name", name }, { "value", it->second.value }, { "at", numJ(it->second.at) }, { "by", it->second.by } };
 }
 json D::triggersList() const { json out = json::array(); for (const auto& kv : triggers) out.push_back(triggerPub(kv.first)); return out; }   // std::map: sorted by name
+// The list as a Settings panel shows it (0.9.17; 2026-12-28, of the parked projects: "The list of triggers in
+// Settings"). Until now no screen showed a trigger: whether one is on, who turned it on and which prompts wait for it
+// could be read only with a session's `deck-trigger --list` or in the file. Each row carries the four fields of
+// triggersList(), the held prompts that name it (how many, and in which tiles) and one line of the deck's OWN words,
+// so that a window, a Mac and a remote desk say the same. meta's `triggers` and triggersList() keep their shape.
+namespace {
+// when, in the deck's own local time: "14:02" today, "yesterday 14:02", "tue 14:02" within a week, else the date
+std::string triggerWhen(double at, double atOff, double now, double nowOff) {
+  const double la = at + atOff, ln = now + nowOff;
+  const long long da = (long long)std::floor(la / 86400000.0), dn = (long long)std::floor(ln / 86400000.0);
+  const int mins = (int)std::floor(std::fmod(std::fmod(la, 86400000.0) + 86400000.0, 86400000.0) / 60000.0);
+  char hm[16]; std::snprintf(hm, sizeof hm, "%02d:%02d", mins / 60, mins % 60);
+  if (da == dn) return hm;
+  if (da == dn - 1) return std::string("yesterday ") + hm;
+  if (da < dn && dn - da < 7) { static const char* const days[] = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" }; return std::string(days[(((da % 7) + 7) % 7 + 4) % 7]) + " " + hm; }
+  // (days since 1970-01-01 to a date: the usual civil-from-days arithmetic)
+  const long long z = da + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
+  const long long doe = z - era * 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+  const long long d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  char buf[32]; std::snprintf(buf, sizeof buf, "%04lld-%02lld-%02lld", y, m, d);
+  return buf;
+}
+// who set it, in words. `by` is "desk" (this deck's own screens), "remote" (a remote desk or the phone), or what a
+// session's drop said (the deck skill's default: session:<its folder's name>): a session's text, so cut and cleaned
+std::string triggerBy(const std::string& by) {
+  if (by.empty()) return std::string();
+  if (by == "desk") return "at this deck";
+  if (by == "remote") return "from a remote desk or the phone";
+  if (by == "session") return "by a session";
+  std::string s; for (unsigned char ch : by) { if (ch < 0x20 || ch == 0x7f) continue; s += (char)ch; if (s.size() >= 60) break; }
+  if (s.rfind("session:", 0) == 0) return s.size() > 8 ? "by a session in " + s.substr(8) : std::string("by a session");
+  return s.empty() ? std::string() : "by " + s;
+}
+}
+json D::triggersView() {
+  const double at = now(), nowOff = sm.clock->localOffsetMs(at);
+  const json all = held ? held->list() : json::array();
+  json rows = json::array();
+  for (const auto& kv : triggers) {
+    json r = triggerPub(kv.first);
+    int n = 0; std::vector<std::string> in;
+    for (const json& h : all) {
+      if (js::str(js::get(h, "kind")) != "triggered" || cleanTriggerName(js::str(js::get(h, "trigger"))) != kv.first) continue;
+      n++;
+      const Tile* t = tileById(js::str(js::get(h, "tileId")));
+      std::string title = t ? tileTitle(*t) : std::string();
+      if (title.empty()) title = "a session with no title";
+      if (std::find(in.begin(), in.end(), title) == in.end()) in.push_back(title);
+    }
+    r["prompts"] = n; r["tiles"] = in;
+    std::string line;
+    if (kv.second.value) {
+      line = "On since " + triggerWhen(kv.second.at, sm.clock->localOffsetMs(kv.second.at), at, nowOff);
+      const std::string who = triggerBy(kv.second.by);
+      if (!who.empty()) line += ", turned on " + who;
+    } else if (kv.second.at > 0) line = "Off; last turned on " + triggerWhen(kv.second.at, sm.clock->localOffsetMs(kv.second.at), at, nowOff);
+    else line = "Off; never turned on";
+    line += ". ";
+    if (!n) line += "No prompt waits for it.";
+    else {
+      line += std::to_string(n) + (n == 1 ? " prompt is" : " prompts are") + " typed each time it turns on, in ";
+      for (size_t i = 0; i < in.size() && i < 3; i++) line += std::string(i ? ", " : "") + "\"" + in[i] + "\"";
+      if (in.size() > 3) line += " and " + std::to_string(in.size() - 3) + " more";
+      line += ".";
+    }
+    r["line"] = line;
+    rows.push_back(std::move(r));
+  }
+  return json{ { "triggers", rows } };
+}
 json D::triggerSet(const std::string& name, bool value, const std::string& by) {
   const std::string n = cleanTriggerName(name);
   if (n.empty()) throw std::runtime_error("bad trigger name (letters, digits, . _ - only; 64 max)");

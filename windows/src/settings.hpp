@@ -147,6 +147,7 @@ void settingsFill(Settings& m, const json& s) {
     }
   }
   m.skills = json(); m.skillsSaid.clear(); m.skillsBusy = false;   // (asked for apart: app.cpp openSettings)
+  m.trigView = json(); m.trigSaid.clear(); m.trigAt.clear(); m.trigNew.set(L""); m.trigNew.maxLen = 64;   // (likewise: askTriggers)
   const json& aliases = O(s, "aliases");
   // ONE table for every provider's accounts (the deck's allAccountRows: core/deck/providers.hpp accountRows; the user
   // 2026-12-07). A deck of an earlier build sends only its Claude rows (accountRows, below).
@@ -1309,6 +1310,42 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     hint(L"A Claude, Gemini or Codex session whose context has passed this size gets a note from the deck while it works, typed between two of its steps: think about compacting, at a point that suits the work. The session chooses the moment, saves its state and asks the deck for the compaction (deck-ctl compact); the deck forces nothing. One note per fill, none to an idle session and none into a question. Its words: claude.compact-nudge (gemini., codex.) in the prompts folder. A Grok session gets none. A Claude session is measured against its own auto-compact size (Claude Code's setting: 400 unless you raised it). Its note comes at three quarters of that size where that is less than the size here, and a second, firmer note at 85 % of it, shortly before Claude Code would compact the session by itself. With an auto-compact size of 1M, 400 is a sensible size here.");
     textField(L"Claude models of your own", "set-claude-models", L"Name = model-id ; -model-id ; opus = model-id");
     hint(L"Rows of your own for a Claude tile's Model menu, with ; between them. \"Name = model-id\" adds a row, or renames one that is there. \"-model-id\" takes a row out of the menu. \"opus = model-id\" says what a word means for deck-tile-model (any one lower-case word, so one of your own works too). The deck adds rows by itself for models its own sessions run and for the ones on the published list, and opus, sonnet, haiku and fable mean the newest row of their kind unless you say otherwise here. A tile keeps the full id it was given, so nothing here moves a tile.");
+    // Triggers (0.9.17; 2026-12-28, of the parked projects: "The list of triggers in Settings"): the deck's named
+    // switches. A special prompt of the kind Triggered is typed when its trigger turns on; a session turns one on with
+    // deck-trigger. The rows and their lines are the deck's own (core/deck/deck_more.cpp triggersView). LIVE, not on
+    // Save: each button is a call to the deck (app.cpp settingsClick), and the list is asked for again when the deck's
+    // triggers change. A deck of an earlier build does not know the call, and the block is not there.
+    if (m.trigView.is_object()) {
+      subhead(L"Triggers");
+      const json& rows = O(m.trigView, "triggers");
+      if (!rows.is_array() || rows.empty()) hint(L"None yet.");
+      else for (const json& t : rows) {
+        if (!t.is_object()) continue;
+        const std::string n = S(t, "name"); const bool on = truthy(t, "value");
+        if (n.empty()) continue;
+        gap(); y += 4;
+        const float rh = 17; const std::wstring name = W(n);
+        findNote(name);
+        float rx = bx + bw;
+        rx -= smallBtn(("trig-del:" + n).c_str(), L"Remove", rx, y, true, true, rh) + 6;
+        rx -= smallBtn(((on ? "trig-off:" : "trig-on:") + n).c_str(), on ? L"Turn off" : L"Turn on", rx, y, false, true, rh) + 10;
+        if (vis(RectF(bx, y, bw, rh))) {
+          const float base = y + (rh - lhF) / 2 + p.baseIn(lhF, 12.5f);
+          p.tb(on ? L"\x25CF" : L"\x25CB", bx, base, 14, ff, on ? Rgba::hex(0x6cc070) : kDim, Align::Left, false);
+          p.tb(name, bx + 16, base, std::max(20.f, rx - bx - 16), on ? p.F(12.5f, 600) : ff, on ? kFg : Rgba::hex(0xb4b4b4), Align::Left, true);
+        }
+        keepBox("trig", n + (on ? ":on" : ":off"), RectF(bx, y, bw, rh));
+        y += rh;
+        hint(W(S(t, "line")));
+      }
+      { gap(); y += 4;
+        const float aw = p.tw(L"Add", p.F(11)) + 16, iw = std::max(80.f, std::min(300.f, bw - aw - 8));
+        input("trig-new", m.trigNew, RectF(bx, y, iw, inH), L"a new trigger's name");
+        smallBtn("trig-add", L"Add", bx + iw + 8, y + (inH - 19) / 2, false, false);
+        y += inH; }
+      if (!m.trigSaid.empty()) hint(m.trigSaid, Rgba::hex(0xb4b4b4));
+      hint(L"A trigger is a named switch the deck keeps. A special prompt of the kind Triggered (a tile's menu: Special prompt\x2026) waits for one and is typed each time it turns on. A session turns one on with deck-trigger, and Turn on here does the same: the prompts that wait for it are typed. Turn off types nothing; the prompts are typed again the next time it turns on. Remove takes the name away; a prompt that named it stays on its tile. These buttons act at once, without Save.");
+    }
     h3(L"Phone");
     hint(L"Serves this deck as a phone-sized page: the same tiles, usage bars and account moves, plus the terminals themselves. It listens on the Tailscale interface only \x2014 not the house LAN, never the internet \x2014 and the token in the link guards it anyway. The sessions stay on this PC; the phone is a second view of them.");
     checkField(L"Serve the phone view", "set-phone-on");

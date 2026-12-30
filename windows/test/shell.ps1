@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace,bartip,triggers] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -844,6 +844,41 @@ if (Want 'bartip') {
     Check 'the week bar says the same over its filled part and over its grey rest' ($tw.Count -eq $n + 3 -and $tw[$n] -eq 'Week: 79%' -and $tw[$n + 1] -eq 'Week: 79%')
     Check 'above the bars there is no bar''s tip' ($tw.Count -eq $n + 3 -and $tw[$n + 2] -notmatch 'Session|Week')
   }
+}
+
+# ---------------------------------------------------------------- 10b1a. Settings lists the deck's triggers (0.9.17)
+# 2026-12-28, of the parked projects: "The list of triggers in Settings". Terminal > Triggers: a row per trigger
+# with the deck's own line (core/deck/deck_more.cpp triggersView), Turn on / Turn off, Remove, a box to add one. Live:
+# each button is a call to the deck, nothing waits for Save, and the list follows the deck's triggers while it is open.
+if (Want 'triggers') {
+  '== triggers: Settings > Terminal > Triggers - the list, a new one, on and off, removed; it follows the deck'
+  $st = New-Temp 'st'
+  $log = Run 'triggers' ("click 60 800; wait 1200; zone tool settings-btn; wait 800; sscroll edit set:trig-new; wait 300; shot shell-trig-open; dump ozones; hozone set-btn trig-add; hozone edit set:trig-new; " +
+    "ozone set-btn trig-add; wait 200; shot shell-trig-noname; dump ozones; " +
+    "ozone edit set:trig-new; text bad name!; ozone set-btn trig-add; wait 700; shot shell-trig-badname; dump ozones; " +
+    "ozone edit set:trig-new; key ctrl+a; text build_green; key enter; wait 800; sscroll edit set:trig-new; wait 300; shot shell-trig-added; hozone set-btn trig-on:build_green; hozone set-btn trig-off:build_green; hozone set-btn trig-del:build_green; dump ozones; " +
+    "ozone set-btn trig-on:build_green; wait 800; shot shell-trig-on; hozone set-btn trig-on:build_green; hozone set-btn trig-off:build_green; hozone set-btn trig-del:build_green; dump ozones; " +
+    "call triggerSet ['from_call',true]; wait 1000; sscroll edit set:trig-new; wait 300; shot shell-trig-followed; hozone set-btn trig-off:from_call; dump ozones; " +
+    "ozone edit set:trig-new; text build_green; ozone set-btn trig-add; wait 300; shot shell-trig-twice; dump ozones; " +
+    "ozone set-btn trig-off:build_green; wait 800; shot shell-trig-off; hozone set-btn trig-on:build_green; hozone set-btn trig-off:build_green; hozone set-btn trig-del:build_green; dump ozones; " +
+    "ozone set-btn trig-del:build_green; wait 800; shot shell-trig-removed; hozone set-btn trig-on:build_green; hozone set-btn trig-off:build_green; hozone set-btn trig-del:build_green; dump ozones; ozone set-btn cancel; wait 300") $st (New-Temp 'home') -Size '1400x1500'
+  $seg = { param($t, $a, $b) $i = $t.IndexOf("shell-trig-$a.png"); $j = if ($b) { $t.IndexOf("shell-trig-$b.png") } else { $t.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $t.Substring($i, $j - $i) } }
+  $t1 = & $seg $log 'open' 'noname'; $t2 = & $seg $log 'noname' 'badname'; $t3 = & $seg $log 'badname' 'added'; $t4 = & $seg $log 'added' 'on'
+  $t5 = & $seg $log 'on' 'followed'; $t6 = & $seg $log 'followed' 'twice'; $t7 = & $seg $log 'twice' 'off'; $t8 = & $seg $log 'off' 'removed'; $t9 = & $seg $log 'removed' $null
+  Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+  Check 'Settings asks the deck for its triggers when it opens' ($log -match '(?m)^call triggersView \[\]')
+  Check 'no trigger yet: the block is there with its box and its Add button, and no row' ($t1 -match '(?m)^  triggers 0\r?$' -and $t1 -match "(?m)^  trigger box ''" -and $t1 -notmatch 'NO ZONE: hozone set-btn trig-add' -and $t1 -notmatch 'NO ZONE: hozone edit set:trig-new' -and $t1 -notmatch '(?m)^  trigger \S+ (on|off) ')
+  Check 'Add with nothing typed asks for a name; neither that nor a name already in the list asks the deck (two triggerDeclare in all)' ($t2 -match '(?m)^  triggers said Type a name for it first\.' -and ([regex]::Matches($log, '(?m)^call triggerDeclare ')).Count -eq 2)
+  Check 'a name the deck refuses: said under the box in plain words, the box keeps what was typed' ($log -match '(?m)^call triggerDeclare \["bad name!"\]' -and $t3 -match "(?m)^  triggers said Not added: a trigger's name is letters, digits, \. _ and - only, 64 at most\." -and $t3 -match "(?m)^  trigger box 'bad name!'" -and $t3 -match '(?m)^  triggers 0\r?$')
+  Check 'Enter in the box adds it: the row with the deck''s line, off; the box is empty again' ($log -match '(?m)^call triggerDeclare \["build_green"\]' -and $t4 -match '(?m)^  trigger build_green off \| Off; never turned on\. No prompt waits for it\.' -and $t4 -match "(?m)^  trigger box ''" -and $t4 -notmatch '(?m)^  triggers said ')
+  Check '...with Turn on and Remove on its row' ($t4 -match '(?m)^  box trig build_green:off ' -and $t4 -notmatch 'NO ZONE: hozone set-btn trig-on:build_green' -and $t4 -notmatch 'NO ZONE: hozone set-btn trig-del:build_green' -and $t4 -match 'NO ZONE: hozone set-btn trig-off:build_green')
+  Check 'Turn on: at once, with no Save; the line says since when and that it was this deck' ($log -match '(?m)^call triggerSet \["build_green",true\]' -and $t5 -match '(?m)^  trigger build_green on \| On since \d\d:\d\d, turned on at this deck\. No prompt waits for it\.' -and $t5 -match '(?m)^  box trig build_green:on ' -and $t5 -notmatch 'NO ZONE: hozone set-btn trig-off:build_green' -and $t5 -match 'NO ZONE: hozone set-btn trig-on:build_green')
+  Check 'a trigger set elsewhere while Settings is open shows by itself (the list follows the deck)' ($t6 -match '(?m)^  triggers 2\r?$' -and $t6 -match '(?m)^  trigger from_call on \| On since \d\d:\d\d, turned on at this deck\.' -and $t6 -notmatch 'NO ZONE: hozone set-btn trig-off:from_call')
+  Check 'a name that is in the list is not added twice' ($t7 -match '(?m)^  triggers said build_green is already in the list\.' -and $t7 -match '(?m)^  triggers 2\r?$')
+  Check 'Turn off: off again, and the line says when it was last on' ($log -match '(?m)^call triggerSet \["build_green",false\]' -and $t8 -match '(?m)^  trigger build_green off \| Off; last turned on \d\d:\d\d\. No prompt waits for it\.' -and $t8 -notmatch 'NO ZONE: hozone set-btn trig-on:build_green')
+  Check 'Remove: the row is gone, and the panel says so' ($log -match '(?m)^call triggerRemove \["build_green"\]' -and $t9 -match '(?m)^  triggers said Removed build_green\.' -and $t9 -match '(?m)^  triggers 1\r?$' -and $t9 -notmatch '(?m)^  trigger build_green ' -and $t9 -match 'NO ZONE: hozone set-btn trig-on:build_green' -and $t9 -match 'NO ZONE: hozone set-btn trig-del:build_green')
+  $tj = $null; try { $tj = Get-Content -Raw (Join-Path $st 'local\triggers.json') | ConvertFrom-Json } catch {}
+  Check 'the deck''s own file has what the panel did, with nothing saved from the panel (Cancel)' ($tj -and $tj.triggers.from_call.value -eq $true -and -not $tj.triggers.build_green -and $log -notmatch 'call saveSettings')
 }
 
 # ---------------------------------------------------------------- 10b2. what each account sees: the rules table (settings.hpp; core/deck/deck_rules.cpp)
@@ -1755,7 +1790,7 @@ if (Want 'links') {
     "faketile links $one; wait 300; shot shell-link-one; dump zones; dump tips; rzone tile sel; wait 150; shot shell-link-menu1; dump ozones; menu Disconnect alpha; wait 600; " +
     "faketile links $two; wait 300; shot shell-link-two; dump zones; dump tips; rzone tile sel; wait 150; shot shell-link-menu2; dump ozones; menu Connected; wait 150; shot shell-link-menu2b; dump ozones; key esc; wait 80; key esc; wait 80; " +
     "faketile links null; wait 300; rzone tile sel; wait 150; shot shell-link-nolinks; dump ozones; key esc; wait 80; " +
-    "zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; shot shell-link-set1; dump ozones; ozone set-check set-sessions-connect; wait 100; shot shell-link-set2; dump ozones; dump settings; ozone set-btn cancel; wait 200; " +
+    "zone tool settings-btn; wait 600; sscroll set-check set-sessions-connect; wait 250; shot shell-link-set1; dump ozones; ozone set-check set-sessions-connect; wait 100; shot shell-link-set2; dump ozones; dump settings; ozone set-btn cancel; wait 200; " +
     "call saveSettings [{'sessionsMayConnect':false}]; wait 1000"
   $log = Run 'links' $do $st $hm
   $cut = { param($a, $b) $i = if ($a) { $log.IndexOf("n-shell-link-$a.png") } else { 0 }; $j = if ($b) { $log.IndexOf("n-shell-link-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }

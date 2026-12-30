@@ -98,10 +98,18 @@ final class SettingsExtras: NSObject {
   /// skill drafts (0.9.12; core/deck/skilldrafts.hpp, `skillsInfo.drafts`): the answer of the last Read / Install / Discard, one
   /// being carried out, and the hashes of the drafts whose text was opened from here (Install is offered for those only)
   var draftSaid = "", draftBusy = false, draftRead = Set<String>()
+  /// Terminal > Triggers (0.9.17; settings.hpp "Triggers", core/deck/deck_more.cpp triggersView): the deck's named switches, a row
+  /// each with the deck's own line. Live: each button is a call to the deck, never part of Save. The deck's last answer (nil =
+  /// not told yet, or a deck of an earlier build: the block stays hidden), the rows' own box (painted anew when the answer is
+  /// another), the box a new one is named in, the sentence under it. Asked when the panel opens, after each click, and every
+  /// 5 s while the panel is open. UNBUILT, UNTESTED on a Mac.
+  var trigBox = NSStackView(), trigRows = NSStackView(), trigInfo: JSONObject? = nil, trigSaid = ""
+  var trigField: NSTextField? = nil, trigSaidLabel: NSTextField? = nil
+  private var trigTimer: Timer?
   /// 0.9.14: the list is asked for again every 20 s while the panel is open (the deck looks for drafts that often), and
   /// painted anew when what it says of the skills or the drafts has changed
   private var skillsTimer: Timer?
-  deinit { skillsTimer?.invalidate() }
+  deinit { skillsTimer?.invalidate(); trigTimer?.invalidate() }
   private static func skillsSig(_ o: JSONObject) -> Data {
     let part: [String: Any] = ["available": o["available"] ?? false, "lines": o["lines"] ?? [], "drafts": o["drafts"] ?? []]
     return (try? JSONSerialization.data(withJSONObject: part, options: [.sortedKeys])) ?? Data()
@@ -357,6 +365,35 @@ final class SettingsExtras: NSObject {
     skillsTimer?.invalidate()
     if !TestHooks.active {                                   // (a test's panel is asked once: its dumps must not move under it)
       skillsTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.reloadSkills() }
+    }
+
+    // -- Terminal > Triggers (0.9.17; settings.hpp "Triggers"): under the hint of "Claude models of your own", TERMINAL's last
+    //    row. Asked apart and live: its buttons are calls to the deck, never part of Save. A deck of an earlier build does not
+    //    know the call, and the block stays hidden
+    trigBox = NSStackView(); trigBox.orientation = .vertical; trigBox.alignment = .leading; trigBox.spacing = 4
+    trigRows = NSStackView(); trigRows.orientation = .vertical; trigRows.alignment = .leading; trigRows.spacing = 4
+    trigInfo = nil; trigSaid = ""; trigField = nil; trigSaidLabel = nil
+    trigTimer?.invalidate()
+    var modelsRow: NSView? = panel.fields["set-claude-models"]
+    while let v = modelsRow, v.superview !== st { modelsRow = v.superview }
+    if let mr = modelsRow, let mi = st.arrangedSubviews.firstIndex(of: mr), mi + 1 < st.arrangedSubviews.count {
+      let f = edit("trig-new", "", placeholder: "a new trigger's name", w: 240)
+      f.cell?.sendsActionOnEndEditing = false                // (Return in the box adds it; leaving the box does not)
+      f.target = self; f.action = #selector(trigAddFired(_:))
+      trigField = f
+      let said = hint(""); said.textColor = Theme.rgb(0xb4b4b4); said.isHidden = true; trigSaidLabel = said
+      trigBox.addArrangedSubview(subhead("Triggers"))
+      trigBox.addArrangedSubview(trigRows)
+      trigRows.widthAnchor.constraint(equalTo: trigBox.widthAnchor).isActive = true
+      trigBox.addArrangedSubview(hrow([f, smallButton("Add", id: "trig-add", tip: "A new trigger, off") { [weak self] in self?.trigAdd() }]))
+      trigBox.addArrangedSubview(said)
+      trigBox.addArrangedSubview(hint("A trigger is a named switch the deck keeps. A special prompt of the kind Triggered (a tile's menu: Special prompt\u{2026}) waits for one and is typed each time it turns on. A session turns one on with deck-trigger, and Turn on here does the same: the prompts that wait for it are typed. Turn off types nothing; the prompts are typed again the next time it turns on. Remove takes the name away; a prompt that named it stays on its tile. These buttons act at once, without Save."))
+      place([trigBox], after: st.arrangedSubviews[mi + 1], in: st)
+      paintTriggers()
+      askTriggers()
+      if !TestHooks.active {                                 // (a test's panel is asked at its opening and after its own clicks only)
+        trigTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.askTriggers() }
+      }
     }
 
     // -- Tiles: the per-level effort look right after "Effort level shown as" (at the end when that row is not found)
@@ -855,6 +892,98 @@ final class SettingsExtras: NSObject {
     }
   }
 
+  // ------------------------------------------------------------------------------------------------ Terminal: Triggers (0.9.17)
+  private static func trigSig(_ o: JSONObject?) -> Data {
+    guard let o = o else { return Data() }
+    let part: [String: Any] = ["triggers": o["triggers"] ?? []]
+    return (try? JSONSerialization.data(withJSONObject: part, options: [.sortedKeys])) ?? Data()
+  }
+  private func trigList() -> [JSONObject] { (trigInfo?.arr("triggers") ?? []).compactMap { $0 as? JSONObject } }
+  /// the deck's list (`triggersView`); painted anew only when it is another than the one shown
+  func askTriggers() {
+    guard let c = ctx else { return }
+    c.conn.call("triggersView", []) { [weak self] r in
+      guard let self = self, case .success(let v) = r, let o = v as? JSONObject else { return }
+      if self.trigInfo != nil, SettingsExtras.trigSig(o) == SettingsExtras.trigSig(self.trigInfo) { return }
+      self.trigInfo = o; self.paintTriggers()
+    }
+  }
+  private func trigSay(_ t: String) { trigSaid = t; trigSaidLabel?.stringValue = t; trigSaidLabel?.isHidden = t.isEmpty }
+  /// the rows as the deck's last answer says: a dot (filled = on), the name, Turn on / Turn off, Remove, and under them the
+  /// deck's own line (since when, who turned it on, how many prompts wait for it and in which tiles)
+  func paintTriggers() {
+    for v in trigRows.arrangedSubviews { trigRows.removeArrangedSubview(v); v.removeFromSuperview() }
+    for k in Array(btns.keys) where k.hasPrefix("trig-on:") || k.hasPrefix("trig-off:") || k.hasPrefix("trig-del:") { btns[k] = nil }
+    func hideBox(_ h: Bool) { if let p = panel { p.setRowHidden(trigBox, h) } else { trigBox.isHidden = h } }
+    guard trigInfo != nil else { hideBox(true); return }
+    hideBox(false)
+    let rows = trigList()
+    if rows.isEmpty { trigRows.addArrangedSubview(hint("None yet.")) }
+    for t in rows {
+      let name = t.str("name")
+      if name.isEmpty { continue }
+      let on = t.bool("value"), waits = t.int("prompts") ?? 0
+      let dot = NSTextField(labelWithString: on ? "\u{25CF}" : "\u{25CB}"); dot.font = Theme.menuFont; dot.textColor = on ? Theme.rgb(0x6cc070) : Theme.fgDim
+      let l = NSTextField(labelWithString: name); l.font = on ? NSFont.systemFont(ofSize: 12.5, weight: .semibold) : Theme.menuFont
+      l.textColor = on ? Theme.fg : Theme.rgb(0xb4b4b4); l.lineBreakMode = .byTruncatingTail
+      l.setContentHuggingPriority(.defaultLow, for: .horizontal); l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      let flip = smallButton(on ? "Turn off" : "Turn on", id: (on ? "trig-off:" : "trig-on:") + name,
+                             tip: on ? "Types nothing; the prompts that wait for it are typed again the next time it turns on" : "The prompts that wait for it are typed") { [weak self] in self?.trigSet(name, !on) }
+      let del = smallButton("Remove", id: "trig-del:" + name, tip: "Takes the name away; a prompt that named it stays on its tile") { [weak self] in self?.trigRemove(name, waits: waits) }
+      let row = hrow([dot, l, flip, del]); row.distribution = .fill
+      trigRows.addArrangedSubview(row)
+      row.widthAnchor.constraint(equalTo: trigRows.widthAnchor).isActive = true
+      trigRows.addArrangedSubview(hint(t.str("line")))
+    }
+    trigSaidLabel?.stringValue = trigSaid; trigSaidLabel?.isHidden = trigSaid.isEmpty
+  }
+  @objc func trigAddFired(_ sender: Any?) { trigAdd() }
+  /// the Add button, or Return in its box: a new trigger, off (`triggerDeclare`)
+  func trigAdd() {
+    guard let c = ctx, let f = trigField else { return }
+    let name = f.stringValue.trimmingCharacters(in: .whitespaces)
+    if name.isEmpty { trigSay("Type a name for it first."); return }
+    if trigList().contains(where: { $0.str("name") == name }) { trigSay(name + " is already in the list."); return }
+    trigSay("")
+    c.conn.call("triggerDeclare", [name]) { [weak self] r in
+      guard let self = self else { return }
+      switch r {
+      case .success: self.trigField?.stringValue = ""; self.trigSay("")
+      case .failure(let e):
+        self.trigSay(e.message.contains("bad trigger name") ? "Not added: a trigger's name is letters, digits, . _ and - only, 64 at most." : "Not added: " + e.message)
+      }
+      self.askTriggers()
+    }
+  }
+  /// Turn on / Turn off (`triggerSet`): what a session's deck-trigger and the Special prompt form end in
+  func trigSet(_ name: String, _ on: Bool) {
+    guard let c = ctx else { return }
+    trigSay("")
+    let args: [Any] = [name, on]
+    c.conn.call("triggerSet", args) { [weak self] r in
+      guard let self = self else { return }
+      if case .failure(let e) = r { self.trigSay("Not done: " + e.message) }
+      self.askTriggers()
+    }
+  }
+  /// Remove (`triggerRemove`); `waits` = how many prompts named it when the row was painted
+  func trigRemove(_ name: String, waits: Int) {
+    guard let c = ctx else { return }
+    trigSay("")
+    c.conn.call("triggerRemove", [name]) { [weak self] r in
+      guard let self = self else { return }
+      switch r {
+      case .success:
+        var tail = ""
+        if waits == 1 { tail = " One prompt still names it: it stays on its tile, and is typed if a trigger of that name is turned on." }
+        else if waits > 1 { tail = " \(waits) prompts still name it: they stay on their tiles, and are typed if a trigger of that name is turned on." }
+        self.trigSay("Removed \(name)." + tail)
+      case .failure(let e): self.trigSay("Not done: " + e.message)
+      }
+      self.askTriggers()
+    }
+  }
+
   // ------------------------------------------------------------------------------------------------ Tiles: effort levels (settings.effortLook)
   /// one row per level (low, medium, high, xhigh, max, ultracode): what shows (as "Effort level shown as", the tag, the colour,
   /// both, nothing), a colour of one's own (#rrggbb; blank = the built-in), and for max and ultracode whether they move. Missing
@@ -1128,6 +1257,9 @@ final class SettingsExtras: NSObject {
     if !skillsSaid.isEmpty { out.append("m09 skills said " + skillsSaid) }
     for d in skillsInfo.arr("drafts").compactMap({ $0 as? JSONObject }) { out.append("m09 draft " + d.str("line") + (draftRead.contains(d.str("hash")) ? "  [read]" : "")) }
     if !draftSaid.isEmpty { out.append("m09 draft said " + draftSaid) }
+    out.append("m09 triggers told=\(trigInfo == nil ? 0 : 1) shown=\(trigBox.isHidden ? 0 : 1) rows=\(trigList().count)")   // 0.9.17: Terminal > Triggers
+    for t in trigList() { out.append("m09 trigger \(t.str("name")) \(t.bool("value") ? "on" : "off") | \(t.str("line"))") }
+    if !trigSaid.isEmpty { out.append("m09 triggers said " + trigSaid) }
     out.append("m09 folds \(SettingsExtras.openFolds.sorted().joined(separator: ","))")
     out.append(panel.layoutLine())                                           // 0.9.11: how the groups are shown
     out.append(panel.findLine())                                             // 0.9.14: Find a setting
