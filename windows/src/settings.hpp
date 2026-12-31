@@ -14,6 +14,7 @@ const Opts& optsOf(const Settings& m, const std::string& key) {
     { "set-effort", { { "tag", L"tag" }, { "color", L"color (left border; whole border when selected)" }, { "none", L"nothing" } } },
     { "set-side", { { "left", L"left" }, { "right", L"right" } } },
     { "set-pinside", { { "edge", L"window edge" }, { "centre", L"terminal side" } } },
+    { "set-newpane", { { "one", L"one free cell, the first" }, { "fill", L"every free cell it can, as one pane" }, { "none", L"no pane: a tile in the sidebar" } } },
     { "set-driver", { { "auto", L"the phone while it is attached" }, { "phone", L"the phone (I am on it)" }, { "desk", L"this desk (the phone views)" } } },
     { "set-ask-picker", { { "alongside", L"shown, with a page beside it" }, { "pane", L"not shown: its questions go on a page" } } },
     { "set-lbl-mode", { { "reset", L"reset time and reset day" }, { "countdown", L"time until reset (hours; days for the week, hours under 24 h; one line when both reset together)" } } },
@@ -208,7 +209,7 @@ void settingsFill(Settings& m, const json& s) {
     const json& e = O(O(s, "effortLook"), lv); const std::string k = lv;
     const std::string sh = S(e, "show"); m.selects["eff-show:" + k] = (sh == "tag" || sh == "color" || sh == "both" || sh == "none") ? sh : "";
     m.colors["eff:" + k] = S(e, "color"); m.checks["eff-motion:" + k] = boolOr(e, "motion", true);
-  } Sel("set-side", S(s, "sidebarSide"), "left"); Sel("set-pinside", S(s, "pinSide"), "edge"); Sel("set-driver", m.newDriver ? driverMode(S(s, "driver")) : S(s, "driver"), "auto");
+  } Sel("set-side", S(s, "sidebarSide"), "left"); Sel("set-pinside", S(s, "pinSide"), "edge"); Sel("set-newpane", S(s, "newSessionPane"), "one"); Sel("set-driver", m.newDriver ? driverMode(S(s, "driver")) : S(s, "driver"), "auto");
   E("set-msg-normal", numStr(O(O(s, "msgLines"), "normal"), L"3")); E("set-msg-wide", numStr(O(O(s, "msgLines"), "wide"), L"10"));
   E("set-away", numStr(O(s, "awayMinutes"), L"30"));   // 50-settings.js: s.awayMinutes ?? 30 (core/deck/presence.cpp: what the sessions read as "away")
   // paintTileButtons(s.tileButtons): the deck's (cleaned) setting; a deck that sends none, or some, gets the core's
@@ -332,7 +333,7 @@ json settingsPayload(const Settings& m) {
       json o = json::object();
       for (const char* lv : ::deck::core::kEffortLevels) { const std::string k = lv; auto c = m.colors.find("eff:" + k);
         o[k] = { { "show", L(("eff-show:" + k).c_str()) }, { "color", c == m.colors.end() ? std::string() : c->second }, { "motion", C(("eff-motion:" + k).c_str()) } }; }
-      return o; }() }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "driver", L("set-driver") }, { "bars", bars },
+      return o; }() }, { "sidebarSide", L("set-side") }, { "pinSide", L("set-pinside") }, { "newSessionPane", L("set-newpane") }, { "driver", L("set-driver") }, { "bars", bars },
     { "barLabels", { { "time", C("set-lbl-time") }, { "day", C("set-lbl-day") } } }, { "barLabelMode", L("set-lbl-mode") },
     { "grid", { { "rows", V("set-grid-rows") }, { "cols", V("set-grid-cols") } } }, { "oneWindow", C("set-one-window") }, { "stepEscape", C("set-step-esc") }, { "shiftTapZoom", C("set-shift-zoom") },
     { "asks", { { "deckThreshold", th.empty() ? json() : json(th) }, { "picker", L("set-ask-picker") }, { "usePages", C("set-ask-pages") }, { "background", C("set-ask-background") },
@@ -1092,6 +1093,8 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
       y += 4;
     }
     selectField(L"Pin sits on the", "set-pinside");
+    selectField(L"A new session takes", "set-newpane");
+    hint(L"When panes are laid out on the grid. One free cell: the first, so the next new session finds the one beside it. Every free cell it can: the first free cell and each free cell that makes a rectangle with it (how it was before 0.9.18). No pane: it is a tile in the sidebar until you place it, and what is on show stays. The sessions a start page starts follow the same choice.");
     selectField(L"Size is driven by", "set-driver");
     numField(L"Away after", { { "set-away", L"minutes with no input on any screen (0 = never); what sessions read as \"away\"", nullptr } });
     numField(L"Preview lines", { { "set-msg-normal", L"normal", nullptr }, { "set-msg-wide", L"wide", nullptr } });

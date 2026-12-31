@@ -311,6 +311,8 @@ function firstEmptyRegion() {
   const taken = new Set(); for (const set of Object.values(state.layout)) for (const k of set) taken.add(k);
   const free = Layout.fullSet(g).filter(k => !taken.has(k));
   if (!free.length) return null;
+  // settings.newSessionPane (0.9.18): one cell unless 'fill' (or 'none') was chosen; the next new session finds the one beside it
+  if (!['fill', 'none'].includes(state.settings.newSessionPane)) return [free[0]];
   if (Layout.isLegal(free, g)) return free;
   // grow a rectangle from the first free cell: widen along the row, then deepen while every cell is free
   const { R, C } = Layout.dims(g);
@@ -327,6 +329,9 @@ function firstEmptyRegion() {
 // no layout it shows full-bleed as always.
 function placeNew(id) {
   if (!terms.has(id)) return;
+  // settings.newSessionPane 'none' (0.9.18): it starts as a tile in the sidebar and what is on show stays; with nothing
+  // on show (no pane laid out, no session selected) it shows as always
+  if (state.settings.newSessionPane === 'none' && (!Layout.isEmpty(state.layout) || (state.active && state.active !== id && terms.has(state.active)))) return;
   if (Layout.isEmpty(state.layout)) { activate(id); return; }
   const region = firstEmptyRegion();
   // zoomed: the new session takes its cell underneath, and the zoom stays on what you were looking at

@@ -17,6 +17,31 @@ import AppKit
 import DeckCoreBridge
 import ObjectiveC
 
+// ---------------------------------------------------------------------------------------------- two quick presses
+/// core/input/zoomtwice.hpp, the same rule in Swift (0.9.18). Two things fill the whole terminal area: an ask screen and a
+/// zoomed pane. A press that went from one to the other (A to B), and a second within 0.8 s that brings A back, goes to the
+/// grid instead: the screen shut AND the zoom off. A quick second press that goes anywhere else is a press of its own.
+struct ZoomTwice {
+  static let quickMs: Int64 = 800
+  var moved = false
+  var at: Int64 = 0
+  var from = ""                               // what the moving press left (the A of A, B, A); "" unless moved
+  /// asked BEFORE a press acts: is it right behind a press that went from one such thing to another?
+  func armed(_ t: Int64) -> Bool { moved && t >= at && t - at <= ZoomTwice.quickMs }
+  /// the same press AFTER it acted: true = it brought back what the first press left; go to the grid. The pair is used up.
+  mutating func back(_ was: Bool, after: String) -> Bool {
+    let yes = was && !from.isEmpty && after == from
+    if yes { moved = false; from = "" }
+    return yes
+  }
+  /// a press that was not `back`, after it acted: what filled the area before it, and what fills it now ("" = the grid)
+  mutating func pressed(_ t: Int64, before: String, after: String) {
+    moved = !before.isEmpty && !after.isEmpty && before != after
+    at = t
+    from = moved ? before : ""
+  }
+}
+
 // ---------------------------------------------------------------------------------------------- per-window state
 private var m04StateKey: UInt8 = 0
 
@@ -29,6 +54,7 @@ final class M04State {
   var leavingElsewhere: String?               // a tile another window holds, shown here by the walk: that window marks its pane
   var walkLeaving: [Int] = []                 // the cells the stepped-to session left, uncommitted (the leaving mark)
   var emptySlot: [Int] = []                   // 25-layout.js state.emptySlot
+  var areaTwice = ZoomTwice()                 // the zoom key, the asks key, a click on the asks tile: two quick ones end on the grid (areaStep)
   var chromeKeys = false                      // 85-focus.js: the deck's chrome has the keyboard (false = the shown terminal has it)
   var lastSelected: String?
   var flashId: String?
@@ -126,7 +152,7 @@ enum WalkAndFocus {
     }
     DeckEvents.on("view:redraw") { c, _ in ShiftTapper.stop(c); if let s = c.selected { c.redraw(s) } }
     DeckEvents.on("view:zoom") { c, _ in ShiftTapper.stop(c); zoomKey(c) }
-    DeckEvents.on("view:asks") { c, _ in ShiftTapper.stop(c); c.askPane.asksKey(activeTileId: c.selected) }
+    DeckEvents.on("view:asks") { c, _ in ShiftTapper.stop(c); asksKey(c) }
     DeckEvents.on("grid:changed") { c, _ in c.m04.emptySlot = []; refresh(c) }   // a new shape: the slot's cells mean nothing now
     installMonitor()
     ShiftTapper.register()                                                   // the Shift tap's driver steps and dump (release 41)
@@ -190,10 +216,40 @@ enum WalkAndFocus {
     (k.event.keyCode == 126 || k.event.keyCode == 125) && !k.flags.contains(.shift) && tileKeysLive(k.controller)
   }
 
+  /// what fills the whole terminal area now: an ask screen, a zoomed pane, or nothing (the grid)
+  static func fillsArea(_ c: DeckWindowController) -> String {
+    if c.askPane.isOpen { return "page" }
+    if let z = c.zoomed { return "pane:" + z }
+    return ""
+  }
+  /// One press of anything that steps between the things that fill the terminal area (app.cpp areaStep; 0.9.18, the user
+  /// 2026-12-30): the zoom key, the asks key, a click on the asks tile. The press acts as always; when it is right behind one
+  /// that went from one such thing to another and it brought the first one back (A, B, A), the screen is shut and the zoom
+  /// taken off in the same step: the grid, not back.
+  static func areaStep(_ c: DeckWindowController, what: String, _ act: () -> Void) {
+    let t = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+    let armed = c.m04.areaTwice.armed(t)
+    let before = fillsArea(c)
+    act()
+    if c.m04.areaTwice.back(armed, after: fillsArea(c)) {
+      log("\(what) twice in quick succession: back to the grid")
+      if c.askPane.isOpen { c.askPane.closePane() }
+      if c.zoomed != nil { c.toggleZoom() }
+      return
+    }
+    c.m04.areaTwice.pressed(t, before: before, after: fillsArea(c))
+  }
   /// 25-layout.js zoomKey: an open ask screen closes; else the selected pane zooms, or the grid comes back
   static func zoomKey(_ c: DeckWindowController) {
-    if c.askPane.asksZoom() { return }
-    c.toggleZoom()
+    areaStep(c, what: "the zoom key") { if !c.askPane.asksZoom() { c.toggleZoom() } }
+  }
+  /// F7 / Cmd+Shift+A
+  static func asksKey(_ c: DeckWindowController) {
+    areaStep(c, what: "the asks key") { c.askPane.asksKey(activeTileId: c.selected) }
+  }
+  /// a click on the asks tile (`row` = a session id, a named row, or nil for the tile itself)
+  static func asksTileClick(_ c: DeckWindowController, row: String?) {
+    areaStep(c, what: "a click on the asks tile") { c.askPane.tileClick(row: row) }
   }
 
   // ======================================================================================================== focus model
@@ -390,6 +446,8 @@ enum WalkAndFocus {
     let l = c.layout, g = l.grid
     let taken = l.takenCells, free = l.fullSet.filter { !taken.contains($0) }
     guard let first = free.first else { return nil }
+    // settings.newSessionPane (0.9.18): one cell unless "fill" (or "none") was chosen; the next new session finds the one beside it
+    if !["fill", "none"].contains(c.meta.settings.str("newSessionPane")) { return [first] }
     if l.isRect(free) { return free }
     let r0 = (first - 1) / g.cols, c0 = (first - 1) % g.cols
     func isFree(_ r: Int, _ cc: Int) -> Bool { r < g.rows && cc < g.cols && !taken.contains(r * g.cols + cc + 1) }
@@ -403,6 +461,13 @@ enum WalkAndFocus {
   /// with the grid full it is selected and placed by hand; with no layout it shows full-bleed as always
   static func placeNew(_ c: DeckWindowController, _ id: String) {
     guard c.meta.tile(id) != nil else { return }
+    // settings.newSessionPane "none" (0.9.18): it starts as a tile in the sidebar and what is on show stays; with nothing
+    // on show (no pane laid out, no session selected) it shows as always
+    if c.meta.settings.str("newSessionPane") == "none" {
+      var shown = false
+      if let sel = c.selected, sel != id, c.meta.tile(sel) != nil { shown = true }
+      if !c.layout.isEmpty || shown { return }
+    }
     if c.layout.isEmpty { c.activate(id); return }
     guard let region = firstEmptyRegion(c) else { activateForWalk(c, id, adopt: false); return }
     if c.zoomed != nil {                                       // zoomed: it takes its cell underneath, the zoom stays on what you were looking at

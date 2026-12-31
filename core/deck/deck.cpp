@@ -138,6 +138,7 @@ void D::saveState(const json& extra) {
       { "asleep", t.s.asleep }, { "sleptAt", t.s.sleptAt != 0 ? numJ(t.s.sleptAt) : json() }, { "browser", t.s.browser ? json(*t.s.browser) : json() } };
     if (t.s.desk && !t.s.desk->empty()) o["desk"] = *t.s.desk;
     if (claude && !t.titleKept.empty() && t.s.sessionId && t.titleKeptFor == *t.s.sessionId) o["titleKept"] = { { "for", t.titleKeptFor }, { "title", t.titleKept } };   // keepBranchTitle
+    if (claude && t.nameOverKnown && t.s.userTitle && !t.s.userTitle->empty()) o["nameOver"] = t.nameOver;   // renameWins
     if (t.s.kind == "claude") { o["model"] = optJ(t.s.model); o["effort"] = optJ(t.s.effort); }   // tilemodel.hpp: null = the account's default
     if (t.compactNoted) o["compactNoted"] = true;   // it had its note "think about compacting" for this fill (deck_more.cpp compactNudgeTick)
     if (t.compactNoted2) o["compactNoted2"] = true; // ...and the second, firmer one
@@ -694,6 +695,7 @@ bool D::followTiles(const session::LiveMap& live) {
     t.s.sessionId = to;
     t.tail.reset(); t.tailFile.clear(); t.tailOffset = 0;
     t.s.knownTitle.reset(); t.s.lastStoppedInit = false;
+    t.nameOverKnown = false; t.nameOver.clear();      // another session: its name as first read is no /rename (renameWins)
     t.resumable = false; t.resumableAt = 0;
     moved = true;
   }
@@ -763,6 +765,7 @@ json D::collectMeta() {
         if (t.tail) pollTail(t, at);
       }
       if (t.tail && keepBranchTitle(t)) titled = true;
+      if (renameWins(t)) titled = true;       // a /rename typed after the tile was named: the last name given wins
     }
     t.s.running = !!t.pty;
     if (t.pty) { t.s.ptyCols = t.pty->cols(); t.s.ptyRows = t.pty->rows(); }
@@ -916,7 +919,9 @@ json D::collectMeta() {
     t.meta["answerer"] = remoterule::answerer(remoterule::officeShows(t.s.id, ruleEntries(winEntries())), remoteShows(t.s.id), phoneWatching(t.s.id));
     metas.emplace_back(t.s.pinned, t.meta);
   }
-  if (titled) saveState();
+  // (saveState writes nothing while the deck restores: what was learned then is written once that is over)
+  if (titled) titleUnsaved = true;
+  if (titleUnsaved && !restoring(at)) { titleUnsaved = false; saveState(); }
   session::DeckInputs in;
   in.now = at; in.restoring = restoring(at);
   in.accounts = publicAccounts(accounts);
@@ -1947,6 +1952,7 @@ void D::renameTile(const std::string& id, const json& title) {
   Tile* t = tileById(id); if (!t) return;
   const std::string v = js::trim(js::truthy(title) ? js::toString(title) : std::string());
   t->s.userTitle = v.empty() ? std::nullopt : std::optional<std::string>(v);
+  nameGiven(*t);                                      // a /rename typed after this one wins (renameWins)
   saveState(); pushMeta();
 }
 void D::setTileGroup(const std::string& id, const json& group) {
@@ -2699,6 +2705,7 @@ void D::restore() {
     if (js::get(s, "browser").is_boolean()) b.s.browser = js::get(s, "browser").get<bool>();
     { const json& rc = js::get(s, "remoteControl"); if (rc.is_boolean()) b.agyRemote = rc.get<bool>(); }   // its own remote control (2026-12-17)
     { const json& k = js::get(s, "titleKept"); if (js::get(k, "for").is_string() && js::get(k, "title").is_string()) { b.titleKeptFor = js::get(k, "for").get<std::string>(); b.titleKept = js::get(k, "title").get<std::string>(); } }
+    if (b.s.userTitle && js::get(s, "nameOver").is_string()) { b.nameOverKnown = true; b.nameOver = js::get(s, "nameOver").get<std::string>(); }   // renameWins
     if (!shell && !isCloud) { const std::string m = storedModel(js::get(s, "model"), &models), e = storedEffort(js::get(s, "effort")); if (!m.empty()) b.s.model = m; if (!e.empty()) b.s.effort = e; }
     b.compactNoted = !shell && !isCloud && js::get(s, "compactNoted") == json(true);   // (compactNudgeTick: no second note for the same fill)
     b.compactNoted2 = b.compactNoted && js::get(s, "compactNoted2") == json(true);

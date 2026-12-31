@@ -156,6 +156,13 @@ struct Tile {
   // titleKeptFor = the session id it is kept for (the one the tile followed to, or the branch whose parent was looked
   // up); branchLooked = the branch whose parent was looked up and has no name. Kept in tiles.json as `titleKept`.
   std::string titleKept, titleKeptFor, branchLooked;
+  // A /rename in the session after the tile was given a name of its own (by hand, by a start page): the last name
+  // given wins (2026-12-30; renameWins). nameOver = the session's own name (its newest custom-title record,
+  // "" = none) as it was when the tile got its name; a custom-title that differs from it is a newer /rename, and
+  // the tile takes it. nameOverKnown false = not known (a tile an earlier deck saved, a session the tile has just
+  // followed to, a name given before the transcript was read): the first one read is taken as it, and changes
+  // nothing. Kept in tiles.json as `nameOver`.
+  bool nameOverKnown = false; std::string nameOver;
   std::unique_ptr<StartupWatch> startup;
   std::unique_ptr<TrustWatch> trust;
   json meta;                               // t.meta: what the last pass published
@@ -643,6 +650,7 @@ struct Deck::Impl {
   // persistence
   std::string settingsFile() const { return joinPath(stateDir, "settings.json"); }
   bool restoring(double at) const { return (restorePending > 0 && at < restoreCapAt) || at < restoringUntil; }
+  bool titleUnsaved = false;   // a title (or the name a tile was named over) learned while restoring: saved once the restore is over (collectMeta)
   void saveState(const json& extra = json::object());
   void saveWindows() { saveState({ { "windows", windowsState() } }); }
   void keepWindowsAtQuit();                // the last window closing: every window closed in the 2 minutes before it
@@ -778,6 +786,8 @@ struct Deck::Impl {
   void reorderPinned(const json& ids);
   void renameTile(const std::string& id, const json& title);
   bool keepBranchTitle(Tile& t);                       // true = it learned a name to keep (save the state)
+  bool renameWins(Tile& t);                            // a /rename after the tile was named: true = save the state
+  void nameGiven(Tile& t);                             // the tile was just given its own name: what the session's is now
   std::string titleOfSession(const std::string& sessionId, int depth) const;
   void setTileGroup(const std::string& id, const json& group);
   json setGroups(const json& names);

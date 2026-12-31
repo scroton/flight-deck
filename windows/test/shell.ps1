@@ -327,8 +327,8 @@ if (Want 'shifttap') {
   # (every check above) until it says `zoomgap`.
   $twice = { param($t) [regex]::Matches($t, 'the zoom key twice in quick succession: back to the grid').Count }
   $log3 = Run 'zoom-twice' ($start + 'tap f6; wait 200; zone asks -; wait 600; ask dump; dump; ' +   # 1  zoomed, the asks open over it
-    'zoomgap 300; tap f6; wait 300; ask dump; dump; ' +             # 2  the key closes the asks onto the zoomed session
-    'tap f6; wait 300; ask dump; dump; ' +                          # 3  a second press right behind it: the grid (a slow one opens the asks again)
+    'tap f6; wait 300; ask dump; dump; ' +                          # 2  the key, slowly, closes the asks onto the zoomed session (right behind the click that opened them it would be a pair: asks-twice)
+    'zoomgap 300; tap f6; wait 300; ask dump; dump; ' +             # 3  a second press right behind it: the grid (a slow one opens the asks again)
     'tap f6; wait 300; ask dump; dump; ' +                          # 4  the pair is used up: the asks tile is the selection, the asks open (over the grid)
     'tap f6; wait 300; ask dump; dump; ' +                          # 5  closed onto the grid: no pair
     'zoomgap 5000; click 700 400; wait 200; tap f6; wait 200; zone asks -; wait 600; tap f6; wait 300; ask dump; dump; ' +   # 6  zoomed again, the asks opened and closed slowly: the zoomed session, the asks tile selected
@@ -339,6 +339,27 @@ if (Want 'shifttap') {
   Check 'twice: a quick second press after the asks opened over a zoomed session goes to the grid too' ((& $opens $log3) -eq '100100101' -and (& $zooms $log3) -eq 'ZZ---ZZ--')
   Check 'twice: it happened twice, and the log says so' ((& $twice $log3) -eq 2 -and (& $twice $log2) -eq 0)
   Check 'twice: scene == whole frame' (NoMismatch $log3)
+
+  # the same rule for a click on the asks tile and for the asks key, F7 (0.9.18; 2026-12-30): a second one right
+  # behind one that went from one thing that fills the terminal area to another goes to the grid, not back
+  $twiceClick = { param($t) [regex]::Matches($t, 'a click on the asks tile twice in quick succession: back to the grid').Count }
+  $twiceAsks = { param($t) [regex]::Matches($t, 'the asks key twice in quick succession: back to the grid').Count }
+  $log4 = Run 'asks-twice' ($start + 'tap f6; wait 200; zone asks -; wait 600; ask dump; dump; ' +   # 1  zoomed, a click on the asks tile opens the asks over it
+    'zoomgap 300; zone asks -; wait 400; ask dump; dump; ' +        # 2  a second click right behind it: the grid (a slow one shuts the asks onto the zoomed session)
+    'zoomgap 5000; click 700 400; wait 200; tap f6; wait 200; zone asks -; wait 600; zone asks -; wait 400; ask dump; dump; ' +   # 3  zoomed again, the asks opened and shut slowly by clicks: the zoomed session
+    'zoomgap 300; zone asks -; wait 400; ask dump; dump; ' +        # 4  a quick click behind the one that shut them: the grid, not the asks again
+    'zoomgap 5000; click 700 400; wait 200; tap f6; wait 200; zone asks -; wait 600; ask dump; dump; ' +   # 5  zoomed, the asks open, their tile the selection
+    'tap f7; wait 400; ask dump; dump; ' +                          # 6  the asks key, slowly: it shuts the asks onto the zoomed session
+    'zoomgap 300; tap f7; wait 400; ask dump; dump; ' +             # 7  the asks key right behind it: the grid, not the asks again
+    'tap f7; wait 400; ask dump; dump; ' +                          # 8  the pair is used up: the asks open (over the grid)
+    'zoomgap 5000; tap f7; wait 400; click 700 400; wait 200; tap f6; wait 200; zone asks -; wait 600; tap f7; wait 400; ask dump; dump; ' +   # 9  shut; zoomed; a click opens the asks, the asks key shuts them slowly: the zoomed session
+    'zoomgap 300; tap f6; wait 300; ask dump; dump') (New-Temp 'st') (New-Temp 'home')   # 10 the zoom key right behind the asks key: the grid (one pair for the three)
+  Check 'asks twice: a quick second click on the asks tile, after one opened the asks over a zoomed session, goes to the grid' ((& $opens $log4).StartsWith('10') -and (& $zooms $log4).StartsWith('Z-'))
+  Check 'asks twice: a quick click after one that shut the asks onto a zoomed session goes to the grid, not to the asks again' ((& $opens $log4).StartsWith('1000') -and (& $zooms $log4).StartsWith('Z-Z-') -and (& $twiceClick $log4) -eq 2)
+  Check 'asks twice: the asks key (F7) the same: slowly it shuts the asks onto the zoomed session, a quick second one goes to the grid' ((& $opens $log4).StartsWith('1000100') -and (& $zooms $log4).StartsWith('Z-Z-ZZ-') -and (& $twiceAsks $log4) -eq 1)
+  Check 'asks twice: the pair is used up: the next asks key opens the asks' ((& $opens $log4).StartsWith('10001001') -and (& $zooms $log4).StartsWith('Z-Z-ZZ--'))
+  Check 'asks twice: one pair for the three: the zoom key right behind the asks key goes to the grid' ((& $opens $log4) -eq '1000100100' -and (& $zooms $log4) -eq 'Z-Z-ZZ--Z-' -and (& $twice $log4) -eq 1)
+  Check 'asks twice: the keys are known to the script, and scene == whole frame' ($log4 -notmatch 'NO KEY' -and $log4 -notmatch 'NO ZONE' -and (NoMismatch $log4))
 }
 
 # ---------------------------------------------------------------- 10. with the Claude launch on (HOST-NOTES.md edit 6)
@@ -1118,6 +1139,46 @@ if (Want 'tiles') {
   $log = Run 'tiles-answerer' $do (New-Temp 'st') (New-Temp 'home')
   Check 'answerer office: this window answers the query' (([regex]::Matches($log, '(?m)^reply \S+ \\e\[\d+;\d+R')).Count -eq 2)
   Check 'answerer remote / phone: it does not (the remote desk or the phone does)' (([regex]::Matches($log, 'reply NOT sent for \S+: the deck names (remote|phone)')).Count -eq 2)
+}
+
+# ---------------------------------------------------------------- 1b. what a new session takes of the grid (settings.newSessionPane, 0.9.18)
+# `click 60 800` asks for a shell tile (the only kind a test starts). A 2 x 2 grid with the first tile on cell 1 leaves
+# cells 2, 3 and 4 free. "one" (and nothing saved, the default): cell 2, and the next new tile cell 3. "fill": the
+# first free cell and the free cell under it, as one pane. "none": no pane, the tile is in the sidebar and what is on show stays.
+# The choice comes from the deck's own settings.json in the scratch state folder, or from a save while the deck runs.
+if (Want 'newpane') {
+  '== newpane: a new session fills the free cells, takes one, or stays a tile in the sidebar (settings.newSessionPane)'
+  $hm = New-Temp 'home'
+  $seeded = { param([string]$mode) $s = New-Temp 'st'; $loc = Join-Path $s 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+    $j = if ($mode) { '{"grid":{"rows":2,"cols":2},"newSessionPane":"' + $mode + '"}' } else { '{"grid":{"rows":2,"cols":2}}' }
+    [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), $j); $s }
+  # each `dump layout` of a run: the cells of every placed tile, sorted ("1", "2,4"), and how many tiles are on show
+  $lays = { param([string]$log) @([regex]::Matches($log, '(?m)^layout (\{.*?\}) shown (\[.*?\])') | ForEach-Object {
+      $o = $_.Groups[1].Value | ConvertFrom-Json; $sets = @($o.PSObject.Properties | ForEach-Object { ($_.Value -join ',') } | Sort-Object)
+      [pscustomobject]@{ cells = ($sets -join ' | '); shown = $_.Groups[2].Value } }) }
+  $two = 'click 60 800; wait 1400; tap alt+1; wait 400; dump layout; click 60 800; wait 1600; dump layout; '
+  # 1. nothing saved (the default): one free cell, the first; the next new tile finds the one after it
+  $log = Run 'newpane-one' ($two + 'click 60 800; wait 1600; dump layout; dump tiles; zone tool settings-btn; wait 600; sscroll set-select set-newpane; wait 250; hozone set-select set-newpane; dump settings') (& $seeded '') $hm
+  $l = @(& $lays $log)
+  Check 'nothing saved: the first tile is on cell 1, the new one takes cell 2 only' ($l.Count -eq 3 -and $l[0].cells -eq '1' -and $l[1].cells -eq '1 | 2')
+  Check '...and the next new tile takes cell 3' ($l.Count -eq 3 -and $l[2].cells -eq '1 | 2 | 3' -and $log -match "(?m)^window .*  tiles 3\b")
+  Check 'Settings has the box "A new session takes", and it reads "one"' ($log -notmatch 'NO ZONE: (sscroll|hozone) set-select set-newpane' -and $log -match 'settings payload .*"newSessionPane":"one"')
+  # 2. every free cell it can (how it was before 0.9.18), from settings.json
+  $log = Run 'newpane-fill' ($two + 'dump tiles; zone tool settings-btn; wait 600; dump settings') (& $seeded 'fill') $hm
+  $l = @(& $lays $log)
+  Check '"fill" in settings.json: the new tile takes the free cells 2 and 4 as one pane' ($l.Count -eq 2 -and $l[0].cells -eq '1' -and $l[1].cells -eq '1 | 2,4' -and $log -match "(?m)^window .*  tiles 2\b")
+  Check '...and Settings reads "fill"' ($log -match 'settings payload .*"newSessionPane":"fill"')
+  # 3. no pane, said while the deck runs (a save): the tile is in the sidebar, the layout and what is on show stay
+  $log = Run 'newpane-none' ("click 60 800; wait 1400; tap alt+1; wait 400; call saveSettings [{'newSessionPane':'none'}]; wait 700; dump layout; click 60 800; wait 1600; dump layout; dump tiles; shot shell-newpane-none") (& $seeded '') $hm
+  $l = @(& $lays $log)
+  Check '"none", saved while the deck runs: the new tile takes no pane (the layout is as it was) and it is a tile in the sidebar' ($l.Count -eq 2 -and $l[0].cells -eq '1' -and $l[1].cells -eq '1' -and $log -match "(?m)^window .*  tiles 2\b" -and ([regex]::Matches($log, 'stays in the sidebar \(settings\.newSessionPane none\)')).Count -eq 1)
+  Check '...and what is on show stays' ($l.Count -eq 2 -and $l[0].shown -eq $l[1].shown -and $l[0].shown -match '^\["[^",]+"\]$')
+  # 4. no pane, with no grid laid out: the first session shows (nothing was on show), the second leaves it on show
+  $log = Run 'newpane-none-single' 'click 60 800; wait 1400; dump layout; click 60 800; wait 1600; dump layout; dump tiles' (& $seeded 'none') $hm
+  $l = @(& $lays $log)
+  Check '"none" with nothing on show: the first session shows, as always' ($l.Count -eq 2 -and $l[0].shown -match '^\["[^",]+"\]$')
+  Check '...the second is a tile in the sidebar: the first stays on show, no pane is laid out' ($l.Count -eq 2 -and $l[1].shown -eq $l[0].shown -and $l[1].cells -eq '' -and $log -match "(?m)^window .*  tiles 2\b" -and ([regex]::Matches($log, 'stays in the sidebar')).Count -eq 1)
+  Check 'nothing tried to start a session (only shell tiles)' ($log -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|grok|cloud))')
 }
 
 # ---------------------------------------------------------------- 12. the ask feed in local mode (the core's, HOST-NOTES.md)
@@ -2350,7 +2411,9 @@ if (Want 'pausemark') {
   [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), '{"refreshAfterRestore":false,"hibernate":{"enabled":true}}')
   # then Settings: "Send RESUME after a restart to paused sessions" (on by default) - ticked off on the panel, the panel
   # cancelled (Save itself rewrites the alias file first, which a test may not) and the same value saved by the deck call
-  $log = Run 'pausemark' ('wait 3500; shot shell-pausemark; dump auditors; zone tool settings-btn; wait 600; wheel 300 400 -6000; wait 200; wheel 300 400 -6000; wait 200; ' +
+  # (the page is scrolled to the box by its name: a wheel to the page's end stopped reaching it when the Triggers list
+  # made the page under it longer, 2026-12-30)
+  $log = Run 'pausemark' ('wait 3500; shot shell-pausemark; dump auditors; zone tool settings-btn; wait 600; sscroll set-check set-resume-after-restart; wait 250; ' +
     'shot shell-pausemark-set1; dump ozones; ozone set-check set-resume-after-restart; wait 100; shot shell-pausemark-set2; dump ozones; ozone set-btn cancel; wait 200; ' +
     "call saveSettings [{'resumeAfterRestart':false}]; wait 1000") $st $hm
   $glyph = [string][char]0x2016

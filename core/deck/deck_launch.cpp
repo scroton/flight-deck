@@ -235,6 +235,9 @@ std::string D::launchStart(const json& spec) {
   Tile* t = tileById(tid);
   if (!t) throw std::runtime_error("the session did not start");
   t->s.userTitle = r.tile;                             // the tile's name at once; the session's own name went with its start (--name)
+  // (that name is what the tile's was given over: a /rename typed in the session later wins, renameWins. A session
+  // started with no name of its own has none: its first /rename wins too)
+  if (!other) { t->nameOverKnown = true; t->nameOver = sp.name; }
   if (!sp.model.empty()) t->s.model = sp.model;        // the row's model and effort are the tile's own from here on (tilemodel.hpp)
   if (!sp.effort.empty()) t->s.effort = sp.effort;
   try { if (held) held->add(tid, json{ { "kind", "next" }, { "text", ask } }); }

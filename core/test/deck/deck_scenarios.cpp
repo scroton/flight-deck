@@ -567,6 +567,29 @@ static void testTileButtonsSetting() {
   r.deck->shutdown();
 }
 
+// ---------------------------------------------------------------- what a new session takes of the grid (settings.newSessionPane, 0.9.18)
+// "one" | "fill" | "none" (the shells' placeNew). Kept by saveSettings and said in the meta once saved; nothing saved =
+// no key, which every shell reads as "one" (a new session takes the first free cell).
+static void testNewSessionPaneSetting() {
+  Rig r;
+  const ClientId w = r.boot();
+  const std::string sf = P("C:\\state\\settings.json");
+  auto meta = [&] { const json s = r.fresh()["settings"]; return s.contains("newSessionPane") ? s["newSessionPane"] : json(); };
+  auto file = [&] { const json j = r.files.getJson(sf); return j.is_object() && j.contains("newSessionPane") ? j["newSessionPane"] : json(); };
+  check("new session pane: nothing saved, no key in the meta (the shells read that as one)", meta().is_null(), meta().dump());
+  r.call(w, "saveSettings", json::array({ { { "newSessionPane", "one" } } }));
+  check("new session pane: a save of \"one\" is in the meta and in settings.json", meta() == "one" && file() == "one", meta().dump() + " " + file().dump());
+  r.call(w, "saveSettings", json::array({ { { "newSessionPane", "sideways" } } }));
+  check("new session pane: a value that is none of the three changes nothing", meta() == "one" && file() == "one", meta().dump() + " " + file().dump());
+  r.call(w, "saveSettings", json::array({ { { "newSessionPane", "none" } } }));
+  check("new session pane: \"none\" is kept", meta() == "none" && file() == "none", meta().dump());
+  r.call(w, "saveSettings", json::array({ { { "sidebarSide", "right" } } }));
+  check("new session pane: a later save of another setting leaves it", meta() == "none" && r.fresh()["settings"]["sidebarSide"] == "right", meta().dump());
+  r.call(w, "saveSettings", json::array({ { { "newSessionPane", "fill" } } }));
+  check("new session pane: and \"fill\" again", meta() == "fill" && file() == "fill", meta().dump());
+  r.deck->shutdown();
+}
+
 // ---------------------------------------------------------------- the state line under a tile's name (settings.stateLine)
 // Off unless turned on (2026-11-30): with it on, a Claude tile's meta carries where its conversation stands, read off
 // the transcript's last answer (core/session/stateline, the JS's answers in stateline.json; here only the wiring).
@@ -3112,6 +3135,104 @@ static void testSendPagesApproved() {
 // ---------------------------------------------------------------- Settings' list of triggers (0.9.17; deck_more.cpp triggersView)
 // Until 0.9.17 no screen showed a trigger. The view is the list a Settings panel draws: the four fields of
 // triggersList(), the held prompts that name the trigger, and one line of the deck's own words.
+// ---------------------------------------------------------------- a /rename after the tile was named: the last name given wins
+// (2026-12-30; D::renameWins.) A tile's own name was above its session's always, so a /rename typed later never
+// showed on a tile named by hand or by a start page.
+static void testRenameWins() {
+  // what /rename writes at the transcript's end
+  auto typed = [](Rig& r, const std::string& sid, const std::string& name) {
+    const std::string f = r.transcriptPath(T_DIR, sid);
+    r.files.put(f, r.files.get(f) + "{\"type\":\"custom-title\",\"customTitle\":" + json(name).dump() + "}\n{\"type\":\"agent-name\",\"agentName\":" + json(name).dump() + "}\n");
+  };
+  auto saved = [](Rig& r, const std::string& id) { const json f = r.tilesFile(); json out = json::object(); for (const json& x : f["tiles"]) if (x["id"] == id) out = x; return out; };
+  auto titleLines = [](Rig& r) { return r.log.count("/rename in its session: "); };
+  Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  const std::string id = r.claude(w); fake::Pty* p = r.ptys.last(); const std::string sid = str(r.tile(id)["sessionId"]);
+  r.transcript(T_DIR, sid, "Dock survey", "x"); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(2000);
+  check("rename wins: a tile with no name of its own shows its session's, and nothing is kept for it", r.tile(id)["title"] == "Dock survey" && !saved(r, id).contains("nameOver"), saved(r, id).dump());
+  r.call(w, "renameTile", { id, "Dock, by hand" }); r.advance(2000);
+  check("rename wins: named by hand: the tile's name shows; tiles.json keeps the session's name it was given over",
+    r.tile(id)["title"] == "Dock, by hand" && saved(r, id).value("nameOver", "?") == "Dock survey" && titleLines(r) == 0, saved(r, id).dump());
+  typed(r, sid, "Dock, typed later"); r.advance(2000);
+  check("rename wins: a /rename typed after that: the tile takes it", r.tile(id)["title"] == "Dock, typed later", r.tile(id).dump().substr(0, 300));
+  check("rename wins: ...as the tile's own name in tiles.json, and the log says it in one line",
+    saved(r, id).value("userTitle", "?") == "Dock, typed later" && saved(r, id).value("nameOver", "?") == "Dock, typed later"
+      && r.log.count("[title] tile " + id.substr(0, 8) + ": /rename in its session: \"Dock, by hand\" -> \"Dock, typed later\" (the last name given wins)") == 1 && titleLines(r) == 1, saved(r, id).dump() + r.log.all().substr(r.log.all().size() > 300 ? r.log.all().size() - 300 : 0));
+  r.call(w, "renameTile", { id, "Dock, by hand again" }); r.advance(6000);
+  check("rename wins: named by hand after the /rename: the hand's name wins, and stays", r.tile(id)["title"] == "Dock, by hand again" && titleLines(r) == 1, r.tile(id).dump().substr(0, 300));
+  typed(r, sid, "Dock, typed later"); r.advance(4000);
+  check("rename wins: Claude Code writing the same name again (it repeats the record) is no new /rename", r.tile(id)["title"] == "Dock, by hand again" && titleLines(r) == 1, r.tile(id).dump().substr(0, 300));
+  // a session that has no name of its own (Claude Code's own title only): its first /rename wins
+  const std::string id2 = r.claude(w); fake::Pty* p2 = r.ptys.last(); const std::string sid2 = str(r.tile(id2)["sessionId"]);
+  r.files.put(r.transcriptPath(T_DIR, sid2), "{\"type\":\"ai-title\",\"aiTitle\":\"Pallet counts\"}\n"); r.record(T_DIR, p2->pid(), sid2, "idle"); r.advance(2000);
+  r.call(w, "renameTile", { id2, "Pallets, by hand" }); r.advance(2000);
+  check("rename wins: a session with no name of its own, the tile named by hand: kept as none", r.tile(id2)["title"] == "Pallets, by hand" && saved(r, id2).value("nameOver", "?") == "", saved(r, id2).dump());
+  typed(r, sid2, "Pallets, typed"); r.advance(2000);
+  check("rename wins: ...its first /rename wins", r.tile(id2)["title"] == "Pallets, typed" && titleLines(r) == 2, r.tile(id2).dump().substr(0, 300));
+  // the name cleared by hand: the session's own shows again, and nothing is kept
+  r.call(w, "renameTile", { id2, "" }); r.advance(2000);
+  check("rename wins: the tile's name cleared: the session's shows, nothing kept", r.tile(id2)["title"] == "Pallets, typed" && !saved(r, id2).contains("nameOver") && saved(r, id2).value("userTitle", json()).is_null(), saved(r, id2).dump());
+  // a branch Claude Code named by itself (an account move) is no /rename; a /rename typed inside it is
+  const std::string id3 = r.claude(w); fake::Pty* p3 = r.ptys.last(); const std::string sid3 = str(r.tile(id3)["sessionId"]);
+  r.transcript(T_DIR, sid3, "Test labels", "x"); r.record(T_DIR, p3->pid(), sid3, "idle"); r.advance(2000);
+  r.call(w, "renameTile", { id3, "Racks, by hand" }); r.advance(2000);
+  const std::string sidB = "0dcd6f78-0000-4000-8000-0000000000e7";
+  r.files.put(r.transcriptPath(T_DIR, sidB), json{ { "type", "user" }, { "cwd", P("C:\\work") }, { "timestamp", "2027-01-15T08:00:00.000Z" }, { "forkedFrom", { { "sessionId", sid3 }, { "messageUuid", "m-1" } } }, { "message", { { "role", "user" }, { "content", "hello" } } } }.dump() + "\n"
+    + "{\"type\":\"custom-title\",\"customTitle\":\"Carry on with the test labels (Branch)\"}\n");
+  r.record(T_DIR, p3->pid(), sidB, "idle"); r.advance(2000); r.advance(2000);
+  check("rename wins: the tile follows to a branch Claude Code named by itself: that name is no /rename", r.tile(id3)["sessionId"] == sidB && r.tile(id3)["title"] == "Racks, by hand" && titleLines(r) == 2, r.tile(id3).dump().substr(0, 300));
+  typed(r, sidB, "Racks, in the branch"); r.advance(2000);
+  check("rename wins: ...a /rename typed inside the branch wins", r.tile(id3)["title"] == "Racks, in the branch" && titleLines(r) == 3, r.tile(id3).dump().substr(0, 300));
+  // an auditor keeps the name the deck gave it
+  const std::string id4 = r.claude(w); fake::Pty* p4 = r.ptys.last(); const std::string sid4 = str(r.tile(id4)["sessionId"]);
+  r.transcript(T_DIR, sid4, "Night checks", "x"); r.record(T_DIR, p4->pid(), sid4, "idle"); r.advance(2000);
+  r.call(w, "makeAuditor", { id4, "auditor 1" }); r.advance(2000);
+  typed(r, sid4, "Night checks, typed"); r.advance(4000);
+  check("rename wins: an auditor keeps the name the deck gave it", r.tile(id4)["title"] == "auditor 1" && titleLines(r) == 3, r.tile(id4).dump().substr(0, 300));
+  r.deck->shutdown();
+  // the next start of the deck: what was kept holds, and a /rename after it wins
+  Rig b; b.opt.allowClaude = true; b.files.files = r.files.files; b.clock.t = r.clock.t + 60000;
+  for (auto it = b.files.files.begin(); it != b.files.files.end();) { if (it->first.find(P("\\sessions\\")) != std::string::npos) it = b.files.files.erase(it); else ++it; }
+  b.boot(); b.advance(5000);
+  check("rename wins: after a restart of the deck the tile's name holds (the session's older name is no /rename)", b.tile(id)["title"] == "Dock, by hand again" && titleLines(b) == 0, b.tile(id).dump().substr(0, 300));
+  typed(b, sid, "Dock, after the restart"); b.advance(2000);
+  check("rename wins: ...and a /rename typed after it wins", b.tile(id)["title"] == "Dock, after the restart" && titleLines(b) == 1, b.tile(id).dump().substr(0, 300));
+  b.deck->shutdown();
+  // a tile an earlier deck saved (a name of its own, nothing kept): the session's name as first read changes nothing
+  Rig c; c.opt.allowClaude = true; c.files.files = b.files.files; c.clock.t = b.clock.t + 60000;
+  for (auto it = c.files.files.begin(); it != c.files.files.end();) { if (it->first.find(P("\\sessions\\")) != std::string::npos) it = c.files.files.erase(it); else ++it; }
+  { json f = c.tilesFile(); for (json& x : f["tiles"]) if (x["id"] == id) { x.erase("nameOver"); x["userTitle"] = "Dock, from the older deck"; } c.files.put(P("C:\\state\\tiles.json"), f.dump()); }
+  c.boot(); c.advance(5000);
+  check("rename wins: a tile an earlier deck saved: its name holds, the session's name as first read is no /rename",
+    c.tile(id)["title"] == "Dock, from the older deck" && titleLines(c) == 0, saved(c, id).dump());
+  for (int i = 0; i < 40 && c.deck->restoring(); i++) c.advance(5000);   // (the deck writes no tiles.json while it restores)
+  c.advance(3000);
+  check("rename wins: ...and once the deck has restored, tiles.json keeps the session's name as first read",
+    !c.deck->restoring() && c.tile(id)["title"] == "Dock, from the older deck" && saved(c, id).value("nameOver", "?") == "Dock, after the restart" && titleLines(c) == 0,
+    std::string("restoring ") + (c.deck->restoring() ? "1" : "0") + " title lines " + std::to_string(titleLines(c)) + " file " + saved(c, id).dump());
+  typed(c, sid, "Dock, at last"); c.advance(2000);
+  check("rename wins: ...and a /rename typed after it wins", c.tile(id)["title"] == "Dock, at last" && titleLines(c) == 1, c.tile(id).dump().substr(0, 300));
+  c.deck->shutdown();
+  // a tile a start page's row started: named for the row, the session too; a /rename typed in it wins
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch");
+  a.files.makeDirs(P("C:\\launch"));
+  const ClientId wa = a.boot();
+  const std::string run = P("C:\\runs\\RUN 7"), row = "RUN7 \xC2\xB7 0 Lead";
+  a.files.put(run + P("\\0\\ASK.md"), "Lead the run.\n");
+  a.files.put(P("C:\\launch\\lp-dddd2222eeee.json"), json{ { "v", 1 }, { "id", "lp-dddd2222eeee" }, { "run", run }, { "title", "RUN 7" }, { "page", run + P("\\LAUNCH.html") }, { "built", a.clock.t - 60000 },
+    { "sessions", json::array({ { { "order", 1 }, { "dir", "0" }, { "tile", row }, { "account", ".claude-t" }, { "does", "leads" } } }) } }.dump());
+  a.advance(4500);
+  const std::string x = str(a.res(wa, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", "lp-dddd2222eeee" }, { "dir", "0" } } } } })));
+  const std::string sx = x.empty() ? std::string() : str(a.tile(x)["sessionId"]);
+  if (!sx.empty()) { a.transcript(T_DIR, sx, row, "hi"); a.advance(4000); }
+  check("rename wins: a start page's tile is named for its row, and the session's own name (given at its start) is no /rename",
+    !x.empty() && a.tile(x)["title"] == row && saved(a, x).value("nameOver", "?") == row && titleLines(a) == 0, x.empty() ? std::string("no tile") : saved(a, x).dump());
+  if (!sx.empty()) { typed(a, sx, "RUN7 lead, renamed"); a.advance(2000); }
+  check("rename wins: ...a /rename typed in it wins", !x.empty() && a.tile(x)["title"] == "RUN7 lead, renamed" && titleLines(a) == 1, x.empty() ? std::string("no tile") : a.tile(x).dump().substr(0, 300));
+  a.deck->shutdown();
+}
+
 static void testTriggersView() {
   Rig r; r.opt.allowClaude = true;
   const ClientId w = r.boot();
@@ -6448,7 +6569,7 @@ static void testPromptsFromFiles() {
 void testScenarios(const std::string& fx, const std::string& root) {
   if (!want("deck")) return;
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
-  scenario("tile buttons setting", testTileButtonsSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
+  scenario("tile buttons setting", testTileButtonsSetting); scenario("new session pane setting", testNewSessionPaneSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
   scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
   scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("send pages, sent by their session", testSendPagesBySession); scenario("send pages, a row approved ahead", testSendPagesApproved); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a row's model", testLaunchAgentModels); scenario("agy pause, at work", testAgyPauseAtWork); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
@@ -6459,6 +6580,6 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAgentAccountScenarios();
   testAnyAiScenarios(root);
   testKeysScenarios();
-  scenario("compact window", testCompactWindow); scenario("triggers view", testTriggersView); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
+  scenario("compact window", testCompactWindow); scenario("triggers view", testTriggersView); scenario("rename wins", testRenameWins); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
   scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }
