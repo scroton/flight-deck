@@ -258,6 +258,21 @@ void testRestart() {
   check("statefile: an unreadable tiles.json is kept aside and the newest good backup restores the tiles", kept && d.fresh()["tiles"].size() == 3, d.fresh()["tiles"].dump().substr(0, 200));
   (void)w4;
   d.deck->shutdown();
+
+  // a window that moves BEFORE the tiles are read (a Mac: the first window does not fit the screen, and the system moves it)
+  // saves nothing: the list in memory is still empty
+  Rig e; e.opt.persistShells = true; e.files.files = b.files.files; e.clock.t = b.clock.t + 60000;
+  const std::string before = e.files.get(P("C:\\state\\tiles.json"));
+  e.make();
+  const ClientId w5 = e.deck->addWindow({ { "x", 0 }, { "y", 0 }, { "width", 1400 }, { "height", 960 } });
+  e.deck->windowBounds(w5, { { "x", 0 }, { "y", 25 }, { "width", 1400 }, { "height", 930 } });
+  check("restart: a window moved before the tiles are read leaves tiles.json as it is", e.files.get(P("C:\\state\\tiles.json")) == before, e.files.get(P("C:\\state\\tiles.json")).substr(0, 200));
+  e.deck->start();
+  e.advance(4000);
+  check("restart: ...and every tile comes back", e.fresh()["tiles"].size() == 3 && e.fresh()["restoring"] == false, e.fresh()["tiles"].dump().substr(0, 200));
+  e.deck->windowBounds(w5, { { "x", 7 }, { "y", 25 }, { "width", 1111 }, { "height", 930 } });
+  check("restart: ...a move after that is saved, with the tiles", e.tilesFile()["tiles"].size() == 3 && e.tilesFile()["windows"][0]["bounds"]["width"] == 1111, e.tilesFile().dump().substr(0, 300));
+  e.deck->shutdown();
 }
 
 // ---------------------------------------------------------------- Claude tiles: the seam, the launch, its startup dialogs

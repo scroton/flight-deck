@@ -120,7 +120,9 @@ json D::windowsState() {
 
 // ---------------------------------------------------------------- persistence (main.js saveState / loadSettings)
 void D::saveState(const json& extra) {
-  if (restoring(now())) return;
+  // Before the tiles are read the list in memory is empty, and saving it would empty the file. A window exists by then, and
+  // the system may move it (a Mac whose screen the first window does not fit): windowBounds saves.
+  if (!tilesRead || restoring(now())) return;
   json data = tilesStore->read();
   if (!data.is_object()) data = json::object();
   for (auto it = extra.begin(); it != extra.end(); ++it) data[it.key()] = it.value();
@@ -2533,6 +2535,7 @@ void D::restore() {
   const json& list = js::get(st, "tiles");
   const size_t count = list.is_array() ? list.size() : 0;
   restoringUntil = now() + count * SPAWN_GAP_MS + 2000;
+  tilesRead = true;
   int queued = 0;
   std::vector<std::string> restoredClaude;     // restorerefresh.hpp: the sessions refreshed once the restore is over
   // A Gemini, Codex or Grok tile the deck last closed ASLEEP comes back asleep, as a Claude tile does below
