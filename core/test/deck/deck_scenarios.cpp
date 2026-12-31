@@ -2652,6 +2652,52 @@ static void testCtl() {
   // which tile: none, and more than one
   check("ctl: no tile answers to it", str(ask({ { "op", "ctl.close" }, { "to", "nothing like this" } }, kx)["error"]).find("no tile answers") == 0);
   check("ctl: no such request", str(ask({ { "op", "ctl.explode" }, { "to", y } }, kx)["error"]).find("no such request") == 0);
+  // place (0.9.19): a tile into a pane, as the deck places the on-call's desks. Never a new window; a pane that is taken
+  // only with replace; the window places it without selecting it. (y is "done - safe to close" by now; the grid is 2 x 2)
+  {
+    auto err = [](const json& r) { return str(r["error"]); };
+    auto note = [](const json& r) { return str(r["note"]); };
+    const size_t p0 = a.out[w].size();
+    const json p1 = ask({ { "op", "ctl.place" }, { "to", sy } }, kx);
+    check("ctl place: no pane named: the first free cell of the main window, said in words", p1["ok"] == true
+      && note(p1) == "\"done - safe to close\" is placed in the main window, cell 1" && a.tile(y)["inWindow"] == 0, p1.dump());
+    check("ctl place: the window is told to place it without selecting it", a.events(w, "layout:place", p0) == std::vector<json>{ json{ { "id", y }, { "cells", { 1 } } } });
+    check("ctl place: tiles.json keeps it", a.tilesFile()["windows"][0]["layout"][y] == json::array({ 1 }), a.tilesFile()["windows"].dump());
+    const size_t p1b = a.out[w].size();
+    const json again = ask({ { "op", "ctl.place" }, { "to", sy } }, kx);
+    check("ctl place: a tile that has a pane and no pane named: nothing changes, and it says where it is", again["ok"] == true
+      && note(again).find("is already in a pane: the main window, cell 1") != std::string::npos && a.events(w, "layout:place", p1b).empty(), again.dump());
+    const json taken = ask({ { "op", "ctl.place" }, { "to", z }, { "pane", "1" } }, kx);
+    check("ctl place: a pane that is taken is refused, it names who is there and how to take it anyway", taken["ok"] == false && err(taken).find("the main window, cell 1 is taken by \"done - safe to close\"") == 0
+      && err(taken).find("--replace") != std::string::npos && a.tile(z)["inWindow"].is_null(), taken.dump());
+    const json p2 = ask({ { "op", "ctl.place" }, { "to", z }, { "pane", 2 } }, kx);
+    check("ctl place: a free pane by its cell number (a number or a string)", p2["ok"] == true && note(p2).find("is placed in the main window, cell 2") != std::string::npos && a.tilesFile()["windows"][0]["layout"][z] == json::array({ 2 }) && a.tile(z)["inWindow"] == 0, p2.dump());
+    const json p3 = ask({ { "op", "ctl.place" }, { "to", sh }, { "pane", "3,4" } }, kx);
+    check("ctl place: cells that make a rectangle", p3["ok"] == true && note(p3).find("the main window, cell 3+4") != std::string::npos
+      && a.tilesFile()["windows"][0]["layout"][sh] == json::array({ 3, 4 }), p3.dump());
+    // ctl tiles says where each tile is
+    const json l2 = json::parse(str(ask({ { "op", "ctl.tiles" } }, kx)["note"]), nullptr, false);
+    auto at = [&](const std::string& id) { if (l2.is_array()) for (const json& t : l2) if (t["id"] == id) return t; return json(); };
+    check("ctl tiles: each tile's window and cells, null for a tile in no pane", at(sh)["window"] == 0 && at(sh)["cells"] == json::array({ 3, 4 }) && at(y)["cells"] == json::array({ 1 }) && at(x)["window"].is_null() && at(x)["cells"].is_null(), l2.dump().substr(0, 400));
+    // every cell is taken now: no window is opened for it
+    const size_t p4 = a.out[w].size(); const size_t wins = a.tilesFile()["windows"].size();
+    const json full = ask({ { "op", "ctl.place" }, { "to", x } }, kx);
+    check("ctl place: no pane free anywhere: refused in words, and no window is opened", full["ok"] == false && err(full).find("no pane is free in any window") == 0 && err(full).find("--replace") != std::string::npos
+      && a.events(w, "layout:place", p4).empty() && a.tilesFile()["windows"].size() == wins && a.tile(x)["inWindow"].is_null(), full.dump());
+    check("ctl place: cells that make no rectangle", err(ask({ { "op", "ctl.place" }, { "to", x }, { "pane", "1,4" } }, kx)).find("do not make a rectangle") != std::string::npos);
+    check("ctl place: a cell the grid does not have", err(ask({ { "op", "ctl.place" }, { "to", x }, { "pane", "9" } }, kx)).find("\"9\" is not a pane") == 0);
+    const json word = ask({ { "op", "ctl.place" }, { "to", x }, { "pane", "left" } }, kx);
+    check("ctl place: a word is no pane, and the answer says how the cells count", err(word).find("\"left\" is not a pane") == 0 && err(word).find("2 rows of 2, cells 1 to 4") != std::string::npos, word.dump());
+    // replace: its own tile too; who lost the pane is said
+    const json own = ask({ { "op", "ctl.place" }, { "to", x }, { "pane", "1" }, { "replace", true } }, kx);
+    check("ctl place: with replace, the asking session's own tile takes a taken pane, and the answer says who left it", own["ok"] == true && a.tilesFile()["windows"][0]["layout"][x] == json::array({ 1 })
+      && note(own).find("\"done - safe to close\" left its pane") != std::string::npos && a.tile(x)["inWindow"] == 0 && a.tile(y)["inWindow"].is_null(), own.dump());
+    const json half = ask({ { "op", "ctl.place" }, { "to", y }, { "pane", "4" }, { "replace", true } }, kx);
+    check("ctl place: with replace, a tile that keeps part of its block is made smaller", half["ok"] == true && note(half).find("was made smaller") != std::string::npos
+      && a.tilesFile()["windows"][0]["layout"][sh] == json::array({ 3 }) && a.tilesFile()["windows"][0]["layout"][y] == json::array({ 4 }), half.dump() + a.tilesFile()["windows"].dump());
+    const json same = ask({ { "op", "ctl.place" }, { "to", y }, { "pane", "4" } }, kx);
+    check("ctl place: already in the pane named: nothing changes", same["ok"] == true && note(same).find("is already there") != std::string::npos, same.dump());
+  }
   // close: never its own, a working one only with force
   const json closeMine = ask({ { "op", "ctl.close" }, { "to", x } }, kx);
   check("ctl close: never the asking session's own tile", closeMine["ok"] == false && str(closeMine["error"]).find("own tile") != std::string::npos && !a.tile(x).is_null(), closeMine.dump());
@@ -2666,6 +2712,7 @@ static void testCtl() {
   // turned off again
   a.call(w, "saveSettings", json::array({ { { "sessionsMayManage", false } } }));
   check("ctl: turned off again: refused", ask({ { "op", "ctl.tiles" } }, kx)["ok"] == false);
+  check("ctl place: behind the same setting", str(ask({ { "op", "ctl.place" }, { "to", x } }, kx)["error"]).find("managing tiles from a session is off") == 0);
   // compact (2026-12-23): the asking session's OWN tile, also with the setting off (it manages no other tile). The deck
   // holds the /compact line and the carry-on for its next turn, as Prepare for compaction does after its first prompt
   const json comp = ask({ { "op", "ctl.compact" } }, kx);

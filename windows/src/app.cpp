@@ -2015,6 +2015,12 @@ class App {
     if (st.selected == id && !L::isEmpty(layout)) activate(L::placedIds(layout)[0], true); else applyLayout();
     persistLayout();
   }
+  // the first cell in reading order that no pane covers; empty = the grid is full
+  L::Cells firstFreeCell() const {
+    std::set<int> taken; for (const auto& kv : layout) for (int k : kv.second) taken.insert(k);
+    for (int k : L::fullSet(grid)) if (!taken.count(k)) return L::Cells{ k };
+    return {};
+  }
   // a NEW session never takes the selected pane: the first empty region, else selected only
   // the first empty region in reading order: all the free cells when they form a rectangle; else the largest rectangle
   // of free cells that starts at the first one (widen along the row, then deepen). Empty = no free cell.
@@ -6568,7 +6574,19 @@ class App {
       if (count == 2) {
         const std::string before = beforeClick.count(id) ? beforeClick[id] : "";
         if (isPlaced(id) || before.empty() || before == id) return;
-        if (zoomBlocks()) return;
+        if (!zoom.empty()) {
+          // (0.9.19; 2026-12-30: "somehow double clicking a tile stoped zooming, but it says the zoom text at the top
+          // anyway") zoomed, and the tile has no pane in this window: it takes the first free cell UNDER the zoom and the
+          // zoom moves to it, so what was double-clicked is what fills the window. The pane that was zoomed keeps its
+          // cells. With no free cell it is refused with the note, as before: taking a pane would change the grid unseen.
+          const L::Cells cell = firstFreeCell();
+          if (cell.empty()) { if (testRun()) logLine("zoomed: no free cell for " + id); zoomBlocks(); return; }
+          layout = L::place(layout, id, cell, grid).layout; emptySlot.clear();
+          if (testRun()) logLine("zoomed: " + id + " takes cell " + std::to_string(cell[0]) + " and the zoom");
+          activate(id, false);                             // (the zoom follows a selection that has a pane)
+          persistLayout(); beforeClick.erase(id);
+          return;
+        }
         st.selected = before; activate(id, true); beforeClick.erase(id);
       }
       return;
@@ -7288,6 +7306,7 @@ class App {
   std::string resolveId(const std::string& a) const {
     if (a == "sel") return st.selected;
     if (a.rfind("title:", 0) == 0) return findTile(a.substr(6));
+    if (a.rfind("nth:", 0) == 0) { const std::vector<std::string> ids = tileIds(); const int n = atoi(a.c_str() + 4); return n >= 1 && n <= (int)ids.size() ? ids[n - 1] : std::string("-"); }   // the nth tile in the sidebar's order
     return a;
   }
   bool zonePoint(const ScriptStep& s, float& x, float& y, bool overlay) {

@@ -2167,6 +2167,10 @@ void D::compactNudgeTick(Tile& t, double at) {
 //   ctl.sleep / ctl.wake      as the tile's buttons
 //   ctl.rename <tile> <title>
 //   ctl.close <tile>          never the asking session's own tile; a tile that is working only with force
+//   ctl.place <tile> [<pane>] (0.9.19) puts the tile into a pane, as the deck does for the on-call's desks: no pane =
+//                             the first free cell (the main window, then the others), never a new window; <pane> =
+//                             a cell of the main window's grid, or cells that make a rectangle; a pane that is taken
+//                             only with replace. The asking session's own tile too
 //   ctl.compact               the asking session's OWN tile: the /compact line and the carry-on, held for its next turn.
 //                             Not behind the setting: it manages no other tile (2026-12-23, below)
 //   ctl.send <page> [<row>]   the asking session's OWN send page (0.9.14): its texts, each marked as that session's.
@@ -2218,14 +2222,17 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   // goes into its conversation, which a phone can read)
   if (op == "tiles") {
     json list = json::array();
+    // (0.9.19) where each tile is: its window's number (the main window's is the lowest) and its cells there; null = in no pane
     for (const auto& tp : tiles) { const Tile& t = *tp;
       if (localOnly(t)) continue;
+      json window = nullptr, cells = nullptr;
+      for (Entry* e : winEntries()) for (const auto& kv : e->layout) if (kv.first == t.s.id && window.is_null()) { window = json(e->index); cells = kv.second; }
       list.push_back({ { "id", t.s.id }, { "kind", t.s.kind }, { "title", titleOf(t) }, { "account", t.s.account ? json(*t.s.account) : json() }, { "folder", t.s.cwd },
         { "session", t.s.sessionId ? json(*t.s.sessionId) : json() }, { "status", statusOf(t) }, { "asleep", t.s.asleep }, { "pinned", t.s.pinned },
-        { "group", t.s.group ? json(*t.s.group) : json() }, { "mine", t.s.id == meId } }); }
+        { "group", t.s.group ? json(*t.s.group) : json() }, { "mine", t.s.id == meId }, { "window", window }, { "cells", cells } }); }
     return { { "ok", true }, { "note", list.dump(2) } };
   }
-  if (op != "end" && op != "sleep" && op != "wake" && op != "rename" && op != "close") return no("no such request: " + op + " (deck-ctl --help)");
+  if (op != "end" && op != "sleep" && op != "wake" && op != "rename" && op != "close" && op != "place") return no("no such request: " + op + " (deck-ctl --help)");
   // which tile
   const std::string want = js::trim(js::truthy(js::get(raw, "to")) ? js::toString(js::get(raw, "to")) : std::string());
   if (want.empty()) return no("which tile? its id (8 characters are enough), its session id or its title");
@@ -2275,6 +2282,72 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
     renameTile(id, json(title));
     logEvent("ctl", id8(meId) + ": renamed " + id8(id));
     return { { "ok", true }, { "note", name + " is now \"" + title + "\"" } };
+  }
+  // place (0.9.19; 2026-12-30, of a session that wanted its tiles side by side: "build it"). The deck already puts a
+  // tile into a free pane by itself for the on-call's desks (deck_parity.cpp placeDeskTile); this is that, asked for by
+  // a session, with three differences: it never opens a window (no free pane = refused, in words), a pane can be named,
+  // and a pane that is taken is given only with replace. The window's view places it WITHOUT selecting it
+  // (`layout:place`), so the person's selection and what they are typing into stay as they are.
+  if (op == "place") {
+    Entry* const primary = primaryEntry();
+    if (!primary) return no("the deck has no window to place it in");
+    const layout::Grid g = grid();
+    const layout::Dims d = layout::dims(g);
+    const std::string gridSaid = std::to_string(d.R) + " rows of " + std::to_string(d.C) + ", cells 1 to " + std::to_string(d.N) + " counted along the rows";
+    auto titled = [&](const std::string& tid) { const Tile* o = tileById(tid); const std::string s = o ? titleOf(*o) : std::string(); return "\"" + (s.empty() ? id8(tid) : s) + "\""; };
+    auto where = [&](Entry* e, const layout::Cells& cells) { return deskPlacedWords(json{ { "window", e->index }, { "primary", e == primary }, { "cells", cells }, { "newWindow", false } }); };
+    auto hit = [](const layout::Cells& a, const layout::Cells& b) { for (int k : a) for (int q : b) if (k == q) return true; return false; };
+    const json& paneJ = js::get(raw, "pane");
+    const std::string pane = js::trim(paneJ.is_string() ? js::str(paneJ) : paneJ.is_number() ? js::toString(paneJ) : std::string());
+    const bool replace = js::get(raw, "replace") == json(true);
+    Entry* entry = nullptr; layout::Cells cells;
+    std::string filled;                                    // the session the window showed whole, when the pane was taken from it
+    if (pane.empty()) {
+      Entry* holder = windowHolding(id);
+      if (holder && !holder->remote) {
+        layout::Cells has; for (const auto& kv : holder->layout) if (kv.first == id) has = kv.second;
+        return { { "ok", true }, { "note", name + " is already in a pane: " + where(holder, has) + ". Nothing was changed (name a pane to move it)." } };
+      }
+      const json spot = deskPickSpot(deskWindows(), gridJson());
+      if (js::truthy(js::get(spot, "newWindow")))
+        return no("no pane is free in any window, and a session does not open a window: name a pane of the main window and add --replace (deck-ctl place <tile> <pane> --replace), or leave " + name + " in the sidebar");
+      for (Entry* w : winEntries()) if (json(w->index) == js::get(spot, "window")) entry = w;
+      if (!entry) return no("the deck found no window for it");
+      for (const json& k : js::get(spot, "cells")) if (k.is_number()) cells.push_back(k.get<int>());
+    } else {
+      // "7", or "1,2" / "1+2" (as the deck says a placed block): numbers only, each a cell of the grid, together a rectangle
+      layout::Cells asked; std::string num; bool bad = false;
+      for (size_t i = 0; i <= pane.size(); i++) {
+        const char ch = i < pane.size() ? pane[i] : ',';
+        if (ch >= '0' && ch <= '9') { if (num.size() < 4) num += ch; else bad = true; continue; }
+        if (ch == ',' || ch == '+' || ch == ' ') { if (!num.empty()) { asked.push_back(std::stoi(num)); num.clear(); } continue; }
+        bad = true;
+      }
+      cells = layout::norm(asked, g);
+      if (bad || asked.empty() || cells.size() != asked.size())
+        return no("\"" + pane + "\" is not a pane: a pane is a cell number of the main window's grid (" + gridSaid + "), or cells that make a rectangle, as 1,2");
+      if (!layout::isLegal(cells, g)) return no("cells " + pane + " do not make a rectangle in the main window's grid (" + gridSaid + ")");
+      entry = primary;
+      if (layout::same(layout::occupancy(entry->layout, id, g), cells, g))
+        return { { "ok", true }, { "note", name + " is already there: " + where(entry, cells) + ". Nothing was changed." } };
+      // who is there: every tile with a cell of it; and, with no pane laid out, the session the window shows whole
+      std::vector<std::string> there;
+      for (const auto& kv : entry->layout) if (kv.first != id && hit(kv.second, cells)) there.push_back(titled(kv.first));
+      if (entry->layout.empty()) for (const std::string& s : entry->shown) if (s != id && tileById(s)) { filled = titled(s); there.push_back(filled + " (it fills the window)"); break; }
+      if (!there.empty() && !replace) {
+        std::string who; for (size_t i = 0; i < there.size(); i++) who += (i ? ", " : "") + there[i];
+        return no(where(entry, cells) + " is taken by " + who + ": name a free pane, leave the pane out (the deck takes the first free one), or add --replace to put " + name + " there");
+      }
+    }
+    const layout::PlaceResult res = layout::place(entry->layout, id, cells, g);
+    std::string moved;
+    for (const std::string& e : res.evicted) moved += (moved.empty() ? "" : ", ") + titled(e) + " left its pane";
+    for (const layout::ShrinkInfo& s : res.shrunk) moved += (moved.empty() ? "" : ", ") + titled(s.id) + " was made smaller";
+    if (!filled.empty()) moved += (moved.empty() ? "" : ", ") + filled + " no longer fills the window (it has no pane now)";
+    takeLayoutMap(entry, res.layout);            // takes it from wherever it was, persists, publishes
+    sendToEntry(entry, "layout:place", { { "id", id }, { "cells", cells } });   // the window's view places it without selecting it
+    logEvent("ctl", id8(meId) + ": placed " + id8(id) + " in " + where(entry, cells) + (moved.empty() ? "" : " (" + moved + ")"));
+    return { { "ok", true }, { "note", name + " is placed in " + where(entry, cells) + (moved.empty() ? "" : "; " + moved) } };
   }
   // close
   if (mine) return no("that is this session's own tile: a session does not close the tile it runs in");

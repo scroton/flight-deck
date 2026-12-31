@@ -1,5 +1,6 @@
 // core/deck/board.cpp — the board's list (board.hpp says what it is).
 #include "board.hpp"
+#include "util.hpp"
 #include "../session/jsutil.hpp"
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,7 @@ namespace js = deck::session::js;
 const char* const kBoardFile = "board.json";
 const char* const kBoardLogFile = "board-log.jsonl";
 const char* const kBoardLogOld = "board-log.1.jsonl";
+const char* const kBoardArchiveDir = "board-archive";
 
 namespace {
 size_t units(const std::string& s) { size_t n = 0; for (size_t i = 0; i < s.size();) { n += js::nextCodePoint(s, i) >= 0x10000 ? 2 : 1; } return n; }
@@ -46,13 +48,8 @@ void Board::load(const json& j) {
   lines_.clear(); seen_.clear(); hinted_.clear(); told_.clear(); next_ = 1;
   if (!j.is_object()) return;
   if (j.contains("lines") && j["lines"].is_array()) for (const json& x : j["lines"]) {
-    if (!x.is_object()) continue;
-    BoardLine l;
-    l.n = (int)num(x, "n"); l.at = num(x, "at"); l.user = x.contains("user") && x["user"] == json(true);
-    l.tile = str(x, "tile"); l.title = str(x, "title"); l.account = str(x, "account"); l.kind = str(x, "kind"); l.session = str(x, "session");
-    l.replyTo = (int)num(x, "replyTo"); l.text = str(x, "text"); l.all = x.contains("all") && x["all"] == json(true);
-    if (x.contains("to") && x["to"].is_array()) for (const json& t : x["to"]) if (!str(t, "tile").empty()) l.to.push_back({ str(t, "tile"), str(t, "title") });
-    if (l.n <= 0 || l.text.empty() || (!lines_.empty() && l.n <= lines_.back().n)) continue;
+    const BoardLine l = lineOf(x);
+    if (l.n <= 0 || (!lines_.empty() && l.n <= lines_.back().n)) continue;
     lines_.push_back(l);
   }
   next_ = std::max(newest() + 1, (int)num(j, "next"));
@@ -64,17 +61,29 @@ void Board::load(const json& j) {
   marks("seen", seen_); marks("hinted", hinted_); marks("told", told_);
 }
 
+json Board::lineJSON(const BoardLine& l) {
+  json x = { { "n", l.n }, { "at", l.at }, { "text", l.text } };
+  if (l.user) x["user"] = true;
+  else { x["tile"] = l.tile; x["title"] = l.title; x["account"] = l.account; x["kind"] = l.kind; x["session"] = l.session; }
+  if (l.replyTo) x["replyTo"] = l.replyTo;
+  if (l.all) x["all"] = true;
+  if (!l.to.empty()) { x["to"] = json::array(); for (const auto& t : l.to) x["to"].push_back({ { "tile", t.first }, { "title", t.second } }); }
+  return x;
+}
+BoardLine Board::lineOf(const json& x) {
+  BoardLine l;
+  if (!x.is_object()) return l;
+  l.at = num(x, "at"); l.user = x.contains("user") && x["user"] == json(true);
+  l.tile = str(x, "tile"); l.title = str(x, "title"); l.account = str(x, "account"); l.kind = str(x, "kind"); l.session = str(x, "session");
+  l.replyTo = (int)num(x, "replyTo"); l.text = str(x, "text"); l.all = x.contains("all") && x["all"] == json(true); l.arch = x.contains("arch") && x["arch"] == json(true);
+  if (x.contains("to") && x["to"].is_array()) for (const json& t : x["to"]) if (!str(t, "tile").empty()) l.to.push_back({ str(t, "tile"), str(t, "title") });
+  if (!l.text.empty()) l.n = (int)num(x, "n");
+  return l;
+}
+
 json Board::toJSON() const {
   json L = json::array();
-  for (const BoardLine& l : lines_) {
-    json x = { { "n", l.n }, { "at", l.at }, { "text", l.text } };
-    if (l.user) x["user"] = true;
-    else { x["tile"] = l.tile; x["title"] = l.title; x["account"] = l.account; x["kind"] = l.kind; x["session"] = l.session; }
-    if (l.replyTo) x["replyTo"] = l.replyTo;
-    if (l.all) x["all"] = true;
-    if (!l.to.empty()) { x["to"] = json::array(); for (const auto& t : l.to) x["to"].push_back({ { "tile", t.first }, { "title", t.second } }); }
-    L.push_back(x);
-  }
+  for (const BoardLine& l : lines_) { json x = lineJSON(l); if (l.arch) x["arch"] = true; L.push_back(std::move(x)); }
   json s = json::object(), h = json::object(), t = json::object();
   for (const auto& kv : seen_) s[kv.first] = kv.second;
   for (const auto& kv : hinted_) h[kv.first] = kv.second;
@@ -91,7 +100,7 @@ const BoardLine& Board::post(const json& author, const std::string& raw, int rep
   const std::string text = clean(raw);
   if (text.empty()) throw std::runtime_error("an empty line");
   if (units(text) > kBoardTextMax) throw std::runtime_error("over " + std::to_string(kBoardTextMax) + " characters: put the long part in a file and post its path");
-  if (replyTo && !line(replyTo)) throw std::runtime_error("no line " + idOf(replyTo) + " on the board (it may be over a week old; deck-board read --all shows what is kept)");
+  if (replyTo && !line(replyTo)) throw std::runtime_error("no line " + idOf(replyTo) + " on the board or in its archive (deck-board read --all shows the newest lines)");
   BoardLine l;
   if (to.size() > kBoardToMax) throw std::runtime_error("a line can be for " + std::to_string(kBoardToMax) + " sessions at most");
   const bool user = author.is_object() && author.contains("user") && author["user"] == json(true);
@@ -118,25 +127,67 @@ const BoardLine& Board::post(const json& author, const std::string& raw, int rep
 int Board::seen(const std::string& tile) const { const auto it = seen_.find(tile); return it == seen_.end() ? 0 : it->second; }
 int Board::hinted(const std::string& tile) const { const auto it = hinted_.find(tile); return it == hinted_.end() ? 0 : it->second; }
 
-std::vector<const BoardLine*> Board::unread(const std::string& tile, bool all) const {
-  std::vector<const BoardLine*> out;
-  const int after = all ? 0 : seen(tile);
-  for (const BoardLine& l : lines_) if (l.n > after && (all || ((l.user || l.tile != tile) && (l.to.empty() || isFor(l, tile))))) out.push_back(&l);
-  return out;
-}
-
-std::vector<const BoardLine*> Board::others(const std::string& tile) const {
-  std::vector<const BoardLine*> out; const int after = seen(tile);
-  for (const BoardLine& l : lines_) if (l.n > after && !l.to.empty() && !isFor(l, tile) && (l.user || l.tile != tile)) out.push_back(&l);
-  return out;
-}
-
-bool Board::concerns(const BoardLine& l, const std::string& tile) const {
-  if (l.user || l.tile == tile || isFor(l, tile)) return true;
-  if (!l.to.empty()) return false;                     // for other sessions
-  if (!l.replyTo) return true;                         // for nobody in particular, or for every session
-  const BoardLine* q = line(l.replyTo);                // a reply: its thread's own business, unless the thread is this tile's
+bool Board::typedTo(const BoardLine& l, const std::string& tile) const {
+  if (isFor(l, tile)) return true;
+  const BoardLine* q = l.replyTo ? line(l.replyTo) : nullptr;
   return q && !q->user && q->tile == tile;
+}
+bool Board::concerns(const BoardLine& l, const std::string& tile) const {
+  if (l.user || l.tile == tile || typedTo(l, tile)) return true;
+  return l.to.empty() && !l.replyTo;                   // for nobody in particular, or for every session
+}
+std::vector<std::pair<const BoardLine*, Board::Whose>> Board::sorted(const std::string& tile, bool all) const {
+  // each line's conversation (the first line of its thread that is still here), and whether the tile is in it
+  std::map<int, size_t> root; std::vector<char> in(lines_.size(), 0);
+  for (size_t i = 0; i < lines_.size(); i++) {
+    const BoardLine& l = lines_[i];
+    const auto q = l.replyTo ? root.find(l.replyTo) : root.end();
+    const size_t r = q == root.end() ? i : q->second;
+    root[l.n] = r;
+    if ((!l.user && l.tile == tile) || isFor(l, tile)) in[r] = 1;
+  }
+  std::vector<std::pair<const BoardLine*, Whose>> out; const int after = all ? 0 : seen(tile);
+  for (const BoardLine& l : lines_) if (l.n > after)
+    out.push_back({ &l, !l.user && l.tile == tile ? Whose::Own : concerns(l, tile) ? Whose::Mine : in[root[l.n]] ? Whose::Talk : Whose::Others });
+  return out;
+}
+std::vector<const BoardLine*> Board::unread(const std::string& tile) const {
+  std::vector<const BoardLine*> out;
+  for (const auto& x : sorted(tile, false)) if (x.second == Whose::Mine) out.push_back(x.first);
+  return out;
+}
+static std::vector<std::string> wordsOf(const std::string& s) {
+  std::vector<std::string> out; std::string w;
+  for (const char c : lowerAscii(s) + " ") { if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { if (!w.empty()) out.push_back(w); w.clear(); } else w += c; }
+  return out;
+}
+std::vector<const BoardLine*> Board::find(const std::string& words) const {
+  std::vector<const BoardLine*> out; const std::vector<std::string> W = wordsOf(words);
+  if (W.empty()) return out;
+  for (const BoardLine& l : lines_) {
+    std::string in = l.text + "\n" + l.title + "\n" + idOf(l.n) + "\n" + (l.replyTo ? idOf(l.replyTo) : std::string());
+    for (const auto& t : l.to) in += "\n" + t.second;
+    in = lowerAscii(in);
+    bool every = true; for (const std::string& w : W) if (in.find(w) == std::string::npos) { every = false; break; }
+    if (every) out.push_back(&l);
+  }
+  return out;
+}
+std::string Board::around(const BoardLine& l, const std::string& words) {
+  const std::string low = lowerAscii(l.text), head = lowerAscii(brief(l));
+  for (const std::string& w : wordsOf(words)) {
+    const size_t p = low.find(w);
+    if (p == std::string::npos || head.find(w) != std::string::npos) continue;
+    // about 60 characters on each side, at the ends of UTF-8 characters, on one line
+    const auto inside = [&](size_t i) { return i < l.text.size() && (static_cast<unsigned char>(l.text[i]) & 0xC0) == 0x80; };
+    size_t a = p > 60 ? p - 60 : 0, b = std::min(l.text.size(), p + w.size() + 60);
+    while (a > 0 && inside(a)) a--;
+    while (inside(b)) b++;
+    std::string s = l.text.substr(a, b - a);
+    for (char& c : s) if (c == '\n') c = ' ';
+    return (a ? "..." : "") + js::trim(s) + (b < l.text.size() ? "..." : "");
+  }
+  return std::string();
 }
 
 std::string Board::brief(const BoardLine& l) {
@@ -171,17 +222,59 @@ std::vector<const BoardLine*> Board::owed(const std::string& tile, double now) c
   return out;
 }
 
-size_t Board::forOthers(const std::string& tile) const {
-  size_t n = 0; const int after = seen(tile);
-  for (const BoardLine& l : lines_) if (l.n > after && !l.to.empty() && !isFor(l, tile) && (l.user || l.tile != tile)) n++;
-  return n;
+
+// Which lines are to leave (board.hpp THE ARCHIVE): whole conversations. A reply always comes after the line it answers,
+// so one pass finds each line's first line; a reply whose line is no longer here begins a conversation of its own.
+std::vector<char> Board::due(double now) const {
+  const size_t N = lines_.size();
+  struct Talk { double last = 0; size_t newest = 0; bool week = false; };
+  std::map<int, size_t> at; std::vector<size_t> root(N); std::vector<Talk> talk(N);
+  for (size_t i = 0; i < N; i++) {
+    const BoardLine& l = lines_[i];
+    const auto q = l.replyTo ? at.find(l.replyTo) : at.end();
+    root[i] = q == at.end() ? i : root[q->second];
+    at[l.n] = i;
+    Talk& t = talk[root[i]];
+    t.last = std::max(t.last, l.at); t.newest = i;
+    if (l.user || l.all || (l.to.empty() && !l.replyTo)) t.week = true;
+  }
+  std::vector<char> out(N, 0); size_t left = N;
+  for (size_t i = 0; i < N; i++) {
+    const Talk& t = talk[root[i]]; const double quiet = now - t.last;
+    if (quiet > kBoardKeepMs || (!t.week && quiet > kBoardSettleMs && t.newest + kBoardFloor < N)) { out[i] = 1; left--; }
+  }
+  for (size_t i = 0; i < N && left > kBoardKeep; i++) if (!out[i]) { out[i] = 1; left--; }
+  return out;
+}
+std::vector<const BoardLine*> Board::toArchive(double now) const {
+  std::vector<const BoardLine*> out; const std::vector<char> go = due(now);
+  for (size_t i = 0; i < lines_.size() && out.size() < kBoardArchiveBatch; i++) if (go[i] && !lines_[i].arch) out.push_back(&lines_[i]);
+  return out;
+}
+void Board::markArchived(const std::vector<int>& ids) {
+  for (BoardLine& l : lines_) if (std::find(ids.begin(), ids.end(), l.n) != ids.end()) l.arch = true;
+}
+bool Board::leave(double now, size_t* lost) {
+  const std::vector<char> go = due(now);
+  std::vector<BoardLine> kept; kept.reserve(lines_.size());
+  size_t over = lines_.size() > kBoardHardMax ? lines_.size() - kBoardHardMax : 0;
+  for (size_t i = 0; i < lines_.size(); i++) {
+    if (go[i] && lines_[i].arch) continue;
+    if (i < over) { if (lost && !lines_[i].arch) (*lost)++; continue; }
+    kept.push_back(std::move(lines_[i]));
+  }
+  const bool went = kept.size() != lines_.size();
+  lines_ = std::move(kept);
+  return went;
+}
+void Board::restore(BoardLine l) {
+  if (l.n <= 0 || l.n >= next_ || line(l.n)) return;
+  l.arch = true;
+  lines_.insert(std::lower_bound(lines_.begin(), lines_.end(), l.n, [](const BoardLine& a, int n) { return a.n < n; }), l);
 }
 
-bool Board::prune(double now, const std::vector<std::string>& liveTiles) {
-  bool changed = false;
-  size_t drop = 0;
-  while (drop < lines_.size() && (lines_.size() - drop > kBoardKeep || now - lines_[drop].at > kBoardKeepMs)) drop++;
-  if (drop) { lines_.erase(lines_.begin(), lines_.begin() + (long long)drop); changed = true; }
+bool Board::prune(double now, const std::vector<std::string>& liveTiles, size_t* lost) {
+  bool changed = leave(now, lost);
   auto sweep = [&](std::map<std::string, int>& m) {
     for (auto it = m.begin(); it != m.end();) {
       if (std::find(liveTiles.begin(), liveTiles.end(), it->first) == liveTiles.end()) { it = m.erase(it); changed = true; } else ++it;

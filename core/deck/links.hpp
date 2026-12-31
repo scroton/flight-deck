@@ -8,13 +8,15 @@
 //
 // The request (bin/deck-link, the same inbox as the Electron deck's): <state folder>/links/<tile id>.<ms>-<6 hex>
 // .request.json, written whole; the deck TAKES it (.taken.json), checks it, acts, and answers <same>.result.json
-// { ok: true, note, at } | { ok: false, error, at }. One line per request in links/log.jsonl, never a message's text.
+// { ok: true, note, at } | { ok: false, error, at }. One line per request in links/log.jsonl, never a message's text; at
+// kLinksLogMax it becomes log.1.jsonl (replacing the one before) and a new one begins.
 //
 // PURE over the Files / Clock / Random seams. Checked against the REAL lib/links.js (core/test/deck/gen-links.js).
 // One difference: a tile title is matched case-blind for ASCII letters only (JS lowers every script).
 #pragma once
 #include "seams.hpp"
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,7 @@ constexpr size_t kLinksTextMax = 20000;    // UTF-16 units
 constexpr size_t kLinksPurposeMax = 400;
 constexpr double kLinksExpireMs = 10 * 60e3;
 constexpr double kLinksPruneMs = 24 * 3600e3;
+constexpr uint64_t kLinksLogMax = 2 * 1024 * 1024;
 constexpr double kLinksPollMs = 1500;
 
 std::string linkTag(const std::string& id);                      // ⟦⇄ id⟧
@@ -95,12 +98,17 @@ class LinksInbox {
   LinksInbox(Files& files, Clock& clock, std::string dir, std::function<json(const json& raw)> handle, std::string logDir = std::string());
   void start();                 // mkdir + the first drain
   std::vector<json> drain();    // the answers written this pass
+  // A handler that has to look at a file first (the board's archive) returns { later: true }: the request stays taken,
+  // and its answer is given here, by the id the handler was handed with it (raw.inbox). false = not one of this inbox's
+  bool answer(const std::string& id, const json& res);
   const std::string& dir() const { return dir_; }
  private:
   Files& files_; Clock& clock_;
   std::string dir_, logDir_;
   std::function<json(const json&)> handle_;
   bool busy_ = false;
+  std::map<std::string, json> later_;
+  json finish(const std::string& base, const json& raw, const json& res);   // the answer's file, the log's row
 };
 
 }}  // namespace deck::core

@@ -118,6 +118,16 @@ void testLinksRules(const std::string& fixtures) {
     check("links inbox: no request or taken file left behind", !leftover);
     std::string log; files.read(dir + "/log.jsonl", log);
     check("links inbox: a log line per request, never a message's text", std::count(log.begin(), log.end(), '\n') == 6 && log.find("hello there") == std::string::npos && log.find("\"chars\":11") != std::string::npos, log);
+    // a handler that answers later (the board's archive, looked at beside the main thread), and the log's end
+    { bool later = true; std::string id; LinksInbox slow(files, clock, dir, [&](const json& raw) { id = raw.value("inbox", ""); return later ? json{ { "later", true } } : json{ { "ok", true } }; });
+      put(T + ".1764795600006-a1b2c9", json({ { "tile", T }, { "op", "board.read" }, { "inbox", "its own word" } }).dump());
+      const bool waits = slow.drain().empty() && id == T + ".1764795600006-a1b2c9" && files.isFile(dir + "/" + id + ".taken.json") && !files.isFile(dir + "/" + id + ".result.json");
+      const bool other = slow.answer("not-one-of-its", json{ { "ok", true } }), took = slow.answer(id, json{ { "ok", true }, { "note", "found" } }), twice = slow.answer(id, json{ { "ok", true } });
+      check("links inbox: a request answered later waits as taken, then has its answer, once", waits && !other && took && !twice && res("1764795600006-a1b2c9")["note"] == "found" && !files.isFile(dir + "/" + id + ".taken.json"));
+      later = false; files.write(dir + "/log.jsonl", std::string((size_t)kLinksLogMax + 1, 'x'));
+      put(T + ".1764795600007-a1b2ca", json({ { "tile", T }, { "op", "list" } }).dump()); slow.drain();
+      std::string fresh; files.read(dir + "/log.jsonl", fresh);
+      check("links inbox: at 2 MB the log becomes log.1.jsonl and a new one begins", std::count(fresh.begin(), fresh.end(), '\n') == 1 && files.stat(dir + "/log.1.jsonl").size == kLinksLogMax + 1); }
     clock.t = now + kLinksPruneMs + 1000;
     inbox.drain();
     check("links inbox: answers older than a day are pruned", !files.isFile(dir + "/" + T + ".1764795600000-a1b2c3.result.json")); }

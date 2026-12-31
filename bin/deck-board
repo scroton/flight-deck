@@ -6,7 +6,8 @@
 //   deck-board post "text"                  a line on the board; the deck stamps who wrote it and gives it an id (b-0007)
 //   deck-board post --to <who> ... "text"   a line FOR a session: <who> is a tile's title, its id or its session id (8
 //                                           characters are enough), or group:<name> for every session of that group;
-//                                           --to may be given several times. The deck TYPES the line to each of them
+//                                           --to may be given several times; "RUN 3*" is every session whose title
+//                                           begins with RUN 3. The deck TYPES the line to each of them
 //   deck-board post --everyone "text"       a line for EVERY session, when all of them must know it now (a shared thing
 //                                           is down, a hold, a restart): 400 characters at most, three an hour. The deck
 //                                           types it to each session that is working; one that is idle is not woken for
@@ -15,12 +16,19 @@
 //   deck-board who                          the sessions a line can be addressed to
 //   deck-board reply <id> "text"            a line that answers another. The deck TYPES it to the session that wrote
 //                                           that line (between two of its steps when it is working), so a reply reaches
-//                                           it without it reading the board. Also --file <path> or - for the text
-//   deck-board read                         the lines you have not read yet (your own left out; 50 at most, the newest).
-//                                           A line that is not your business (for other sessions, or a reply in their
-//                                           thread) is shown as its first line; of those for other sessions the newest 20
-//   deck-board read --all                   the newest 200 of every line the deck keeps (a week, 3,000 lines)
-//   deck-board read <id>                    one line in full (b-0007); your read mark stays where it is
+//                                           it without it reading the board. Also --file <path> or - for the text;
+//                                           --to <who> before the text (as often as wanted) types it to those sessions too
+//   deck-board read                         the lines you have not read yet that concern you: for you, for nobody in
+//                                           particular, for every session, from the person, a reply to a line of yours;
+//                                           and the first line of others in a conversation you are in. 50 at most, the
+//                                           newest. Lines between other sessions are only counted
+//   deck-board read --others                those: the newest 50 first lines between other sessions; your read mark stays
+//   deck-board read --all                   the newest 200 lines on the board, whoever they are for
+//   deck-board read <id>                    one line in full (b-0007); your read mark stays where it is. Also one that is
+//                                           no longer on the board: a conversation a day old without a new word goes to
+//                                           the deck's archive, and a reply to one of its lines brings that line back
+//   deck-board find "words"                 the newest 20 lines that hold all of these words (in the text, a title, an id):
+//                                           who works on that folder, that branch, that number? Your read mark stays
 //   deck-board --help
 //
 // Nothing is typed into a session because a line was POSTED for nobody in particular: sessions read the board when
@@ -37,7 +45,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const USAGE = 'usage: deck-board post [--to <who>]... | [--everyone] ("text" | --file <path> | -) | reply <id> ("text" | --file <path> | -) | read [--all | <id>] | who';
+const USAGE = 'usage: deck-board post [--to <who>]... | [--everyone] ("text" | --file <path> | -) | reply <id> [--to <who>]... ("text" | --file <path> | -) | read [--others | --all | <id>] | find "words" | who';
 const WAIT_MS = 15000;
 const TEXT_MAX = 4000;
 const TO_MAX = 60;
@@ -62,28 +70,36 @@ function parse(argv) {
   if (op === 'read') {
     const rest = argv.slice(1);
     if (rest.length === 1 && ID.test(rest[0])) return { req: { op: 'board.read', id: rest[0] } };   // one line in full
-    if (rest.some(a => a !== '--all')) return { error: USAGE };
-    return { req: { op: 'board.read', all: rest.includes('--all') } };
+    if (rest.length > 1 || (rest.length && rest[0] !== '--all' && rest[0] !== '--others')) return { error: USAGE };
+    const req = { op: 'board.read', all: rest[0] === '--all' };
+    if (rest[0] === '--others') req.others = true;
+    return { req };
+  }
+  if (op === 'find') {
+    const words = argv.slice(1).join(' ').trim();
+    return words ? { req: { op: 'board.find', words } } : { error: 'find what? deck-board find "words" (the lines that hold all of them)' };
   }
   if (op === 'who') return argv.length === 1 ? { req: { op: 'board.who' } } : { error: USAGE };
   if (op === 'post' || op === 'reply') {
     const req = { op: `board.${op}` };
     let rest = argv.slice(1);
-    if (op === 'post') {                       // --to <who>, as often as wanted, before the text
-      const whom = [];
-      while (rest[0] === '--to' || rest[0] === '--everyone') {
-        if (rest[0] === '--everyone') { req.all = true; rest = rest.slice(1); continue; }
-        if (!rest[1] || !String(rest[1]).trim()) return { error: '--to needs a name: a session\'s title or id, or group:<name> (deck-board who lists them)' };
-        whom.push(String(rest[1]).trim()); rest = rest.slice(2);
-      }
-      if (req.all && whom.length) return { error: 'a line is for every session (--everyone) or for the sessions named with --to, not both' };
-      if (whom.length > TO_MAX) return { error: `a line can be for ${TO_MAX} sessions at most` };
-      if (whom.length) req.for = whom;
-    }
     if (op === 'reply') {
       if (!rest.length || !ID.test(rest[0])) return { error: 'deck-board reply <id> "text" (the id as deck-board read shows it: b-0007)' };
       req.to = rest[0]; rest = rest.slice(1);
     }
+    const whom = [];                           // --to <who>, as often as wanted, before the text
+    while (rest[0] === '--to' || rest[0] === '--everyone') {
+      if (rest[0] === '--everyone') { req.all = true; rest = rest.slice(1); continue; }
+      if (!rest[1] || !String(rest[1]).trim()) return { error: '--to needs a name: a session\'s title or id, the start of titles ("RUN 3*"), or group:<name> (deck-board who lists them)' };
+      whom.push(String(rest[1]).trim()); rest = rest.slice(2);
+    }
+    if (req.all && op === 'reply') return { error: 'a reply goes to the session whose line it answers (and to those named with --to): --everyone is for deck-board post' };
+    if (req.all && whom.length) return { error: 'a line is for every session (--everyone) or for the sessions named with --to, not both' };
+    if (whom.length > TO_MAX) return { error: `a line can be for ${TO_MAX} sessions at most` };
+    if (whom.length) req.for = whom;
+    // a word like an option where the text begins is a mistake, never a text: six sessions had "--help" on the board as
+    // their line (2026-12-30). A text that does begin so goes in a file, or through stdin
+    if (rest[0] !== '--file' && /^--?[a-z][\w-]*$/i.test(rest[0] || '')) return { error: `${rest[0]} is no option of ${op}, and nothing was posted. ${USAGE}` };
     const t = textOf(rest);
     if (t.error) return { error: t.error };
     if (!String(t.text || '').trim()) return { error: 'an empty line' };
@@ -97,7 +113,8 @@ function parse(argv) {
 
 function main(argv, env) {
   const fail = (code, msg) => { console.error(`deck-board: ${msg}`); return code; };
-  if (!argv.length || argv[0] === '--help' || argv[0] === '-h') { console.log(USAGE); return argv.length ? 0 : 2; }
+  const help = a => a === '--help' || a === '-h';
+  if (!argv.length || help(argv[0]) || (argv.length === 2 && help(argv[1]))) { console.log(USAGE); return argv.length ? 0 : 2; }
   const p = parse(argv);
   if (p.error) return fail(2, p.error);
   const req = p.req;

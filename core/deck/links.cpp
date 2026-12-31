@@ -302,7 +302,7 @@ std::vector<json> LinksInbox::drain() {
   for (const std::string& n : names) {
     std::string base;
     if (!linkRequestName(n, &base)) continue;
-    const std::string taken = joinPath(dir_, base + ".taken.json"), answerFile = joinPath(dir_, base + ".result.json");
+    const std::string taken = joinPath(dir_, base + ".taken.json");
     if (!files_.rename(joinPath(dir_, n), taken)) continue;
     json raw;
     { std::string body;
@@ -316,27 +316,13 @@ std::vector<json> LinksInbox::drain() {
     if (!(raw.is_object() || raw.is_array())) res = refusal("not a request");
     else if (lowerAscii(js::truthy(field(raw, "tile")) ? js::toString(raw["tile"]) : std::string()) != lowerAscii(base.substr(0, base.find('.')))) res = refusal("the request names another tile than its file");
     else {
+      if (raw.is_object()) raw["inbox"] = base;                  // (always the inbox's own word, whatever the file said)
       try { res = handle_ ? handle_(raw) : json(); if (!js::truthy(res)) res = refusal("nothing done"); }
       catch (const std::exception& e) { std::string w = e.what(); if (units(w) > 300) w = js::sliceUnits(w, 300); res = refusal(w); }
       catch (...) { res = refusal("refused"); }
     }
-    ojson answer;
-    const bool ok = js::truthy(field(res, "ok"));
-    answer["ok"] = ok;
-    if (ok) answer["note"] = js::truthy(field(res, "note")) ? ojson(res["note"]) : ojson("done");
-    else answer["error"] = js::truthy(field(res, "error")) ? ojson(res["error"]) : ojson("refused");
-    answer["at"] = isoTime(clock_.nowMs());
-    if (files_.write(answerFile + ".tmp", answer.dump())) files_.rename(answerFile + ".tmp", answerFile);
-    files_.remove(taken);
-    ojson row;
-    row["at"] = isoTime(clock_.nowMs());
-    auto orNull = [&](const char* k) { const json& v = field(raw, k); return js::truthy(v) ? ojson::parse(v.dump()) : ojson(); };
-    row["op"] = orNull("op"); row["tile"] = orNull("tile"); row["link"] = orNull("link");
-    row["ok"] = ok;
-    if (!ok) row["error"] = answer["error"];
-    if (field(raw, "text").is_string()) row["chars"] = units(s(raw, "text"));
-    { const std::string file = joinPath(logDir_, "log.jsonl"); std::string all; if (!files_.read(file, all)) all.clear(); files_.write(file, all + row.dump() + "\n"); }
-    done.push_back(json::parse(answer.dump()));
+    if (field(res, "later") == json(true)) { later_[base] = raw; continue; }
+    done.push_back(finish(base, raw, res));
   }
   for (const std::string& n : names) {
     if (!(n.size() > 12 && (n.compare(n.size() - 12, 12, ".result.json") == 0 || n.compare(n.size() - 11, 11, ".taken.json") == 0))) continue;
@@ -345,6 +331,38 @@ std::vector<json> LinksInbox::drain() {
     if (st.exists && !st.isDir && clock_.nowMs() - st.mtimeMs > kLinksPruneMs) files_.remove(p);
   }
   return done;
+}
+
+// one request's answer: its file, the taken request gone, and a row in the log. The row is APPENDED: until 2026-12-30 the
+// log was read whole and written back longer at every request, with no end to it (1.2 MB after a week of the board)
+json LinksInbox::finish(const std::string& base, const json& raw, const json& res) {
+  const std::string answerFile = joinPath(dir_, base + ".result.json");
+  ojson answer;
+  const bool ok = js::truthy(field(res, "ok"));
+  answer["ok"] = ok;
+  if (ok) answer["note"] = js::truthy(field(res, "note")) ? ojson(res["note"]) : ojson("done");
+  else answer["error"] = js::truthy(field(res, "error")) ? ojson(res["error"]) : ojson("refused");
+  answer["at"] = isoTime(clock_.nowMs());
+  if (files_.write(answerFile + ".tmp", answer.dump())) files_.rename(answerFile + ".tmp", answerFile);
+  files_.remove(joinPath(dir_, base + ".taken.json"));
+  ojson row;
+  row["at"] = isoTime(clock_.nowMs());
+  auto orNull = [&](const char* k) { const json& v = field(raw, k); return js::truthy(v) ? ojson::parse(v.dump()) : ojson(); };
+  row["op"] = orNull("op"); row["tile"] = orNull("tile"); row["link"] = orNull("link");
+  row["ok"] = ok;
+  if (!ok) row["error"] = answer["error"];
+  if (field(raw, "text").is_string()) row["chars"] = units(s(raw, "text"));
+  const std::string file = joinPath(logDir_, "log.jsonl");
+  { const FileStat st = files_.stat(file); if (st.exists && st.size > kLinksLogMax) files_.rename(file, joinPath(logDir_, "log.1.jsonl")); }
+  files_.append(file, row.dump() + "\n");
+  return json::parse(answer.dump());
+}
+bool LinksInbox::answer(const std::string& id, const json& res) {
+  const auto it = later_.find(id);
+  if (it == later_.end()) return false;
+  const json raw = it->second; later_.erase(it);
+  finish(id, raw, js::truthy(res) ? res : refusal("nothing done"));
+  return true;
 }
 
 }}  // namespace deck::core

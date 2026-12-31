@@ -1,6 +1,7 @@
 // core/deck/deck_impl.hpp — Deck::Impl, shared by deck.cpp (tiles, processes, clients, the call table) and
 // deck_more.cpp (hibernation, restart when quiet, triggers, sessions elsewhere / past, moves). Private to core/deck.
 #pragma once
+#include <mutex>
 #include "onedeck.hpp"
 #include "owntiles.hpp"
 #include "agy.hpp"
@@ -1043,6 +1044,30 @@ struct Deck::Impl {
   // ---- the board (board.hpp, deck_board.cpp): lines every session can post and read; a reply is typed to its line's author
   Board board;
   size_t boardLogLost = 0;                                       // rows of the record that could not be written since the last one that could
+  // The board's files are written BESIDE the main thread, one job at a time: what goes to the archive, then the record's
+  // rows, then board.json (2026-12-30: board.json was 1.9 MB, written whole and flushed at each post and most reads, over
+  // 2,100 times that day, on the main thread). What comes while a job is out waits for the next one. With no quick worker
+  // each is written at once, in place.
+  struct BoardJob {
+    std::string rows; size_t rowCount = 0;                       // the record's
+    std::string lines; std::vector<int> ids;                     // the archive's
+    std::shared_ptr<Board> save;                                 // the board as it is to be in board.json; null = not this time
+    bool sweep = false; double at = 0;                           // the archive's own old files go
+    std::mutex lock; bool ran = false;                           // whoever comes first does it: the worker, or the deck at its quit
+    bool rowsOk = true, linesOk = true, saveOk = true; std::vector<std::string> swept;
+  };
+  std::string boardRows; size_t boardRowCount = 0;
+  bool boardDirty = false, boardRetry = false;                   // to be saved; to be saved again at the next tick (it failed)
+  bool boardArchiveDue = false, boardAtQuit = false;             // the next save takes the lines that are to leave; every write in place
+  size_t boardArchiveFails = 0; double boardSweptAt = 0; bool boardSweepDue = false;
+  std::shared_ptr<BoardJob> boardOut;
+  static void boardWrite(Files& files, const std::string& stateDir, BoardJob& job);
+  void boardWritten(BoardJob& job);
+  void boardFlush();
+  void boardQuit();                                              // at the deck's end: everything not written yet, in place
+  // an archived line by its number, looked for beside the main thread; the request it is for is answered then
+  // (LinksInbox::answer). Returns what the inbox is told meanwhile, or the answer when it was looked for in place
+  json boardFind(int n, const json& raw, std::function<json(const BoardLine& found)> then);
   void initBoard();
   void saveBoard();
   json boardView();                                              // meta.board: the newest lines, for the pane
