@@ -3250,6 +3250,7 @@ void D::shutdown() {
   if (started && !restarting && !winEntries().empty()) keepWindowsAtQuit();   // before `down`: the shared file follows
   // a publish whose files were still being read beside the main thread: in place now, so the last state is the one shared
   if (sharer && (publishOut || publishAgain)) { publishAgain = false; sharer->publish(); }
+  boardQuit();                                // the board's lines and record that are not on the disk yet (deck_board.cpp)
   down = true;
   *agyAlive = false;                          // a quota poll answering after this is dropped
   *tailAlive = false;                         // ...and a transcript read

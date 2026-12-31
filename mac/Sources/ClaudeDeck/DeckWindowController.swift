@@ -248,6 +248,18 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func areaDrop(tileId: String, cells: [Int]) { WalkAndFocus.drop(self, tileId, cells) }   // M04: the first drop onto a full-screen session splits it
   func sidebarSelect(_ id: String) { if Connect.pickClick(self, id) { return }; activate(id) }   // M15: picking mode takes the click
   func sidebarPlace(_ id: String) {
+    // (0.9.19, app.cpp click) zoomed, and the tile has no pane in this window: it takes the first free cell under the zoom
+    // and the zoom moves to it; with no free cell it is refused with the note, as before
+    if zoomed != nil, layout.cells(of: id).isEmpty, meta.tile(id) != nil {
+      let taken = layout.takenCells
+      guard let cell = layout.fullSet.first(where: { !taken.contains($0) }) else { WalkAndFocus.zoomBlocks(self); return }
+      layout.place(id, cells: [cell]); conn.layout(layout)
+      noteTimer?.invalidate(); area.setNote(nil)             // the first click's "Zoomed" note: it is being done
+      if TestHooks.active { TestHooks.note("m04 zoomed: \(id) takes cell \(cell) and the zoom") }
+      activate(id)                                           // (the zoom follows a selection that has a cell)
+      window.makeFirstResponder(area)
+      return
+    }
     // double-click: into the pane selected before, else the whole grid
     let cells = selected.flatMap { layout.cells(of: $0) }.flatMap { $0.isEmpty ? nil : $0 } ?? Array(1...(layout.grid.rows * layout.grid.cols))
     place(id, cells: cells)

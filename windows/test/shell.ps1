@@ -1181,6 +1181,35 @@ if (Want 'newpane') {
   Check 'nothing tried to start a session (only shell tiles)' ($log -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|grok|cloud))')
 }
 
+# ---------------------------------------------------------------- 11b. zoomed, a sidebar tile is double-clicked (0.9.19)
+# 2026-12-30: "somehow double clicking a tile stoped zooming, but it says the zoom text at the top anyway". A tile
+# with no pane in this window was refused with the "Zoomed" note. Now it takes the first free cell under the zoom and the
+# zoom moves to it; with no free cell it is refused as before. (A grid of 1 x 2; "none": new tiles start in the sidebar.)
+if (Want 'zoomdbl') {
+  '== zoomdbl: zoomed, a double-click on a sidebar tile with no pane takes the first free cell and the zoom'
+  $hm = New-Temp 'home'; $s = New-Temp 'st'; $loc = Join-Path $s 'local'; New-Item -ItemType Directory -Force $loc | Out-Null
+  [IO.File]::WriteAllText((Join-Path $loc 'settings.json'), '{"grid":{"rows":1,"cols":2},"newSessionPane":"none"}')
+  $lays = { param([string]$log) @([regex]::Matches($log, '(?m)^layout (\{.*?\}) shown (\[.*?\])') | ForEach-Object {
+      $o = $_.Groups[1].Value | ConvertFrom-Json; $sets = @($o.PSObject.Properties | ForEach-Object { ($_.Value -join ',') } | Sort-Object)
+      [pscustomobject]@{ cells = ($sets -join ' | '); shown = $_.Groups[2].Value } }) }
+  $sel = { param([string]$log) @([regex]::Matches($log, '(?m)^selected (\S*)  focusInTerminal \d.*  zoom ([\w-]*)\s*$') | ForEach-Object { [pscustomobject]@{ sel = $_.Groups[1].Value; zoom = $_.Groups[2].Value } }) }
+  $log = Run 'zoomdbl' ('click 60 800; wait 1400; tap alt+1; wait 400; click 60 800; wait 1600; click 60 800; wait 1600; ' +   # three tiles: the first on cell 1, two in the sidebar
+    'click 700 400; wait 200; tap f6; wait 300; dump layout; dump; ' +          # 1  the first is zoomed
+    'dzone tile nth:2; wait 500; dump layout; dump; shot shell-zoomdbl-took; ' +   # 2  the second, double-clicked: cell 2, and the zoom
+    'dzone tile nth:1; wait 500; dump layout; dump; shot shell-zoomdbl-full; ' +   # 3  the third (a new tile goes on top of the list): no cell is free: refused, the note
+    'tap f6; wait 300; dump layout; dump; ' +                                   # 4  the grid is back: both panes
+    'dzone tile nth:1; wait 500; dump layout; dump; dump tiles') $s $hm          # 5  not zoomed: a double-click places as it always did
+  $l = @(& $lays $log); $z = @(& $sel $log)
+  Check 'the first tile is zoomed; the other two have no pane' ($l.Count -eq 5 -and $z.Count -eq 5 -and $l[0].cells -eq '1' -and $z[0].zoom -and $z[0].zoom -eq $z[0].sel -and $log -match "(?m)^window .*  tiles 3\b")
+  Check 'zoomed, a double-click on a tile with no pane: it takes the free cell 2' ($l.Count -eq 5 -and $l[1].cells -eq '1 | 2' -and ([regex]::Matches($log, 'zoomed: \S+ takes cell 2 and the zoom')).Count -eq 1)
+  Check '...and the zoom moves to it: it is the selection and it fills the window' ($z.Count -eq 5 -and $z[1].zoom -and $z[1].zoom -eq $z[1].sel -and $z[1].zoom -ne $z[0].zoom -and $log -match ('(?m)^resize ' + $z[1].zoom + ' 1\d\dx'))   # (a pane of the 1 x 2 grid is about 60 columns wide)
+  Check 'no cell free: the double-click is refused, the grid and the zoom stay' ($l.Count -eq 5 -and $l[2].cells -eq '1 | 2' -and $l[2].shown -eq $l[1].shown -and $z[2].zoom -eq $z[1].zoom -and ([regex]::Matches($log, 'zoomed: no free cell for ')).Count -eq 1)
+  Check 'the zoom key brings the grid back with both panes' ($l.Count -eq 5 -and $l[3].cells -eq '1 | 2' -and -not $z[3].zoom)
+  Check 'not zoomed, a double-click places as before: it takes the pane selected before it' ($l.Count -eq 5 -and $l[4].cells -eq '1 | 2' -and $l[4].shown -ne $l[3].shown -and -not $z[4].zoom)
+  Check 'zoomdbl: scene == whole frame' (NoMismatch $log)
+  Check 'zoomdbl: no zone was missing, nothing tried to start a session' ($log -notmatch 'NO ZONE' -and $log -notmatch '(?m)^call newTile \[\{"(account|kind":"(claude|agy|codex|grok|cloud))')
+}
+
 # ---------------------------------------------------------------- 12. the ask feed in local mode (the core's, HOST-NOTES.md)
 # ASK_PAGE_STATE_DIR / ASK_PAGE_DOWNLOADS name TEMP folders (never the real ~/.local/state/ask-pages): a synthetic
 # session file with one waiting page (a copy of a web-test fixture page). The app's own ask pane shows it, answers

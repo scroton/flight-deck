@@ -38,7 +38,19 @@ function ensureTileEl(id) {
   el.addEventListener('dblclick', ev => {
     if (ev.target.closest('button, .t-pin')) return;
     if (isPlaced(id) || !beforeClick || beforeClick === id) return;
-    if (zoomBlocks()) return;              // placing waits for the grid to be back (25-layout.js zoom)
+    if (state.zoom) {
+      // (0.9.19) zoomed, and the tile has no pane in this window: it takes the first free cell under the zoom and the
+      // zoom moves to it (activate: the zoom follows a selection that has a pane). No free cell: refused with the
+      // note, as before - taking a pane would change the grid unseen.
+      const taken = new Set(); for (const set of Object.values(state.layout)) for (const k of set) taken.add(k);
+      const cell = Layout.fullSet(GRID()).find(k => !taken.has(k));
+      if (!cell) { zoomBlocks(); return; }
+      state.layout = Layout.place(state.layout, id, [cell], GRID()).layout;
+      activate(id, { adopt: false });
+      persistLayout();
+      beforeClick = null;
+      return;
+    }
     state.active = beforeClick;            // activate() adopts against the previous selection
     activate(id);
     beforeClick = null;

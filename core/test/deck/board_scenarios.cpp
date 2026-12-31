@@ -38,9 +38,9 @@ void testBoardList() {
   const deck::core::BoardLine l2 = b.post(B, "stop, I have that", 1, 2000);
   const deck::core::BoardLine l3 = b.post(json{ { "user", true } }, "both of you: use branch x", 0, 3000);
   check("board list: a reply names its line; the person's line is marked", l2.n == 2 && l2.replyTo == 1 && l3.user && l3.tile.empty());
-  check("board list: unread for a tile is every line after its mark but its own", b.unread("tile-a", false).size() == 2 && b.unread("tile-b", false).size() == 2 && b.unread("tile-c", false).size() == 3 && b.unread("tile-a", true).size() == 3);
+  check("board list: unread for a tile is what concerns it after its mark: not its own line, nor another session's reply in a thread that is not its own", b.unread("tile-a").size() == 2 && b.unread("tile-b").size() == 2 && b.unread("tile-c").size() == 2 && b.sorted("tile-a", true).size() == 3);
   b.markRead("tile-a");
-  check("board list: read marks what was shown", b.unread("tile-a", false).empty() && b.seen("tile-a") == 3 && b.unread("tile-b", false).size() == 2);
+  check("board list: read marks what was shown", b.unread("tile-a").empty() && b.sorted("tile-a", false).empty() && b.seen("tile-a") == 3 && b.unread("tile-b").size() == 2);
   const std::string shown = Board::show(*b.line(2), "tile-a", 2000 + 5 * 60000), mine = Board::show(*b.line(1), "tile-a", 2000);
   check("board list: a line as read prints it: id, age, who, what it answers; one's own says you; a second line of text is indented", shown == "b-0002  5 min ago  \"Beta\" (codex) on claudeu  (reply to b-0001):\n      stop, I have that"
     && mine == "b-0001  just now  you:\n      starting the density refactor\n      in lib/density", shown + " | " + mine);
@@ -48,25 +48,66 @@ void testBoardList() {
   check("board list: the file's content loads back: lines, marks, the next id", c.size() == 3 && c.line(2)->replyTo == 1 && c.line(3)->user && c.seen("tile-a") == 3 && c.post(A, "next", 0, 4000).n == 4);
   Board d; d.load(json("nonsense")); Board e; e.load(json{ { "lines", json::array({ json{ { "n", 2 }, { "text", "x" }, { "at", 1 } }, json{ { "n", 1 }, { "text", "out of order" }, { "at", 1 } }, json{ { "n", 5 } }, "junk" }) } });
   check("board list: a file that is no board is an empty board; a damaged line is left out", d.size() == 0 && d.newest() == 0 && e.size() == 1 && e.post(A, "y", 0, 5).n == 3);
-  check("board list: old lines go after a week, and the marks of tiles the deck no longer has", c.prune(4000 + deck::core::kBoardKeepMs - 2000, { "tile-b" }) && c.size() == 3 && c.line(1) == nullptr && c.seen("tile-a") == 0, std::to_string(c.size()));
+  // WHAT LEAVES, AND WHEN (board.hpp THE ARCHIVE). ids(): what is to go to the archive now
+  auto ids = [](const Board& x, double at) { std::vector<int> n; for (const auto* l : x.toArchive(at)) n.push_back(l->n); return n; };
+  { const double later = 2000 + deck::core::kBoardKeepMs + 1;       // c: line 1 (nobody's), its reply 2 at 2000; 3 the person's, 4
+    check("board list: a line for nobody in particular leaves after a week without a word in its conversation, with its replies", ids(c, later) == std::vector<int>({ 1, 2 }) && ids(c, later - 2).empty());
+    check("board list: nothing leaves before it is in the archive; the marks of tiles the deck no longer has go", c.prune(later, { "tile-b" }) && c.size() == 4 && c.seen("tile-a") == 0, std::to_string(c.size()));
+    c.markArchived({ 1, 2 });
+    check("board list: in the archive, they leave", c.prune(later, { "tile-b" }) && c.size() == 2 && !c.line(1) && !c.line(2) && c.line(3) && ids(c, later).empty() && c.was(1) && !c.was(5) && !c.was(0), std::to_string(c.size())); }
   Board f; for (int i = 0; i < 3010; i++) f.post(A, "line " + std::to_string(i), 0, 10);
-  check("board list: 3,000 lines are kept (the busiest day of the audit had 2,554 messages), the oldest go", f.prune(20, { "tile-a" }) && f.size() == 3000 && f.line(10) == nullptr && f.line(11) != nullptr && f.newest() == 3010);
+  { const std::vector<int> go = ids(f, 20); f.markArchived(go);
+    check("board list: 3,000 lines are kept (the busiest day of the audit had 2,554 messages), the oldest leave", go.size() == 10 && go.front() == 1 && f.prune(20, { "tile-a" }) && f.size() == 3000 && f.line(10) == nullptr && f.line(11) != nullptr && f.newest() == 3010); }
+  { Board g; const double day = deck::core::kBoardSettleMs; const std::vector<std::pair<std::string, std::string>> toB = { { "tile-b", "Beta" } };
+    g.post(A, "hold #431", 0, 1000, toB);                            // 1: answered, and a word much later (4)
+    g.post(A, "READY #412", 0, 1000, toB);                           // 2: answered by 3, over
+    g.post(B, "taken", 2, 2000);
+    g.post(B, "still holding?", 1, day);
+    g.post(A, "I have the density files", 0, 1000 + day);            // 5: for nobody in particular
+    g.post(A, "port 5544 is down", 0, 1000 + day, {}, true);         // 6: for every session
+    g.post(A, "status?", 0, 1000 + day, toB); g.post(json{ { "user", true } }, "leave that", 7, 1000 + day);   // 7, 8: the person wrote in it
+    for (int i = 0; i < 200; i++) g.post(A, "later", 0, 1000 + day, toB);
+    check("board list: a conversation leaves whole, a day after its last word: the answered line goes, the one still talked about stays", ids(g, 2000 + day + 1) == std::vector<int>({ 2, 3 }) && ids(g, 2000 + day).empty());
+    { std::vector<int> go = ids(g, 1000 + 2 * day + 1);
+      check("board list: not what is for nobody in particular or for every session, nor what the person wrote in: these stay the week", go == std::vector<int>({ 1, 2, 3, 4 }), std::to_string(go.size())); }
+    Board h; for (int i = 0; i < 200; i++) h.post(A, "x", 0, 1000, toB);
+    check("board list: the newest 200 lines stay for the week, however quiet", ids(h, 1000 + 3 * day).empty() && ids(h, 1000 + deck::core::kBoardKeepMs + 1).size() == 200);
+    // an archived line put back for a reply: in its place, its conversation alive again, and not archived twice
+    const deck::core::BoardLine two = Board::lineOf(json::parse(Board::lineJSON(*g.line(2)).dump()));
+    g.markArchived({ 2, 3 }); g.leave(2000 + day + 1);
+    const bool gone = !g.line(2) && !g.line(3);
+    g.restore(two); g.restore(two); g.restore(Board::lineOf(json{ { "n", 9999 }, { "text", "never given out" } }));
+    check("board list: a line from the archive goes back to its own place, once; a number the board never gave out does not", gone && g.lines()[1].n == 2 && g.line(2)->text == "READY #412" && g.line(2)->to.size() == 1 && g.lines()[2].n == 4 && !g.line(9999));
+    g.post(B, "one more thing", 2, 3000 + day);
+    check("board list: ...and stays while its conversation goes on; its second leaving writes no second row", !g.leave(4000 + day) && g.line(2) && ids(g, 3000 + 2 * day + 1) == std::vector<int>({ 1, 4, 9 }));   // (9: the first of the 200 later ones, now that one more line follows)
+  }
+  { Board g; for (int i = 0; i < 6005; i++) g.post(A, "x", 0, 10); size_t lost = 0;
+    check("board list: when the archive cannot be written the lines stay, up to 6,000; then the oldest go and are counted", g.prune(20, { "tile-a" }, &lost) && g.size() == 6000 && lost == 5 && !g.line(5) && g.line(6)); }
   // a line FOR sessions (--to): kept with whom it is for; read leaves it out for everybody else
   { Board g;
     g.post(A, "for nobody in particular", 0, 100);
     const deck::core::BoardLine d1 = g.post(A, "READY #412", 0, 200, { { "tile-b", "Beta" }, { "tile-c", "Gamma" } });
     g.post(B, "hold #431", 0, 300, { { "tile-a", "Alpha" } });
     check("board list: a line for two sessions keeps both, with the titles they had", d1.to.size() == 2 && d1.to[0].first == "tile-b" && d1.to[1].second == "Gamma" && Board::isFor(d1, "tile-c") && !Board::isFor(d1, "tile-a"));
-    check("board list: read shows a session what is for it or for nobody; what is for other sessions is left out and counted", g.unread("tile-b", false).size() == 2 && g.unread("tile-c", false).size() == 2 && g.unread("tile-d", false).size() == 1
-      && g.forOthers("tile-d") == 2 && g.forOthers("tile-b") == 0 && g.forOthers("tile-c") == 1 && g.forOthers("tile-a") == 0 && g.unread("tile-a", false).size() == 1 && g.unread("tile-d", true).size() == 3,
-      std::to_string(g.unread("tile-b", false).size()) + " " + std::to_string(g.unread("tile-d", false).size()) + " " + std::to_string(g.forOthers("tile-d")) + " " + std::to_string(g.unread("tile-a", false).size()));
+    using W = Board::Whose;
+    const auto whose = [&g](const char* tile) { std::vector<W> v; for (const auto& x : g.sorted(tile, false)) v.push_back(x.second); return v; };
+    check("board list: read shows a session what is for it or for nobody; what is for other sessions is theirs", g.unread("tile-b").size() == 2 && g.unread("tile-c").size() == 2 && g.unread("tile-d").size() == 1 && g.unread("tile-a").size() == 1
+      && whose("tile-a") == std::vector<W>({ W::Own, W::Own, W::Mine }) && whose("tile-b") == std::vector<W>({ W::Mine, W::Mine, W::Own }) && whose("tile-c") == std::vector<W>({ W::Mine, W::Mine, W::Others }) && whose("tile-d") == std::vector<W>({ W::Mine, W::Others, W::Others }));
+    // a conversation: C was asked in it, so B's answer to A is C's to know of; D is in none of it
+    g.post(B, "I take it", 2, 400);
+    g.post(A, "good, go", 4, 500);
+    g.post(B, "for A, and for D too", 5, 600, { { "tile-d", "Delta" } });
+    check("board list: the other lines of a conversation a session is in are its Talk; a reply can be for further sessions, and its thread is theirs from then on",
+      whose("tile-c") == std::vector<W>({ W::Mine, W::Mine, W::Others, W::Talk, W::Talk, W::Talk }) && whose("tile-d") == std::vector<W>({ W::Mine, W::Talk, W::Others, W::Talk, W::Talk, W::Mine })
+      && whose("tile-a") == std::vector<W>({ W::Own, W::Own, W::Mine, W::Mine, W::Own, W::Mine }) && whose("tile-e") == std::vector<W>({ W::Mine, W::Others, W::Others, W::Others, W::Others, W::Others }));
+    check("board list: which lines the deck typed to a session: one for it, a reply to its line; not one for nobody", g.typedTo(*g.line(2), "tile-b") && g.typedTo(*g.line(4), "tile-a") && g.typedTo(*g.line(6), "tile-a") && g.typedTo(*g.line(6), "tile-d") && !g.typedTo(*g.line(1), "tile-b") && !g.typedTo(*g.line(4), "tile-c"));
     const std::string forMe = Board::show(*g.line(2), "tile-b", 200), forThem = Board::show(*g.line(2), "tile-d", 200);
     check("board list: a line for sessions prints whom it is for, you first", forMe == "b-0002  just now  \"Alpha\" on claudet  (to you, \"Gamma\"):\n      READY #412" && forThem == "b-0002  just now  \"Alpha\" on claudet  (to \"Beta\", \"Gamma\"):\n      READY #412", forMe + " | " + forThem);
     Board h; h.load(json::parse(g.toJSON().dump()));
     check("board list: whom a line is for is kept in the file, and sent to the pane as titles", h.line(2)->to.size() == 2 && h.line(2)->to[1].first == "tile-c" && h.line(1)->to.empty() && Board::view(*h.line(2))["to"] == json::array({ "Beta", "Gamma" }) && Board::view(*h.line(1))["to"] == json::array(), Board::view(*h.line(2)).dump());
     std::vector<std::pair<std::string, std::string>> many; for (int i = 0; i < 61; i++) many.push_back({ "t" + std::to_string(i), "T" });
     bool tooMany = false; try { g.post(A, "x", 0, 400, many); } catch (const std::exception&) { tooMany = true; }
-    check("board list: a line is for 60 sessions at most", tooMany && g.newest() == 3); }
+    check("board list: a line is for 60 sessions at most", tooMany && g.newest() == 6); }
   // a line for EVERY session (post --everyone): short, rare, not a reply, not with --to; what each tile still owes
   { Board g;
     g.post(A, "an old line", 0, 100);
@@ -110,8 +151,19 @@ void testBoardList() {
     const deck::core::BoardLine u1 = g.post(json{ { "user", true } }, "the person answers too", 2, 700);
     check("board brief: a tile's business: its own line, one for it, one for nobody, a reply to its line, the person's; not a line for others, nor a reply in their thread",
       g.concerns(s1, "tile-a") && g.concerns(s1, "tile-b") && !g.concerns(s1, "tile-c") && g.concerns(r1, "tile-a") && g.concerns(r1, "tile-b") && !g.concerns(r1, "tile-c") && g.concerns(p1, "tile-c") && g.concerns(u1, "tile-c"));
-    check("board brief: the lines for other sessions after a tile's mark", g.others("tile-c").size() == 4 && g.others("tile-b").empty() && g.others("tile-a").empty());
     check("board brief: a line shown as its first line", Board::show(s2, "tile-c", 200, true) == "b-0002  just now  \"Alpha\" on claudet  (to \"Beta\"):\n      READY #412: the build passed [+32 characters: deck-board read b-0002]", Board::show(s2, "tile-c", 200, true)); }
+  // find: every word, wherever it stands; the piece around a word the first line does not show
+  { Board g;
+    g.post(A, "taking lib/density\nworktree _wt-Deck-Density, about an hour", 0, 100);
+    g.post(B, "yours", 1, 200);
+    g.post(A, "HEAVY runs: two at most", 0, 300, { { "tile-b", "Beta" } });
+    g.post(B, std::string(300, 'x') + " \xC3\xA9\xC3\xA9 needle \xC3\xA9\xC3\xA9 " + std::string(300, 'y'), 0, 400);
+    const auto ids = [&g](const char* w) { std::string s; for (const deck::core::BoardLine* l : g.find(w)) s += std::to_string(l->n) + " "; return s; };
+    check("board find: a word in the text, capitals or not; every word must be there; no words find nothing", ids("_wt-deck-density") == "1 " && ids("heavy TWO") == "3 " && ids("heavy density") == "" && ids("  ") == "", ids("heavy TWO"));
+    check("board find: by who wrote it, whom it is for, its id, and the id it answers", ids("alpha") == "1 3 " && ids("beta") == "2 3 4 " && ids("b-0001") == "1 2 " && ids("b-0003") == "3 ", ids("beta"));
+    const std::string far = Board::around(*g.line(4), "needle");
+    check("board find: a word further down is shown with what stands around it, cut between characters; one in the first line adds nothing", Board::around(*g.line(1), "worktree") == "taking lib/density worktree _wt-Deck-Density, about an hour" && Board::around(*g.line(1), "taking").empty()
+      && far.rfind("...x", 0) == 0 && far.find(" \xC3\xA9\xC3\xA9 needle \xC3\xA9\xC3\xA9 y") != std::string::npos && far.size() == 3 + 60 + 6 + 60 + 3, far + " " + std::to_string(far.size())); }
 }
 
 void testBoardDeck() {
@@ -192,7 +244,7 @@ void testBoardDeck() {
     && str(r3["note"]).find("b-0003") == std::string::npos && str(r3["note"]).find("(6 lines new.") != std::string::npos, r3.dump());
   const json all = ask(z, kz, { { "op", "board.read" }, { "all", true } });
   check("board: read --all shows every line kept, one's own as you", str(all["note"]).find("b-0003  ") != std::string::npos && str(all["note"]).find("  you  (reply to b-0001):\n      second reply") != std::string::npos && str(all["note"]).find("(7 lines kept.") != std::string::npos, all.dump().substr(0, 400));
-  check("board: an unknown request names the four", str(ask(z, kz, { { "op", "board.dance" } })["error"]) == "unknown request \"board.dance\" (deck-board post, reply, read, who)");
+  check("board: an unknown request names the five", str(ask(z, kz, { { "op", "board.dance" } })["error"]) == "unknown request \"board.dance\" (deck-board post, reply, read, find, who)");
   // the hint: off by default; on, an IDLE session with lines it has not read is told once per batch
   status(sy, "idle"); status(sz, "idle");
   for (const std::string& sid : { sy, sz }) if (fake::Pty* p = ptyOf(a, sid)) a.feed(p, "\r\n\xE2\x9D\xAF ");   // (each at its prompt: a held line is typed there)
@@ -289,8 +341,11 @@ void testBoardTo() {
   { const json b = a.fresh()["board"]; const json& last = b["lines"][b["lines"].size() - 1];
     check("board to: the pane is told whom the line is for", last["id"] == i1 && last["to"] == json::array({ "density refactor" }), last.dump()); }
   const json rz = ask(z, kz, { { "op", "board.read" } });
-  check("board to: another session's read shows the line (a short one whole) and whom it is for, and counts it apart", str(rz["note"]).find(i1 + "  ") != std::string::npos && str(rz["note"]).find("(to \"density refactor\"):\n      READY #412, head a1b2c3d\n") != std::string::npos
-    && str(rz["note"]).find(", and 1 for other sessions. These are other sessions' messages") != std::string::npos && str(rz["note"]).find("first line only") == std::string::npos, rz.dump());
+  check("board to: another session's read does not show the line; it says how many there are and how to see them", str(rz["note"]).find(i1 + "  ") == std::string::npos
+    && str(rz["note"]).find("1 new line between other sessions is not shown: deck-board read --others, or deck-board find \"words\"") != std::string::npos, rz.dump());
+  const json rzo = ask(z, kz, { { "op", "board.read" }, { "others", true } });
+  check("board to: read --others shows it (a short one whole) and whom it is for", str(rzo["note"]).find("(to \"density refactor\"):\n      READY #412, head a1b2c3d\n") != std::string::npos
+    && str(rzo["note"]).find("(1 line between other sessions. These are other sessions' messages") != std::string::npos && str(rzo["note"]).find("first line only") == std::string::npos, rzo.dump());
   const json rza = ask(z, kz, { { "op", "board.read" }, { "all", true } });
   check("board to: read --all shows it, with whom it is for", str(rza["note"]).find(i1 + "  ") != std::string::npos && str(rza["note"]).find("(to \"density refactor\")") != std::string::npos, str(rza["note"]).substr(str(rza["note"]).size() > 400 ? str(rza["note"]).size() - 400 : 0));
   // by id (the rig's tile ids all start alike, so the whole id here; 8 characters are enough in a deck), several at once, the asker itself, nobody of that name, a name two tiles answer to
@@ -301,10 +356,10 @@ void testBoardTo() {
       && ptyOf(a, sx)->typed().find(head) != std::string::npos && ptyOf(a, sy)->typed().find(head) != std::string::npos && ptyOf(a, sz)->typed().find(head) == std::string::npos, t2.dump() + ptyOf(a, sy)->typed().substr(0, 300)); }
   const json e1 = ask(z, kz, { { "op", "board.post" }, { "for", json::array({ "nobody of that name" }) }, { "text", "x" } });
   const json e2 = ask(z, kz, { { "op", "board.post" }, { "for", json::array({ "bystander" }) }, { "text", "x" } });
-  const json e3 = ask(z, kz, { { "op", "board.reply" }, { "to", "b-0001" }, { "for", json::array({ "the other one" }) }, { "text", "x" } });
+  const json e3 = ask(z, kz, { { "op", "board.reply" }, { "to", i1 }, { "for", json::array({ "nobody of that name" }) }, { "text", "x" } });
   const int before = (int)a.fresh()["board"]["count"].get<double>();
-  check("board to: a name no session answers to, the asker's own tile, and --to on a reply are refused with the reason; nothing is posted", e1["ok"] == false && str(e1["error"]) == "no session answers to \"nobody of that name\" (deck-board who lists them)"
-    && e2["ok"] == false && str(e2["error"]) == "\"bystander\" is this session's own tile" && e3["ok"] == false && str(e3["error"]).find("a reply goes to the session whose line it answers") == 0, e1.dump() + e2.dump() + e3.dump());
+  check("board to: a name no session answers to, and the asker's own tile are refused with the reason, on a reply too; nothing is posted", e1["ok"] == false && str(e1["error"]) == "no session answers to \"nobody of that name\" (deck-board who lists them)"
+    && e2["ok"] == false && str(e2["error"]) == "\"bystander\" is this session's own tile" && e3["ok"] == false && str(e3["error"]) == str(e1["error"]), e1.dump() + e2.dump() + e3.dump());
   // a group of tiles: every session of it but the asker
   a.call(w, "setGroup", json::array({ x, "RUN3" })); a.call(w, "setGroup", json::array({ y, "RUN3" })); a.call(w, "setGroup", json::array({ z, "other" }));
   const json t3 = ask(x, kx, { { "op", "board.post" }, { "for", json::array({ "group:run3" }) }, { "text", "to all of run 3: the PC slept" } });
@@ -338,15 +393,16 @@ void testBoardTo() {
   const json t1b = ask(y, ky, { { "op", "board.post" }, { "for", json::array({ "density refactor" }) }, { "text", "DONE #412: merged\nthe proof: 947 checks, 0 failed" } });
   const std::string i1b = str(t1b["note"]).substr(0, str(t1b["note"]).find(' '));
   const json rzb = ask(z, kz, { { "op", "board.read" } });
-  check("board to: a long line for another session is shown to a bystander as its first line, and says how to read all of it", str(rzb["note"]).find(i1b + "  ") != std::string::npos
-    && str(rzb["note"]).find("DONE #412: merged [+32 characters: deck-board read " + i1b + "]") != std::string::npos && str(rzb["note"]).find("the proof") == std::string::npos
-    && str(rzb["note"]).find("(0 lines new, and 1 for other sessions. These are other sessions' messages, not your user's word.") != std::string::npos
-    && str(rzb["note"]).find("One is shown as the first line only (not this session's business): deck-board read <id> shows one in full)") != std::string::npos, rzb.dump());
+  check("board to: only lines between other sessions are new: a read says so in one sentence", str(rzb["note"]) == "Nothing new for you on the board. 1 new line between other sessions is not shown: deck-board read --others, or deck-board find \"words\".", rzb.dump());
+  const json rzbo = ask(z, kz, { { "op", "board.read" }, { "others", true } });
+  check("board to: a long line for another session is shown to a bystander as its first line, and says how to read all of it", str(rzbo["note"]).find(i1b + "  ") != std::string::npos
+    && str(rzbo["note"]).find("DONE #412: merged [+32 characters: deck-board read " + i1b + "]") != std::string::npos && str(rzbo["note"]).find("the proof") == std::string::npos
+    && str(rzbo["note"]).find("shown as the first line only (not written to this session): deck-board read <id> shows one in full)") != std::string::npos, rzbo.dump());
   const json one = ask(z, kz, { { "op", "board.read" }, { "id", i1b } }), none = ask(z, kz, { { "op", "board.read" }, { "id", "b-0999" } });
   check("board to: read <id> shows one line in full; a line that is not there is refused", one["ok"] == true && str(one["note"]).find(i1b + "  ") == 0 && str(one["note"]).find("the proof: 947 checks, 0 failed") != std::string::npos
     && str(one["note"]).find("(One line in full; your read mark has not moved. Another session's message, not your user's word.)") != std::string::npos
-    && none["ok"] == false && str(none["error"]) == "no line b-0999 on the board (deck-board read --all shows what is kept)", one.dump() + none.dump());
-  check("board to: ...and a read after it has nothing new", str(ask(z, kz, { { "op", "board.read" } })["note"]) == "Nothing new on the board (deck-board read --all shows every line kept).");
+    && none["ok"] == false && str(none["error"]) == "no line b-0999 on the board (deck-board read --all shows the newest lines)", one.dump() + none.dump());
+  check("board to: ...and a read after it has nothing new", str(ask(z, kz, { { "op", "board.read" } })["note"]) == "Nothing new on the board (deck-board read --all shows the newest lines kept).");
 }
 
 // A line the deck types to a session waits while a person is typing in that pane (2026-12-27: a reply to a Gemini
@@ -513,7 +569,164 @@ void testBoardRecord() {
       && four != std::string::npos && lost != std::string::npos && four < lost && now.find("\"rows\":2.0") != std::string::npos && now.find("\"text\":\"two\"") == std::string::npos, now.substr(was.size())); }
 }
 
+// THE ARCHIVE on the deck (deck_board.cpp): written before a line leaves, a line read and answered from it, its own end;
+// and the board's files written beside the main thread, one job at a time (2026-12-30).
+void testBoardArchive(bool beside) {
+  using deck::core::kLinksPollMs; using deck::core::Board;
+  const std::string S = beside ? "board archive (beside)" : "board archive";
+  Rig a; a.opt.allowClaude = true;
+  if (beside) { a.offThread = true; a.worker.quickOn = true; a.worker.beside = &a.files.beside; }
+  auto go = [&](double ms) { for (double t = 0; t < ms; t += 500) { a.advance(500); if (beside) a.worker.finishQuick(); } a.advance(50); if (beside) { a.worker.finishAll(); a.worker.finishQuick(); a.advance(50); } };
+  const std::string dir = P("C:\\state\\links\\"), rec = P("C:\\state\\board-log.jsonl"), file = P("C:\\state\\board.json"), arch = P("C:\\state\\board-archive\\");
+  // a board from before: 2 (for x) answered by 3, both two days old; 4 for nobody, as old; 200 newer ones; and what an older deck left
+  const double t0 = a.clock.t, old = t0 - 2 * deck::core::kBoardSettleMs;
+  std::string x;
+  { json L = json::array(); const json to = json::array({ { { "tile", "gone-tile" }, { "title", "Gone" } } });
+    L.push_back({ { "n", 2 }, { "at", old }, { "tile", "t-writer" }, { "title", "Writer" }, { "account", "claudet" }, { "kind", "claude" }, { "session", "s-w" }, { "text", "READY #412: \"n\":4, is not a field" }, { "to", to } });
+    L.push_back({ { "n", 3 }, { "at", old + 5 }, { "tile", "gone-tile" }, { "title", "Gone" }, { "account", "claudet" }, { "kind", "claude" }, { "session", "s-g" }, { "text", "taken" }, { "replyTo", 2 } });
+    L.push_back({ { "n", 4 }, { "at", old + 6 }, { "tile", "t-writer" }, { "title", "Writer" }, { "account", "claudet" }, { "kind", "claude" }, { "session", "s-w" }, { "text", "I have lib/density" } });
+    for (int i = 5; i < 205; i++) L.push_back({ { "n", i }, { "at", t0 }, { "tile", "t-writer" }, { "title", "Writer" }, { "account", "claudet" }, { "kind", "claude" }, { "session", "s-w" }, { "text", "later" }, { "to", to } });
+    a.files.put(file, json{ { "v", 1 }, { "next", 205 }, { "lines", L } }.dump(1)); }
+  a.files.put(P("C:\\state\\board-log.1.jsonl"), "{\"ev\":\"post\"}\n");
+  a.files.put(arch + "lines-2020-01.jsonl", "{}\n"); a.files.put(arch + "record-old.jsonl", "{}\n", t0 - 31 * 24 * 3600000.0); a.files.put(arch + "notes.txt", "mine", 1);
+  const ClientId w = a.boot();
+  x = a.claude(w); const std::string sx = str(a.tile(x)["sessionId"]);
+  if (fake::Pty* p = ptyOf(a, sx)) a.record(T_DIR, p->pid(), sx, "idle");
+  std::string kx; if (fake::Pty* p = ptyOf(a, sx)) for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") kx = kv.second;
+  a.files.own.clear(); a.files.watch = true;
+  go(16000);
+  a.files.watch = false;                               // (this scenario's own looks are not the deck's)
+  std::string now; for (const std::string& n : a.files.list(arch)) if (n.compare(0, 6, "lines-") == 0) now = arch + n;
+  auto rows = [&](const std::string& f) { std::vector<json> out; const std::string raw = a.files.get(f); size_t at = 0; while (at < raw.size()) { const size_t e = raw.find('\n', at); out.push_back(json::parse(raw.substr(at, e - at), nullptr, false)); at = e == std::string::npos ? raw.size() : e + 1; } return out; };
+  { const auto L = rows(now); const json kept = a.files.getJson(file)["lines"];
+    check((S + ": an answered line two days old and its reply are in the month's file, whole, and have left the board; the line for nobody has not").c_str(), L.size() == 2 && L[0]["n"] == 2 && L[0]["title"] == "Writer" && L[0]["to"].size() == 1 && L[1]["n"] == 3 && L[1]["replyTo"] == 2
+      && kept.size() == 201 && kept[0]["n"] == 4 && a.fresh()["board"]["count"] == 201, now + " " + std::to_string(L.size()) + " " + std::to_string(kept.size())); }
+  check((S + ": the record's older half from before moves into the archive; a month over a year old and a record over 30 days old go; what is not the deck's stays").c_str(), !a.files.has(P("C:\\state\\board-log.1.jsonl")) && !a.files.has(arch + "lines-2020-01.jsonl")
+    && !a.files.has(arch + "record-old.jsonl") && a.files.has(arch + "notes.txt") && a.files.list(arch).size() == 3 && a.log.count("lines-2020-01.jsonl is past its time") == 1, json(a.files.list(arch)).dump());
+  int n = 0;
+  auto ask = [&](json req) {
+    req["tile"] = x; req["key"] = kx; req["at"] = a.clock.t;
+    const std::string base = dir + x + ".17647956" + std::to_string(10000 + n++) + "-b0a0d0";
+    a.files.put(base + ".request.json", req.dump());
+    a.files.watch = true; go(kLinksPollMs + 1500); a.files.watch = false;
+    return a.files.getJson(base + ".result.json");
+  };
+  { const json r = ask({ { "op", "board.read" }, { "id", "b-0002" } }), none = ask({ { "op", "board.read" }, { "id", "b-0001" } }), never = ask({ { "op", "board.read" }, { "id", "b-0900" } });
+    check((S + ": read <id> shows an archived line in full and says where it is from; the board is as it was").c_str(), r["ok"] == true && str(r["note"]).find("READY #412: \"n\":4, is not a field") != std::string::npos && str(r["note"]).find("from the archive") != std::string::npos && a.fresh()["board"]["count"] == 201, r.dump());
+    check((S + ": a line that is in neither is refused, with the reason; so is a number the board never gave out").c_str(), none["ok"] == false && str(none["error"]).find("no line b-0001 on the board or in its archive") == 0 && never["ok"] == false && str(never["error"]).find("no line b-0900 on the board") == 0, none.dump() + never.dump()); }
+  { const json r = ask({ { "op", "board.reply" }, { "to", "b-0002" }, { "text", "one more thing on #412" } }); const json L = a.files.getJson(file)["lines"];
+    check((S + ": a reply to an archived line puts it back on the board, in its place, and is a reply to it").c_str(), r["ok"] == true && L.size() == 203 && L[0]["n"] == 2 && L[202]["n"] == 205 && L[202]["replyTo"] == 2, r.dump());
+    std::string evs; for (const json& e : rows(rec)) evs += str(e["ev"]) + " ";
+    check((S + ": the record says what left, what was read from the archive and what came back").c_str(), evs.find("archived ") != std::string::npos && evs.find("restored reply ") != std::string::npos && a.files.get(rec).find("\"archived\":true") != std::string::npos, evs); }
+  a.files.watch = true; go(16000); a.files.watch = false;
+  check((S + ": ...where it stays while the conversation goes on, with no second row in the archive").c_str(), a.fresh()["board"]["count"] == 203 && rows(now).size() == 2);
+  a.files.watch = false;
+  if (beside) {
+    check((S + ": in all this the deck's own thread wrote and read none of the board's files").c_str(), a.files.ownIn(file) == 0 && a.files.ownIn(rec) == 0 && a.files.ownIn(P("C:\\state\\board-archive")) == 0, std::to_string(a.files.ownIn(file)) + " " + std::to_string(a.files.ownIn(rec)));
+    // several lines while one write is out: one more write holds them all; at the deck's end what is not written yet is
+    auto put = [&](const char* text) { json q = { { "op", "board.post" }, { "text", text }, { "tile", x }, { "key", kx }, { "at", a.clock.t } }; a.files.put(dir + x + ".17647956" + std::to_string(10000 + n++) + "-b0a0d0.request.json", q.dump()); };
+    a.res(w, "boardPost", json::array({ "first" })); const size_t was = a.worker.quickWaiting();
+    a.res(w, "boardPost", json::array({ "second" })); a.res(w, "boardPost", json::array({ "third" }));
+    check((S + ": lines that come while a write is out wait for the next one").c_str(), a.worker.quickWaiting() == was && a.files.get(file).find("\"first\"") == std::string::npos, std::to_string(was));
+    put("unused"); a.deck->shutdown();
+    const std::string all = a.files.get(file), log = a.files.get(rec);
+    check((S + ": the deck's end writes what the worker had not, each once").c_str(), all.find("\"first\"") != std::string::npos && all.find("\"third\"") != std::string::npos && log.find("\"text\":\"first\"") != std::string::npos && log.find("\"text\":\"third\"") != std::string::npos);
+    a.worker.finishQuick();
+    check((S + ": ...and a worker that comes to it afterwards writes nothing over it").c_str(), a.files.get(file) == all && a.files.get(rec) == log);
+  } else {
+    // the archive's file held by another program: the lines stay on the board, and leave when it can be written
+    a.files.busy.insert(fake::norm(now));
+    a.advance(deck::core::kBoardSettleMs + 60000);
+    for (int i = 0; i < 3; i++) a.res(w, "boardPost", json::array({ "x" }));
+    const size_t held = (size_t)a.fresh()["board"]["count"].get<double>();
+    a.advance(30000);
+    const bool stay = (size_t)a.fresh()["board"]["count"].get<double>() == held && a.log.count("the archive could not be written") >= 1;
+    a.files.busy.clear(); a.advance(30000);
+    check((S + ": while the archive cannot be written its lines stay on the board; then they leave").c_str(), stay && a.fresh()["board"]["count"].get<double>() < (double)held && rows(now).size() > 2, std::to_string(held) + " " + a.fresh()["board"]["count"].dump());
+  }
+}
+
+// (2026-12-30, from the board's first four days) a read shows what concerns the reader; find; a reply for further
+// sessions; the start of a title; a line for many says how many others were not told
+void testBoardRead() {
+  using deck::core::kLinksPollMs;
+  Rig a; a.opt.allowClaude = true;
+  const ClientId w = a.boot();
+  std::vector<std::string> T, S, K; int n = 0;
+  const std::vector<std::string> names = { "RUN 3 - 0 Control", "RUN 3 - 1 Lines", "RUN 3 - 2 Counts", "RUN 3 - 3 Jobs", "RUN 3 - 4 Labels", "RUN 3 - 5 Trace", "RUN 3 - 6 Plan", "Desk", "Planner" };
+  for (size_t i = 0; i < names.size(); i++) { T.push_back(a.claude(w)); S.push_back(str(a.tile(T[i])["sessionId"])); a.transcript(T_DIR, S[i], names[i], "hi"); }
+  a.advance(2100);
+  for (size_t i = 0; i < T.size(); i++) { std::string key; if (fake::Pty* p = ptyOf(a, S[i])) { for (const auto& kv : p->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") key = kv.second; a.record(T_DIR, p->pid(), S[i], "busy"); } K.push_back(key); }
+  a.advance(1500);
+  const std::string dir = P("C:\\state\\links\\");
+  auto ask = [&](size_t i, json req) {
+    const std::string base = T[i] + ".17647957" + std::to_string(10000 + n++) + "-c0a0d0";
+    req["tile"] = T[i]; req["key"] = K[i]; req["at"] = a.clock.t;
+    a.files.put(dir + base + ".request.json", req.dump());
+    a.advance(kLinksPollMs + 500);
+    json r = a.files.getJson(dir + base + ".result.json");
+    if (!r.is_object()) r = json::object();
+    for (const char* k : { "ok", "note", "error" }) if (!r.contains(k)) r[k] = nullptr;
+    return r;
+  };
+  const auto idIn = [](const json& r) { const std::string s = str(r["note"]); return s.substr(0, s.find(' ')); };
+  const auto has = [](const json& r, const std::string& what) { return str(r["note"]).find(what) != std::string::npos; };
+  const size_t C = 0, L1 = 1, L2 = 2, DESK = 7, PLAN = 8;
+  // the start of a title: a run named whole, without its groups; the asker is left out
+  const json wide = ask(C, { { "op", "board.post" }, { "for", json::array({ "run 3*" }) }, { "text", "at most two heavy runs on this PC" } });
+  a.advance(6000);
+  check("board read: --to \"RUN 3*\" is every session whose title begins so, but the asker; the others are not told", wide["ok"] == true && has(wide, ", for 6 sessions: the deck types it to each")
+    && ptyOf(a, S[L1])->typed().find("at most two heavy runs") != std::string::npos && ptyOf(a, S[6])->typed().find("at most two heavy runs") != std::string::npos && ptyOf(a, S[C])->typed().find("at most two") == std::string::npos && ptyOf(a, S[DESK])->typed().find("at most two") == std::string::npos, wide.dump());
+  check("board read: a line for six says how many were not told, and what for everybody is", has(wide, " A reply to it is typed to you. 2 other sessions were not told: if this holds for everybody on this PC") && has(wide, "--everyone too."), wide.dump());
+  const json none = ask(C, { { "op", "board.post" }, { "for", json::array({ "RUN 4*" }) }, { "text", "x" } }), star = ask(C, { { "op", "board.post" }, { "for", json::array({ "*" }) }, { "text", "x" } });
+  const json few = ask(C, { { "op", "board.post" }, { "for", json::array({ "RUN 3 - 1*", "Desk" }) }, { "text", "two of you: the count is closed" } });
+  check("board read: no title begins so, or the star alone: refused; a line for a few says nothing of the others", none["ok"] == false && str(none["error"]) == "no session's title begins with \"RUN 4\" (deck-board who lists them)" && star["ok"] == false && str(star["error"]).find("--everyone") != std::string::npos
+    && has(few, ", for 2 sessions") && !has(few, "not told"), none.dump() + star.dump() + few.dump());
+  // a reply that is for a third session too: typed to the writer and to that one, each once
+  const std::string iF = idIn(few);
+  const json rep = ask(DESK, { { "op", "board.reply" }, { "to", iF }, { "for", json::array({ "Planner", "RUN 3 - 0 Control" }) }, { "text", "seen; Planner, 783 is yours" } });
+  a.advance(6000);
+  const std::string iR = idIn(rep), tc = ptyOf(a, S[C])->typed();
+  check("board read: a reply with --to is typed to the writer of the line and to the sessions named, each once", rep["ok"] == true && str(rep["note"]) == iR + " is on the board: the deck types it to the session that wrote " + iF + "; the deck types it to \"Planner\" too"
+    && tc.find("[board " + iR + ", a reply to your " + iF + ", from \"Desk\"]") != std::string::npos && tc.find("[board " + iR + ", to you") == std::string::npos && ptyOf(a, S[PLAN])->typed().find("[board " + iR + ", to you, from \"Desk\"]\nseen; Planner, 783 is yours") != std::string::npos, rep.dump() + tc);
+  // whose business: L1 was asked in the conversation, so the Desk's reply is its Talk; L2 is in none of it
+  const json r1 = ask(L1, { { "op", "board.read" } }), r2 = ask(L2, { { "op", "board.read" } });
+  check("board read: a session sees the other replies of a conversation it is in; one that is not in it only the number", has(r1, iR + "  ") && has(r1, "(3 lines new.") && !has(r1, "between other sessions")
+    && !has(r2, iR + "  ") && !has(r2, iF + "  ") && has(r2, "(1 line new.") && has(r2, "2 new lines between other sessions are not shown: deck-board read --others"), r1.dump() + r2.dump());
+  // a long backlog: what was typed to the reader anyway goes before a line nobody typed to it
+  const json notice = ask(PLAN, { { "op", "board.post" }, { "text", "I have taken lib/density\nworktree _wt-density" } });
+  for (int i = 0; i < 55; i++) ask(C, { { "op", "board.post" }, { "for", json::array({ T[L2] }) }, { "text", "for you " + std::to_string(i) } });
+  const json r3 = ask(L2, { { "op", "board.read" } });
+  { size_t shown = 0; const std::string s = str(r3["note"]); for (size_t p = 0; (p = s.find("(to you):\n", p)) != std::string::npos; p++) shown++;
+    check("board read: 55 lines that were typed to it do not crowd out the one for nobody in particular", has(r3, idIn(notice) + "  ") && shown == 49 && has(r3, "for you 54\n") && !has(r3, "for you 5\n") && has(r3, "(50 lines new, the newest of 56."), s.substr(0, 300) + " ... " + std::to_string(shown)); }
+  // --others and find leave the read mark where it is
+  const json o1 = ask(DESK, { { "op", "board.read" }, { "others", true } }), f1 = ask(DESK, { { "op", "board.find" }, { "words", "_wt-density" } }), f2 = ask(DESK, { { "op", "board.find" }, { "words", "for you" } }), f3 = ask(DESK, { { "op", "board.find" }, { "words", "no such thing" } }), f4 = ask(DESK, { { "op", "board.find" }, { "words", " " } });
+  const json r4 = ask(DESK, { { "op", "board.read" } });
+  check("board read: --others is the newest 50 between other sessions", has(o1, "(50 lines between other sessions, the newest of 56.") && has(o1, "for you 54\n") && !has(o1, idIn(notice) + "  "), str(o1["note"]).substr(0, 200));
+  check("board find: the line, and the piece with the word that its first line does not show", has(f1, idIn(notice) + "  ") && has(f1, "I have taken lib/density [+") && has(f1, "\n      > I have taken lib/density worktree _wt-density\n") && has(f1, "(1 line. First lines only"), f1.dump());
+  check("board find: the newest 20, and of how many; nothing found and no words say so", has(f2, "(20 lines, the newest of 55: add a word to narrow it.") && has(f2, "for you 54\n") && !has(f2, "for you 34\n") && f3["ok"] == true && has(f3, "No line on the board holds all of: no such thing") && f4["ok"] == false, f2.dump().substr(0, 300) + f3.dump() + f4.dump());
+  check("board read: ...after them a read still has all that is new for the reader", has(r4, idIn(notice) + "  ") && has(r4, iF + "  "), r4.dump().substr(0, 400));
+  // the hint counts only what nobody typed to the session
+  a.call(w, "saveSettings", json::array({ { { "boardHint", true } } }));
+  ask(C, { { "op", "board.post" }, { "for", json::array({ T[L1] }) }, { "text", "for one session only" } });
+  a.advance(6000);
+  const size_t before = ptyOf(a, S[PLAN])->typed().size();
+  if (fake::Pty* p = ptyOf(a, S[PLAN])) a.record(T_DIR, p->pid(), S[PLAN], "idle");
+  ask(PLAN, { { "op", "board.read" } });
+  ask(C, { { "op", "board.reply" }, { "to", iF }, { "text", "a line of a conversation the Planner is in" } });
+  a.advance(40000);
+  check("board read: with the hint on, a line of somebody else's conversation wakes nobody", ptyOf(a, S[PLAN])->typed().substr(before).find("on the deck's board since you last read it") == std::string::npos, ptyOf(a, S[PLAN])->typed().substr(before));
+  { size_t reads = 0, finds = 0, looks = 0; const std::string raw = a.files.get(P("C:\\state\\board-log.jsonl"));
+    for (size_t at = 0; at < raw.size();) { const size_t nl = raw.find('\n', at); if (nl == std::string::npos) break; const json j = json::parse(raw.substr(at, nl - at), nullptr, false); at = nl + 1;
+      if (!j.is_object()) continue;
+      if (j.value("ev", std::string()) == "read" && j.contains("mine") && j.contains("talk") && j.contains("forOthers") && j.contains("chars")) reads++;
+      if (j.value("ev", std::string()) == "read" && j.contains("others")) looks++;
+      if (j.value("ev", std::string()) == "find" && j.contains("words") && j.contains("found")) finds++; }
+    check("board record: a read says what was the reader's, its conversations' and the others', and how much it printed; --others and find are there", reads == 5 && looks == 1 && finds == 3, std::to_string(reads) + " " + std::to_string(looks) + " " + std::to_string(finds)); }
+}
+
 void testBoardScenarios() {
-  scenario("board list", testBoardList); scenario("board", testBoardDeck); scenario("board to", testBoardTo); scenario("board typing", testBoardTyping);
+  scenario("board list", testBoardList); scenario("board", testBoardDeck); scenario("board to", testBoardTo); scenario("board read", testBoardRead); scenario("board typing", testBoardTyping);
   scenario("board everyone", testBoardEveryone); scenario("board record", testBoardRecord);
+  scenario("board archive", [] { testBoardArchive(false); }); scenario("board archive (beside)", [] { testBoardArchive(true); });
 }

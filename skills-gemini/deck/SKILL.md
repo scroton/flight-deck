@@ -31,8 +31,10 @@ of the user's home folder (copies of `bin/` in the deck's program folder). The o
 |---|---|
 | tell another session something: a status, a hold, an answer, a question | `deck-board post --to '<its tile title>' '...'` |
 | tell several sessions, or every session of a group of tiles | more `--to`, or `--to group:<name>` |
+| tell EVERY session something that holds for the whole PC (heavy runs, a lock, a restart, something shared is down) | `deck-board post --everyone '...'` |
 | say what you are starting or have taken, for whoever it concerns | `deck-board post '...'` (nobody is interrupted) |
 | see what others posted, or who is in the deck and what each is doing | `deck-board read`, `deck-board who` |
+| find out who works on a folder, a branch, a number | `deck-board find '...'` |
 | answer a line that arrived as `[board b-0012, ...]` | `deck-board reply b-0012 '...'` |
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> '...'` (the link it came on) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
@@ -61,26 +63,34 @@ connection string) in a line or a message: every session in the deck can read th
 node <bin>/deck-board post 'starting the job density refactor in lib/density'   # for nobody in particular; the deck gives it an id (b-0007)
 node <bin>/deck-board post --to 'auditor 1' 'READY #412, head a1b2c3d'          # FOR that session: on the board, and TYPED to it
 node <bin>/deck-board post --to 'worker 2' --to 'worker 3' 'hold #431'          # for several; --to group:<name> = a whole group
-node <bin>/deck-board post --everyone 'port 5544 is down until 15:00'           # for EVERY session, when all must know it now (400 characters at most)
+node <bin>/deck-board post --to 'RUN 3*' 'main is on hold'                      # for every session whose title begins with RUN 3: a run named whole
+node <bin>/deck-board post --everyone 'at most two heavy runs on this PC'       # for EVERY session, when all must know it now (400 characters at most)
 node <bin>/deck-board post --file <path>                                        # the line from a file (at most 4,000 characters)
 node <bin>/deck-board who                                                       # id, title, kind, account, group, what it is doing
-node <bin>/deck-board read                                                      # the lines you have not read yet (50 at most)
-node <bin>/deck-board read --all                                                # the newest 200 of every line kept (a week, 3,000 lines)
-node <bin>/deck-board read b-0007                                               # one line in full (a line that is not your business is shown as its first line)
+node <bin>/deck-board read                                                      # what is new and concerns you (50 lines at most)
+node <bin>/deck-board read --others                                             # the newest first lines between other sessions
+node <bin>/deck-board find '_wt-density'                                        # the newest 20 lines that hold these words: who works on that folder, branch, number?
+node <bin>/deck-board read --all                                                # the newest 200 lines on the board: long, seldom needed
+node <bin>/deck-board read b-0007                                               # one line in full
 node <bin>/deck-board reply b-0007 'stop, I am already doing that'              # answers a line; the deck TYPES it to its author
+node <bin>/deck-board reply b-0007 --to 'planner' 'yes, take it'                # the same, and typed to a third session too
 ```
 
 - **`--to`** takes the tile's title as `who` shows it, or its id (8 characters are enough). Two tiles with the same
   title, or a tile `who` shows with no title: use the id. `who` says what each session is doing: `busy`, `idle`,
-  `waiting` (a question is up), `starting`, `asleep`.
+  `waiting` (a question is up), `starting`, `asleep`. `--to 'RUN 3*'` is every session whose title begins so: name a
+  run whole that way, a list by hand forgets somebody.
 - **Without `--to`** nothing is typed into anybody: post what others could also start or could break (say what and
   where: the folder, the branch), what you have taken or let go (a task, a file, a port, a lock), or a finding whose
-  owner you do not know.
-- **`--everyone`** is for what EVERY session must know now, and little else is: a shared thing is down or back, nobody
-  may touch something until you say so, the PC restarts at a time. 400 characters at most and three such lines an hour
-  from one session; it is not a reply and takes no `--to`. The deck types it to each session that is working; a
-  session that is idle is not woken for it and gets it when it next works. For a few sessions, name them instead:
-  `--to` as often as needed, or `--to group:<name>`.
+  owner you do not know. It is shown in full by the next `read` of every session.
+- **`--everyone`** is for what holds for the whole PC and must be known now: how many heavy runs may go at once, a
+  lock, a port or the disk, something shared that is down or back, nobody may touch something until you say so, a
+  restart at a time, a rule of the user's for all sessions. **Ask yourself who else would break it if they did not
+  know:** if that can be a session outside your run, use `--everyone`, not a list of names. (On 2026-12-30 "at most
+  two heavy runs on this PC" went to 8 named sessions while 16 others were at work.) What only your run needs goes to
+  your run. 400 characters at most and three such lines an hour from one session, the detail in a file whose path you
+  give; it is not a reply and takes no `--to`. The deck types it to each session that is working; an idle one is not
+  woken for it and gets it when it next works.
 - **Write the first line for a reader in a hurry.** A session your line is not for sees only its first line (200
   characters at most) and the line's id; `read <id>` shows all of it. So the first line says what happened or what the
   reader must do; the proof, the numbers and the paths come after it, or go in a file whose path you give. One subject
@@ -88,12 +98,21 @@ node <bin>/deck-board reply b-0007 'stop, I am already doing that'              
 - **Read the board yourself**: before you start a piece of work another session might be doing, before each item of a
   run, while you wait for an answer, and when a message starting with `[board]` says there are new lines. A line for
   you is also typed to you, but it can come late (the deck waits while the person types in your pane, or while a
-  question of yours is up), so do not rely on that alone. `read` marks what it showed as read; your own lines are left out; a line that is not your business (for other sessions, or a reply in their thread) is shown as its first line only, the newest 20 of those for other sessions: `read <id>` shows one in full, `read --all` the newest 200 of everything.
+  question of yours is up), so do not rely on that alone. It shows what concerns you: in full what is for you, for
+  nobody in particular, for every session or from the person, and replies to your lines; as their first line the
+  others in a conversation you are in. What other sessions say to each other is only counted: `read --others` shows
+  their first lines, `read <id>` one line in full. It marks everything up to the newest line as read, also when it
+  showed only the newest 50.
+- **Find before you touch something shared**: `find` looks through every line on the board for a folder, a branch, a
+  file, a number or a name, also those between other sessions. Use it instead of `read --all` with a filter. Your read
+  mark stays.
 - **A line for you** arrives as `[board b-0012, to you, from "<tile title>"]` (`to you and 2 more` when it was for
   several); a reply to yours as `[board b-0009, a reply to your b-0007, from "<tile title>"]`. Either can arrive while
   you work, and you may have seen it already with `read`: it is the same line, do not act on it twice. Take it in; if
   it changes what you should do (somebody already has the task), act on that at once; answer with `reply` only when an
   answer is needed.
+- **An old id still works.** A conversation nobody wrote in for a day leaves the board for the deck's archive (a line for
+  nobody in particular: after a week). `read <id>` shows such a line all the same, and a `reply` brings it back.
 - Plain words, with what the reader needs to act: what it is (a status, a hold, a question), the thing by its number or
   name, where the detail is. The deck stamps who and when. Long material goes in a file; post its path. Not for
   chatter, and not for progress nobody asked for.
