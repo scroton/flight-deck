@@ -53,6 +53,11 @@ const askOpenCount = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.
 const askFrameProg = id => { const f = askFrames.get(id); return f && f.prog ? f.prog : null; };
 const askDrafted = s => s.rounds.reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
 const askUnsent = s => s.rounds.some(r => !r.sent);
+// a SUMMARY page (the summarize-ask skill) waits for nobody unless it has questions of its own: no number, no pulse, a Dismiss button
+const askWants = s => s.rounds.some(r => !r.sent && !(r.kind === 'summary' && r.total <= r.answered));
+const askSummary = s => s.rounds.some(r => !r.sent && r.kind === 'summary');
+const askToRead = s => askSummary(s) && !askWants(s);
+function asksWaitText(list) { const q = list.filter(s => !askToRead(s)).length, r = list.length - q; return [q && `${q} waiting`, r && `${r} to read`].filter(Boolean).join(' · ') || 'nothing waiting'; }
 const askLastLog = sid => (sid ? state.askLog.find(e => askLc(e.sessionId) === askLc(sid)) : null) || null;
 function askName(s) { const t = askTileOf(s.sessionId); return t ? tileTitle(t) : (s.title || s.name); }
 function askAbbr(s) { return askTileAbbr(askTileOf(s.sessionId)); }
@@ -63,8 +68,9 @@ function askMarkInfo(sessionId) {
   const s = sessionId ? askSession(sessionId) : null;
   if (!s) return null;
   const open = askOpenCount(s), drafted = askDrafted(s);
-  const kind = !askUnsent(s) ? 'sent' : drafted ? 'drafted' : 'waiting';
   const key = askKh().asks || 'F7';
+  if (askToRead(s)) return { kind: 'summary', text: 'i', title: `a summary to read; nothing on it needs an answer (${key})` + (drafted ? `; ${drafted} comment${drafted === 1 ? '' : 's'} not sent yet` : '') };
+  const kind = !askUnsent(s) ? 'sent' : drafted ? 'drafted' : 'waiting';
   const title = kind === 'sent' ? 'answers sent; the session has not read them yet'
     : kind === 'drafted' ? `${drafted} of ${open} answered on the page, not sent yet (${key})`
       : `${open} question${open === 1 ? '' : 's'} waiting on an ask page (${key})`;
@@ -77,6 +83,7 @@ function paintAskMark(el, sessionId) {
   if (!m) return '';
   el.classList.toggle('drafted', m.kind === 'drafted');
   el.classList.toggle('sent', m.kind === 'sent');
+  el.classList.toggle('summary', m.kind === 'summary');
   if (el.textContent !== m.text) el.textContent = m.text;
   if (el.title !== m.title) el.title = m.title;
   return `${m.kind}${m.text}`;
@@ -95,15 +102,15 @@ function paintAsksTile() {
   if (asksTile.hidden && asksFocused) asksBlur();
   const rows = asksTile.querySelector('.at-rows');
   const n = state.asks.length;
-  const sig = JSON.stringify([asksFocused, asksPick, state.asks.map(s => [s.sessionId, askName(s), askAbbr(s), askOpenCount(s), askDrafted(s), askUnsent(s), s.latest, !!s.ended]),
+  const sig = JSON.stringify([asksFocused, asksPick, state.asks.map(s => [s.sessionId, askName(s), askAbbr(s), askOpenCount(s), askDrafted(s), askUnsent(s), askSummary(s), s.latest, !!s.ended]),
     state.askLog.length, state.askLog[0] && state.askLog[0].at]) + Math.floor(state.now / 60000);
   asksTile.classList.toggle('active', asksFocused);
   asksTile.classList.toggle('none', !n);
   // 11-10: the yellow the deck uses when a Claude asks something, pulsing while a question waits on them
-  asksTile.classList.toggle('asking', state.asks.some(askUnsent));
+  asksTile.classList.toggle('asking', state.asks.some(askWants));
   if (sig === asksTileSig) return;
   asksTileSig = sig;
-  asksTile.querySelector('.at-count').textContent = n ? `${n} waiting` : 'nothing waiting';
+  asksTile.querySelector('.at-count').textContent = asksWaitText(state.asks);
   asksTile.title = `Questions from sessions on ask pages. Click to answer them (a row: that session first); ${askKh().zoom || 'F6'} or ${askKh().asks || 'F7'} closes. ${askKh().asks || 'F7'} on a session shows just its own.`;
   rows.textContent = '';
   for (const s of state.asks) {
@@ -215,7 +222,7 @@ function askSection(s) {
   const el = document.createElement('section'); el.className = 'ap-sess'; el.dataset.sid = s.sessionId;
   const head = document.createElement('div'); head.className = 'ap-head';
   head.innerHTML = '<div class="ap-who"><span class="ap-mark t-ask"></span><span class="ap-abbr"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
-    + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-copy">Copy all</button>'
+    + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-dismiss" hidden>Dismiss</button><button type="button" class="ap-copy">Copy all</button>'
     + '<button type="button" class="ap-term"></button><span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span>'
     + '<button type="button" class="ap-discard">Discard answers…</button></div>'
     + '<div class="ap-confirm" hidden><span class="ap-confirm-text"></span><button type="button" class="ap-keep primary">Keep them</button><button type="button" class="ap-discard-yes danger">Discard</button></div>';
@@ -223,6 +230,7 @@ function askSection(s) {
   el.append(head, body);
   const sid = s.sessionId;
   head.querySelector('.ap-done').addEventListener('click', () => askDone(sid));
+  head.querySelector('.ap-dismiss').addEventListener('click', ev => askDismiss(sid, ev.currentTarget));
   head.querySelector('.ap-copy').addEventListener('click', () => askCopy(sid));
   head.querySelector('.ap-term').addEventListener('click', () => askToTerminal(sid));
   head.querySelector('.ap-discard').addEventListener('click', () => askConfirmOn(sid));
@@ -316,9 +324,12 @@ function paintAskPane() {
   const empty = askPane.querySelector('.ap-empty');
   empty.hidden = !!state.asks.length || !!lid || state.askLog.length > 0;
   empty.textContent = 'No questions waiting. Sessions that ask on a page show up here and in the asks tile.';
-  if (askPaneMode === 'all') bar.textContent = state.asks.length ? `Asks · ${state.asks.length} session${state.asks.length === 1 ? '' : 's'} waiting` : 'Asks · nothing waiting';
+  if (askPaneMode === 'all') {
+    const q = state.asks.filter(s => !askToRead(s)).length, rd = state.asks.length - q;
+    bar.textContent = 'Asks · ' + ([q && `${q} session${q === 1 ? '' : 's'} waiting`, rd && (rd === 1 ? '1 summary to read' : `${rd} summaries to read`)].filter(Boolean).join(' · ') || 'nothing waiting');
+  }
   else if (lid) { const e = state.askLog.find(x => x.id === lid); bar.textContent = e ? `${askLogName(e)} · answered ${askTime(e.at)} · read-only` : 'Answered'; }
-  else { const s = askSession(askPaneMode); bar.textContent = s ? `${askName(s)} asks` : 'Asks'; }
+  else { const s = askSession(askPaneMode); bar.textContent = s ? (askToRead(s) ? `${askName(s)} · summary` : `${askName(s)} asks`) : 'Asks'; }
   const key = `${askKh().zoom || 'F6'} or ${askKh().asks || 'F7'}`;   // both close every ask screen (asksZoom, asksKey; 2026-11-29)
   hint.textContent = lid ? `${key} closes · it shows here until the session asks again` : `${key} closes · Done sends that session its answers`;
 }
@@ -375,11 +386,13 @@ function paintAskHead(sid) {
   let total = 0, answered = 0, later = 0;
   for (const r of s.rounds) { const p = askFrameProg(r.id); total += r.total; answered += p ? p.answered : r.answered; later += p ? p.later : r.later; }
   const unsent = askUnsent(s);
-  h.querySelector('.ap-count').textContent = `${answered} of ${total} answered` + (later ? `, ${later} later` : '') + (unsent ? '' : ' · sent');
+  h.querySelector('.ap-count').textContent = askToRead(s) && !total ? 'a summary: comments are optional' : `${answered} of ${total} answered` + (later ? `, ${later} later` : '') + (unsent ? '' : ' · sent');
   const done = h.querySelector('.ap-done');
   done.disabled = !unsent;
   done.textContent = unsent ? 'Done' : 'Sent';
   done.title = !unsent ? 'Sent; it shows read-only until the session reads it' : s.ended ? 'Its session has ended: save the answers file next to the page; it is read when the session is resumed' : t ? 'Save the answers file next to the page and tell the session where it is, in one line (after its turn, if it is busy)' : 'Save the answers file next to the page; the session picks it up';
+  const dis = h.querySelector('.ap-dismiss'); dis.hidden = !askSummary(s);
+  if (!dis.classList.contains('sure')) { dis.textContent = 'Dismiss'; dis.title = 'Put the summary away; the session is told nothing. It stays under Recently answered'; }
   const term = h.querySelector('.ap-term');
   term.textContent = t ? 'Answer in the terminal' : 'Answer in its terminal';
   term.title = t ? `Close this and go to the session (${askKh().asks || 'F7'} brings it back)` : 'It runs outside the deck: close this and answer it there';
@@ -456,8 +469,9 @@ function askText(pages) {
   return pages.filter(p => (p.answers.lines || []).some(l => String(l).trim())).map(p => [p.id, ...p.answers.lines].join('\n')).join('\n');
 }
 async function askDone(sid) {
-  const pages = await askCollect(sid); if (!pages) return;
-  if (!pages.length || !askText(pages).trim()) { askFlash(sid, 'Nothing answered yet: pick an option or a reply, or type in a box.'); return; }
+  const all = await askCollect(sid); if (!all) return;
+  const pages = all.filter(p => askText([p]).trim());        // a page nobody touched stays open (a summary beside questions)
+  if (!pages.length) { askFlash(sid, askSummary(askSession(sid) || { rounds: [] }) ? 'Nothing written yet: comment, or press Dismiss.' : 'Nothing answered yet: pick an option or a reply, or type in a box.'); return; }
   const sec = askSections.get(sid), btn = sec && sec.head.querySelector('.ap-done');
   if (btn) btn.disabled = true;
   try {
@@ -481,6 +495,24 @@ async function askDone(sid) {
     askFlash(sid, String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 8000);
     if (btn) btn.disabled = false;
   }
+}
+// Dismiss: the session's summary goes off the list, and nothing is typed into the session. Comments written on it and not
+// sent would be lost, so then the button asks once more.
+async function askDismiss(sid, btn) {
+  const s = askSession(sid); if (!s) return;
+  const n = s.rounds.reduce((k, r) => k + (r.sent || r.kind !== 'summary' ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
+  if (n && btn && !btn.classList.contains('sure')) {
+    btn.classList.add('sure'); btn.textContent = `Sure? ${n} comment${n === 1 ? '' : 's'} not sent`;
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('sure'); paintAskHead(sid); }, 6000);
+    return;
+  }
+  if (btn) { clearTimeout(btn._t); btn.classList.remove('sure'); }
+  const others = state.asks.some(x => (x.sessionId !== sid ? askUnsent(x) : x.rounds.some(r => !r.sent && r.kind !== 'summary')));
+  try {
+    await deck.askDismiss(sid);
+    const msg = 'Summary dismissed; the session was told nothing.';
+    if (askCfg().closeOnDone !== false && !others) { closeAskPane({}); paneNote(msg, 4000); } else askFlash(sid, msg);
+  } catch (e) { askFlash(sid, String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 8000); }
 }
 async function askCopy(sid) {
   const pages = await askCollect(sid); if (!pages) return;
@@ -549,7 +581,7 @@ if (typeof deck.onAskOpen === 'function') deck.onAskOpen(m => {
 function askMenuItem(t) {
   const id = askIdOf(t); if (!id) return null;
   const key = askKh().asks || 'F7', s = askSession(id);
-  if (s) { const n = askOpenCount(s); return { label: `Answer its question${n === 1 ? '' : 's'} (${n})  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(s.sessionId); } }; }
+  if (s) { const n = askOpenCount(s); return { label: askToRead(s) ? `Read its summary  ${key}` : `Answer its question${n === 1 ? '' : 's'} (${n})  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(s.sessionId); } }; }
   const last = askLastLog(id);
   if (last) return { label: `Its last answers (read-only)  ${key}`, run: () => { activate(t.id, { adopt: false }); openAskPane(`log:${last.id}`); } };
   return null;

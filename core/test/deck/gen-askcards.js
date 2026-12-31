@@ -56,11 +56,23 @@ const ROUND2 = {
     { title: 'new two', context: 'Another fact.', question: 'Anything to add?' },
   ],
 };
+// a summary page (the summarize-ask skill): comment areas with a table, a plain one, a question of its own
+const SUMMARY = {
+  kind: 'summary', summary: ['Finished the first half.'], fyi: ['Nothing was sent.'],
+  items: [
+    { note: true, title: 'what I built', context: ['The **page tool** makes the new page.', '| part | state |', '|---|---|', '| tool | done |', '| pane | next |'] },
+    { note: true, plain: true, title: 'left for tomorrow', context: ['- the guide', '- the Mac'] },
+    { title: 'send it', context: 'It is ready.', options: [{ key: 'a', label: 'today', consequence: 'they see it now' }, { key: 'b', label: 'tomorrow', consequence: 'after a second look' }], recommend: 'a', question: 'Send it today?' },
+  ],
+};
+const SUMMARY0 = { kind: 'summary', summary: [], fyi: [], items: [{ note: true, title: 'how I read your words', context: 'I took "soon" to mean this week.' }] };
 // [page name, session, spec ('spec5' = the skill's own), settings (reply_order), build flags]
 const SPECS = [
   { name: 'spec5', sid: 'aaaaaaaa-1111-4111-8111-111111111111', session: 'fixture-a', spec: 'spec5', settings: {}, flags: ['--no-carry'] },
   { name: 'rich', sid: 'bbbbbbbb-2222-4222-8222-222222222222', session: 'fixture-b', spec: RICH, settings: { reply_order: ['later', 'yourcall', 'explain', 'check'] }, flags: ['--no-carry'] },
   { name: 'round2', sid: 'bbbbbbbb-2222-4222-8222-222222222222', session: 'fixture-b', spec: ROUND2, settings: { reply_order: ['later', 'yourcall', 'explain', 'check'] }, flags: [] },
+  { name: 'summary', sid: 'cccccccc-3333-4333-8333-333333333333', session: 'fixture-c', spec: SUMMARY, settings: {}, flags: ['--no-carry'] },
+  { name: 'summary0', sid: 'dddddddd-4444-4444-8444-444444444444', session: 'fixture-d', spec: SUMMARY0, settings: {}, flags: ['--no-carry'] },
 ];
 
 // ---------------------------------------------------------------- the scenarios (steps by card and button)
@@ -86,6 +98,12 @@ const SCENARIOS = {
       steps: [pick('Q2', 'r:later'), pick('r1-Q1', 'b'), type('r1-Q4', 'yes'), pick('Q1', 'a')] },
     { name: 'readonly', init: { state: { Q1: { text: 'yes', pick: 'a' } }, readonly: true }, steps: [pick('Q1', 'b'), type('Q2', 'nope'), { do: 'clear' }] },
   ],
+  summary: [
+    { name: 'walk', read: true, steps: [pick('C1', 'r:wrong'), type('C1', 'Not what I meant: the pane comes first'), type('C2', 'fine'), pick('C1', 'r:explain'), pick('Q1', 'b')] },
+    { name: 'comments only', read: true, steps: [type('C1', 'good'), type('C1', ''), type('C2', 'leave the Mac')] },
+    { name: 'read', steps: [pick('C3', 'a'), pick('C3', 'a'), pick('C3', 'a')] },
+  ],
+  summary0: [{ name: 'seen', read: true, steps: [pick('C2', 'a')] }, { name: 'clear', steps: [pick('C1', 'r:explain'), { do: 'clear' }] }],
   // the web-test pages (older templates): a pick and some typing on the first two cards
   web: [{ name: 'basic', steps: [{ do: 'pick-first', card: 0 }, { do: 'type-card', card: 1, text: 'add 150 MB instead' }] }],
 };
@@ -112,7 +130,9 @@ function python(skill, root, s, args, input) {
 function buildPages(skill, root) {
   for (const d of ['state', 'pages', 'dl', 'appdata']) fs.mkdirSync(path.join(root, d), { recursive: true });
   const out = [];
+  const knows = fs.readFileSync(path.join(skill, 'scripts', 'ask_page.py'), 'utf-8').includes('def is_summary(');   // an ask-page skill from before summary pages: those are left out
   for (const s of SPECS) {
+    if (s.spec.kind === 'summary' && !knows) { console.log(`${s.name}: left out (this ask-page skill makes no summary pages)`); continue; }
     fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify(Object.assign({ theme_default: 'dark' }, s.settings)));
     const specFile = s.spec === 'spec5' ? path.join(skill, 'tests', 'fixtures', 'spec5.json') : path.join(root, s.name + '.spec.json');
     if (s.spec !== 'spec5') fs.writeFileSync(specFile, JSON.stringify(s.spec, null, 1));

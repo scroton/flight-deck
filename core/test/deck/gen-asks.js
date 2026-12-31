@@ -198,6 +198,7 @@ function scenario(name, opts, script) {
     answers(id, answers) { let file = null, error = null; try { file = feed.writeAnswersFile(id, answers); } catch (e) { error = e.message; } step({ op: 'answers', id, answers: plain(answers), file, error }); return file; },
     deckFile() { synthetic.delete(path.join(stateDir, 'deck.json')); const body = feed.writeDeckFile(); step({ op: 'deckFile', body: plain(body) }); },
     removeDeckFile() { feed.removeDeckFile(); step({ op: 'removeDeckFile' }); },
+    dismiss(sid) { const ret = feed.dismiss(sid); step({ op: 'dismiss', sid, ret }); return ret; },
     live(mode, list) { liveMode = mode; liveIds = list || []; step({ op: 'live', mode, ids: liveIds }, false); },
     settings(v) { settings = v; step({ op: 'settings', value: plain(v) }, false); },
   };
@@ -525,6 +526,36 @@ scenario('live absent', { settings: null }, S => {
   st.rounds[6].status = 'done'; S.state(s, st); S.scan();
 });
 
+// ---------------------------------------------------------------- summary pages (the summarize-ask skill)
+const area = (qid, key, title, extra) => card(qid, key, title, null, Object.assign({ question: '', note: true }, extra || {}));
+scenario('summary', { downloads: ['dl'] }, S => {
+  const sA = 'eeeeeeee-1111-2222-3333-444444444444', sB = 'ffffffff-1111-2222-3333-444444444444';
+  const a1 = 'ask_sum-a_eeeeeeee_r1_1231-1300_aaa1', a2 = 'ask_sum-a_eeeeeeee_r2_1231-1310_aaa2', a3 = 'ask_sum-a_eeeeeeee_r3_1231-1320_aaa3', b1 = 'ask_sum-b_ffffffff_r1_1231-1330_bbb1';
+  S.watch(a1, a2, a3, b1);
+  const round = (n, id, items, extra) => Object.assign({ round: n, id, page: S.page(id), created: iso(T0 + n * MIN), items, status: 'open', source: 'skill', background: false, read_at: null, items_hash: `hash${n}` }, extra || {});
+  const stA = { session_id: sA, session_name: 'sum-a', account: 'x', answers: { 'r1-C1': { status: 'answered', answer: 'read this', via: 'file' } },
+    rounds: [round(1, a1, [area('C1', 'r1-C1', 'what I built'), area('C2', 'r1-C2', 'how I read it'), area('C3', 'r1-C3', 'Read, nothing to add', { seen: true })], { kind: 'summary' }), round(2, a2, [card('Q1', 'r2-Q1', 'ship', opts2)])] };
+  const stB = { session_id: sB, session_name: 'sum-b', account: 'x', answers: {}, rounds: [round(1, b1, [area('C1', 'r1-C1', 'what changed'), card('Q1', 'r1-Q1', 'push', opts2)], { kind: 'summary', items_hash: null })] };
+  S.state(sA, stA); S.state(sB, stB); S.start(); S.scan();
+  S.setDraft(a1, { state: { C1: { text: 'not what I meant', pick: 'r:wrong' }, C2: { text: '', pick: null } }, drafted: 1, answered: 0, later: 0, total: 0 });
+  S.dismiss('nobody');
+  S.dismiss(sA);                                             // its summary only; the question page stays
+  S.dismiss(sA);                                             // nothing left to dismiss
+  S.scan();
+  S.tick(3 * DAY); S.scan();                                 // it never comes back
+  // a newer summary replaces the older one: the drafts of both kinds of card come over, the counts are the questions'
+  S.setDraft(b1, { state: { C1: { text: 'why?', pick: null }, Q1: { text: 'tonight', pick: 'a' } }, drafted: 2, answered: 1, later: 0, total: 1 });
+  const b2 = 'ask_sum-b_ffffffff_r2_1231-1340_bbb2'; S.watch(b2);
+  stB.rounds[0].status = 'superseded'; stB.rounds[0].superseded_by = b2;
+  stB.rounds.push(round(2, b2, [area('C1', 'r2-C1', 'what changed since'), card('r1-Q1', 'r1-Q1', 'push', opts2)], { kind: 'summary', inherits: { [b1]: { Q1: 'r1-Q1' } } }));
+  S.state(sB, stB); S.scan();
+  S.dismiss(sB);
+  // the session reads: the dismissed page is done with
+  stA.rounds[0].status = 'answered'; stA.rounds[0].read_at = iso(S.clock); S.state(sA, stA); S.scan();
+});
+const toastCases = [[{ total: 0, kind: 'summary' }], [{ total: 1, kind: 'summary' }], [{ total: 1 }], [{ total: 3 }, { total: 2 }], [{ total: 2 }, { total: 0, kind: 'summary' }], [{ total: 1, kind: 'summary' }, { total: 1, kind: 'summary' }],
+  [{ total: 2, replaces: [{ id: 'x' }] }], [{ total: 2, replaces: [] }, { total: 1, kind: 'summary', replaces: [{ id: 'y' }] }], [{ total: 0, kind: 'summary', replaces: [{ id: 'z' }] }], [{}]].map(r => ({ in: r, out: A.toastWords(r) }));
+
 // ---------------------------------------------------------------- DRAFT_MAX: JSON.stringify(state).length
 const maxFeed = new A.AskFeed({ stateDir: path.join(root, 'max-state'), downloads: [], draftsFile: '', now: () => T0, settings: () => ({}) });
 const draftMax = [['x', 10], ['x', 199982], ['x', 199983], ['\u00e9', 199982], ['\u00e9', 199983], ['\ud83d\ude00', 99991], ['\ud83d\ude00', 99992], ['"', 99991], ['"', 99992], ['\n', 99991], ['\n', 99992], ['\u0001', 33330], ['\u0001', 33331]]
@@ -542,7 +573,7 @@ const fix = v => {
 };
 const doc = fix({ source: 'lib/asks.js', node: process.version, pinned: { tz: 'America/Bogota', offsetMs: -5 * HOUR, pid: PID, t0: T0, root: FX_ROOT, home: path.join(FX_ROOT, 'home'),
   note: 'the temp root is rewritten to `root`; every synthetic file carries its pinned mtimeMs; setTimeout is captured and run at the end of each step; in a step\'s `after`, "=" means the same as the step before' },
-  beat: A.BEAT_S, ids, composeDone: doneCases, composePointer: pointerCases, picker: pickerCases, newAskRows: rowSeqs, urls, locations: locCases, draftMax, scenarios });
+  beat: A.BEAT_S, ids, composeDone: doneCases, composePointer: pointerCases, picker: pickerCases, newAskRows: rowSeqs, toastWords: toastCases, urls, locations: locCases, draftMax, scenarios });
 const text = JSON.stringify(doc);
 if (text.includes(path.basename(root))) throw new Error('the temp root survived in the fixture');
 const out = path.join(__dirname, '..', 'fixtures', 'deck', 'asks.json');

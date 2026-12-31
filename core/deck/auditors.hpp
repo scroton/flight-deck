@@ -159,6 +159,7 @@ inline std::string auditorPromptText(const std::string& raw) {
 const size_t AUDITOR_TEXT_MAX = 100000;
 const double AUDITOR_SETTLE_MS = 2000, AUDITOR_EMPTY_MAX_MS = 30000, AUDITOR_SETTLE_MAX_MS = 120000;
 const int AUDITOR_KEEP_SENT = 5;
+const double AUDITOR_LINK_SENT_MS = 60 * 1000.0;   // a connection's message stays on its tile's rows this long after it was typed (held.cpp SENT_KEEP)
 // A connection's message (kind "link") does not wait for ever (2026-12-23, of a session that worked 15.8 hours in one
 // turn: five sessions' messages for it, one stamped 01:50, were typed in at 13:11). When its target has worked this long
 // without ending its turn (View::busyFor), it is typed as plain words with NO Esc: Claude Code hands them to the session
@@ -325,6 +326,23 @@ struct Deliveries {
       out.push_back({ { "id", i->id }, { "state", i->state }, { "at", num(i->at) }, { "sentAt", num(i->sentAt) }, { "from", i->fromName }, { "n", i->n }, { "name", i->name }, { "firstLine", i->firstLine }, { "urgent", i->urgent } });
     return out;
   }
+  // a connected session's messages for this tile, as held rows (held.cpp pub: `src` "link"): the waiting ones, and for a
+  // minute the ones just typed. holdRemove("link:<id>") forgets a waiting one.
+  struct LinkSent { std::string id, target, text; double at = 0, sentAt = 0; };
+  std::vector<LinkSent> linkSent;
+  nlohmann::json linkRows(const std::string& target, double now) {
+    linkSent.erase(std::remove_if(linkSent.begin(), linkSent.end(), [&](const LinkSent& x) { return now - x.sentAt > AUDITOR_LINK_SENT_MS; }), linkSent.end());
+    nlohmann::json out = nlohmann::json::array();
+    auto num = [](double v) { return v == std::floor(v) ? nlohmann::json((int64_t)v) : nlohmann::json(v); };
+    auto row = [&](const std::string& id, const std::string& text, const char* state, double at, double sentAt) {
+      out.push_back({ { "id", "link:" + id }, { "tileId", target }, { "kind", "typed" }, { "src", "link" }, { "text", text }, { "createdAt", num(at) }, { "state", state }, { "at", num(at) },
+        { "sentAt", sentAt ? num(sentAt) : nlohmann::json() }, { "note", nullptr } });
+    };
+    for (const auto& x : linkSent) if (x.target == target) row(x.id, x.text, "sent", x.at, x.sentAt);
+    for (const auto& i : items) if (i.kind == "link" && i.target == target) row(i.id, i.text, i.state == "sending" ? "sending" : "held", i.at, 0);
+    return out;
+  }
+  bool forgetLink(const std::string& rowId) { return rowId.rfind("link:", 0) == 0 && drop([&](const Item& i) { return i.kind == "link" && "link:" + i.id == rowId; }) > 0; }
   // -> the items to type now (copies; their state is "sent" here already); wake: asleep targets with something queued
   std::vector<Item> step(const std::vector<View>& views, double now, std::vector<std::string>& wake) {
     std::vector<Item> type; std::set<std::string> seen;
@@ -349,6 +367,7 @@ struct Deliveries {
         it.midTurn = v->busyFor;                   // between two steps of a turn that has run this long: plain words, no Esc
       }
       it.state = "sent"; it.sentAt = now; last[it.target] = now;
+      if (it.kind == "link") linkSent.push_back({ it.id, it.target, it.text, it.at, now });
       type.push_back(it);
     }
     items.erase(std::remove_if(items.begin(), items.end(), [](const Item& i) { return i.state == "sent" && i.kind != "file"; }), items.end());

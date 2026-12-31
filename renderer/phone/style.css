@@ -495,6 +495,8 @@ body .tile.e-color.ultracode.effort-max::before { width: 3px;
 .t-ask.drafted { background: var(--ask); color: var(--ask-ink); }
 .t-ask.sent { border-color: var(--ask-dim); color: var(--ask-dim); }
 .t-ask.sent::before { content: ""; margin: 0; }
+.t-ask.summary { border-color: var(--ask-dim); color: var(--ask-dim); }   /* a summary to read: no count, no "?" */
+.t-ask.summary::before { content: ""; margin: 0; }
 /* not a session: no bars, its own display, the desk's "waiting for you" amber, pulsing while a question waits */
 .asks-tile { position: relative; background: #1a1710; border: 1px solid #3a3020; padding: 9px 10px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
 .asks-tile.asking { border-color: #f0b429; }

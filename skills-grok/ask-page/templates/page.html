@@ -112,6 +112,9 @@ footer { max-width: 1000px; margin: 0 auto; padding: 0 8px 24px; color: var(--fa
 .locked .card button.opt:not([aria-checked="true"]), .locked .card button.reply:not([aria-checked="true"]) { opacity: .45; }
 .locked .card button[aria-checked="true"]:disabled { opacity: 1; }
 .locked textarea { background: var(--box); }
+/* A comment area of a summary page: text first, quiet buttons, a one-line box; nothing on it waits. */
+.card.note .replies { grid-template-columns: repeat(2, max-content); }
+.card.note .replies button { padding: 0 10px; }
 </style></head><body>
 <header>
   <div class="top"><h1>__H1__</h1>
@@ -168,6 +171,8 @@ __FYI__
   const setHdr = () => { const h = document.querySelector('header');
     document.documentElement.style.setProperty('--hdr', getComputedStyle(h).position === 'sticky' ? h.offsetHeight + 'px' : '0px'); };
   const byQ = {}; D.items.forEach(i => { byQ[i.qid] = i; });
+  // a summary page: its comment areas (note) are no questions, so no count has them
+  const asks = D.items.filter(i => !i.note);
   const flash = msg => { const f = document.getElementById('flash'); f.textContent = msg; clearTimeout(flash.t); flash.t = setTimeout(() => { f.textContent = ''; }, 4000); };
 
   // what a pick puts at the start of the box: an option's label, a reply's phrase; "none" puts nothing
@@ -199,12 +204,12 @@ __FYI__
     const q = card.dataset.qid, s = statusOf(q), p = pickOf(q);
     card.classList.toggle('answered', s === 'answered' || s === 'dropped');
     card.classList.toggle('later', s === 'later');
-    card.querySelector('.state').textContent = s === 'skipped' ? 'open' : s;
+    card.querySelector('.state').textContent = byQ[q].note ? (s === 'skipped' ? 'optional' : byQ[q].seen ? 'read' : 'comment') : s === 'skipped' ? 'open' : s;
     card.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-checked', (Array.isArray(p) ? p.includes(b.dataset.pick) : b.dataset.pick === p) ? 'true' : 'false'));
   }
   function count() {
-    let n = 0, l = 0; D.items.forEach(i => { const s = statusOf(i.qid); if (s === 'answered' || s === 'dropped') n++; else if (s === 'later') l++; });
-    document.getElementById('count').textContent = `${n} of ${D.items.length} answered` + (l ? `, ${l} later` : '');
+    let n = 0, l = 0; asks.forEach(i => { const s = statusOf(i.qid); if (s === 'answered' || s === 'dropped') n++; else if (s === 'later') l++; });
+    document.getElementById('count').textContent = D.kind === 'summary' && !asks.length ? 'A summary: comments are optional' : `${n} of ${asks.length} answered` + (l ? `, ${l} later` : '');
   }
   function save(q) { const ta = document.getElementById(q).querySelector('textarea');
     S[q] = { text: ta.value, pick: pickOf(q) }; persist(); paint(document.getElementById(q)); count(); }
@@ -248,16 +253,18 @@ __FYI__
     const list = D.items.map(i => { const s = statusOf(i.qid), t = textOf(i.qid).trim();
       return { qid: i.qid, key: i.key, title: i.title, question: i.question, status: s,
                choice: s === 'answered' ? choiceOf(i, t) : null, reply: replyOf(i.qid),
-               answer: t || (s === 'later' ? 'later' : '') }; });
+               answer: t || (s === 'later' ? 'later' : ''), ...(i.note ? { note: true } : {}) }; });
+    const own = list.filter(x => !x.note);
     return { kind: 'ask-page-answers', version: 2, id: D.id, session_id: D.session_id, session_name: D.session_name,
              account: D.account, round: D.round, asked_at: D.asked_at, saved_at: new Date().toISOString(),
              items_hash: D.items_hash, question_ids: D.items.map(i => i.qid),
-             answered: list.filter(x => x.status === 'answered' || x.status === 'dropped').length,
-             later: list.filter(x => x.status === 'later').length, total: list.length, answers: list,
+             answered: own.filter(x => x.status === 'answered' || x.status === 'dropped').length,
+             later: own.filter(x => x.status === 'later').length, total: own.length, answers: list,
+             ...(D.kind === 'summary' ? { comments: list.filter(x => x.note && x.status !== 'skipped').length } : {}),
              lines: D.items.filter(i => statusOf(i.qid) !== 'skipped').map(lineOf) };
   }
   function asText(A) {
-    const open = A.answers.filter(x => x.status === 'skipped').map(x => `${x.qid} (${x.title})`);
+    const open = A.answers.filter(x => x.status === 'skipped' && !x.note).map(x => `${x.qid} (${x.title})`);
     return [A.id, `${A.session_name} (${A.account}) round ${A.round}, saved ${A.saved_at}`,
             `${A.answered} of ${A.total} answered` + (A.later ? `, ${A.later} later` : ''), '', ...A.lines,
             ...(open.length ? ['', 'not answered: ' + open.join(', ')] : []), ''].join('\n');

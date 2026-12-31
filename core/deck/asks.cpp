@@ -21,6 +21,7 @@
 //   - Date.parse(read_at) is js::dateParse: ISO 8601 only; a stamp with no zone is read in the PROCESS's zone.
 //   - errors the JS logs with console.error are swallowed.
 #include "asks.hpp"
+#include "askcards.hpp"
 #include "edition.hpp"
 #include "hash.hpp"
 #include "util.hpp"
@@ -427,6 +428,19 @@ json newAskRows(const json& seen, const json& view) {
   return { { "seen", ids }, { "fresh", fresh } };
 }
 
+// toastWords: the words of the toast for a session's new pages: a summary is not a question
+std::string toastWords(const json& rounds) {
+  double q = 0; bool sum = false, only = true, replaces = false;
+  if (rounds.is_array()) for (const json& r : rounds) {
+    const json* t = prop(&r, "total"); if (t && t->is_number()) q += t->get<double>();
+    if (isStr(prop(&r, "kind"), "summary")) sum = true; else only = false;
+    const json* rp = prop(&r, "replaces"); if (rp && rp->is_array() && !rp->empty()) replaces = true;
+  }
+  const std::string n = js::numberText(q) + " question" + (q == 1 ? "" : "s");
+  if (only) return "has a summary for you" + (q > 0 ? ", with " + n : std::string());
+  return "asks you: " + n + " on a page" + (sum ? ", and has a summary for you" : "") + (replaces ? " (it replaces an earlier page)" : "");
+}
+
 // url.pathToFileURL(path).href
 std::string pathToFileUrl(const std::string& path, bool win) {
   std::string out = "file://";
@@ -500,6 +514,8 @@ struct Sess { std::string sid; double mtimeMs = 0; uint64_t size = 0; OJ data; }
 struct RX {
   std::string sid; const OJ* state = nullptr; const OJ* round = nullptr; std::vector<const OJ*> items;
   int answered = 0, later = 0; bool waiting = false; std::string id;
+  int asks = 0;                                // its questions: a summary page's comment areas (note) are none, and in no count
+  bool summary() const { return isStr(prop(round, "kind"), "summary"); }
 };
 struct Card { std::string oq; OJ to; bool moved = false; bool hasWhy = false; std::string why; };
 struct Report { std::string to; std::vector<Card> cards; };
@@ -659,6 +675,8 @@ struct AskFeed::Impl {
         const OJ* items = prop(&r, "items");
         if (items && items->is_array()) for (const OJ& it : *items) {
           x.items.push_back(&it);
+          if (truthy(prop(&it, "note"))) continue;
+          x.asks++;
           const OJ* a = truthy(answers) ? prop(answers, tpl(prop(&it, "key"))) : nullptr;
           const OJ* st = truthy(a) ? prop(a, "status") : nullptr;
           if (isStr(st, "answered") || isStr(st, "dropped")) x.answered++;
@@ -786,7 +804,7 @@ struct AskFeed::Impl {
     for (auto it = sent.begin(); it != sent.end(); ++it) ids.push_back(it.key());
     for (const std::string& id : ids) {
       const json s = sent[id];
-      if (waiting.count(id) && now() - num(prop(&s, "at")) <= KEEP_SENT_MS) continue;
+      if (waiting.count(id) && (isStr(prop(&s, "how"), "dismissed") || now() - num(prop(&s, "at")) <= KEEP_SENT_MS)) continue;   // (a dismissed summary never comes back)
       sent.erase(id);
       // the session READ these answers before Done's one line reached it: the line still queued would only repeat them
       if (readAt.count(id) && truthy(prop(&s, "heldId")) && deps.onRead) deps.onRead(id, s);
@@ -814,7 +832,7 @@ struct AskFeed::Impl {
       if (!to || !truthy(map) || !map->is_object()) continue;
       const json* had = prop(&drafts, to->id);
       json dst = truthy(had) ? *had
-        : json{ { "state", json::object() }, { "drafted", 0 }, { "answered", 0 }, { "later", 0 }, { "total", to->items.size() }, { "at", numJson(now()) } };
+        : json{ { "state", json::object() }, { "drafted", 0 }, { "answered", 0 }, { "later", 0 }, { "total", to->asks }, { "at", numJson(now()) } };
       if (!dst.is_object()) dst = json::object();
       json& st = dst["state"];
       if (!st.is_object()) st = json::object();
@@ -901,9 +919,10 @@ struct AskFeed::Impl {
     for (const json& v : *state) if (entered(&v)) { some = true; break; }
     if (!some) return "";
     std::vector<std::string> lines; int answered = 0, later = 0;
+    bool note = false;                                       // (a comment area is in no count)
     const auto card = [&](const std::string& qidText, const std::string& title, const Ans& a) {
       if (!a.ok) return;
-      if (a.status == "answered" || a.status == "dropped") answered++; else if (a.status == "later") later++;
+      if (!note) { if (a.status == "answered" || a.status == "dropped") answered++; else if (a.status == "later") later++; }
       std::string ans;                                       // a.answer.replace(/\n+/g, ' / ')
       for (size_t i = 0; i < a.answer.size(); i++) {
         if (a.answer[i] != '\n') { ans += a.answer[i]; continue; }
@@ -915,6 +934,7 @@ struct AskFeed::Impl {
     if (x) {
       for (const OJ* it : x->items) {
         const OJ* qid = prop(it, "qid"); const OJ* title = prop(it, "title");
+        note = truthy(prop(it, "note"));
         card(tpl(qid), strOr(title), draftAnswer(it, prop(state, tpl(qid))));
       }
     } else if (state->is_object()) {
@@ -957,7 +977,7 @@ struct AskFeed::Impl {
     if (!x) doc["round"] = OJ(); else if (rnd) doc["round"] = *rnd;
     doc["answered"] = answered; doc["later"] = later;
     const json* dTotal = prop(d, "total");
-    json total = x ? json(x->items.size()) : truthy(dTotal) ? *dTotal : json();
+    json total = x ? json(x->asks) : truthy(dTotal) ? *dTotal : json();
     doc["total"] = OJ(total);
     doc["state"] = OJ(*state);
     doc["lines"] = lines;
@@ -984,6 +1004,7 @@ struct AskFeed::Impl {
     std::vector<std::pair<std::string, json>> list;          // bySid, in insertion order
     for (const RX& x : all) {
       if (!x.waiting) continue;
+      { const json* sn = prop(&sent, x.id); if (truthy(sn) && isStr(prop(sn, "how"), "dismissed")) continue; }   // off the list, though its session has not looked yet
       const OJ* r = x.round;
       const json* dr = prop(&drafts, x.id);
       const json* snt = prop(&sent, x.id);
@@ -997,7 +1018,7 @@ struct AskFeed::Impl {
       row["source"] = truthy(v = prop(r, "source")) ? json(*v) : json("skill");
       row["background"] = truthy(prop(r, "background"));
       if ((v = prop(r, "status"))) row["status"] = json(*v);
-      row["total"] = x.items.size(); row["answered"] = x.answered; row["later"] = x.later;
+      row["total"] = x.asks; row["answered"] = x.answered; row["later"] = x.later;
       const json* drafted = truthy(dr) ? prop(dr, "drafted") : nullptr;
       row["drafted"] = truthy(drafted) ? *drafted : json(0);
       row["sent"] = truthy(snt) ? *snt : json();
@@ -1032,6 +1053,8 @@ struct AskFeed::Impl {
         items.push_back(i);
       }
       row["items"] = items;
+      // a SUMMARY page (the summarize-ask skill): `total` is its questions, often none; `notes` its comment areas
+      if (x.summary()) { row["kind"] = "summary"; row["notes"] = (int)x.items.size() - x.asks; }
       json* s = nullptr;
       for (auto& kv : list) if (kv.first == x.sid) s = &kv.second;
       if (!s) {
@@ -1090,7 +1113,7 @@ struct AskFeed::Impl {
         if (isStr(via, "picker")) picker = true; else if (isStr(via, "paste")) paste = true; else if (isStr(via, "file")) file = true;
         const OJ* status = truthy(a) ? prop(a, "status") : nullptr;
         if (!truthy(status) || isStr(status, "skipped")) continue;
-        if (isStr(status, "answered") || isStr(status, "dropped")) answered++;
+        if (!truthy(prop(it, "note")) && (isStr(status, "answered") || isStr(status, "dropped"))) answered++;
         const OJ* answer = prop(a, "answer"); const OJ* reply = prop(a, "reply"); const OJ* choice = prop(a, "choice");
         const std::string qid = tpl(prop(it, "qid"));
         lines.push_back(qid + " (" + tpl(prop(it, "title")) + "): " + (truthy(answer) ? tpl(answer) : isStr(status, "later") ? std::string("later") : std::string()));
@@ -1101,7 +1124,7 @@ struct AskFeed::Impl {
       const char* how = picker ? "answered in its picker" : paste ? "answered in its terminal" : file ? "answered on the page" : "answered";
       const OJ* account = prop(x.state, "account"); const OJ* page = prop(r, "page"); const OJ* rnd = prop(r, "round");
       json e = { { "id", x.id }, { "sessionId", sessionIdOf(x) }, { "name", sessionNameOf(x) }, { "account", truthy(account) ? json(*account) : json("") },
-        { "title", nullptr }, { "at", numJson(at) }, { "how", how }, { "lines", lines }, { "state", state }, { "total", x.items.size() },
+        { "title", nullptr }, { "at", numJson(at) }, { "how", how }, { "lines", lines }, { "state", state }, { "total", x.asks },
         { "answered", answered }, { "page", truthy(page) ? json(*page) : json() } };
       if (rnd) e["round"] = json(*rnd);
       log.push_back(e);
@@ -1254,6 +1277,29 @@ std::string AskFeed::writeAnswersFile(const std::string& pageId, const json& ans
   return file;
 }
 
+// Dismiss: every summary page of this session that is still on the list. Its answers file says so (the session finds it when
+// it next looks: ask_page.py read / build), it goes to the log, and nothing is typed anywhere.
+std::vector<std::string> AskFeed::dismiss(const std::string& sessionId) {
+  struct One { std::string id; json answers; };
+  std::vector<One> all;
+  for (const RX& x : d_->rounds()) {
+    const json sid = sessionIdOf(x);
+    if (!x.waiting || !x.summary() || !sid.is_string() || sid.get<std::string>() != sessionId || truthy(prop(&d_->sent, x.id))) continue;
+    const OJ* rnd = prop(x.round, "round"); const OJ* hash = prop(x.round, "items_hash");
+    all.push_back({ x.id, json{ { "kind", "ask-page-answers" }, { "version", 2 }, { "id", x.id }, { "session_id", sid }, { "round", rnd ? json(*rnd) : json() },
+      { "items_hash", truthy(hash) ? json(*hash) : json() }, { "dismissed", true }, { "answered", 0 }, { "later", 0 }, { "total", x.asks }, { "answers", json::array() },
+      { "lines", json::array() }, { "saved_at", askcards::isoTime((int64_t)d_->now()) }, { "via", "claude-deck" } } });
+  }
+  std::vector<std::string> out;
+  for (const One& o : all) {                                 // (each of the two scans: nothing of the look above is used after it)
+    const std::string file = writeAnswersFile(o.id, o.answers);
+    logDone(o.id, json{ { "lines", json::array({ "Dismissed without a comment" }) }, { "answered", 0 } }, "dismissed", json());
+    markSent({ o.id }, json{ { "how", "dismissed" }, { "file", file } });
+    out.push_back(o.id);
+  }
+  return out;
+}
+
 void AskFeed::markSent(const std::vector<std::string>& ids, const json& info) {
   Impl::Call call(d_.get());
   for (const std::string& id : ids) {
@@ -1280,7 +1326,7 @@ void AskFeed::logDone(const std::string& pageId, const json& answers, const std:
   const OJ* account = prop(x->state, "account"); const OJ* page = prop(x->round, "page"); const OJ* rnd = prop(x->round, "round");
   json e = { { "id", pageId }, { "sessionId", sessionIdOf(*x) }, { "name", sessionNameOf(*x) }, { "account", truthy(account) ? json(*account) : json("") },
     { "title", truthy(&title) ? title : json() }, { "at", numJson(d_->now()) }, { "how", how.empty() ? std::string("sent") : how }, { "lines", lines },
-    { "state", truthy(dr) ? (state ? *state : json()) : json::object() }, { "total", x->items.size() },
+    { "state", truthy(dr) ? (state ? *state : json()) : json::object() }, { "total", x->asks },
     { "answered", std::isnan(answered) ? json(0) : numJson(answered) }, { "page", truthy(page) ? json(*page) : json() } };
   if (rnd) e["round"] = json(*rnd);
   json next = json::array();
@@ -1335,6 +1381,7 @@ json AskFeed::deckBeat(bool have, const std::string& text, std::string& out) {
   body["shows_pages"] = true;
   // a page pushed out by a newer one hands its drafts over (migrate): the skill's build need not refuse (exit 6)
   body["migrates_drafts"] = true;
+  body["summaries"] = true;                                  // a summary page has a Dismiss button here, and its comment areas are not counted
   out = dumpOne(body);
   return json(body);
 }

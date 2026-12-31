@@ -1096,6 +1096,7 @@ struct Deck::Impl {
   // ask pages
   json doneAsk(const std::string& sessionId, const json& pages);
   void notifyNewAsks();
+  json dismissAsk(const std::string& sessionId);
   void openAskLink(const std::string& url);
   // the page viewer
   json pagesShown();

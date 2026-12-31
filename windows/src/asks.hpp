@@ -76,6 +76,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .t-ask.drafted { background: var(--ask); color: var(--ask-ink); }
 .t-ask.sent { border-color: var(--ask-dim); color: var(--ask-dim); }
 .t-ask.sent::before { content: ""; margin: 0; }
+.t-ask.summary { border-color: var(--ask-dim); color: var(--ask-dim); }
+.t-ask.summary::before { content: ""; margin: 0; }
 #ask-pane { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); outline: none; }
 #ask-pane .ap-scroll { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; }
 #ask-pane .ap-list { display: flex; flex-direction: column; }
@@ -271,13 +273,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const el = document.createElement('section'); el.className = 'ap-sess'; el.dataset.sid = sid;
     const head = document.createElement('div'); head.className = 'ap-head';
     head.innerHTML = '<div class="ap-who"><span class="ap-mark t-ask"></span><span class="ap-abbr"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
-      + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-copy">Copy all</button>'
+      + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-dismiss" hidden>Dismiss</button><button type="button" class="ap-copy">Copy all</button>'
       + '<button type="button" class="ap-term"></button><span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span>'
       + '<button type="button" class="ap-discard">Discard answers…</button></div>'
       + '<div class="ap-confirm" hidden><span class="ap-confirm-text"></span><button type="button" class="ap-keep primary">Keep them</button><button type="button" class="ap-discard-yes danger">Discard</button></div>';
     const body = document.createElement('div'); body.className = 'ap-body';
     el.append(head, body);
-    for (const [cls, what] of [['ap-done', 'done'], ['ap-copy', 'copy'], ['ap-term', 'term'], ['ap-discard', 'discard'], ['ap-keep', 'keep'], ['ap-discard-yes', 'discard-yes']])
+    for (const [cls, what] of [['ap-done', 'done'], ['ap-dismiss', 'dismiss'], ['ap-copy', 'copy'], ['ap-term', 'term'], ['ap-discard', 'discard'], ['ap-keep', 'keep'], ['ap-discard-yes', 'discard-yes']])
       head.querySelector('.' + cls).addEventListener('click', ev => { if (ev.currentTarget.disabled) return; tell({ ev: 'ui', what, sid }); });
     list.appendChild(el);
     sec = { el, head, body };
@@ -311,6 +313,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!m) return;
     el.classList.toggle('drafted', m.kind === 'drafted');
     el.classList.toggle('sent', m.kind === 'sent');
+    el.classList.toggle('summary', m.kind === 'summary');
     set(el, m.text);
     if (el.title !== m.title) el.title = m.title;
   }
@@ -339,6 +342,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       set(h.querySelector('.ap-abbr'), s.abbr); set(h.querySelector('.ap-name'), s.name); set(h.querySelector('.ap-meta'), s.meta);
       set(h.querySelector('.ap-count'), s.count);
       const done = h.querySelector('.ap-done'); done.disabled = !!s.done.disabled; set(done, s.done.text); done.title = s.done.title;
+      const dis = h.querySelector('.ap-dismiss'); dis.hidden = !s.dismiss; if (s.dismiss) { set(dis, s.dismiss.text); dis.title = s.dismiss.title; dis.classList.toggle('danger', !!s.dismiss.sure); }
       const term = h.querySelector('.ap-term'); set(term, s.term.text); term.title = s.term.title;
       h.querySelector('.ap-discard').disabled = !!s.discardDisabled;
       set(h.querySelector('.ap-flash'), s.flash || '');
@@ -727,7 +731,7 @@ class AskPane {
     if (const json* s = askSession(tileSid)) {
       const std::string sid = str(*s, "sessionId");   // as the page spells it
       const int n = askOpenCount(*s);
-      out.has = true; out.label = std::string("Answer its question") + (n == 1 ? "" : "s") + " (" + std::to_string(n) + ")  " + khAsks_;
+      out.has = true; out.label = askToRead(*s) ? "Read its summary  " + khAsks_ : std::string("Answer its question") + (n == 1 ? "" : "s") + " (" + std::to_string(n) + ")  " + khAsks_;
       out.run = [this, tid, sid] { if (deps_.activate) deps_.activate(tid); openPane(sid); };
     } else if (const json* last = askLastLog(tileSid)) {
       const std::string lid = str(*last, "id");
@@ -750,6 +754,7 @@ class AskPane {
   std::string pageSid(const std::string& sid) const { const json* s = sid.empty() ? nullptr : askSession(sid); return s ? str(*s, "sessionId") : sid; }
   std::string sessionName(const std::string& sessionId) const { const json* s = askSession(sessionId); return s ? askName(*s) : std::string(); }
   int openCount(const std::string& sessionId) const { const json* s = askSession(sessionId); return s ? askOpenCount(*s) : 0; }
+  bool toRead(const std::string& sessionId) const { const json* s = askSession(sessionId); return s && askToRead(*s); }   // a summary, and nothing on it waits
   // Esc while the app (not the web view) has the keyboard: the pane's own keydown. true = taken. Native: the
   // pane's own keys too (Tab to the answer boxes, the scroll keys: askcards.hpp key)
   bool key(unsigned vk, const Mods& m = Mods()) {
@@ -765,6 +770,11 @@ class AskPane {
     if (!s) return m;
     const int open = askOpenCount(*s), drafted = askDrafted(*s);
     m.has = true;
+    if (askToRead(*s)) {
+      m.kind = "summary"; m.text = "i";
+      m.title = "a summary to read; nothing on it needs an answer (" + khAsks_ + ")" + (drafted ? "; " + std::to_string(drafted) + " comment" + plural(drafted) + " not sent yet" : std::string());
+      return m;
+    }
     m.kind = !askUnsent(*s) ? "sent" : drafted ? "drafted" : "waiting";
     m.title = m.kind == "sent" ? "answers sent; the session has not read them yet"
       : m.kind == "drafted" ? std::to_string(drafted) + " of " + std::to_string(open) + " answered on the page, not sent yet (" + khAsks_ + ")"
@@ -932,7 +942,7 @@ class AskPane {
     Prog prog; unsigned serial = 0;
     std::map<int, std::function<void(const json*)>> waiters;
   };
-  struct Sec { std::string flash; UINT_PTR flashTimer = 0; bool confirm = false, armed = false, doneBusy = false; std::string confirmText; UINT_PTR armTimer = 0; };
+  struct Sec { std::string flash; UINT_PTR flashTimer = 0; bool confirm = false, armed = false, doneBusy = false, dismissSure = false; std::string confirmText; UINT_PTR armTimer = 0, dismissTimer = 0; };
 
   HWND parent_ = nullptr; Deps deps_;
   DeckLink link_; std::wstring origin_ = L"https://asks.claude-deck.invalid";
@@ -1098,6 +1108,23 @@ class AskPane {
     return n;
   }
   static bool askUnsent(const json& s) { for (auto& r : arr(s, "rounds")) if (!truthy(obj(r, "sent"))) return true; return false; }
+  // a SUMMARY page (the summarize-ask skill) waits for nobody unless it has questions of its own: no number, no pulse, a Dismiss button
+  static bool summaryRound(const json& r) { return str(r, "kind") == "summary"; }
+  static bool askWants(const json& s) { for (auto& r : arr(s, "rounds")) if (!truthy(obj(r, "sent")) && !(summaryRound(r) && num(r, "total") <= num(r, "answered"))) return true; return false; }
+  static bool askSummary(const json& s) { for (auto& r : arr(s, "rounds")) if (!truthy(obj(r, "sent")) && summaryRound(r)) return true; return false; }
+  static bool askToRead(const json& s) { return askSummary(s) && !askWants(s); }
+  // the comments written on its summary and not sent
+  int askComments(const json& s) const {
+    int n = 0;
+    for (auto& r : arr(s, "rounds")) { if (truthy(obj(r, "sent")) || !summaryRound(r)) continue; const Prog* p = frameProg(str(r, "id")); n += std::max((int)num(r, "drafted"), p ? p->drafted : 0); }
+    return n;
+  }
+  std::string waitText() const {
+    int q = 0, rd = 0; for (auto& s : asks_) (askToRead(s) ? rd : q)++;
+    std::string out = q ? std::to_string(q) + " session" + plural(q) + " waiting" : std::string();
+    if (rd) out += (out.empty() ? "" : " \xC2\xB7 ") + std::to_string(rd) + (rd == 1 ? " summary to read" : " summaries to read");
+    return out;
+  }
   const json* askLastLog(const std::string& sid) const { if (sid.empty()) return nullptr; const std::string w = lc(sid); for (auto& e : askLog_) if (lc(str(e, "sessionId")) == w) return &e; return nullptr; }
   static std::string tileTitle(const json& t) {   // 30-tiles.js tileTitle (a claude tile)
     const std::string ti = str(t, "title"); if (!ti.empty()) return ti;
@@ -1406,9 +1433,9 @@ class AskPane {
     if (mode_ == "board") { const int nb = (int)num(board_, "count"); barTitle_ = "Board \xC2\xB7 " + (nb ? std::to_string(nb) + " line" + plural(nb) : std::string("nothing on it yet")); }
     else if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); if (l) launchSendPage_ = str(*l, "kind") == "send"; barTitle_ = std::string(launchSendPage_ ? "Send to sessions \xC2\xB7 " : "Start sessions \xC2\xB7 ") + (l ? str(*l, "title") : launchTitle_); }
     else if (mode_ == "all") { bool anyStart = false; for (auto& l : launches_) if (str(l, "kind") != "send") anyStart = true;
-      barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + std::to_string(asks_.size()) + " session" + plural((int)asks_.size()) + " waiting" : !launches_.empty() ? (anyStart ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 text to send to sessions") : "Asks \xC2\xB7 nothing waiting"; }
+      barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + waitText() : !launches_.empty() ? (anyStart ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 text to send to sessions") : "Asks \xC2\xB7 nothing waiting"; }
     else if (!lid.empty()) { const json* e = nullptr; for (auto& x : askLog_) if (str(x, "id") == lid) { e = &x; break; } barTitle_ = e ? askLogName(*e) + " \xC2\xB7 answered " + askTime(obj(*e, "at")) + " \xC2\xB7 read-only" : "Answered"; }
-    else { const json* s = askSession(mode_); barTitle_ = s ? askName(*s) + " asks" : "Asks"; }
+    else { const json* s = askSession(mode_); barTitle_ = s ? askName(*s) + (askToRead(*s) ? " \xC2\xB7 summary" : " asks") : "Asks"; }
     const std::string key = khZoom_ + " or " + khAsks_;   // both close every ask screen (asksZoom, asksKey; 2026-11-29)
     barHint_ = mode_ == "board" ? key + " closes \xC2\xB7 Enter posts \xC2\xB7 a reply is typed to the session that wrote the line"
       : !launchModeId().empty() ? key + (launchSendPage_ ? " closes \xC2\xB7 Send types a row's text, as it is, into the session the row names, as your own paste would arrive"
@@ -1453,12 +1480,17 @@ class AskPane {
       int total = 0, answered = 0, later = 0;
       for (auto& r : rounds) { const Prog* p = frameProg(str(r, "id")); total += (int)num(r, "total"); answered += p ? p->answered : (int)num(r, "answered"); later += p ? p->later : (int)num(r, "later"); }
       const bool unsent = askUnsent(s);
-      js["count"] = std::to_string(answered) + " of " + std::to_string(total) + " answered" + (later ? ", " + std::to_string(later) + " later" : "") + (unsent ? "" : " \xC2\xB7 sent");
+      js["count"] = askToRead(s) && !total ? std::string("a summary: comments are optional") : std::to_string(answered) + " of " + std::to_string(total) + " answered" + (later ? ", " + std::to_string(later) + " later" : "") + (unsent ? "" : " \xC2\xB7 sent");
       js["done"] = { { "disabled", !unsent || sec.doneBusy || guest_ }, { "text", unsent ? "Done" : "Sent" },
         { "title", guest_ ? guestLine() : !unsent ? "Sent; it shows read-only until the session reads it"
           : ended ? "Its session has ended: save the answers file next to the page; it is read when the session is resumed"
           : t ? "Save the answers file next to the page and tell the session where it is, in one line (after its turn, if it is busy)"
           : "Save the answers file next to the page; the session picks it up" } };
+      if (askSummary(s) && !guest_) {
+        const int nc = askComments(s);
+        js["dismiss"] = { { "text", sec.dismissSure ? "Sure? " + std::to_string(nc) + " comment" + plural(nc) + " not sent" : std::string("Dismiss") }, { "sure", sec.dismissSure },
+          { "title", "Put the summary away; the session is told nothing. It stays under Recently answered" } };
+      }
       js["term"] = { { "text", t ? "Answer in the terminal" : "Answer in its terminal" },
         { "title", t ? "Close this and go to the session (" + khAsks_ + " brings it back)" : "It runs outside the deck: close this and answer it there" } };
       js["discardDisabled"] = guest_ || !askDrafted(s);
@@ -1912,6 +1944,7 @@ class AskPane {
     if (what.rfind("launch-", 0) == 0) { launchUi(what, sid, id); return; }
     if (guest_ && (what == "done" || what == "discard" || what == "discard-yes")) { askFlash(sid, guestLine(), 6000, true); return; }
     if (what == "done") done(sid);
+    else if (what == "dismiss") dismiss(sid);
     else if (what == "copy") copy(sid);
     else if (what == "term") toTerminal(sid);
     else if (what == "discard") confirmOn(sid);
@@ -1964,9 +1997,14 @@ class AskPane {
   static bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
   void done(const std::string& sid) {
     std::shared_ptr<bool> alive = alive_;
-    collect(sid, [this, alive, sid](bool ok, const json& pages) {
+    collect(sid, [this, alive, sid](bool ok, const json& all) {
       if (!*alive || !ok) return;
-      if (pages.empty() || blank(askText(pages))) { askFlash(sid, "Nothing answered yet: pick an option or a reply, or type in a box."); return; }
+      json pages = json::array();                            // a page nobody touched stays open (a summary beside a page of questions)
+      for (auto& p : all) if (!blank(askText(json::array({ p })))) pages.push_back(p);
+      if (pages.empty()) {
+        const json* s0 = askSession(sid);
+        askFlash(sid, s0 && askSummary(*s0) ? "Nothing written yet: comment, or press Dismiss." : "Nothing answered yet: pick an option or a reply, or type in a box."); return;
+      }
       auto it = sec_.find(sid); if (it != sec_.end()) { it->second.doneBusy = true; render(); }
       if (!deps_.call) return;
       deps_.call("askDone", json::array({ sid, pages }), [this, alive, sid, pages](bool ok2, const json& res, const std::string& error) {
@@ -2002,6 +2040,30 @@ class AskPane {
         else askFlash(sid, msg, 8000);
       });
     });
+  }
+  // Dismiss: the session's summary goes off the list, and nothing is typed into the session. Comments written on it and
+  // not sent would be lost, so then the button asks once more.
+  void dismiss(const std::string& sid) {
+    const json* s = askSession(sid); auto it = sec_.find(sid);
+    if (!s || it == sec_.end() || !askSummary(*s) || !deps_.call) return;
+    Sec& sec = it->second;
+    cancel(sec.dismissTimer);
+    if (askComments(*s) && !sec.dismissSure) {
+      sec.dismissSure = true;
+      sec.dismissTimer = after(6000, [this, sid] { auto j = sec_.find(sid); if (j == sec_.end()) return; j->second.dismissTimer = 0; j->second.dismissSure = false; render(); changed(); });
+      render(); changed(); return;
+    }
+    sec.dismissSure = false;
+    std::shared_ptr<bool> alive = alive_;
+    deps_.call("askDismiss", json::array({ sid }), [this, alive, sid](bool ok, const json&, const std::string& error) {
+      if (!*alive) return;
+      if (!ok) { askFlash(sid, error, 8000); return; }
+      bool others = false;                                   // something else still on the list to look at?
+      for (auto& x : asks_) { if (str(x, "sessionId") != sid) { if (askUnsent(x)) others = true; } else for (auto& r : arr(x, "rounds")) if (!truthy(obj(r, "sent")) && !summaryRound(r)) others = true; }
+      const std::string msg = "Summary dismissed; the session was told nothing.";
+      if (!isFalse(cfg_, "closeOnDone") && !others) { closePane(CloseOpts()); note(msg, 4000); } else askFlash(sid, msg, 5000);
+    });
+    render(); changed();
   }
   void copy(const std::string& sid) {
     std::shared_ptr<bool> alive = alive_;

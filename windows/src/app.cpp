@@ -3042,11 +3042,11 @@ class App {
     const json askList = meta.contains("asks") && meta["asks"].is_array() ? meta["asks"] : json::array();
     if (!askList.empty()) items.push_back(pi("asks", widen("Answer every session's questions (" + std::to_string(askList.size()) + " waiting)"), L"the asks tile", [this] { openAsks("all"); }));
     const std::string curSid = curp ? askPane.pageSid(asks::AskPane::askIdOf(*curp)) : "";   // a Claude tile's, or a Gemini tile's
-    if (curp && !curSid.empty() && askPane.hasAsk(curSid)) items.push_back(pi("asks", L"Answer this session's questions", widen(keyHelp("asks", "F7")), [this, curSid] { openAsks(curSid); }));
+    if (curp && !curSid.empty() && askPane.hasAsk(curSid)) items.push_back(pi("asks", askPane.toRead(curSid) ? L"Read this session's summary" : L"Answer this session's questions", widen(keyHelp("asks", "F7")), [this, curSid] { openAsks(curSid); }));
     for (const auto& a : askList) {
       const std::string sid = str(a, "sessionId");
       if (curp && sid == curSid) continue;
-      items.push_back(pi("asks", widen("Answer " + askPane.sessionName(sid)), widen(std::to_string(askPane.openCount(sid)) + " waiting"), [this, sid] { openAsks(sid); }));
+      items.push_back(pi("asks", widen((askPane.toRead(sid) ? "Read the summary of " : "Answer ") + askPane.sessionName(sid)), askPane.toRead(sid) ? std::wstring(L"a summary") : widen(std::to_string(askPane.openCount(sid)) + " waiting"), [this, sid] { openAsks(sid); }));
     }
     const size_t askLog = meta.contains("askLog") && meta["askLog"].is_array() ? meta["askLog"].size() : 0;
     if (askLog) items.push_back(pi("asks", L"Recently answered", widen("the last " + std::to_string(askLog) + ", read-only"), [this] { openAsks("all", asks::AskPane::RECENT); }));

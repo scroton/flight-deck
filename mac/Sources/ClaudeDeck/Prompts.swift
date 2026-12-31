@@ -74,9 +74,10 @@ enum Held {
     for i in t.held {
       let kind = i.str("kind"), st = i.str("state"), note = i.str("note"), text = i.str("text")
       let standing = kind == "recurring" || kind == "triggered"        // these never end: "on" while idle-waiting
-      let word = st == "sending" ? "typing" : st == "due" ? "waiting" : st == "sent" ? (note.isEmpty ? "sent" : "typed?") : st == "failed" ? "failed" : standing ? "on" : "held"
-      let tone: Tone = st == "due" ? .due : st == "sent" ? .sent : st == "failed" ? .failed : .plain
+      let word = st == "sending" ? "typing" : st == "due" ? "waiting" : st == "sent" ? (note.isEmpty ? "sent" : "check") : st == "failed" ? "failed" : standing ? "on" : "held"
+      let tone: Tone = st == "due" || (st == "sent" && !note.isEmpty) ? .due : st == "sent" ? .sent : st == "failed" ? .failed : .plain
       var whenTip = "\(kind) prompt"
+      if i.str("src") == "board" { whenTip = "a line from the deck's board" } else if i.str("src") == "link" { whenTip = "a message from a connected session" }
       if kind == "timed" { whenTip = i.double("at").map(Held.full(ms:)) ?? "" }
       out.append(Row(when: when(i, now: now), whenTip: whenTip, text: String((text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "").prefix(120)),
                      tip: text, state: word, stateTip: note, tone: tone, buttons: [.remove(i.str("id"))]))
@@ -99,6 +100,11 @@ enum Held {
 
   /// 30-tiles.js heldWhen: "next turn", "every 30m 09:00–17:00", "⚑ build_ok", or the time (fmtHeldTime)
   static func when(_ i: JSONObject, now: Date) -> String {
+    switch i.str("src") {                                  // who wrote it: a line of the deck's board, a connected session
+    case "board": return "brd"
+    case "link": return "lnk"
+    default: break
+    }
     switch i.str("kind") {
     case "next": return "next turn"
     case "typed": return "as if typed"

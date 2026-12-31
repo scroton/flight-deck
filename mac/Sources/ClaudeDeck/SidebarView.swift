@@ -613,7 +613,7 @@ final class AsksTileView: NSView {
 
   // style.css .t-ask: min-width 15, height 13, padding 0 3, a 1 px border, 10 px bold; "?" before the count (not on a tick)
   private static let markFont = NSFont.systemFont(ofSize: 10, weight: .bold)
-  private static func markText(_ m: AskModel.Mark) -> String { m.kind == "sent" ? m.text : "?" + m.text }
+  private static func markText(_ m: AskModel.Mark) -> String { m.kind == "sent" || m.kind == "summary" ? m.text : "?" + m.text }
   static func markSize(_ m: AskModel.Mark) -> CGSize {
     let w = NSAttributedString(string: markText(m), attributes: [.font: markFont]).size().width + 6 + 2
     return CGSize(width: max(15, ceil(w)), height: 13)
@@ -621,7 +621,7 @@ final class AsksTileView: NSView {
   /// draws the mark with its top-left at `p`; returns its width
   @discardableResult static func drawMark(_ m: AskModel.Mark, at p: CGPoint) -> CGFloat {
     let size = markSize(m), r = CGRect(origin: p, size: size)
-    let line = m.kind == "sent" ? Theme.askDim : Theme.ask
+    let line = m.kind == "sent" || m.kind == "summary" ? Theme.askDim : Theme.ask
     if m.kind == "drafted" { Theme.ask.setFill(); r.fill() }
     line.setStroke(); NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5)).stroke()
     let ink = m.kind == "drafted" ? Theme.askInk : line
@@ -631,7 +631,7 @@ final class AsksTileView: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let n = model.asks.count, asking = model.asks.contains { model.unsent($0) }
+    let n = model.asks.count, asking = model.asks.contains { model.wants($0) }
     let b = bounds
     (paneAll ? Theme.asksTileActive : Theme.asksTileBg).setFill(); b.fill()
     (asking || paneAll ? Theme.attention : Theme.asksTileBorder).setStroke(); NSBezierPath(rect: b.insetBy(dx: 0.5, dy: 0.5)).stroke()
@@ -655,7 +655,9 @@ final class AsksTileView: NSView {
     // a guest (another deck serves the pages): they show read-only (windows/src/sidebar.cpp, the same words)
     let toStart = model.launchWaiting, toSend = model.launchToSend
     let toDo = toStart > 0 && toSend > 0 ? "\(toStart) to start · \(toSend) to send" : toSend > 0 ? "\(toSend) to send" : toStart > 0 ? "\(toStart) to start" : "nothing waiting"
-    let countText = model.guest ? (n > 0 ? "\(n) waiting · read-only" : "read-only") : (n > 0 ? "\(n) waiting" : toDo)
+    let nRead = model.asks.filter { model.toRead($0) }.count, nAsk = n - nRead   // questions that wait, then summaries to read
+    let waits = nRead == 0 ? "\(nAsk) waiting" : nAsk > 0 ? "\(nAsk) waiting · \(nRead) to read" : "\(nRead) to read"
+    let countText = model.guest ? (n > 0 ? "\(waits) · read-only" : "read-only") : (n > 0 ? waits : toDo)
     let count = NSAttributedString(string: countText,
                                    attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: n > 0 ? Theme.attention : Theme.fgFaint])
     count.draw(at: CGPoint(x: right - count.size().width, y: y + 1))

@@ -235,6 +235,10 @@ class CardsView {
       o["launches"].push_back({ { "id", s(L, "id") }, { "name", s(L, "name") }, { "note", s(L, "note") }, { "meta", s(L, "meta") }, { "count", s(L, "count") }, { "flash", s(L, "flash") }, { "rows", rows },
         { "dismiss", s(L, "dismissLabel") }, { "all", s(L, "allLabel") } });
     }
+    // the sessions' heads: the mark, the count, Dismiss (a summary page)
+    o["heads"] = json::array();
+    if (model_.is_object() && model_.contains("sections") && model_["sections"].is_array()) for (auto& S : model_["sections"]) if (!b(S, "hidden"))
+      o["heads"].push_back({ { "sid", s(S, "sid") }, { "mark", S.contains("mark") ? S["mark"] : json() }, { "count", s(S, "count") }, { "dismiss", S.contains("dismiss") ? S["dismiss"] : json() }, { "flash", s(S, "flash") } });
     for (auto& kv : pages_) {
       const NPage& p = kv.second;
       json pj = { { "key", kv.first }, { "st", p.st == Ready ? "ready" : p.st == Loading ? "loading" : p.st == Legacy ? "legacy" : "failed" }, { "err", p.err } };
@@ -700,12 +704,13 @@ class CardsView {
     const float rowTop = y + 4;
     auto nm0 = plain(g, s(S, "name"), font(g, 13.5f, 600), 18.9f, 10000, false);
     const float base = rowTop + nm0->base;
-    if (S.contains("mark") && S["mark"].is_object()) {                       // .t-ask: "?3", filled when drafted, dim when sent
+    if (S.contains("mark") && S["mark"].is_object()) {                       // .t-ask: "?3", filled when drafted, dim when sent or only a summary to read
       const json& mk = S["mark"]; const std::string kind = s(mk, "kind");
-      const std::string txt = (kind == "sent" ? "" : "?") + s(mk, "text");
+      const bool quiet = kind == "sent" || kind == "summary";
+      const std::string txt = (quiet ? "" : "?") + s(mk, "text");
       auto t = plain(g, txt, font(g, 10, 700), 11, 200, false);
       const float w = std::max(15.f, t->w + 6 + 2), h = 13, my = rowTop + (19 - h) / 2;
-      const uint32_t col = kind == "sent" ? 0x4a6c99 : K_ACCENT;
+      const uint32_t col = quiet ? 0x4a6c99 : K_ACCENT;
       if (kind == "drafted") fill(RectF(x, my, w, h), K_ACCENT);
       stroke(RectF(x, my, w, h), col);
       put(t, x + (w - t->w) / 2, my + (h - t->h) / 2, kind == "drafted" ? K_ACCENT_FG : col);
@@ -730,6 +735,7 @@ class CardsView {
     } else {
       const json done = S.contains("done") ? S["done"] : json::object(), term = S.contains("term") ? S["term"] : json::object();
       x += headButton(g, x, ry, s(done, "text").empty() ? "Done" : s(done, "text"), "done", s(S, "sid"), widen(s(done, "title")), b(done, "disabled"), 1) + 4;
+      if (S.contains("dismiss") && S["dismiss"].is_object()) { const json& di = S["dismiss"]; x += headButton(g, x, ry, s(di, "text"), "dismiss", s(S, "sid"), widen(s(di, "title")), false, b(di, "sure") ? 2 : 0) + 4; }
       x += headButton(g, x, ry, "Copy all", "copy", s(S, "sid"), L"", false, 0) + 4;
       x += headButton(g, x, ry, s(term, "text"), "term", s(S, "sid"), widen(s(term, "title")), false, 0) + 4;
       auto cnt = plain(g, s(S, "count"), font(g, 12), 16.8f, 1000, false);
@@ -892,7 +898,7 @@ class CardsView {
       put(t, x + 11, y + 7, K_FG); y += t->h + 14 + 4;
     }
     if (!P.summary.empty()) { y = h2(g, "Summary", x, y, w, 4); y = bullets(g, P.summary, x, y, w); }
-    y = h2(g, "Questions and decisions", x, y, w, 4);
+    y = h2(g, P.sumPage ? "What was done and decided (comments are optional)" : "Questions and decisions", x, y, w, 4);
     bool sub = false;
     for (size_t i = 0; i < P.cards.size(); i++) {
       const ac::Card& c = P.cards[i];
@@ -985,6 +991,7 @@ class CardsView {
     const ac::State& St = *p.state;
     const std::string status = St.status(c.qid);
     const bool answered = status == "answered" || status == "dropped", later = status == "later";
+    const int itAt = p.page->itemOf(c.qid); const bool note = itAt >= 0 && p.page->items[itAt].note;   // a summary page's comment area
     const float top = y;
     const size_t bgAt = prims_.size();
     fill(RectF(x, top, w, 0), later ? K_LATER : K_TILE);
@@ -1039,11 +1046,14 @@ class CardsView {
     if (!c.replies.empty()) {
       y += 4;
       const int per = narrow ? 5 : 10; const float gapx = 2, bh = narrow ? 26.f : 20.f;
-      const float bw = (iw - gapx * (per - 1)) / per;
+      const float eqW = (iw - gapx * (per - 1)) / per;
+      float noteX = ix;                                      // (a comment area's two buttons: each as wide as its words)
       for (size_t i = 0; i < c.replies.size(); i++) {
         const ac::Reply& r = c.replies[i];
         if (i && i % per == 0) y += bh + 2;
-        const float bx = ix + (i % per) * (bw + gapx);
+        auto t = plain(g, r.label, font(g, 11.5f), 16, note ? 400.f : std::max(4.f, eqW - 4), false);
+        const float bw = note ? t->w + 22 : eqW, bx = note ? noteX : ix + (i % per) * (eqW + gapx);
+        noteX += bw + gapx;
         const bool on = St.checked(c.qid, r.pick), off = r.off || locked;
         const float a = locked ? (on ? 1.f : 0.45f) : (r.off ? 0.35f : 1.f);
         const int ti = target(RectF(bx, y, bw, bh), "pick", key(p), c.qid, r.pick, widen(r.tip), off);
@@ -1051,13 +1061,13 @@ class CardsView {
         fill(RectF(bx, y, bw, bh), mixc(K_TILE, bg, a), 1, off ? -1 : ti, bright(bg, 1.18f));
         if (r.none && !on) stroke(RectF(bx, y, bw, bh), mixc(K_TILE, line, a), 1, 1, true);
         else stroke(RectF(bx, y, bw, bh), mixc(K_TILE, line, a), 1, on ? 2.f : 1.f);
-        auto t = plain(g, r.label, font(g, 11.5f), 16, std::max(4.f, bw - 4), false);
         put(t, bx + std::max(2.f, (bw - t->w) / 2), y + (bh - t->h) / 2, on ? K_FG : K_DIM, a);
       }
       y += bh;
     }
-    // .question (+ "pick any")
-    {
+    // .question (+ "pick any"); a comment area asks nothing
+    if (note && c.question.empty()) y += 4;
+    else {
       y += 6;
       std::wstring str; std::vector<Span> sp;
       runsOf(c.question, str, sp);
@@ -1065,13 +1075,13 @@ class CardsView {
       auto t = text(g, str, sp, font(g, 13, 600), 18.2f, iw, true);
       put(t, ix, y, K_FG); y += t->h + 3;
     }
-    // the answer box: as tall as its text (page.html fit), 40 at least
+    // the answer box: as tall as its text (page.html fit), 40 at least (a comment's: one line)
     {
       EditBox* e = ensureBox(p, c.qid);
       const std::wstring txt = e->text;
       float th = 18.2f;
       if (!txt.empty()) { auto t = text(g, txt + (txt.back() == L'\n' ? L" " : L""), {}, font(g, 13), 18.2f, std::max(10.f, iw - 2 - 12), true); th = t->h; }
-      const float h = std::max(40.f, th + 6 + 2);
+      const float h = std::max(note ? 27.f : 40.f, th + 6 + 2);
       const uint32_t bg = locked ? K_BOX : answered ? K_ANS : K_IN;
       fill(RectF(ix, y, iw, h), bg); stroke(RectF(ix, y, iw, h), K_BTN_LINE);
       Prim pb; pb.k = Box; pb.r = RectF(ix + 1 + 6, y + 1 + 3, iw - 2 - 12, h - 2 - 6); pb.box = e; pb.sec = curSec_; pb.c = 0; prims_.push_back(pb);
