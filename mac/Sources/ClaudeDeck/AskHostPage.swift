@@ -894,7 +894,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
             state = (mark.how !== 'sent' ? 'Ticked by hand ' : mark.by && typeof mark.approved === 'number' ? `Sent by its session "${mark.by}" as your own words (you approved this text ${askTime(mark.approved)}), `
               : mark.by ? `Sent by its session "${mark.by}", marked as that session's, ` : 'Sent here ') + askTime(mark.at) + (found && mark.how === 'sent' ? ` · to "${toTitle}"` : '');
             if (mark.how !== 'sent') { /* ticked by hand: nothing was held */ }
-            else if (typeof mark.typed === 'number') state += ` · typed ${askTime(mark.typed)}` + (mark.note ? ` (${mark.note})` : '');
+            else if (typeof mark.typed === 'number') { state += ` · typed ${askTime(mark.typed)}` + (mark.note ? ` (${mark.note})` : ''); notTyped = !!mark.note; }
             else if (mark.note) { state += ` · ${mark.note}`; notTyped = true; }
             else if (mark.wait) state += ' · not typed yet';
           }
@@ -929,6 +929,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const acctName = acct ? (acct.label || acct.id || '') : (R.account || '');
         let state = '';
         if (mark) state = (mark.how === 'deck' ? 'Started here ' : mark.how === 'seen' ? 'A tile with this name was seen ' : 'Ticked by hand ') + askTime(mark.at) + (open ? ' · its tile is open' : '');
+        // what became of its ask (2026-12-31: a Gemini session sat idle without it, and the row said "Started"); a deck from before says nothing of it
+        const askNote = mark && mark.how === 'deck' && typeof mark.note === 'string' ? mark.note : '';
+        if (askNote) state += ` · its ask: ${askNote}`;
+        else if (mark && mark.how === 'deck' && mark.wait === true) state += ' · its ask is not typed yet';
         else if (!acct && typeof R.why === 'string' && R.why) state = `${R.why}: Start is off, Copy ask still works`;   // (a Gemini or Codex row: the deck's own reason)
         else if (!acct) state = `No account in this deck's Settings is kept in ${R.account || '(none named)'}: Start is off, Copy ask still works`;
         const startTip = mark ? 'Started already. Untick it to start it again.' : !acct && typeof R.why === 'string' && R.why ? R.why : !acct ? "The deck does not know the row's account"
@@ -939,7 +943,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         tick.title = mark ? 'Started. Click to untick it (a tile with this name ticks it again)' : 'Not started. Click to tick it by hand';
         set(row.querySelector('.ap-n'), `${R.order != null ? R.order : i + 1}.`); set(row.querySelector('.ap-name'), R.tile || ''); set(row.querySelector('.ap-meta'), joinDot([acctName, R.model || '']));
         const does = row.querySelector('.ap-does'); does.hidden = !R.does; set(does, R.does || '');
-        const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', !mark && !acct);
+        const stEl = row.querySelector('.ap-state'); stEl.hidden = !state; set(stEl, state); stEl.classList.toggle('bad', (!mark && !acct) || !!askNote);
         const start = row.querySelector('.ap-start'); start.disabled = !launchCanStart(R); start.title = startTip;
         { const cren = row.querySelector('.ap-cren'); cren.title = R.rename || ''; cren.hidden = !R.rename; }   // (no /rename in that program: nothing to copy)
         const shown = launchShown.has(key);

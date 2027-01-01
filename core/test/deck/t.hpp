@@ -4,6 +4,7 @@
 #include "../../deck/edition.hpp"
 #include "../../deck/hash.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -19,6 +20,8 @@ inline void check(const std::string& name, bool ok, const std::string& got = "")
   std::printf("FAIL  %s%s%s\n", name.c_str(), got.empty() ? "" : "\n      ", got.substr(0, 900).c_str());
   std::fflush(stdout);
 }
+// DECK_TEST_TRACE set: each scenario's name as it begins (stderr), to see which one takes the time or the memory
+inline void began(const char* name) { static const bool on = std::getenv("DECK_TEST_TRACE") != nullptr; if (on) { std::fprintf(stderr, "%s\n", name); std::fflush(stderr); } }
 inline bool want(const char* section) { return only.empty() || only == section; }
 inline json loadFixture(const std::string& dir, const char* name) {
   std::ifstream f(dir + "/" + name + ".json", std::ios::binary);

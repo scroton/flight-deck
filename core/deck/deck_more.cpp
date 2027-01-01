@@ -223,7 +223,7 @@ void D::initMore() {
     h.exists = true; h.kind = t->s.kind; h.sessionId = optJ(t->s.sessionId); h.exited = t->s.exited; h.hasPty = !!t->pty;
     h.status = t->pty ? (t->s.asleep ? "asleep" : (t->s.lastStatus && !t->s.lastStatus->empty() ? *t->s.lastStatus : "starting")) : "off";
     // a Gemini tile: its own turn and its own prompt (agy.hpp turnOf / promptVisible)
-    if (t->s.kind == "agy") { h.status = agyTurn(*t, true); h.promptSeen = agy::promptVisible(t->replay.all()) ? 1 : 0; h.compactedAt = t->agyHasView ? t->agyView.compactedAt : 0; }
+    if (t->s.kind == "agy") { h.status = agyTurn(*t, true); if (h.status == "idle" && agyStarting(*t)) h.status = "starting"; h.promptSeen = agy::promptVisible(t->replay.all()) ? 1 : 0; h.compactedAt = t->agyHasView ? t->agyView.compactedAt : 0; }
     // a Codex tile: its turn is its session file's (codex.hpp turnOf); its own setup screen counts as still starting,
     // and its prompt is taken as up whenever it is idle (what its composer draws is not read)
     // (both read their files NOW, in place: whether a prompt may go in is never decided on a look beside the main thread)
@@ -257,6 +257,7 @@ void D::initMore() {
     return c;
   };
   hd.said = [this](const std::string& id, const std::string& line) { logEvent("prompts", id8(id) + ": " + line); };
+  hd.lost = [this](const std::string& id) { Tile* t = tileById(id); return t && agyLost(*t); };
   // a BUSY Codex tile, Codex's own queue switched on (row 3.9, release 41): Prepare for compaction's first prompt (its
   // checkpoint ask) and End session's go through `codex queue` at once; a prompt of the person's own waits as ever
   hd.queue = [this](const std::string& id, const json& item, std::function<void(bool, const std::string&)> done) {
@@ -1462,33 +1463,38 @@ void D::pauseTick() {
 // or Grok tile (release 41, row 3.6: its turn from its own files; an auditor of theirs writes its inbox through --add-dir)
 static bool auditable(const Tile* t) { return t && !t->s.exited && ((t->s.kind == "claude" && t->s.sessionId && !t->s.sessionId->empty()) || t->s.kind == "agy" || t->s.kind == "codex" || t->s.kind == "grok"); }
 static std::optional<std::string> optTitle(const std::string& s) { return s.empty() ? std::nullopt : std::optional<std::string>(s); }
-// the tile's own name, before the deck renamed it a child (main.js ownTitle)
+// the tile's own name, before the deck renamed it a child (main.js ownTitle); a chat's QB keeps its own
 static std::string ownTitle(const Auditors& auditors, const Tile& t) {
+  if (auditors.isAuditor(t.s.id)) return auditors.nameOf(t.s.id);
   const Auditors::Kid* k = auditors.child(t.s.id);
   return k && k->hasPrev ? k->prevTitle : t.s.knownTitle && !t.s.knownTitle->empty() ? *t.s.knownTitle : (t.tail && t.tail->facts().title) ? *t.tail->facts().title
     : t.s.kind == "codex" ? t.codexTitle() : t.s.kind == "grok" ? t.grokTitle() : t.agyTitle();
 }
-json D::makeAuditor(const std::string& id, const json& string, std::string& why) {
+// role: "qb" | "chat" (auditors.hpp, the roles); none = an auditor, and a rename keeps the role it has
+json D::makeAuditor(const std::string& id, const json& string, const json& role, std::string& why) {
   Tile* t = tileById(id);
   if (!auditable(t)) { why = "only a Claude, Gemini, Codex or Grok session can be an auditor"; return nullptr; }
-  const Auditors::Result r = auditors.make(id, string.is_string() ? string.get<std::string>() : std::string(), !!t->s.userTitle, t->s.userTitle ? *t->s.userTitle : std::string());
+  const Auditors::Result r = auditors.make(id, string.is_string() ? string.get<std::string>() : std::string(), !!t->s.userTitle, t->s.userTitle ? *t->s.userTitle : std::string(), role.is_string() ? role.get<std::string>() : std::string());
   if (!r.ok) { why = r.why; return nullptr; }
   const std::string inbox = auditorInbox(id);
   sm.files->makeDirs(inbox); sm.files->makeDirs(joinPath(inbox, "sent")); sm.files->makeDirs(joinPath(inbox, "refused"));
   t->s.userTitle = r.string;
-  for (const auto& c : auditors.children(id)) if (Tile* ct = tileById(c.first)) ct->s.userTitle = auditors.nameOf(c.first);
+  for (const auto& c : auditors.children(id)) if (Tile* ct = tileById(c.first)) ct->s.userTitle = auditors.nameOf(c.first, ownTitle(auditors, *ct));
   if (!r.again) {
     const json tmpl = js::get(settings, "auditorPrompt");
     std::string tp = tmpl.is_string() ? tmpl.get<std::string>() : std::string();
     if (tp.find_first_not_of(" \t\r\n") == std::string::npos) tp.clear();
-    Deliveries::Item it; it.kind = "auditor"; it.target = id; it.text = auditorPrompt(tp, r.string, inbox, std::string(1, pathSep()), t->s.kind);
+    Deliveries::Item it; it.kind = "auditor"; it.target = id; it.text = auditorPrompt(tp, r.string, inbox, std::string(1, pathSep()), t->s.kind, r.role);
     deliveries.add(it, false, now());
   }
   // a Gemini auditor running without its inbox in --add-dir is started again with it (its conversation resumes); the
   // AUDITOR prompt waits for that start's idle prompt, as it waits for any. A Codex or Grok auditor likewise (release 41:
   // `codex resume <id> ... --add-dir <inbox>`, `grok --resume <id> ... --add-dir <inbox>`)
   if ((t->s.kind == "agy" || t->s.kind == "codex" || t->s.kind == "grok") && t->pty && std::find(t->agyDirs.begin(), t->agyDirs.end(), inbox) == t->agyDirs.end()) refreshTile(id, json::object(), [] {});
-  logEvent("auditor", id8(id) + " " + (r.again ? "renamed" : "made") + " \"" + r.string + "\" (" + inbox + ")");
+  logEvent("auditor", id8(id) + " " + (r.again ? "renamed" : "made") + (r.role.empty() ? std::string() : std::string(" a ") + auditorRoleWord(r.role) + ",") + " \"" + r.string + "\" (" + inbox + ")");
+  // a run's QB and its chat: joined by the deck (after the prompt, so the CHILD line comes second)
+  std::string kid, chat, no;
+  if ((!r.again || r.renamed) && auditors.joinFor(id, kid, chat)) { setAuditorChild(kid, chat, no); if (!no.empty()) logEvent("auditor", "the QB and its chat were not joined: " + no); }
   saveState(); pushMeta(); auditorTick();
   json out = { { "string", r.string }, { "inbox", inbox } };
   // said to the person (the view shows a result's note): Grok in ask mode asks before each file the auditor writes
@@ -1496,12 +1502,14 @@ json D::makeAuditor(const std::string& id, const json& string, std::string& why)
   else if (t->s.kind == "codex") out["note"] = "Codex may write its inbox (--add-dir); a profile whose sandbox is read-only cannot";
   return out;
 }
-bool D::unmakeAuditor(const std::string& id, std::string& why) {
-  Auditors::Ended prev; std::vector<Auditors::Ended> kids;
+// leftWhy: "un-made" (the menu) | "closed" (its tile closed): what a QB's chat is told
+bool D::unmakeAuditor(const std::string& id, std::string& why, const std::string& leftWhy) {
+  Auditors::Ended prev; std::vector<Auditors::Ended> kids; const std::string name = auditors.nameOf(id);
   if (!auditors.unmake(id, prev, kids)) { why = "not an auditor"; return false; }
   if (Tile* t = tileById(id)) t->s.userTitle = optTitle(prev.prevTitle);
-  for (const auto& c : kids) { if (Tile* ct = tileById(c.id)) ct->s.userTitle = optTitle(c.prevTitle); deliveries.dropFor(c.id); }
+  for (const auto& c : kids) { if (Tile* ct = tileById(c.id)) ct->s.userTitle = optTitle(c.prevTitle); if (!auditors.isAuditor(c.id)) deliveries.dropFor(c.id); }   // (a chat's QB goes on as a QB: its own CHILD lines stay)
   deliveries.dropFor(id); deliveries.dropFrom(id);
+  if (!prev.parent.empty()) tellChildLeft(prev.parent, id, prev.parentN, name, leftWhy == "closed" ? "closed" : "un-made");   // a QB: its chat is told
   logEvent("auditor", id8(id) + " un-made (" + std::to_string(kids.size()) + " children ended)");
   saveState(); pushMeta();
   return true;
@@ -1522,7 +1530,8 @@ json D::setAuditorChild(const std::string& id, const std::string& parent, std::s
   else if (t->s.kind == "codex" || t->s.kind == "grok") { f.sessionId = pauseSidOf(*t); f.account = t->s.kind; f.browser = 0; }
   else { f.sessionId = *t->s.sessionId; f.account = t->s.account ? *t->s.account : std::string(); f.browser = t->s.browser ? (*t->s.browser ? 1 : 0) : -1; }
   f.title = ownTitle(auditors, *t);
-  t->s.userTitle = auditors.nameOf(id);
+  if (auditors.role(parent) == "chat") f.files = auditorInbox(id);   // a chat's QB: where its state.md and news.md are
+  t->s.userTitle = auditors.nameOf(id, f.title);   // a QB's child keeps its own title after its number
   Deliveries::Item it; it.kind = "line"; it.target = parent; it.about = id; it.text = auditorChildLine(r.n, f);
   deliveries.add(it, false, now());
   logEvent("auditor", id8(parent) + ": " + it.text);
@@ -1544,7 +1553,7 @@ bool D::unchildTile(const std::string& id, std::string& why, const std::string& 
   Tile* t0 = tileById(id); const std::string title = t0 && k ? ownTitle(auditors, *t0) : std::string();
   if (!auditors.unchild(id, &e)) { why = "not a child"; return false; }
   if (Tile* t = tileById(id)) t->s.userTitle = optTitle(e.prevTitle);
-  deliveries.dropFor(id);
+  if (auditors.isAuditor(id)) deliveries.drop([&](const Deliveries::Item& i) { return i.target == id && i.from == parent; }); else deliveries.dropFor(id);   // a QB: only what came from its chat
   tellChildLeft(parent, id, e.n, title, leftWhy == "closed" ? "closed" : "un-childed");
   deliveries.drop([&](const Deliveries::Item& i) { return i.about == id; });   // its CHILD line, if not typed yet
   logEvent("auditor", id8(id) + " un-childed (was child " + std::to_string(e.n) + " of " + id8(parent) + ")");
@@ -1553,7 +1562,7 @@ bool D::unchildTile(const std::string& id, std::string& why, const std::string& 
 }
 void D::endAuditorTies(const std::string& id) {
   std::string why;
-  if (auditors.isAuditor(id)) unmakeAuditor(id, why); else if (auditors.child(id)) unchildTile(id, why, "closed");
+  if (auditors.isAuditor(id)) unmakeAuditor(id, why, "closed"); else if (auditors.child(id)) unchildTile(id, why, "closed");
   deliveries.dropFor(id);
 }
 bool D::auditorSend(const std::string& itemId, std::string& why) {
@@ -1704,7 +1713,7 @@ void D::auditorTick() {
       logAuditorFile(it.from, it.n, it.name, it.esc ? "delivered mid-turn (Esc)" : "delivered");
     } else if (it.kind == "link") logEvent("link", it.name + ": " + (it.fromName.empty() ? std::string("a message") : it.fromName) + " typed into " + who
       + (it.midTurn > 0 ? " between two of its steps (it has worked " + std::to_string((long long)(it.midTurn / 60000)) + " min without ending its turn)" : std::string()));
-    else logEvent("auditor", std::string(it.kind == "auditor" ? "the AUDITOR prompt" : "a CHILD line") + " typed into " + who);
+    else logEvent("auditor", (it.kind == "auditor" ? std::string("the ") + (auditors.role(it.target) == "qb" ? "QB" : auditors.role(it.target) == "chat" ? "CHAT" : "AUDITOR") + " prompt" : std::string("a CHILD line")) + " typed into " + who);
     typePrompt(it.target, text, it.esc);
   }
   if (!type.empty()) pushMeta();

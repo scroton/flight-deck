@@ -116,11 +116,11 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
         // Pause / Resume (Pause.swift; 88-palette.js): one row per reason, "Pause session: PC restart"
         for p in Pause.items(t) { for s in p.sub { row("This session", "\(p.palette): \(s.palette)", p.hint) { conn.call(s.fn, s.args) { [weak c] in c?.callDone($0) } } } }
         // the auditors (Prompts.swift; 88-palette.js): flat, one "Set as child of <auditor>" row per auditor
-        for a in Auditors.items(t, meta.tiles, flat: true) {
+        for a in Auditors.items(t, meta.tiles, hasRoles: meta.hasAuditorRoles, flat: true) {
           switch a.act {
           case .call(let fn, let args): row("This session", a.label, a.hint) { conn.call(fn, args) { [weak c] in c?.callDone($0) } }
-          case .name(let tileId, let initial): row("This session", a.label, a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial) }
-          case .sub: break                                    // (flat: none)
+          case .name(let tileId, let initial, let role): row("This session", a.label, a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial, role: role) }
+          case .sub, .make: break                                    // (flat: none)
           }
         }
       }

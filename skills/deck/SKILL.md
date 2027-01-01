@@ -29,6 +29,7 @@ of `bin/` in the deck's program folder; Node scripts with no `.cmd`: bare `deck-
 | change this tile's model or effort | `deck-tile-model` (never `/model` or `/effort`) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
 | send the texts of a Send page you made to the sessions it names | `deck-ctl send <page id>` (each is marked as yours; a row the person approved ahead goes as theirs) |
+| ask the person to open new sessions, or to send your texts to running ones as their own | `node scripts/deck-page.js <folder>`: a page they press Start or Send on |
 | share a list of work with other sessions: take an item, hand it on, see who has what | `node scripts/deck-item.js` |
 | raise or clear a trigger your task prompt names | `node scripts/deck-trigger.js <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
@@ -205,6 +206,28 @@ node scripts/deck-trigger.js --list          # the current triggers; --help: --d
 - `<name>`: letters, digits, `.` `_` `-`, up to 64 characters, exactly as your prompt gave it. Setting one that is
   already true does nothing new; to fire the waiting prompt again, clear it and set it once more.
 - If the deck is not running, the change waits and is applied when it starts.
+
+## Sessions to open, texts to send: `scripts/deck-page.js`
+
+No command opens a tile. When a session should be opened, make a **start page**: one row for each new session, with its
+name, its account and its whole first prompt. It shows up in the asks tile; the person reads it and presses Start. For
+text that sessions already running should get as the person's own words, make a **send page**: they press Send.
+
+```
+node scripts/deck-page.js <folder> --check     # is the page right? writes nothing
+node scripts/deck-page.js <folder>             # reads <folder>/page.json and puts the page in the asks tile
+node scripts/deck-page.js <folder> --forget    # takes it off again
+```
+
+```json
+{ "title": "Two more for the import", "note": "why now, in a line",
+  "sessions": [ { "tile": "IMPORT 4 Checks", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
+```
+
+- `account` as Settings > Accounts calls it; `"ai": "gemini"`, `"codex"` or `"grok"` for another kind of session. A
+  send page has `"kind": "send"`, and `tile` is the running session's title as `deck-board who` shows it.
+- Take a folder of your own for each page. Then tell the person in one line that the page waits, and why. Making it opens
+  and sends nothing. `--help` has the rest.
 
 ## A Send page you made: `deck-ctl send`
 

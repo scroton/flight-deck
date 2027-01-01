@@ -404,6 +404,13 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
     check('launch: a started row: ticked, Start off, said how; Start all is gone with one row left', lrow(0).querySelector('.ap-tick').textContent === '\u2713' && lrow(0).querySelector('.ap-start').disabled && /^Started here .* · its tile is open$/.test(lrow(0).querySelector('.ap-state').textContent)
       && ls.querySelector('.ap-count').textContent === '1 of 3 started' && ls.querySelector('.ap-all').hidden, lrow(0).querySelector('.ap-state').textContent);
+    // what became of its ask (2026-12-31): not typed yet, or typed and the session did nothing (red)
+    LP2.rows[0].started = { at: Date.now(), how: 'deck', typed: null, note: null, wait: true };
+    deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
+    check('launch: a started row whose ask is held still says so', / · its ask is not typed yet$/.test(lrow(0).querySelector('.ap-state').textContent) && !lrow(0).querySelector('.ap-state').classList.contains('bad'), lrow(0).querySelector('.ap-state').textContent);
+    LP2.rows[0].started = { at: Date.now(), how: 'deck', typed: Date.now(), note: 'typed twice, but the session did not turn busy', wait: false };
+    deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
+    check('launch: ...one whose ask did nothing says so, as something wrong', / · its ask: typed twice, but the session did not turn busy$/.test(lrow(0).querySelector('.ap-state').textContent) && lrow(0).querySelector('.ap-state').classList.contains('bad'), lrow(0).querySelector('.ap-state').textContent);
     mark();
     ls.querySelector('.ap-open').click();
     const op = await waitFor(m => m.ev === 'launchOpen');

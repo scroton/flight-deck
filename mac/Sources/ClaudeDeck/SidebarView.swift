@@ -693,7 +693,8 @@ final class AsksTileView: NSView {
       age.draw(at: CGPoint(x: right - age.size().width, y: y))
       let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
       let lead = l.str("kind") == "send" ? "Send to sessions" : "Start sessions"   // (a page of text for sessions that already run)
-      let name = NSAttributedString(string: "\(lead): \(l.str("title")) (\(l.int("waiting") ?? 0))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
+      let left = l.int("waiting") ?? 0   // none to start: the page stays only for an ask that is not in, or did nothing
+      let name = NSAttributedString(string: "\(lead): \(l.str("title")) (\(left > 0 ? String(left) : "look"))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
       name.draw(with: CGRect(x: x0 + 2, y: y, width: max(20, right - age.size().width - 6 - (x0 + 2)), height: AsksTileView.rowH), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
       y += AsksTileView.rowH
     }

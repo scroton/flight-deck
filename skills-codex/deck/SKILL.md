@@ -23,6 +23,7 @@ Run them with your shell tool. Each is a Node script with no `.cmd`, so call it 
 | answer a message that arrived as `⟦⇄ <id>⟧ from ...` | `deck-link send <id> "..."` (the link it came on) |
 | have this tile compacted after you saved your state | `deck-ctl compact` |
 | send the texts of a Send page you made to the sessions it names | `deck-ctl send <page id>` (each is marked as yours; a row the person approved ahead goes as theirs) |
+| ask the person to open new sessions, or to send your texts to running ones as their own | `node "<skill directory>/scripts/deck-page.js" <folder>`: a page they press Start or Send on |
 | share a list of work with other sessions: take an item, hand it on, see who has what | `node "<skill directory>/scripts/deck-item.js"` |
 | raise or clear a trigger your task prompt names | `node "<skill directory>/scripts/deck-trigger.js" <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
@@ -122,6 +123,28 @@ node "<skill directory>/scripts/deck-trigger.js" <name> --dry-run   # what it wo
 - Set it the moment you have confirmed the condition your prompt described, and say in your reply that you set it and why. The script queues the change: `--list` shows it once the deck has applied it (within seconds when the deck runs, at its next start otherwise). Do not set it again because the list is behind.
 - Never set a trigger your prompt did not name, never guess a name, and never set one "to be safe": a trigger starts or steers another session. When you are not sure the condition is met, say so and leave the trigger alone.
 - Setting a trigger that is already true does nothing new. To fire a waiting prompt again, clear it (`off`) and set it once more.
+
+## Sessions to open, texts to send: `scripts/deck-page.js`
+
+No command opens a tile. When a session should be opened, make a **start page**: one row for each new session, with its
+name, its account and its whole first prompt. It shows up in the asks tile; the person reads it and presses Start. For
+text that sessions already running should get as the person's own words, make a **send page**: they press Send.
+
+```
+node "<skill directory>/scripts/deck-page.js" <folder> --check     # is the page right? writes nothing
+node "<skill directory>/scripts/deck-page.js" <folder>             # reads <folder>/page.json and puts the page in the asks tile
+node "<skill directory>/scripts/deck-page.js" <folder> --forget    # takes it off again
+```
+
+```json
+{ "title": "Two more for the import", "note": "why now, in a line",
+  "sessions": [ { "tile": "IMPORT 4 Checks", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
+```
+
+- `account` as Settings > Accounts calls it; `"ai": "gemini"`, `"codex"` or `"grok"` for another kind of session. A
+  send page has `"kind": "send"`, and `tile` is the running session's title as `deck-board who` shows it.
+- Take a folder of your own for each page. Then tell the person in one line that the page waits, and why. Making it opens
+  and sends nothing. `--help` has the rest.
 
 ## A Send page you made: `deck-ctl send`
 

@@ -23,6 +23,7 @@ namespace {
 namespace js = deck::session::js;
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " - after: " + after); }
 }
 std::string S() { return std::string(1, fake::sep()); }

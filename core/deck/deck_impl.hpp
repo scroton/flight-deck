@@ -75,6 +75,7 @@ constexpr double AUDITOR_TICK_MS = 2000;              // main.js AUDITOR_TICK_MS
 constexpr double SHELL_HOST_TICK_MS = 3000;
 constexpr double UPDATE_CHECK_MS = 30000;
 constexpr double USAGE_TICK_MS = 10000;
+constexpr double AGY_START_MS = 20000;     // how long a Gemini tile without a conversation counts as still starting (deck_agy.cpp agyStarting)
 constexpr double HELD_TICK_MS = 2000;      // lib/queue.js start(): how often the held prompts are looked at (5 s until 2026-12-07)
 constexpr double TRIGGER_INBOX_MS = 4000;
 constexpr double TRIGGER_PARTIAL_MS = 10000;   // an inbox file that is not all there yet is kept this long (lib/triggers.js PARTIAL_KEEP)
@@ -449,6 +450,8 @@ struct Deck::Impl {
   void agyErrTick(Tile& t);                // its stderr file: the remote-control refusal noted once, the file emptied past its cap
   void agyShowStderr(Tile& t);             // the file's tail into its pane (an agy that ended with an error)
   const agy::Status* agyLive(const Tile& t) const;
+  bool agyStarting(const Tile& t) const;   // not ready for its first prompt: no conversation yet
+  bool agyLost(Tile& t);                   // idle, and nothing that was typed has reached its conversation
   void syncAgyUsage();
   void agyPollNow();
   json agyUsageView() const;
@@ -988,8 +991,8 @@ struct Deck::Impl {
   void pauseTick();
   // auditors and their children (main.js makeAuditor / setAuditorChild / auditorTick; auditors.hpp)
   std::string auditorInbox(const std::string& id) const { return joinPath(joinPath(stateDir, "auditors"), id); }
-  json makeAuditor(const std::string& id, const json& string, std::string& why);
-  bool unmakeAuditor(const std::string& id, std::string& why);
+  json makeAuditor(const std::string& id, const json& string, const json& role, std::string& why);   // role "qb" | "chat"; none = an auditor
+  bool unmakeAuditor(const std::string& id, std::string& why, const std::string& leftWhy = "un-made");
   json setAuditorChild(const std::string& id, const std::string& parent, std::string& why);
   bool unchildTile(const std::string& id, std::string& why, const std::string& leftWhy = "un-childed");
   void tellChildLeft(const std::string& parent, const std::string& id, int n, const std::string& title, const std::string& leftWhy);

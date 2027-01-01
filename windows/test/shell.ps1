@@ -1864,7 +1864,7 @@ if (Want 'strip') {
   Check 'Shift+F10: the selected tile''s menu, its first row lit' ($a -match '(?m)^ctx ' -and $ra.Count -gt 3 -and $ra[0] -match ' \*$')
   Check 'the menu has Special prompt... and Prompts as a submenu' (($ra -join '|') -match 'Special prompt' -and ($ra -contains 'Prompts >'))
   Check 'Down: the second row lit' ($rb.Count -gt 1 -and $rb[1] -match ' \*$' -and $rb[0] -notmatch ' \*$')
-  Check 'a click on Prompts: its submenu - Pause, Pause until restart, Resume (each a submenu of the reasons), Make auditor...' ($c -match '(?m)^  Pause \(sub\) \[' -and $c -match '(?m)^  Pause until restart \(sub\)' -and $c -match '(?m)^  Resume \(sub\)' -and $c -match '(?m)^  Make auditor')
+  Check 'a click on Prompts: its submenu - Pause, Pause until restart, Resume (each a submenu of the reasons), Make... (a submenu)' ($c -match '(?m)^  Pause \(sub\) \[' -and $c -match '(?m)^  Pause until restart \(sub\)' -and $c -match '(?m)^  Resume \(sub\)' -and $c -match '(?m)^  Make\S* \(sub\)')
   Check 'Down in the submenu: its first row lit' ($d -match '(?m)^  Pause \(sub\) \(lit\)')
   Check 'Left: back to the menu, Prompts lit' ($e -match '(?m)^  Prompts \(sub\) \(lit\)' -and $e -match '(?m)^  Rename')
   Check 'Right on Prompts: the submenu, its first row lit' ($f -match '(?m)^  Pause \(sub\) \(lit\)')
@@ -2073,10 +2073,11 @@ if (Want 'ghost') {
 # a STAND-IN (never Claude: it writes the live record the deck reads, logs what is typed into it, and turns busy / idle
 # as a session would), put at <fake home>\.local\bin\claude.exe and named in CLAUDE_DECK_CLAUDE too, so the real
 # claude.exe is never what the deck finds (--allow-claude is on for this one run, the deck's newTile stays blocked).
-# The run: the tile menu from the keyboard (Shift+F10 -> Prompts -> Make auditor... -> the name box), "Set as child of"
+# The run: the tile menu from the keyboard (Shift+F10 -> Prompts -> Make... -> Auditor -> the name box), "Set as child of"
 # (its submenu), a file in the auditor's inbox typed into the child, Settings -> auditorAutoSend off -> the child's
 # row "from auditor 1" with Send / x, both clicked; auto-send on again: a file waits while the child's turn runs;
-# un-child (the auditor told "CHILD 1 left"), a second child, Pause and Resume from the Prompts submenu, un-make.
+# un-child (the auditor told "CHILD 1 left"), a second child, Pause and Resume from the Prompts submenu, un-make; then a run:
+# Make... -> QB and Make... -> Chat with the same run's name (the deck joins the two), a child of the QB, un-make.
 # ---------------------------------------------------------------- 20b. Model and Effort on a Claude tile's right-click menu (2026-11-24)
 # Model and Effort submenus (full ids behind them), the tick on what the tile runs, "(this tile)" on an override, "Account default"
 # first, none on a shell tile; the choice is the deck's `setTileModel` (core/deck/tilemodel.hpp), tested on its own in the core.
@@ -2185,11 +2186,12 @@ if (Want 'stall') {
 if (Want 'cascade') {
   '== cascade: hover a submenu row -> a panel beside it, the parent stays; nesting; pick / Esc / outside close all; no room: to the left'
   $st = New-Temp 'st'; $hm = New-Temp 'home'
-  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'cas-s1'; faketile status 'idle'; wait 300; " +
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'cas-s1'; faketile status 'idle'; faketile auditorMail [{'id':'m1','state':'hold','name':'to-1.md','from':'auditor 1','firstLine':'x'}]; wait 300; " +
     "rzone tile sel; wait 150; shot shell-cascade-0; hmenu Prompts; wait 60; dump ozones; shot shell-cascade-a; " +
     "wait 450; shot shell-cascade-b; dump ozones; " +
     "hmenu Pause; wait 450; shot shell-cascade-c; dump ozones; " +
-    "hmenu Make auditor; wait 450; shot shell-cascade-d; dump ozones; " +
+    "hmenu Make; wait 450; shot shell-cascade-m; dump ozones; " +
+    "hmenu Send to-1.md; wait 450; shot shell-cascade-d; dump ozones; " +
     "hmenu Rename; wait 450; shot shell-cascade-e; dump ozones; " +
     "pmenu Prompts; wait 60; shot shell-cascade-f; dump ozones; " +
     "pmenu Pause; wait 60; shot shell-cascade-g; dump ozones; " +
@@ -2200,16 +2202,17 @@ if (Want 'cascade') {
     "size 1400 900; wait 300; rzone tile sel; wait 150; hmenu Model; wait 450; hmenu Fill; wait 450; shot shell-cascade-l; dump ozones; key esc; wait 80"
   $log = Run 'cascade' $do $st $hm
   $seg = { param($a, $b) $i = $log.IndexOf("n-shell-cascade-$a.png"); $j = if ($b) { $log.IndexOf("n-shell-cascade-$b.png") } else { $log.Length }; if ($i -lt 0 -or $j -lt $i) { '' } else { $log.Substring($i, $j - $i) } }
-  $a = & $seg "0" "a"; $b = & $seg "b" "c"; $c = & $seg 'c' 'd'; $d = & $seg 'd' 'e'; $e = & $seg 'e' 'f'; $f = & $seg 'f' 'g'; $g = & $seg 'g' 'h'; $h = & $seg 'h' 'i'; $i2 = & $seg 'i' 'j'; $j = & $seg 'j' 'k'; $k = & $seg 'k' 'l'; $l = & $seg 'l' ''
+  $a = & $seg "0" "a"; $b = & $seg "b" "c"; $c = & $seg 'c' 'm'; $mk = & $seg 'm' 'd'; $d = & $seg 'd' 'e'; $e = & $seg 'e' 'f'; $f = & $seg 'f' 'g'; $g = & $seg 'g' 'h'; $h = & $seg 'h' 'i'; $i2 = & $seg 'i' 'j'; $j = & $seg 'j' 'k'; $k = & $seg 'k' 'l'; $l = & $seg 'l' ''
   $box = { param($t, $name) $x = [regex]::Match($t, "(?m)^$name \[(-?\d+),(-?\d+) (\d+)x(\d+)\]"); if ($x.Success) { @([int]$x.Groups[1].Value, [int]$x.Groups[2].Value, [int]$x.Groups[3].Value, [int]$x.Groups[4].Value) } else { $null } }
   $n = { param($t) ([regex]::Matches($t, '(?m)^ctxp?\d* \[')).Count }
   Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
   Check 'hovering Prompts: nothing opens at once (a brief wait)' ((& $n $a) -eq 1 -and $a -notmatch '(?m)^  Pause ')
   $pb = & $box $b 'ctxp0'; $cb = & $box $b 'ctx'
-  Check 'after the wait: the submenu is a second panel, the parent still lists Rename, Prompts is marked open' ((& $n $b) -eq 2 -and $b -match '(?m)^ctxp0 ' -and $b -match '(?m)^  Rename ' -and $b -match '(?m)^  Prompts \(sub\) \(open\)' -and $b -match '(?m)^  Pause \(sub\)' -and $b -match '(?m)^  Make auditor')
+  Check 'after the wait: the submenu is a second panel, the parent still lists Rename, Prompts is marked open' ((& $n $b) -eq 2 -and $b -match '(?m)^ctxp0 ' -and $b -match '(?m)^  Rename ' -and $b -match '(?m)^  Prompts \(sub\) \(open\)' -and $b -match '(?m)^  Pause \(sub\)' -and $b -match '(?m)^  Make\S* \(sub\)')
   Check 'the submenu sits beside its row (right of the parent), inside the window' ($pb -and $cb -and $cb[0] -ge $pb[0] + $pb[2] - 8 -and $cb[0] -le $pb[0] + $pb[2] -and $cb[0] + $cb[2] -le 1400 -and $cb[1] + $cb[3] -le 900)
-  Check 'Pause inside it: a third panel, the first two still listed (nesting)' ((& $n $c) -eq 3 -and $c -match '(?m)^  Deck restart ' -and $c -match '(?m)^  Wi-Fi drop ' -and $c -match '(?m)^  Make auditor' -and $c -match '(?m)^  Rename ' -and $c -match '(?m)^  Pause \(sub\) \(open\)' -and $c -match '(?m)^  Prompts \(sub\) \(open\)')
-  Check 'moving to a plain row of the second panel closes only the third' ((& $n $d) -eq 2 -and $d -match '(?m)^  Rename ' -and $d -notmatch '(?m)^  Deck restart ')
+  Check 'Pause inside it: a third panel, the first two still listed (nesting)' ((& $n $c) -eq 3 -and $c -match '(?m)^  Deck restart ' -and $c -match '(?m)^  Wi-Fi drop ' -and $c -match '(?m)^  Make\S* \(sub\)' -and $c -match '(?m)^  Rename ' -and $c -match '(?m)^  Pause \(sub\) \(open\)' -and $c -match '(?m)^  Prompts \(sub\) \(open\)')
+  Check 'moving to Make... puts its panel in the place of Pause''s: Auditor, Chat, QB (4+ working sessions)' ((& $n $mk) -eq 3 -and $mk -match '(?m)^  Auditor ' -and $mk -match '(?m)^  Chat ' -and $mk -match '(?m)^  QB \(4\+ working sessions\) ' -and $mk -notmatch '(?m)^  Deck restart ')
+  Check 'moving to a plain row of the second panel closes only the third' ((& $n $d) -eq 2 -and $d -match '(?m)^  Rename ' -and $d -notmatch '(?m)^  Deck restart |(?m)^  Auditor ')
   Check 'moving to a plain row of the first panel closes the submenu, the menu stays' ((& $n $e) -eq 1 -and $e -match '(?m)^  Rename ' -and $e -notmatch '(?m)^  Pause ')
   Check 'a click on a submenu row opens it at once, the parent stays' ((& $n $f) -eq 2 -and $f -match '(?m)^  Pause \(sub\)' -and $f -match '(?m)^  Rename ')
   Check 'a click on Pause opens its panel at once: three levels' ((& $n $g) -eq 3 -and $g -match '(?m)^  Deck restart ')
@@ -2280,9 +2283,9 @@ if (Want 'auditors') {
     $inbox = Join-Path $loc "auditors\$A"; $typed = Join-Path $hm '.claude\fake-typed'
     $busy1 = Join-Path $typed "$s1.busy"
     $do = "wait 3500; shot shell-aud-0; dump auditors; " +
-      # the keyboard path: Shift+F10, Down to Prompts, Right, Down to Make auditor..., Enter, the name box's default, Enter
+      # the keyboard path: Shift+F10, Down to Prompts, Right, Down to Make..., Enter (its submenu, Auditor lit), Enter, the name box's default, Enter
       "sel audit one; wait 200; key shift+f10; wait 150; shot shell-aud-1; dump ozones; key down; key down; key down; key down; key down; wait 80; shot shell-aud-2; dump ozones; " +
-      "key right; wait 150; shot shell-aud-3; dump ozones; key down; key down; key down; wait 80; shot shell-aud-4; dump ozones; key enter; wait 200; shot shell-aud-5; dump ozones; " +
+      "key right; wait 150; shot shell-aud-3; dump ozones; key down; key down; key down; wait 80; shot shell-aud-4; dump ozones; key enter; wait 150; shot shell-aud-4b; dump ozones; key enter; wait 200; shot shell-aud-5; dump ozones; " +
       "key enter; wait 1000; shot shell-aud-6; dump auditors; wait 4000; " +
       # the child: Prompts -> Set as child of... (a submenu) -> auditor 1
       "sel child one; wait 200; key shift+f10; wait 150; key down; key down; key down; key down; key down; key right; wait 150; shot shell-aud-7; dump ozones; key down; key down; key down; key down; wait 80; shot shell-aud-8; dump ozones; " +
@@ -2308,7 +2311,12 @@ if (Want 'auditors') {
       "rzone tile sel; wait 150; menu Prompts; wait 150; menu Pause; wait 150; shot shell-aud-21a; dump ozones; menu Deck restart; wait 3000; shot shell-aud-21; dump auditors; " +
       "rzone tile sel; wait 150; menu Prompts; wait 150; shot shell-aud-22; dump ozones; menu Resume; wait 150; shot shell-aud-22b; dump ozones; menu After a deck restart; wait 7000; shot shell-aud-23; dump auditors; " +
       # un-make: every name given back
-      "sel $A; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; shot shell-aud-24; dump ozones; menu Un-make; wait 1000; shot shell-aud-25; dump auditors"
+      "sel $A; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; shot shell-aud-24; dump ozones; menu Un-make; wait 1000; shot shell-aud-25; dump auditors; " +
+      # a run: child two its QB, audit one its chat (the box offers the QB's run), child one the QB's child
+      "sel $C2; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; menu Make; wait 150; menu QB; wait 200; shot shell-aud-26; dump ozones; key ctrl+a; text ORDERS; key enter; wait 1000; shot shell-aud-27; dump auditors; " +
+      "sel $A; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; menu Make; wait 150; menu Chat; wait 200; shot shell-aud-28; dump ozones; key enter; wait 1000; shot shell-aud-29; dump auditors; " +
+      "sel $C1; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; menu Set as child; wait 150; shot shell-aud-30; dump ozones; menu ORDERS; wait 1000; shot shell-aud-31; dump auditors; " +
+      "sel $C2; wait 200; rzone tile sel; wait 150; menu Prompts; wait 150; shot shell-aud-32; dump ozones; menu Un-make; wait 1000; shot shell-aud-33; dump auditors"
     $savedClaude = $env:CLAUDE_DECK_CLAUDE; $env:CLAUDE_DECK_CLAUDE = $fake
     try { $p = Run 'auditors' $do $st $hm '--allow-claude' -NoWait } finally { $env:CLAUDE_DECK_CLAUDE = $savedClaude }
     # the auditor's side: files into its inbox, each when the run is ready for it
@@ -2346,13 +2354,14 @@ if (Want 'auditors') {
     Check 'the three restored tiles are Claude tiles to the exe' (([regex]::Matches((& $seg '0' '1'), "(?m)^aud tile \S+ '(audit one|child one|child two)' kind claude")).Count -eq 3)
     $s = & $seg '1' '2'; Check 'Shift+F10: the tile menu, its first row lit' ($s -match '(?m)^ctx ' -and $s -match '(?m)^  Rename \(lit\)')
     $s = & $seg '2' '3'; Check 'Down x5: Prompts lit (a submenu; the sixth row since End session, 2026-12-08)' ($s -match '(?m)^  Prompts \(sub\) \(lit\)')
-    $s = & $seg '3' '4'; Check 'Right: the Prompts submenu - Pause lit, Pause until restart, Resume, Make auditor...' ($s -match '(?m)^  Pause \(sub\) \(lit\)' -and $s -match '(?m)^  Pause until restart' -and $s -match '(?m)^  Resume \(sub\)' -and $s -match '(?m)^  Make auditor')
-    $s = & $seg '4' '5'; Check 'Down x3: Make auditor... lit' ($s -match '(?m)^  Make auditor\S* \(lit\)')
+    $s = & $seg '3' '4'; Check 'Right: the Prompts submenu - Pause lit, Pause until restart, Resume, Make...' ($s -match '(?m)^  Pause \(sub\) \(lit\)' -and $s -match '(?m)^  Pause until restart' -and $s -match '(?m)^  Resume \(sub\)' -and $s -match '(?m)^  Make\S* \(sub\)')
+    $s = & $seg '4' '4b'; Check 'Down x3: Make... lit (a submenu)' ($s -match '(?m)^  Make\S* \(sub\) \(lit\)')
+    $s = & $seg '4b' '5'; Check 'Enter: its submenu - Auditor lit, Chat, QB (4+ working sessions)' ($s -match '(?m)^  Auditor \(lit\)' -and $s -match '(?m)^  Chat ' -and $s -match '(?m)^  QB \(4\+ working sessions\) ')
     $s = & $seg '5' '6'; Check 'Enter: the name box, "auditor 1" in it' ($s -match 'auditor 1')
     $s = & $seg '6' '7'
     Check 'Enter: makeAuditor sent with "auditor 1"' ($log -match ('call makeAuditor \["' + $A + '","auditor 1"\]'))
     Check 'the auditor is "auditor 1": its title and its auditor field' ($s -match ("(?m)^aud tile $A 'auditor 1' kind claude \S+ \S+ auditor \{[^\n]*`"string`":`"auditor 1`""))
-    $s = & $seg '7' '8'; Check 'the child''s Prompts: Make auditor... and Set as child of... (a submenu)' ($s -match '(?m)^  Make auditor' -and $s -match '(?m)^  Set as child of\S* \(sub\)')
+    $s = & $seg '7' '8'; Check 'the child''s Prompts: Make... and Set as child of... (submenus)' ($s -match '(?m)^  Make\S* \(sub\)' -and $s -match '(?m)^  Set as child of\S* \(sub\)')
     $s = & $seg '8' '9'; Check 'Down x4: Set as child of... lit' ($s -match '(?m)^  Set as child of\S* \(sub\) \(lit\)')
     $s = & $seg '9' '10'; Check 'Right: the auditors, auditor 1 lit' ($s -match '(?m)^  auditor 1 \(lit\)')
     $s = & $seg '10' '11'
@@ -2399,8 +2408,17 @@ if (Want 'auditors') {
     # (resuming -> done needs the session's RESUMED line in its transcript; the stand-in writes none)
     Check 'Resume -> After a deck restart: resumeTile sent; the RESUME prompt typed at its idle turn; the tile says resuming' ($log -match ('call resumeTile \["' + $C2 + '",\{"kind":"deck"\}\]') -and $t2 -match ('RESUME: ' + [regex]::Escape($DeckEdition.The) + ' restarted') -and $s -match "(?m)^aud tile $C2 [^\n]* pause \{[^\n]*`"state`":`"resuming`"")
     $s = & $seg '24' '25'; Check 'the auditor''s Prompts: Rename auditor..., Un-make auditor (1 child)' ($s -match '(?m)^  Rename auditor' -and $s -match '(?m)^  Un-make auditor \(1 child\)')
-    $s = & $seg '25' ''
+    $s = & $seg '25' '26'
     Check 'Un-make: unmakeAuditor sent; every name given back, no auditor, no child' ($log -match ('call unmakeAuditor \["' + $A + '"\]') -and $s -match "(?m)^aud tile $A 'audit one' kind claude [^\n]* auditor - child - " -and $s -match "(?m)^aud tile $C2 'child two' kind claude [^\n]* auditor - child - ")
+    # the run (2026-12-31): a middle dot sits between the run's name and the role ('.' below, the log is read as UTF-8)
+    $s = & $seg '26' '27'; Check 'Make... -> QB: the name box, "Run 1" in it' ($s -match 'Run 1')
+    $s = & $seg '27' '28'; Check 'ORDERS typed: makeAuditor sent with the role; the tile is "ORDERS . QB"' ($log -match ('call makeAuditor \["' + $C2 + '","ORDERS","qb"\]') -and $s -match "(?m)^aud tile $C2 'ORDERS . QB' kind claude [^\n]*`"role`":`"qb`"")
+    $s = & $seg '28' '29'; Check 'Make... -> Chat: the box offers the run that has a QB and no chat' ($s -match 'ORDERS')
+    $s = & $seg '29' '30'; Check 'the chat "ORDERS . Chat": the deck made the QB its child by itself' ($log -match ('call makeAuditor \["' + $A + '","ORDERS","chat"\]') -and $s -match "(?m)^aud tile $A 'ORDERS . Chat' kind claude [^\n]*`"role`":`"chat`"" -and $s -match "(?m)^aud tile $C2 'ORDERS . QB' kind claude [^\n]* child \{[^\n]*`"parent`":`"$A`"")
+    $s = & $seg '30' '31'; Check 'another tile: Set as child of... lists the QB, not the chat' ($s -match '(?m)^  ORDERS . QB ' -and $s -notmatch '(?m)^  ORDERS . Chat ')
+    $s = & $seg '31' '32'; Check 'the QB''s child: the run, its number, its own title' ($s -match "(?m)^aud tile $C1 'ORDERS . 1 child one' kind claude")
+    $s = & $seg '32' '33'; Check 'the QB''s Prompts: Rename QB..., Un-make QB (1 child), Un-child (child 1 of the chat)' ($s -match '(?m)^  Rename QB' -and $s -match '(?m)^  Un-make QB \(1 child\)' -and $s -match '(?m)^  Un-child \(child 1 of ORDERS . Chat\)')
+    $s = & $seg '33' ''; Check 'Un-make QB: its child and its own name given back; the chat stays, with no child' ($s -match "(?m)^aud tile $C1 'child one' kind claude [^\n]* auditor - child - " -and $s -match "(?m)^aud tile $C2 'child two' kind claude [^\n]* auditor - child - " -and $s -match "(?m)^aud tile $A 'ORDERS . Chat' kind claude [^\n]*`"children`":\[\]")
     Check 'nothing refused by the deck along the way' ($log -notmatch 'NO MENU ROW|NO TILE|only a Claude session')
     Check 'scene == whole frame in every shot' (NoMismatch $log)
   }

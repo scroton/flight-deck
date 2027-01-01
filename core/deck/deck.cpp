@@ -912,7 +912,7 @@ json D::collectMeta() {
     t.meta["pause"] = pauses.view(t.s.id);       // Pause / Resume: { state, untilRestart, want } or null
     { const auto dn = draftsByTile.find(t.s.id);   // skill drafts waiting in its start folder (deck_skilldrafts.cpp): only while there are
       if (dn != draftsByTile.end() && dn->second) t.meta["skillDrafts"] = dn->second; else if (t.meta.is_object()) t.meta.erase("skillDrafts"); }
-    { const json a = auditors.view(t.s.id);     // auditor: { string, children } | child: { parent, n, auditorName } (auditors.hpp)
+    { const json a = auditors.view(t.s.id);     // auditor: { string, role?, children } and / or child: { parent, n, auditorName, role? } (auditors.hpp)
       t.meta["auditor"] = a.is_object() && a.contains("auditor") ? a["auditor"] : json(); t.meta["child"] = a.is_object() && a.contains("child") ? a["child"] : json();
       t.meta["auditorMail"] = deliveries.forTile(t.s.id); }
     // its connections (links.hpp): [{ id, other, otherTitle, channel, by, purpose }]; the key's presence tells a view this deck has them
@@ -949,6 +949,7 @@ json D::collectMeta() {
   if (draftsTotal) meta["skillDrafts"] = draftsTotal;   // skill drafts waiting for the person (deck_skilldrafts.cpp)
   meta["launches"] = launchView();            // session launch pages, listed with the asks (launchpages.hpp)
   meta["models"] = modelsJson(models);        // this deck's Claude models: the Model menus read them (tilemodel.hpp buildModels)
+  meta["auditorRoles"] = json::array({ "auditor", "chat", "qb" });   // makeAuditor takes a role: the views list Chat and QB only for a deck that says so
   meta["askFeed"] = !asks ? json{ { "state", "off" }, { "reason", nullptr } } : asks->guest() ? json{ { "state", "guest" }, { "reason", kAskGuestReason } } : json{ { "state", "writer" }, { "reason", nullptr } };
   // main.js says true always: it makes cloud sessions. Here only a deck that MAY make one says so, so a view
   // offers "new cloud session" exactly when the call would not be refused.
@@ -2895,7 +2896,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "resumeTile") { std::string why; if (resumeTile(idArg(0), why, js::str(js::get(arg(1), "kind")))) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "pauseAll") { reply(c, rid, pauseAll(js::truthy(js::get(arg(0), "untilRestart")), js::str(js::get(arg(0), "kind"))));
   } else if (fn == "resumeAll") { reply(c, rid, resumeAll(js::str(js::get(arg(0), "kind")), js::truthy(js::get(arg(0), "all"))));
-  } else if (fn == "makeAuditor") { std::string why; const json r = makeAuditor(idArg(0), arg(1), why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
+  } else if (fn == "makeAuditor") { std::string why; const json r = makeAuditor(idArg(0), arg(1), arg(2), why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "unmakeAuditor") { std::string why; if (unmakeAuditor(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);
   } else if (fn == "setAuditorChild") { std::string why; const json r = setAuditorChild(idArg(0), idArg(1), why); if (why.empty()) reply(c, rid, r); else fail(c, rid, why);
   } else if (fn == "unchildTile") { std::string why; if (unchildTile(idArg(0), why)) reply(c, rid, true); else fail(c, rid, why);

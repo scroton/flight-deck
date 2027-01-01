@@ -146,7 +146,7 @@ run m22-codex-menu "log:label='Special prompt" \
 m22_count m22-codex-menu "menu-row .*arg=Prepare for compaction label='(Continue|Park|Desk|Quick)'" 4 "four variants under Prepare for compaction"
 m22_count m22-codex-menu "label='End session'" 1 "End session"
 m22_count m22-codex-menu "menu-row .*arg=Pause label='Deck restart'" 1 "Pause > Deck restart (Codex's own PAUSE text)"
-m22_count m22-codex-menu "label='Make auditor" 1 "its auditor row (release 41: auditors for every kind, as (46) checks)"
+m22_count m22-codex-menu "menu-row .*arg=Make.* label='(Auditor|Chat|QB \(4\+ working sessions\))'" 3 "Make... > Auditor, Chat, QB (release 41: auditors for every kind, as (46) checks; the roles 2026-12-31)"
 # (10) Continue: three held prompts, Codex's own, the first asking for its checkpoint and the rest waiting for it
 run m22-codex-compact "log:call holdAdd" \
   --after 1200 \
@@ -541,7 +541,7 @@ run m22-agent-links "log:label='Connect with" \
   --do "addtile {'id':'f-cl2','kind':'codex','title':'Codex links','status':'shell','codexState':'idle','links':[]}; addtile {'id':'f-gl2','kind':'grok','title':'Grok links','status':'shell','grokState':'idle','links':[]}; wait 800; rzone tile f-cl2; wait 300; dump zones; key escape; wait 200; rzone tile f-gl2; wait 300; dump zones"
 # (the driver names a menu's rows by their place, "zone menu-row 6", not by the tile: the Codex menu's dump, then the Grok one's)
 m22_count m22-agent-links "^zone menu-row .*label='Connect with" 2 "a Codex and a Grok tile: Connect with... (one in each menu)"
-m22_count m22-agent-links "^zone menu-row .*label='Make auditor" 2 "a Codex and a Grok tile: Make auditor... (one in each menu)"
+m22_count m22-agent-links "^zone menu-row .*label='Auditor'" 2 "a Codex and a Grok tile: Make... > Auditor (one in each menu)"
 # (47) the deck copies a drag the program took and did not copy (ProgramDrag.swift): a tile whose program tracks the mouse (\e[?1002h),
 #      a drag over "hello world" -> copied after 400 ms; the next Ctrl+C is held back once. Off for Claude; never over the program's copy
 M22_DRAG="zone new-shell; wait 1500; feed \\e[2J\\e[Hhello world from the program\\r\\n\\r\\n\\e[?1002h; wait 300; clip clear"

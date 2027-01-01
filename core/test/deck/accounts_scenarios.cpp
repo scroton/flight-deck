@@ -75,6 +75,7 @@ json find(const json& rows, const std::string& key, const std::string& v) { if (
 std::string envOf(const EnvList& env, const std::string& k) { for (const auto& kv : env) if (kv.first == k) return kv.second; return std::string("<unset>"); }
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " - after: " + after); }
 }
 

@@ -19,7 +19,7 @@
 //
 // WHAT THE DECK KEEPS OF ITS OWN: <state>/launch-pages.json - which rows are started (by the deck's Start, by a tile
 // seen with the row's title, by hand) and which pages were dismissed. A page leaves the list when every row is started
-// or it is dismissed; a rebuild after a dismissal lists it again while a row is still to start. A record older than
+// (and the ask of each one the deck started went in and began a turn) or it is dismissed; a rebuild after a dismissal lists it again while a row is still to start. A record older than
 // kLaunchKeepMs is not listed.
 //
 // A SECOND KIND, FOR SESSIONS THAT ALREADY RUN (2026-12-28, of a start page bent into "paste this line into each

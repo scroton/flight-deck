@@ -923,7 +923,11 @@ session to start, with its name, account, model, what it does and its ask. The a
 sessions: <title> (N)**, and the pane shows the rows:
 
 - **Start** opens a tile on the row's account, named for the row, with the row's model, names the Claude session, and
-  types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first.
+  types the row's ask as its first prompt. **Start all (N)** does it for every row left and asks "Sure?" first. The
+  asks go in one session after the other, a few seconds apart, and a Gemini session gets its ask only once it has made
+  its conversation (1 to 5 seconds after its start; what is typed before that is lost). When a Gemini session began no
+  turn and its conversation is still empty, the deck types the ask once more. The row says **its ask is not typed yet**
+  while it waits, and in red when it was typed and the session still does nothing.
 - A row can be for a **Gemini, Codex or Grok session** (Grok from 0.9.14): its record says `"ai": "gemini"`,
   `"ai": "codex"` or `"ai": "grok"`. Start then opens a tile of that kind, named for the row, with the ask held for
   its first prompt. The row's `account` is that program's account as Settings > Accounts calls it (its label or its
@@ -937,8 +941,9 @@ sessions: <title> (N)**, and the pane shows the rows:
 - **Copy ask**, **Copy rename** and **Show the ask** are for starting one by hand. Copy rename is there where the
   program has `/rename` (Claude, Gemini).
 - A row is ticked when a tile with its name exists (for a Gemini tile also the name you gave it with `/rename` in its
-  pane). A page leaves the list when every row is started or you dismiss
-  it; one built over 7 days ago is not listed.
+  pane). A page leaves the list when every row is started and every ask the deck typed
+  began a turn, or when you dismiss it (**(look)** after its name: nothing is left to start, but an ask is
+  not in yet or did nothing); one built over 7 days ago is not listed.
 
 The deck draws the rows itself and never loads the tool's own page, so a page out of a run folder cannot start
 anything. The record a tool writes is one small file, `<id>.json`, in `~/.local/state/launch-pages` (or the folder
@@ -960,12 +965,13 @@ to start, but a line or a page of text for tiles that are open. The asks tile li
 - **Send** types the row's text, unchanged, into that session as your own paste would arrive: between two of its
   steps when it is working, at its prompt when it is idle, never into a question, and not while you type in its
   pane; a session that sleeps is woken for it. A page that says `"when": "idle"` has its texts typed only at an
-  idle prompt. **Send all (N)** does it for every row left and asks "Sure?" first.
+  idle prompt. **Send all (N)** does it for every row left, a few seconds apart, and asks "Sure?" first.
 - **Copy text** and **Show the text** are for reading it first or pasting it by hand. There is no account, no model
   and no rename on such a page: nothing is started.
 - A row is ticked when it was sent, or by hand. A tile that has the row's name does not tick it. A sent row says
   what became of its text (0.9.14): **not typed yet** while the deck still holds it for the session's turn, **typed**
-  with the time once it went in, or in red that it was not typed (the held text was removed first, or it failed).
+  with the time once it went in, or in red that it was not typed (the held text was removed first, or it failed), or that the session did
+  nothing after it.
 - **The session that made the page may send it itself** (0.9.14): `deck-ctl send <page id>` in its own tile, for
   every row not sent yet, or `deck-ctl send <page id> <row>` for one. Your Send types the text as yours; the
   session's own send types the same text under a first line the deck writes: `[send page "<title>"] from Claude
@@ -1038,6 +1044,53 @@ reaches back past them and says what came of them.
 It works for Claude, Gemini, Codex and Grok sessions, on the phone and in a remote view too. The skill comes with the deck: Settings
 -> Providers -> Deck skills installs it (3.5). In a session outside the deck, or on an older one, the page has one card more,
 "Read, nothing to add", for there is no Dismiss there.
+
+### 3.14 One session that runs others: Auditor, QB, Chat
+
+Right-click a session's tile, **Prompts ▸ Make… ▸** and pick what it is to be (or Ctrl+Shift+P: **Make auditor…**,
+**Make chat…**, **Make QB (4+ working sessions)…**). The deck asks for a name, renames the tile and types that role's
+instructions into it. For a QB and a chat it asks for the run's name: `ORDERS` makes the tiles `ORDERS · QB` and
+`ORDERS · Chat`. The three share one mechanism: the session has a folder of its own (an inbox), other sessions are its
+**children** (right-click one, **Prompts ▸ Set as child of… ▸**), and a file `to-<n>.md` it writes there is typed
+into child n at its idle prompt as your own message (`to-<n>.now.md`: at once, into its turn).
+
+| | what it does | its children |
+|---|---|---|
+| **Auditor** | writes prompts for its children and checks their work, as you direct it | any session |
+| **QB** (a quarterback) | assigns and routes the work of a run and does none of it: no building, merging or reviewing. It keeps the run in two files in its folder: `state.md` (who has what, what is next) and `news.md` (what you should know, newest on top) | any session |
+| **Chat** | the one tile you talk to: it answers you from the QB's two files and passes what you say on to the QB, word for word | one QB |
+
+- **When a QB pays:** from about four working sessions on. Below that, talk to the sessions yourself: a QB re-reads its
+  whole context at every step, and that costs more than it saves. The number is advice; nothing checks it.
+- **A run with both:** make one tile the QB and set the working sessions as its children (`ORDERS · 1 Reporting page`,
+  `ORDERS · 2 Import`, ...: the run, its number, its own title). Make another tile the Chat and give it the same run's name:
+  the deck then joins the two by itself, whichever you make first. (By hand, for other names: on the QB's tile, **Set as
+  child of… ▸ ORDERS · Chat**; **Un-child** parts them.) The QB keeps its own name. A chat takes one QB and nothing else,
+  and only a QB can be a child while it has children itself.
+- **What the chat passes on counts as your words**, because the deck types it into the QB as your message. Its
+  instructions allow only what you said, quoted, with the time; its own ideas go over the board, marked as its own. An
+  approval goes the same way, in your words. Where the QB wants your own word, for a deletion for example, the chat makes
+  a send page with one short sentence, and you press **Send**.
+  Everything it passed on stays in its folder's `sent`. To see each file first, turn off **Settings ▸ "Type each file an
+  auditor writes into its child without asking"**: it then waits on the child's tile for your **Send**. That setting is
+  for every auditor, QB and chat together.
+- **When the QB is busy** and another session must stop or start something at once, the chat tells that session itself and
+  the QB in one line.
+- **Opening and closing sessions.** A QB and a chat tell you, without being asked, when a session should be opened or
+  closed, and why. They open none themselves: they make a start page (3.11) and you press **Start**. To close, they name
+  the tiles on an ask page; after your yes they end and close exactly those, if **Settings ▸ Tiles ▸ "Sessions may manage
+  tiles"** is on.
+- **With only its instructions, a QB waits** for a task from you, here or through the chat. With a task and no sessions it
+  plans the fewest that can carry it and makes a start page. With a task that other sessions already work on, it makes a
+  send page that says it assigns their work from now on: your **Send** is what puts it in charge of them.
+- **Each looks for the other.** A chat with no QB, and a QB with work and no chat, offer you a start page for it. The new
+  tile gets its role from you (**Make… ▸**).
+- **A question a working session has for you** comes from that session, as its own ask page, not through the QB. It names
+  the question to the QB first; the QB keeps the list of them, asked and answered, so that two sessions do not ask you the
+  same thing. Each builds its page once, and what comes up meanwhile waits for the next one.
+- **Un-make** ends the role: its children get their names back. Un-making a chat leaves its QB as it was.
+- A Gemini, Codex or Grok session can have each role. As a chat, Gemini asks you before it reads the QB's files (they
+  are outside its folder), and Grok asks before each file it writes, so a Claude or Codex session is the easier chat.
 
 ## 4. Where things live
 

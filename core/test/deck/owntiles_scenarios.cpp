@@ -11,6 +11,7 @@
 namespace {
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " - after: " + after); }
 }
 std::string nodeExe() { return P("C:\\Windows\\") + (fake::posix() ? "node" : "node.exe"); }

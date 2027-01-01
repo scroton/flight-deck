@@ -42,6 +42,15 @@ struct HeldTile { bool exists = false; std::string kind; json sessionId; bool ex
 // person queues, a bare /compact too - is never held or dropped by this: that is why the views say it, and the queue
 // does not guess a series from its texts. A tile that is no Codex or Grok tile: the field is left out.
 //
+// TEXTS FOR SEVERAL SESSIONS AT ONCE, AND A TEXT THAT GOT LOST (2026-12-31: of four Gemini sessions started from one page,
+// two never got their ask and one got its last third: agy makes its conversation by itself 1 to 5 seconds after its start,
+// and what is typed before that goes nowhere). Three things keep it from happening:
+//   - a Gemini tile with no conversation yet counts as still starting (deck_agy.cpp agyStarting: HeldDeps::tile says so);
+//   - `spaced: true` on a `next` / `typed` spec (the rows of start and send pages): such texts go in one after the other,
+//     SPACED_GAP apart, whatever their sessions;
+//   - a prompt after which no turn began, in a session that says for certain that nothing reached it (HeldDeps::lost), is
+//     typed once more, never a third time. One that began no turn is said in the log, whatever its kind.
+//
 // A GROK TILE (2026-12-17; grok.hpp) is typed into only at its idle prompt: `typed` waits as `next` does (a permission
 // card can come up mid-turn between two keys, and its digits answer it), its text goes in its own way (HeldDeps::paste),
 // ONE Enter follows it and never another (an Enter on its empty composer mid-turn sends its queue and cancels the turn).
@@ -62,6 +71,7 @@ struct HeldDeps {
   std::function<double(const std::string& name)> triggerRisenAt;
   std::function<HeldCheckpoint(const std::string& tileId, double askedAt)> checkpoint;   // asked while the tile is idle
   std::function<void(const std::string& tileId, const std::string& line)> said;           // a line for the deck's log (a dropped series)
+  std::function<bool(const std::string& tileId)> lost;            // nothing that was typed has reached its session (a Gemini conversation with nothing in it); unset = never
   std::function<void()> onChange;
   std::function<void(double ms, std::function<void()>)> later;    // setTimeout
   double confirmMs = 3000;                                        // 0 = deliver + confirm at once (tests)
@@ -93,6 +103,8 @@ class HeldPrompts {
   void confirm(const std::string& id, const std::string& tileId, double now, int tries);
   std::set<std::string> noEnter_;   // typed, its Enter held back: a Codex tile's approval prompt had come up
   bool enterHeldBack(const std::string& id, double now);
+  double spacedAt_ = 0;             // when the newest `spaced` text went in
+  bool again(const std::string& id, const std::string& tileId);   // typed, and nothing reached the session: due once more (true)
   bool queueBusy(json& item, const std::string& tileId, double now);   // HeldDeps::queue: handed to Codex's queue (true)
   json* find(const std::string& id);
   std::string checkpointHold(json& i, const HeldTile& t, double now);   // why a "need" waits, "" = it may go; drops its series when it may never

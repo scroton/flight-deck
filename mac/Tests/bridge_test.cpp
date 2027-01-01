@@ -725,8 +725,8 @@ int main(int argc, char** argv) {
     check("keys: paste — line ends become CR", std::string(p, n) == "a\rb\rc", std::string(p, n));
     p = db_paste_bytes("x\x1b[201~y", 8, 1, &n);
     check("keys: paste — bracketed, and it cannot end its own bracket", std::string(p, n) == "\x1b[200~xy\x1b[201~");
-    check("drop: a dropped file's path, quoted as 20-terminals.js quotePath (POSIX)", std::string(db_quote_path("/Users/juan/file.txt", 0)) == "/Users/juan/file.txt"
-      && std::string(db_quote_path("/Users/juan/My Files/it's.txt", 0)) == "'/Users/juan/My Files/it'\\''s.txt'" && std::string(db_quote_path(nullptr, 0)).empty());
+    check("drop: a dropped file's path, quoted as 20-terminals.js quotePath (POSIX)", std::string(db_quote_path("/Users/alex/file.txt", 0)) == "/Users/alex/file.txt"
+      && std::string(db_quote_path("/Users/alex/My Files/it's.txt", 0)) == "'/Users/alex/My Files/it'\\''s.txt'" && std::string(db_quote_path(nullptr, 0)).empty());
     check("keys: the Mac window keys (lib/platform.js keyAction)", std::string(db_key_action("darwin", "b", "", DB_MOD_META)) == "sidebar" && std::string(db_key_action("darwin", "P", "", DB_MOD_META | DB_MOD_SHIFT)) == "palette"
       && std::string(db_key_action("darwin", "]", "", DB_MOD_META | DB_MOD_SHIFT)) == "next" && std::string(db_key_action("darwin", "f", "", DB_MOD_META | DB_MOD_CTRL)) == "fullscreen"
       && std::string(db_key_action("darwin", ",", "", DB_MOD_META)) == "settings" && std::string(db_key_action("darwin", "r", "", DB_MOD_META)) == "redraw"
@@ -949,9 +949,9 @@ int main(int argc, char** argv) {
     check("keychain: the chunk accounts, and the limits keychainPayload enforces", deck::mac::keychainChunkAccounts(2) == std::vector<std::string>{ "claude-code-user#0", "claude-code-user#1" }
       && deck::mac::keychainChunkAccounts(0).empty() && deck::mac::keychainChunkAccounts(257).empty() && deck::mac::keychainChunkAccounts(256).size() == 256);
     // lib/platform.js KEYCHAIN_ACCOUNTS: "claude-code-user", then the OS user name (Claude Code 2.1.260 wrote it there)
-    check("keychain: the accounts tried, in order: claude-code-user, then the OS user name", deck::mac::keychainAccounts("juan") == std::vector<std::string>{ "claude-code-user", "juan" }
+    check("keychain: the accounts tried, in order: claude-code-user, then the OS user name", deck::mac::keychainAccounts("alex") == std::vector<std::string>{ "claude-code-user", "alex" }
       && deck::mac::keychainAccounts("") == std::vector<std::string>{ "claude-code-user" } && deck::mac::keychainAccounts("claude-code-user") == std::vector<std::string>{ "claude-code-user" });
-    check("keychain: the chunk accounts under the OS user name", deck::mac::keychainChunkAccounts(2, "juan") == std::vector<std::string>{ "juan#0", "juan#1" }); }
+    check("keychain: the chunk accounts under the OS user name", deck::mac::keychainChunkAccounts(2, "alex") == std::vector<std::string>{ "alex#0", "alex#1" }); }
 
   // ============================================================== the memory guard's reading on a Mac (lib/platform.js macMemoryFromLevel)
   { const double GB16 = 16.0 * 1024 * 1024 * 1024; double used = -1, limit = -1;

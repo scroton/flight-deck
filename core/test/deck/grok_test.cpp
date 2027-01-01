@@ -334,7 +334,7 @@ void testGrok(const std::string&) {
     check("grok typed (Mac): a bracketed paste, its lines kept, no escape inside it, the last backslash kept from turning Enter into a new line", m == "\x1b[200~PAUSE: stop.\n1. Stop\r\n2. Write\tit[201~ now\\ \x1b[201~", json(m).dump());
     check("grok typed: a slash command stays as it is", grok::typed("/compact", true) == "/compact" && grok::typed("/compact", false) == "\x1b[200~/compact\x1b[201~");
     check("grok typed: a last word that starts with @ gets a blank after it (its file list would take the Enter); one inside the text does not",
-      grok::typed("ask @juan", true) == "ask @juan " && grok::typed("mail a@b.c now", true) == "mail a@b.c now" && grok::typed("see @x", false) == "\x1b[200~see @x \x1b[201~" && grok::typed("@", true) == "@ ");
+      grok::typed("ask @alex", true) == "ask @alex " && grok::typed("mail a@b.c now", true) == "mail a@b.c now" && grok::typed("see @x", false) == "\x1b[200~see @x \x1b[201~" && grok::typed("@", true) == "@ ");
   }
   // ---- the answer to a checkpoint prompt (codex.hpp's rule; Grok's rows carry whole seconds)
   {

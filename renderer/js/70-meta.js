@@ -128,6 +128,7 @@ function applyMeta(meta) {
   } else reassertDriven();
   state.restoring = !!meta.restoring;
   state.browserOption = !!meta.browserOption;   // the main process takes { browser } on new / refresh / move
+  state.auditorRoles = Array.isArray(meta.auditorRoles);   // makeAuditor takes a role: Make… > Auditor, Chat, QB (30-tiles.js auditorItems)
   state.modelOption = !!meta.modelOption;       // ... and { model, effort } on tile:set-model (35-groups.js modelMenuItems)
   state.models = Array.isArray(meta.models) ? meta.models : null;   // the deck's own Claude models (a native deck sends them; 35-groups.js tileModels)
   state.cloudOption = !!meta.cloudOption;       // the main process makes and holds cloud sessions (48-cloud.js)

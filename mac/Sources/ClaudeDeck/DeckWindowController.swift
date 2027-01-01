@@ -350,12 +350,17 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
   func beginRename(_ id: String) { sidebar.list.beginRename(id) }
   /// the Special prompt form for one session (35-groups.js: activate it, then the form)
   func openSpecialPrompt(_ id: String) { activate(id); showPanel(.specialPrompt) }
-  /// Make auditor… / Rename auditor… (30-tiles.js promptInline 'auditor name'): the name in a sheet, `initial` selected;
-  /// an empty name does nothing; the deck's `makeAuditor` does the rest (a rename too)
-  func askAuditorName(_ tileId: String, initial: String) {
+  /// Make… / Rename (30-tiles.js promptInline, roleAsks): the name in a sheet, `initial` selected - a QB and a chat are
+  /// asked for the run's name; an empty name does nothing; the deck's `makeAuditor` does the rest (a rename too, which
+  /// sends no role: the deck keeps the one it has)
+  func askAuditorName(_ tileId: String, initial: String, role: String = "") {
+    let m = Auditors.role(role), rename = meta.tile(tileId)?.auditor != nil
     let alert = NSAlert()
-    alert.messageText = "Auditor name"
-    alert.informativeText = meta.tile(tileId)?.auditor != nil ? "Its children are renamed with it." : "The deck types the AUDITOR prompt into this session."
+    alert.messageText = role.isEmpty ? "Auditor name" : "The run's name"
+    var info = "The deck types the AUDITOR prompt into this session."
+    if rename { info = "Its children are renamed with it." } else if !role.isEmpty { info = "\(m.word) = \(m.hint)." }
+    if !role.isEmpty { info += " The tile becomes \"<name>\(m.tag)\"." }
+    alert.informativeText = info
     alert.addButton(withTitle: "OK"); alert.addButton(withTitle: "Cancel")
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24)); field.stringValue = initial
     alert.accessoryView = field
@@ -364,7 +369,8 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       guard r == .alertFirstButtonReturn, let self = self else { return }
       let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       // the deck's note on what the person must know (a Grok auditor asks before each file it writes; app.cpp auditorItems `made`)
-      if !v.isEmpty { self.conn.call("makeAuditor", [tileId, v]) { [weak self] r in
+      let args: [Any] = rename || role.isEmpty ? [tileId, v] : [tileId, v, role]
+      if !v.isEmpty { self.conn.call("makeAuditor", args) { [weak self] r in
         if case .success(let x) = r, let note = (x as? JSONObject)?.str("note"), !note.isEmpty {
           self?.note(note, seconds: 6); if TestHooks.active { TestHooks.note("auditor note: " + note) }
         }

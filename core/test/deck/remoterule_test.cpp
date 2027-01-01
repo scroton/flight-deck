@@ -572,6 +572,7 @@ void testWheel() {
 }
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " — after: " + after); }
 }
 
