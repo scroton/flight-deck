@@ -76,7 +76,8 @@ int main() {
     o = go({ { "a", "print x > s1.txt" }, { "b", "if true; then print 'open" } }, code);
     check("run page, zsh: a row the shell cannot read: nothing runs at all: 99", code == 99 && !files.isFile(rd + "/s1.txt") && o.find("Nothing was run.") != std::string::npos, std::to_string(code) + " " + o);
     o = go({ { "a", "cat missing.txt" } }, code); check("run page, zsh: one row, and it fails: 101", code == 101, std::to_string(code));
-    o = go({ { "a", "exit 0" }, { "b", "print x > t2.txt" } }, code); check("run page, zsh: a row that says exit 0 ends itself, not the page", code == 90 && files.isFile(rd + "/t2.txt"), std::to_string(code)); }
+    o = go({ { "a", "exit 0" }, { "b", "print x > t2.txt" } }, code); check("run page, zsh: a row that leaves before its last line is not taken for done: 101", code == 101 && !files.isFile(rd + "/t2.txt"), std::to_string(code));
+    o = go({ { "a", "print x > u1.txt" }, { "b", "break\nprint x > u2.txt" }, { "c", "print x > u3.txt" } }, code); check("run page, zsh: a break leaves no row out without a word: 102", code == 102 && files.isFile(rd + "/u1.txt") && !files.isFile(rd + "/u2.txt") && !files.isFile(rd + "/u3.txt"), std::to_string(code) + " " + o); }
 
   // ---- the Log seam: lines appended, then rotated at the cap (MacFileLog; windows/host/winseams.cpp WinFileLog)
   { const std::string lp = dir + "/log/deck.log"; files.makeDirs(dir + "/log");

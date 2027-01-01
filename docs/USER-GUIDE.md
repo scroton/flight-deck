@@ -1015,21 +1015,24 @@ does the thing once you have read it. The page has one of two looks, and the dec
   They run with all your rights, as if you had typed them: if a line is not clear to you, don't run it, ask the session.
 - **Clean up: ...** (calm, blue): things a session made on this PC and may not remove itself, found by the `end-session`
   skill. The deck runs its own clean-up tool on them, never a program the page names. The tool looks at each thing
-  once more, runs exactly the commands shown, and skips what changed since. Nothing to tick. Windows only.
+  once more, runs exactly the commands shown, skips what changed since or what a program still uses, and says so when
+  something is still there afterwards. Nothing to tick. Windows only.
 
-**Run** opens a terminal tile and runs the rows in their order; the first that fails stops the rest. What runs is what was
-on show: when the page or a command changed after you opened it, nothing runs and you read it again. Some pages close
-their own session first (the button says "... and close the session"): the deck waits until that session has finished its
-turn and asks nothing, closes its tile, then runs; until then **Take it back** undoes your press, and the session can be
-opened again from the past sessions. The tile says **done**, or which row failed. One press is one run: the tile is never
+**Run** opens a terminal tile and runs the rows in their order, each in a shell of its own that starts in the folder the page
+names; the first that fails stops the rest. A row counts as done only when its last line was reached and no program in it
+ended with an error. What runs is what was on show: when the page or a command changed after you opened it, nothing runs and
+you read it again. Some pages close their own session first (the button says "... and close the session"): the deck waits
+until that session has finished its turn, asks nothing, has no background task running and no text waiting to be typed into
+it, closes its tile, then runs; until then **Take it back** undoes your press (a page the session makes again undoes it too),
+and the session can be opened again from the past sessions. The tile says **done**, or which row failed. One press is one run: the tile is never
 started again, not after a restart of the deck either. **Leave them** takes the page off the list, and nothing runs.
 
 Only your press in a deck window on this computer runs a page. A phone, a remote desk, `deck-ctl` and other sessions cannot,
 and the phone and remote desks do not list these pages. A command is refused when it cannot be shown as it is: characters
-nobody sees, marks that turn text round, long blanks, more than 4,000 characters (10,000 on a page, 10 rows). Windows
+nobody sees, marks and letters that are written from right to left, long blanks, more than 4,000 characters (10,000 on a page, 10 rows). Windows
 runs them in Windows PowerShell, a Mac in zsh. Every press and its result is a line in `deck.log`.
 
-The record: `{ "v": 1, "id", "kind": "run", "run", "title", "note"?, "why", "close"?, "cwd"?, "by"?, "built": <ms>,
+The record: `{ "v": 1, "id", "kind": "run", "run", "title", "note"?, "why", "close"?, "cwd"?, "by"?, "session"?, "built": <ms>,
 "sessions": [{ "dir", "tile", "does", "changes", "undo", "checked" }] }`; a row's command is the file `COMMAND.txt` in
 `<run>/<dir>`. The clean-up tool's record has `"tool": "clean-up"`, its `"file"` and that file's fingerprint `"sha"` instead.
 Sessions make the first kind with the `deck` skill's `deck-page.js`, which asks them eight questions before it makes one.

@@ -69,6 +69,7 @@ constexpr uint64_t kLaunchRecordMax = 256 * 1024;   // a record is a few KB; any
 constexpr size_t kLaunchRowsMax = 60;
 constexpr size_t kLaunchAskMax = 200 * 1024;        // an ASK.md is a few KB
 constexpr size_t kLaunchNoteMax = 2000;             // a page's note for the person, in bytes
+constexpr size_t kRunWordsMax = 2400, kRunNameMax = 800;   // a run page's texts and names, in bytes (the page tool: 600 and 200 characters)
 
 std::string launchStateDir(Files& files, Env& env);   // LAUNCH_PAGE_STATE_DIR, else <home>/.local/state/launch-pages
 bool launchIdOk(const std::string& id);               // [A-Za-z0-9_-]{4,64}
@@ -102,6 +103,8 @@ struct LaunchPage { std::string id, run, title, page, note, by; bool send = fals
   // session that made the page (`by`) is closed first; why: what stops that session from running them; cwd: where they start
   bool run_ = false, tool = false, close = false;
   bool calm = false;   // its file passed the look "cleanup" when the record was read (the asks tile's word; the pane asks runShow)
+  std::string bySession;   // the session that made it, when the record says so: `by` can hold another one by now
+  std::string bad;         // the deck could not take the record as it is (a text too long, a row or a folder it does not take): said, and nothing of it is run
   std::string file, sha, why, cwd; };
 // what became of a run page's press: "wait" (for its session to finish), "closing", "running", "done", "failed",
 // "stopped" (its tile was closed or started again), "lost" (the deck was closed while it ran)

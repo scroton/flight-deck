@@ -47,30 +47,42 @@ static std::string findPython(Env& env, Files& files, std::vector<std::string>& 
   return py;
 }
 
+// the tile of the session that made the page. The record may say which session that was: then a tile that holds another one by
+// now is not it, and that session, opened again in another tile, is found there
 Tile* D::runMaker(const LaunchPage& p) const {
   if (p.by.empty()) return nullptr;
-  for (const auto& t : tiles) if (lowerAscii(t->s.id) == p.by) return &*t;
+  auto sid = [&](const Tile& t) { return lowerAscii(t.s.sessionId ? *t.s.sessionId : agentKind(t.s.kind) ? pauseSidOf(t) : std::string()); };
+  for (const auto& t : tiles) if (lowerAscii(t->s.id) == p.by) { if (p.bySession.empty() || sid(*t).empty() || sid(*t) == p.bySession) return &*t; break; }
+  if (!p.bySession.empty()) for (const auto& t : tiles) if (sid(*t) == p.bySession) return &*t;
   return nullptr;
 }
-// is the session that made the page done with its turn? "" = yes, else what it still waits for, in words
-std::string D::runMakerBusy(const Tile& t) const {
+// is the session that made the page done, so that closing its tile loses nothing? "" = yes, else what is still there, in words
+std::string D::runMakerBusy(Tile& t) {
+  if (held) for (const json& h : held->forTile(t.s.id)) {          // (also of one that sleeps: closing it drops them)
+    const std::string s = js::str(js::get(h, "state")); if (s != "sent" && s != "failed") return "a text still waits to be typed into it";
+  }
   if (!t.pty) return std::string();
   const std::string st = boardState(t);
   if (st == "waiting") return "it has a question open";
   if (st != "idle" && st != "shell") return "it is working";
-  if (held) for (const json& h : held->forTile(t.s.id)) { const std::string s = js::str(js::get(h, "state")); if (s == "held" || s == "due") return "a text is still held for it"; }
+  const HView v = hibernateView(t, now());
+  if (v.background > 0) return "a background task of it still runs";
+  if (v.composer) return "text is typed into its prompt and not sent";
   return std::string();
 }
+// the clean-up tool takes none from the record: it starts in the home folder
+std::string D::runFolder(const LaunchPage& p) const { return p.tool || p.cwd.empty() ? home : p.cwd; }
 
 json D::runShow(const std::string& id) {
   const LaunchPage* p = launches ? launches->page(id) : nullptr;
   if (!p || !p->run_) throw std::runtime_error("that page is not there any more");
+  if (launches->runOf(id)) { const auto it = runShown.find(id); if (it != runShown.end()) return it->second; }   // pressed: what was read, whatever its files say by now
   const runpage::Shown s = runpage::read(*sm.files, *p, sm.env->os() == "win32");
   json rows = json::array();
   for (const auto& r : s.rows) rows.push_back({ { "dir", r.dir }, { "what", r.what }, { "does", r.does }, { "changes", r.changes }, { "undo", r.undo }, { "checked", r.checked }, { "command", r.command } });
   std::string problem = s.problem;
   if (js::get(settings, "sessionsMayRunPages") == json(false)) problem = "pages that run commands are switched off in Settings > Tiles";
-  return { { "look", s.look }, { "sha", s.sha }, { "problem", problem.empty() ? json() : json(problem) }, { "rows", rows } };
+  return { { "look", s.look }, { "sha", s.sha }, { "problem", problem.empty() ? json() : json(problem) }, { "rows", rows }, { "cwd", s.tool ? json() : json(runpage::plainWords(runFolder(*p))) } };
 }
 
 json D::runStart(const std::string& id, const std::string& sha, const json& readRows) {
@@ -79,16 +91,17 @@ json D::runStart(const std::string& id, const std::string& sha, const json& read
   if (!p || !p->run_) throw std::runtime_error("that page is not there any more");
   if (launches->runOf(id)) throw std::runtime_error("that page was run already: one press, one run. To run it again the session makes a new page");
   const bool win = sm.env->os() == "win32";
+  const json shown = runShow(id);
   const runpage::Shown s = runpage::read(*sm.files, *p, win);
   if (!s.problem.empty()) throw std::runtime_error(s.problem);
-  if (sha.empty() || sha != s.sha) throw std::runtime_error("the page changed since you opened it, so nothing was run. Read it again");
+  if (sha.empty() || sha != s.sha || js::str(js::get(shown, "sha")) != sha) throw std::runtime_error("the page changed since you opened it, so nothing was run. Read it again");
   if (s.look != "cleanup") for (const auto& r : s.rows) {
     bool ticked = false; if (readRows.is_array()) for (const json& x : readRows) if (js::str(x) == r.dir) ticked = true;
     if (!ticked) throw std::runtime_error("row " + r.dir + " is not ticked as read");
   }
   RunPlan plan; plan.rows = s.rows.size(); plan.tool = s.tool; plan.page = p->title;
   plan.title = plainTitle(std::string(s.look == "cleanup" ? "Clean up: " : "Run: ") + runpage::plainWords(p->title));
-  plan.cwd = p->cwd.empty() ? home : p->cwd;
+  plan.cwd = runFolder(*p);
   if (!sm.files->isDir(plan.cwd)) throw std::runtime_error("the folder they start in is not there: " + plan.cwd);
   if (s.tool) {
     const std::string script = joinPath(joinPath(joinPath(joinPath(opt.skillsRoot, "skills"), "end-session"), "scripts"), "clean_up.py");
@@ -105,6 +118,7 @@ json D::runStart(const std::string& id, const std::string& sha, const json& read
   logEvent("run", "the page \"" + p->title + "\" (" + id + ", " + std::to_string(s.rows.size()) + " command" + (s.rows.size() == 1 ? "" : "s") + ", look " + s.look + ", " + s.sha.substr(0, 16)
     + "), made by " + (p->by.empty() ? std::string("a session it does not name") : runShort(p->by)) + ": the person pressed Run" + (maker ? "; its session is closed first" : ""));
   LaunchRun run; run.at = now();
+  runShown[id] = shown;
   if (maker) {
     run.state = "wait"; run.note = runMakerBusy(*maker);
     launches->setRun(id, run); runWait[id] = plan;
@@ -121,7 +135,7 @@ json D::runStart(const std::string& id, const std::string& sha, const json& read
 void D::runStop(const std::string& id) {
   const LaunchRun* r = launches ? launches->runOf(id) : nullptr;
   if (!r || r->state != "wait" || !runWait.count(id)) throw std::runtime_error("it does not wait any more: it cannot be taken back");
-  runWait.erase(id); launches->clearRun(id);
+  runWait.erase(id); runShown.erase(id); launches->clearRun(id);
   logEvent("run", "the page " + id + ": the press was taken back; nothing was run");
   pushMeta();
 }
@@ -134,6 +148,7 @@ void D::runTick() {
     if (it == runWait.end() || it->second.closing) continue;
     const LaunchPage* p = launches->page(id);
     if (!p) { runWait.erase(it); launches->clearRun(id); logEvent("run", "the page " + id + " was taken away while it waited; nothing was run"); pushMeta(); continue; }
+    if (!launches->runOf(id)) { runWait.erase(it); runShown.erase(id); logEvent("run", "the page " + id + " was made again while it waited: the press is taken back, nothing was run"); pushMeta(); continue; }
     Tile* t = runMaker(*p);
     if (t) {
       const std::string busy = runMakerBusy(*t);
@@ -144,7 +159,7 @@ void D::runTick() {
       if (now() - it->second.idleAt < kRunIdleMs) continue;
       it->second.closing = true;
       r.state = "closing"; launches->setRun(id, r);
-      logEvent("run", "the page " + id + ": its session " + runShort(p->by) + " is idle, its tile is closed");
+      logEvent("run", "the page " + id + ": its session " + runShort(t->s.id) + " is idle, its tile is closed");
       closeTile(t->s.id, [this, id] { runClosed(id); });
       continue;
     }

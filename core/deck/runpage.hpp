@@ -47,13 +47,14 @@ std::string plainWords(const std::string& s);
 Shown read(Files& files, const LaunchPage& page, bool win);
 
 // what the tile runs. Windows: powershell.exe with the rows in one -Command argument; elsewhere /bin/zsh with each row as
-// an argument of its own. Every row is parsed before the first one runs; each starts in `cwd`; the first that fails ends it.
+// an argument of its own. Every row is parsed before the first one runs; each starts in `cwd`, in a shell of its own; the first that fails ends it.
 struct Launch { std::string file; std::vector<std::string> args; };
 Launch launch(const std::vector<Row>& rows, const std::string& cwd, bool win);
 Launch toolLaunch(const std::string& python, const std::string& script, const LaunchPage& page);
 
 // how it ended, from the exit code
 constexpr int kDone = 90, kNotReadable = 99, kRowFailed = 100;     // kRowFailed + n: row n
+constexpr int kLastLine = 213;                                     // (zsh: a row's own shell got past its last line)
 struct End { bool ok = false; std::string text, word; };   // word: for its tile
 End ended(int code, size_t rows, bool tool);
 

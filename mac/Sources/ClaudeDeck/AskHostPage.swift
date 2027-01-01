@@ -907,6 +907,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
       : 'They run on this Mac with all your rights, as if you had typed them. Be certain of each one before you tick it: that it names the right folder or program, and that you can live with what it changes. '
         + 'If a line is not clear to you, don\'t run it: ask the session.';
     if (got && L.why) guide += `\nWhy the session does not run them itself: ${L.why}`;
+    if (got && !calm && S.cwd) guide += `\nEach one starts in the folder ${S.cwd}`;
+    if (got && L.close && !maker && !ran) guide += '\nThe tile of its session is not open any more: nothing is closed first.';
     if (got && closes) guide += `\nFirst the deck closes the tile "${maker}", once it has finished its turn. You can open that session again from the past sessions.`;
     text('.ap-rguide', guide);
     let say = '', bad = false;

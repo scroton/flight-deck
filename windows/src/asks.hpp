@@ -1929,6 +1929,8 @@ class AskPane {
       : "They run on this PC with all your rights, as if you had typed them. Be certain of each one before you tick it: that it names the right folder or program, and that you can live with what it changes. "
         "If a line is not clear to you, don't run it: ask the session.";
     if (got && !why.empty()) guide += "\nWhy the session does not run them itself: " + why;
+    if (got && !calm && !str(S, "cwd").empty()) guide += "\nEach one starts in the folder " + str(S, "cwd");
+    if (got && truthy(obj(l, "close")) && maker.empty() && !ran.is_object()) guide += "\nThe tile of its session is not open any more: nothing is closed first.";
     if (got && closes) guide += "\nFirst the deck closes the tile \"" + maker + "\", once it has finished its turn. You can open that session again from the past sessions.";
     L["guide"] = guide;
     size_t left = 0, n = 0;

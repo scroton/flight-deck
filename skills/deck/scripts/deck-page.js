@@ -38,6 +38,9 @@
 //   1. It is the very thing you were stopped from, and no more. Nothing added "while we are at it".
 //   2. Every path is written in full and you have just listed what is there. No * in anything that deletes, moves or
 //      overwrites; no variable that this same row does not set. Each row is a new shell in "cwd": nothing carries over.
+//      The row stops at the first thing that fails, also a program that ends with a number other than 0. One that does so when
+//      all is well (robocopy) goes in one block that puts it right: & { robocopy ...; if ($LASTEXITCODE -lt 8) { $global:LASTEXITCODE = 0 } }
+//      No exit, break or return: a row that leaves before its last line counts as failed.
 //   3. You tried what can be tried without changing anything (-WhatIf, --dry-run, a list of what it would touch).
 //   4. Nobody else needs what it changes: no other session, tile, program, link or scheduled task. You looked.
 //   5. "undo" is honest. If it cannot be undone and the thing has worth, the row before it makes a copy.
@@ -59,15 +62,16 @@ const USAGE = 'usage: node deck-page.js <folder> [--check | --certain | --forget
 const AIS = ['gemini', 'codex', 'grok'];
 const TEXT_MAX = 100000;
 // a run page, as the deck takes it (core/deck/runpage.cpp; what is refused here is refused there too)
-const RUN_ROWS = 10, COMMAND_MAX = 4000, COMMANDS_MAX = 10000, WORDS_MAX = 600;
+const RUN_ROWS = 10, COMMAND_MAX = 4000, COMMANDS_MAX = 10000, WORDS_MAX = 600, NOTE_MAX = 2000;
 const unseen = c => (c < 0x20 ? c !== 10 && c !== 9 : c === 0x7F || (c >= 0x80 && c < 0xA1) || [0xAD, 0x034F, 0x061C, 0x115F, 0x1160, 0x1680, 0x17B4, 0x17B5, 0x2800, 0x3000, 0x3164, 0xFEFF, 0xFFA0].includes(c)
   || (c >= 0x180B && c <= 0x180F) || (c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x205F && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFFF0 && c <= 0xFFFD)
-  || (c >= 0xD800 && c <= 0xF8FF) || c >= 0xE0000);
+  || (c >= 0xD800 && c <= 0xF8FF) || c === 0x110BD || c === 0x110CD || (c >= 0x13430 && c <= 0x1345F) || (c >= 0x1BCA0 && c <= 0x1BCA3) || (c >= 0x1D173 && c <= 0x1D17A) || c >= 0xE0000);
+const turnsRound = c => (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFE) || (c >= 0x10800 && c <= 0x10FFF) || (c >= 0x1E800 && c <= 0x1EFFF);
 // why a command cannot be on a page ('' = it can): what the person could not see, or could not read
 function commandProblem(t) {
   if (!t.trim()) return 'it is empty';
   if ([...t].length > COMMAND_MAX) return `it is over ${COMMAND_MAX} characters, too long to read before it runs`;
-  for (const ch of t) { const c = ch.codePointAt(0); if (unseen(c)) return `it holds a character that cannot be seen (U+${c.toString(16).toUpperCase().padStart(4, '0')})`; }
+  for (const ch of t) { const c = ch.codePointAt(0); if (unseen(c)) return `it holds a character that cannot be seen (U+${c.toString(16).toUpperCase().padStart(4, '0')})`; if (turnsRound(c)) return 'it holds letters written from right to left, which are not drawn in the order the shell reads them in'; }
   if (/\n[ \t]*\n[ \t]*\n[ \t]*\n/.test(t)) return 'it has more than two empty lines in a row, which could hide the lines below';
   if (/[ \t]{41}/.test(t)) return 'it has a long run of blanks, which could hide what follows';
   if (/\b(powershell|pwsh)\b[^\n]*\s-e(c|nc?|ncodedcommand)?\s|frombase64string|base64\s+(-d|-D|--decode)/i.test(t)) return 'it holds encoded text: nobody can read what it runs';
@@ -112,7 +116,9 @@ function plan(folder, env, now) {
     if (rows.length > RUN_ROWS) wrong.push(`${rows.length} rows: a run page has ${RUN_ROWS} at most, more than that nobody reads`);
     if (!str(j.why)) wrong.push('no "why": the rule or refusal that keeps you from running these yourself');
     if (str(j.why).length > WORDS_MAX) wrong.push(`"why" is over ${WORDS_MAX} characters`);
-    if (str(j.cwd) && !path.isAbsolute(str(j.cwd))) wrong.push('"cwd" is a full path');
+    if (str(j.title).length > 200) wrong.push('"title" is over 200 characters');
+    if (Buffer.byteLength(str(j.note)) > NOTE_MAX) wrong.push(`"note" is over ${NOTE_MAX} bytes`);
+    if (str(j.cwd) && !/^([A-Za-z]:[\\/]|\/(?!\/))/.test(str(j.cwd))) wrong.push('"cwd" is a full path on a drive of this computer (no \\\\server path)');
     else if (str(j.cwd) && !fs.existsSync(str(j.cwd))) wrong.push(`"cwd" is not there: ${str(j.cwd)}`);
     if ('close' in j && typeof j.close !== 'boolean') wrong.push('"close" is true or false');
   }
@@ -121,6 +127,7 @@ function plan(folder, env, now) {
     const at = `row ${i + 1}`, dir = str(r && r.dir) || String(i + 1), tile = str(r && r.tile), ai = str(r && r.ai).toLowerCase();
     if (!r || typeof r !== 'object') { wrong.push(`${at}: not an object`); return; }
     if (!/^[^\\/:*?"<>|]+$/.test(dir) || /^\.+$/.test(dir)) wrong.push(`${at}: "dir" is one folder name, no path`);
+    if (Buffer.byteLength(dir) > 80) wrong.push(`${at}: "dir" is over 80 bytes`);
     if (dirs.has(dir.toLowerCase())) wrong.push(`${at}: "dir" ${dir} is used twice`);
     dirs.add(dir.toLowerCase());
     if (!tile && !(send && str(r.session))) wrong.push(`${at}: no "tile" (${send ? 'the running session\'s title' : runs ? 'what the row does, in a few words' : 'the new session\'s name'})`);
@@ -145,7 +152,7 @@ function plan(folder, env, now) {
   if (send || runs) {
     rec.kind = kind;
     if (send && str(j.when).toLowerCase() === 'idle') rec.when = 'idle';
-    if (runs) { rec.why = str(j.why); rec.close = j.close === true; if (str(j.cwd)) rec.cwd = str(j.cwd); }
+    if (runs) { rec.why = str(j.why); rec.close = j.close === true; if (str(j.cwd)) rec.cwd = str(j.cwd); if (/^[0-9a-zA-Z-]{8,64}$/.test(str(env.CLAUDE_CODE_SESSION_ID))) rec.session = str(env.CLAUDE_CODE_SESSION_ID); }
     const by = str(env.CLAUDE_DECK_TILE).toLowerCase();                  // the tile that made it: it may send its own page, marked as its own
     if (/^[0-9a-z-]{8,64}$/.test(by)) rec.by = by;
     if (rec.close && !rec.by) wrong.push('"close": this is not a deck tile, so there is none to close');
@@ -171,7 +178,7 @@ function main(argv, env) {
   const n = p.rec.sessions.length, runs = p.rec.kind === 'run', what = runs ? `Run commands: ${p.rec.title} (${n})` : p.rec.kind === 'send' ? `Send to sessions: ${p.rec.title} (${n})` : `Start sessions: ${p.rec.title} (${n})`;
   if (flags[0] === '--certain' && !runs) { console.error('--certain is for a run page'); return 2; }
   if (runs && flags[0] !== '--certain') {
-    console.log(`The form is right: ${what}\nThese commands would stand on it:`);
+    console.log(`The form is right: ${what}\nThey start in: ${p.rec.cwd || os.homedir()}\nThese commands would stand on it:`);
     p.rec.sessions.forEach((s, i) => console.log(`\n${i + 1}. ${s.tile}\n   changes: ${s.changes}\n   undo: ${s.undo}\n   checked: ${s.checked}\n${p.texts[i][1].trimEnd().split('\n').map(l => '   > ' + l).join('\n')}`));
     console.log('\n' + certain() + `\nNOTHING IS MADE YET. Every point true for every row: node deck-page.js "${folder}" --certain`);
     return 0;

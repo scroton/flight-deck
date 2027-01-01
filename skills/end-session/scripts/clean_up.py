@@ -21,7 +21,7 @@ GO needs every one of these; when something cannot be read, the item stays:
                         now, not from memory); a folder: no file somebody else wrote, none the person was pointed to
 Links are taken off first, as links. Nothing is ever forced. Log: ~/.local/state/end-session/<session>/log.txt
 """
-import argparse, bisect, ctypes, datetime, filecmp, glob, hashlib, json, mmap, os, re, shutil, stat, subprocess, sys, time
+import argparse, bisect, ctypes, datetime, filecmp, glob, hashlib, json, mmap, os, re, shutil, stat, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser("~")
@@ -37,6 +37,8 @@ TIERS = ("main", "master", "dev", "beta", "stable")
 ORDER = ("program", "server", "database", "file", "worktree", "folder", "scratch", "branch", "command")
 NOWIN = 0x08000000
 SLACK = 3                                   # seconds between a command's own clock and the disk's
+POWERSHELL = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"       # git, psql, cmd: never one that lies in the folder this starts in
 LOCAL_REMOTE_OK = os.environ.get("CLEAN_UP_TEST") == "1"     # the tests' GitHub is a folder
 
 
@@ -50,7 +52,7 @@ def run(args, timeout=300, **kw):
 
 
 def powershell(script, timeout=120):
-    r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], timeout)
+    r = run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], timeout)
     if r.returncode:
         raise Stays("Windows did not answer: " + (r.stderr.strip().splitlines() or ["no reason given"])[0][:120])
     return r.stdout
@@ -763,6 +765,8 @@ def look(pc, it, going):
         name, port, user = it["name"], int(it["port"]), it.get("user", "postgres")
         if not re.fullmatch(r"[\w-]+", name) or name in ("postgres", "template0", "template1"):
             raise Stays("not a name a session gives a database")
+        if name.startswith("-") or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", user):       # (both stand in a command as they are)
+            raise Stays("not a name a command can take as it is")
 
         def ask(sql):
             r = run(["psql", "-h", "127.0.0.1", "-p", str(port), "-U", user, "-d", "postgres", "-w", "-X", "-At", "-c", sql], 30, env=dict(os.environ, PGCONNECT_TIMEOUT="5"))
@@ -886,6 +890,34 @@ def remove(pc, it, facts):
                 k.CloseHandle(ctypes.c_void_p(h))
 
 
+def same_words(it, facts):
+    """The page's commands pass through PowerShell and cmd, which read some characters of a name as their own: "a$b" becomes "a", "a,b"
+    two folders, "a&b" a second command. A thing with such a name goes by this tool's own hand or not at all, never on a page."""
+    for x in [it.get("path"), it.get("repo"), it.get("name"), it.get("user"), facts.get("repo"), *facts.get("links", []), *facts.get("entries", [])]:
+        odd = re.search(r"[$`%&^;,=!'\"\u2018-\u201f\x00-\x1f]", str(x or ""))
+        if odd and it["kind"] != "command":
+            raise Stays(f"its name holds {odd[0]!r}, which a command line reads in its own way: to be removed by hand, in the file explorer")
+        if it["kind"] != "command" and any(unicodedata.bidirectional(c) in ("R", "AL", "AN", "RLE", "RLO", "RLI", "LRE", "LRO", "LRI", "PDF", "PDI") or unicodedata.category(c) in ("Cf", "Cc", "Zl", "Zp") for c in str(x or "")):
+            raise Stays("its name holds letters that are not drawn where they stand, or cannot be seen: to be removed by hand, in the file explorer")
+    return facts
+
+
+def still_there(it, facts):
+    """What is left of it after its commands: rmdir /s and del end with 0 also when they could not remove everything."""
+    if it["kind"] == "branch":
+        return ["the branch"] if not git(it["repo"], "rev-parse", "--verify", "--quiet", "refs/heads/" + it["name"]).returncode else []
+    return [x for x in facts.get("entries", [it["path"]]) if os.path.lexists(long(x))] if it["kind"] in ("worktree", "folder", "file", "scratch") else []
+
+
+def still_open(pc, mine):
+    """Cleaning up for another session: nothing of it goes while it is open, whatever it is doing."""
+    return not mine and pc.s.id in pc.open_sessions()
+
+
+def is_mine(data):
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") == data["session"]
+
+
 def name_of(it):
     return it.get("what") or it.get("path") or (f"branch {it['name']} in {it['repo']}" if it["kind"] == "branch" else f"database {it['name']} on port {it['port']}" if it["kind"] == "database" else f"{it.get('name', 'program')} ({it['pid']})")
 
@@ -895,7 +927,7 @@ def go_through(data, really):
     pc = PC(Session(data["session"]), data.get("claude_pid", 0))
     folder = os.path.join(STATE, data["session"])
     os.makedirs(folder, exist_ok=True)
-    going, freed, count = set(), 0, {}
+    going, freed, count, is_open = set(), 0, {}, still_open(pc, is_mine(data))
     items = sorted(data["items"], key=lambda x: (ORDER.index(x["kind"]) if x["kind"] in ORDER else 99, -len(x.get("path", ""))))
     with open(os.path.join(folder, "log.txt"), "a", encoding="utf-8") as log:
         for it in items:
@@ -905,6 +937,8 @@ def go_through(data, really):
                     raise Stays("the session has not said whether it is still needed, and why")
                 if it["need"] == "yes":
                     raise Stays("still needed: " + it["why"])
+                if is_open:
+                    raise Stays("the session that made it is open: let it clean up itself, or close it first")
                 facts = look(pc, it, going)
                 verdict, reason = ("ASK", facts["ask"]) if facts.get("ask") else ("GO", facts["safe"])
                 if verdict == "GO" and really:
@@ -1038,9 +1072,12 @@ def find(sid):
 def page(path):
     data = json.load(open(path, encoding="utf-8"))
     pc, rows = PC(Session(data["session"]), data.get("claude_pid", 0)), []
+    if still_open(pc, is_mine(data)):
+        print("no page: the session that made these things is open. Let it clean up itself, or close it first")
+        return
     for it in [x for x in data["items"] if x.get("verdict") == "ASK"]:
         try:
-            facts = look(pc, it, set())
+            facts = same_words(it, look(pc, it, set()))
         except Stays as e:
             print(f"left off the page: {name_of(it)} ({e})")
             continue
@@ -1049,7 +1086,7 @@ def page(path):
     if not [x for x in rows if x["item"]["kind"] != "branch"]:
         print("no page: nothing a rule stops, or only branches (they take no room): name them in the reply")
         return
-    body = json.dumps({"session": data["session"], "claude_pid": data.get("claude_pid", 0), "rows": rows}, indent=1, ensure_ascii=False)
+    body = json.dumps({"session": data["session"], "claude_pid": data.get("claude_pid", 0), "own": is_mine(data), "rows": rows}, indent=1, ensure_ascii=False)
     sha = hashlib.sha256(body.encode()).hexdigest()[:16]
     folder = os.path.join(STATE, data["session"])
     out = os.path.join(folder, f"page-{sha}.json")
@@ -1078,8 +1115,8 @@ def in_deck(data, rows, out, sha):
         return False
     folder = os.path.dirname(out)
     i = "lp-" + hashlib.sha1(folder.replace("\\", "/").lower().encode()).hexdigest()[:12]
-    mine = os.environ.get("CLAUDE_CODE_SESSION_ID") == data["session"]
-    rec = {"v": 1, "id": i, "kind": "run", "tool": "clean-up", "run": folder, "file": out, "sha": sha, "by": tile, "close": mine, "built": int(time.time() * 1000),
+    mine = is_mine(data)
+    rec = {"v": 1, "id": i, "kind": "run", "tool": "clean-up", "run": folder, "file": out, "sha": sha, "by": tile, "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "close": mine, "built": int(time.time() * 1000),
            "title": f"{len(rows)} thing{'s' if len(rows) > 1 else ''} a session made", "note": "The work is saved. A rule stops the session from removing the last things it made itself.",
            "sessions": [{"order": n, "dir": str(n), "tile": x["what"][:200]} for n, x in enumerate(rows, 1)]}
     os.makedirs(PAGES, exist_ok=True)
@@ -1098,24 +1135,34 @@ def run_page(path, sha):
         sys.exit("The commands are not the ones the page showed. Nothing was run.")
     data = json.loads(body)
     pc, bad = PC(Session(data["session"]), data["claude_pid"]), 0
+    if still_open(pc, data.get("own")):
+        sys.exit("The session that made these things is open again. Nothing was run.")
     for n, x in enumerate(data["rows"], 1):
         print(f"\n{n} of {len(data['rows'])}: {x['what']}")
         try:
-            if look(pc, x["item"], set())["command"] != x["commands"]:
+            facts = same_words(x["item"], look(pc, x["item"], set()))
+            if facts["command"] != x["commands"]:
                 raise Stays("the commands would be others now")
+            if x["item"]["kind"] in ("worktree", "folder", "file", "scratch") and facts.get("links") != [x["item"]["path"]]:
+                still_free(x["item"]["path"])
         except Exception as e:
             print(f"  SKIPPED, it changed since the page was made: {e}")
             bad += 1
             continue
         for c in x["commands"]:
             print("  > " + c, flush=True)
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", c + "; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $?) { exit 1 }"])
+            r = subprocess.run([POWERSHELL, "-NoProfile", "-Command", c + "; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $?) { exit 1 }"])
             if r.returncode:
                 print(f"  it ended with {r.returncode}: the rest of this row is not run")
                 bad += 1
                 break
         else:
-            print("  done")
+            left = still_there(x["item"], facts) if x["item"]["kind"] != "command" else []
+            if left:
+                print(f"  NOT ALL OF IT IS GONE: {left[0]} is still there")
+                bad += 1
+            else:
+                print("  done")
     print(f"\n{len(data['rows']) - bad} of {len(data['rows'])} done." + ("" if bad else " You can close this tile."))
     return 1 if bad else 0
 

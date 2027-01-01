@@ -588,6 +588,7 @@ struct Deck::Impl {
   // a page whose button runs commands (runpage.hpp, deck_run.cpp): a window's calls, and what follows a press
   struct RunPlan { std::string file, title, page, cwd; std::vector<std::string> args; size_t rows = 0; bool tool = false, closing = false; double idleAt = 0; };
   std::map<std::string, RunPlan> runWait; int runTimer = 0;
+  std::map<std::string, json> runShown;                // page id -> what was on show at its press: the pane goes on showing that
   json runShow(const std::string& id);
   json runStart(const std::string& id, const std::string& sha, const json& readRows);
   void runStop(const std::string& id);
@@ -598,7 +599,8 @@ struct Deck::Impl {
   void runCut(Tile& t);
   void runMeta(json& page) const;
   Tile* runMaker(const LaunchPage& p) const;
-  std::string runMakerBusy(const Tile& t) const;
+  std::string runMakerBusy(Tile& t);
+  std::string runFolder(const LaunchPage& p) const;    // where its commands start
   static std::string plainTitle(const std::string& s);
   Viewer viewer;
   struct HtmlHit { uint64_t size = 0; double mtime = 0, at = 0; json list; };

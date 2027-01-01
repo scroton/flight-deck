@@ -587,7 +587,7 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     {
     deckIn({ op: 'close' });
     const RP = { id: 'lp-7777aaaa8888', kind: 'run', title: 'Two things', note: 'The night run needs these.', why: 'a rule stops it', run: '/Users/t/runs/R7', by: 'T1', maker: 'Tile one', close: false, look: 'any', built: Date.now() - 60000, total: 2, waiting: 2, started: 0, ran: null, rows: [] };
-    const SHOW = { look: 'any', sha: 'f'.repeat(64), problem: null, rows: [
+    const SHOW = { look: 'any', sha: 'f'.repeat(64), problem: null, cwd: '/Users/t/shelf', rows: [
       { dir: '1', what: 'Remove the old folder', does: 'it is not used', changes: 'deletes one folder', undo: 'no', checked: 'it is empty', command: 'rmdir "$HOME/old one"\n<b>x</b>' },
       { dir: '2', what: 'Write the list', does: '', changes: 'adds one file', undo: 'yes', checked: 'no such file', command: 'echo two > b.txt' }] };
     let show = SHOW, start = { ok: false, error: 'the page changed since you opened it, so nothing was run. Read it again' };
@@ -600,7 +600,7 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     const sec = $('.ap-run'), go = () => sec.querySelector('.ap-rgo'), rd = k => sec.querySelectorAll('.ap-rread')[k], flash = () => sec.querySelector('.ap-flash').textContent, seen = e => getComputedStyle(e).display !== 'none';
     const starts = () => since(from, m => m.fn === 'runStart');
     check('run: the bar says what it is, and that nothing runs by itself', title() === 'Run commands · Two things' && /nothing runs before you press Run$/.test(hint()), [title(), hint()]);
-    check('run: the red look: the stripes, and the words that nothing has checked them', sec.classList.contains('any') && seen(sec.querySelector('.ap-rstripe')) && sec.querySelector('.ap-rband').textContent === 'WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS.' && /They run on this Mac with all your rights/.test(sec.querySelector('.ap-rguide').textContent) && /a rule stops it/.test(sec.querySelector('.ap-rguide').textContent));
+    check('run: the red look: the stripes, and the words that nothing has checked them', sec.classList.contains('any') && seen(sec.querySelector('.ap-rstripe')) && sec.querySelector('.ap-rband').textContent === 'WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS.' && /They run on this Mac with all your rights/.test(sec.querySelector('.ap-rguide').textContent) && /a rule stops it/.test(sec.querySelector('.ap-rguide').textContent) && /Each one starts in the folder \/Users\/t\/shelf/.test(sec.querySelector('.ap-rguide').textContent));
     check('run: each command in full, as text, with what it changes, whether it can be undone and what was checked', sec.querySelectorAll('pre').length === 2 && sec.querySelector('pre').textContent === SHOW.rows[0].command && !sec.querySelector('pre b') && /Changes: deletes one folder/.test(sec.textContent) && /Can it be undone: no/.test(sec.textContent) && /The session says it checked: it is empty/.test(sec.textContent));
     const colour = e => getComputedStyle(e).color + getComputedStyle(e).backgroundColor;
     check('run: its buttons can be read (the pane\'s own colours), and a tick is as wide as its words', colour(sec.querySelector('.ap-dismiss')) === 'rgb(236, 236, 236)rgb(38, 38, 38)' && colour(sec.querySelector('.ap-rcopy')) === 'rgb(236, 236, 236)rgb(38, 38, 38)' && rd(0).offsetWidth < 260, [colour(sec.querySelector('.ap-dismiss')), rd(0).offsetWidth]);

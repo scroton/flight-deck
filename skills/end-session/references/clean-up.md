@@ -39,7 +39,8 @@ Contents: The items · Why each guard is there · A page for what a rule stops
 `page` takes only items that pass every look, and a `command` item. In a tile of the Flight Deck it gives the deck the
 page's file and its fingerprint. The deck shows every command in full, and when the person presses Run it runs its own copy
 of this tool on that file: a text that changed after the page was made does not run, each thing is looked at once more, and
-what changed since is skipped. A page with a `command` item gets the red look that says nothing has checked it, and the
+what changed since is skipped. A thing whose name a command line reads in its own way (`$`, `&`, `,`, `%` and
+a few more in it) is left off: the person removes it in the file explorer. A page with a `command` item gets the red look that says nothing has checked it, and the
 person ticks every row as read. Items that are only branches make no page: they take no room.
 
 Commands for anything else a rule keeps you from: the `deck` skill, `scripts/deck-page.js`, kind `run`.

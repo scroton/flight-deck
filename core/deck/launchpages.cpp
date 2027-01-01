@@ -16,14 +16,14 @@ namespace js = deck::session::js;
 namespace {
 bool endsWith(const std::string& s, const char* suf) { const size_t n = std::char_traits<char>::length(suf); return s.size() >= n && s.compare(s.size() - n, n, suf) == 0; }
 // a line of a record, as text: trimmed, spaces collapsed, at most `max` bytes (cut at a character's start)
-std::string line(const json& v, size_t max) {
+std::string line(const json& v, size_t max, bool* cut = nullptr) {
   std::string s = v.is_string() ? js::trim(js::collapseSpaces(v.get<std::string>())) : v.is_number() ? js::numberText(v.get<double>()) : std::string();
-  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); }
+  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); if (cut) *cut = true; }
   return s;
 }
 // a page's note for the person, as it was written: its line breaks kept (two in a row at most), every other control
 // character a space, trimmed, at most `max` bytes (cut at a character's start)
-std::string noteText(const json& v, size_t max) {
+std::string noteText(const json& v, size_t max, bool* cut = nullptr) {
   if (!v.is_string()) return std::string();
   std::string s; int breaks = 0;
   for (unsigned char c : v.get<std::string>()) {
@@ -34,7 +34,7 @@ std::string noteText(const json& v, size_t max) {
     s += ch;
   }
   while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
-  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); }
+  if (s.size() > max) { size_t n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; s.resize(n); if (cut) *cut = true; }
   return s;
 }
 // a folder as the record names it: trimmed, '\' or '/' kept as written, no trailing separator
@@ -66,15 +66,25 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     for (char c : by) if (!std::isalnum((unsigned char)c) && c != '-') ok = false;
     if (ok) p.by = by;
   }
-  p.note = noteText(js::get(j, "note"), kLaunchNoteMax);
+  // a run page is read before it runs: what was cut off or left out of it would be missing there without a word, so such a
+  // page says so and is not run
+  const size_t words = p.run_ ? kRunWordsMax : 600, name = p.run_ ? kRunNameMax : 200;
+  bool cut = false;
+  p.note = noteText(js::get(j, "note"), kLaunchNoteMax, &cut);
   if (p.run_) {
     p.tool = lowerAscii(line(js::get(j, "tool"), 40)) == "clean-up";
     if (p.tool) { p.file = folder(js::get(j, "file")); p.sha = lowerAscii(line(js::get(j, "sha"), 80)); if (!absolutePath(p.file)) return false; }
     p.close = js::get(j, "close") == json(true);
-    p.why = line(js::get(j, "why"), 600);
-    p.cwd = folder(js::get(j, "cwd")); if (!p.cwd.empty() && !absolutePath(p.cwd)) p.cwd.clear();
+    p.why = line(js::get(j, "why"), words, &cut);
+    const std::string said = line(js::get(j, "cwd"), 4000);
+    p.cwd = folder(js::get(j, "cwd"));
+    if (!p.cwd.empty() && !absolutePath(p.cwd)) p.cwd.clear();
+    if (p.cwd.empty() && !said.empty() && !p.tool) p.bad = "the deck cannot start commands in the folder it names: " + line(js::get(j, "cwd"), 300);
+    std::string sid = lowerAscii(line(js::get(j, "session"), 80));
+    for (char ch : sid) if (!std::isalnum((unsigned char)ch) && ch != '-') { sid.clear(); break; }
+    if (sid.size() >= 8) p.bySession = sid;
   }
-  p.title = line(js::get(j, "title"), 200);
+  p.title = line(js::get(j, "title"), name, &cut);
   if (p.title.empty()) p.title = baseName(p.run);
   p.page = folder(js::get(j, "page"));
   const json& b = js::get(j, "built");
@@ -87,7 +97,7 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     if (!launchDirOk(r.dir)) continue;
     bool twice = false; for (const LaunchRow& x : p.rows) if (x.dir == r.dir) twice = true;
     if (twice) continue;
-    r.tile = line(js::get(s, "tile"), 200);
+    r.tile = line(js::get(s, "tile"), name, &cut);
     if (r.tile.empty()) r.tile = r.dir;
     r.session = p.send ? lowerAscii(line(js::get(s, "session"), 80)) : std::string();
     r.account = line(js::get(s, "account"), 120);
@@ -96,8 +106,8 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
       r.ai = ai.empty() || ai == "claude" ? std::string() : ai == "gemini" || ai == "agy" ? "agy" : ai == "codex" || ai == "grok" ? ai : "?" + ai;
     }
     r.model = line(js::get(s, "model"), 80);
-    r.does = line(js::get(s, "does"), 600);
-    if (p.run_) { r.changes = line(js::get(s, "changes"), 600); r.undo = line(js::get(s, "undo"), 600); r.checked = line(js::get(s, "checked"), 600); }
+    r.does = line(js::get(s, "does"), words, &cut);
+    if (p.run_) { r.changes = line(js::get(s, "changes"), words, &cut); r.undo = line(js::get(s, "undo"), words, &cut); r.checked = line(js::get(s, "checked"), words, &cut); }
     r.cwd = folder(js::get(s, "cwd"));
     if (!r.cwd.empty() && !absolutePath(r.cwd)) r.cwd.clear();
     const json& o = js::get(s, "order");
@@ -106,6 +116,10 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     p.rows.push_back(std::move(r));
   }
   if (p.rows.empty()) return false;
+  if (p.run_ && !p.tool && p.bad.empty()) {            // (the clean-up tool's rows come from its own file)
+    if (p.rows.size() != js::get(j, "sessions").size()) p.bad = "one of its rows cannot be shown (its folder's name, or the same name twice)";
+    else if (cut) p.bad = "one of its texts is too long to be shown in full";
+  }
   std::stable_sort(p.rows.begin(), p.rows.end(), [](const LaunchRow& a, const LaunchRow& b2) { return a.order < b2.order; });
   out = std::move(p);
   return true;
@@ -246,13 +260,20 @@ std::shared_ptr<LaunchLookPlan> LaunchFeed::lookPlan() const {
 bool LaunchFeed::apply(LaunchLook& look) {
   bool changed = false;
   std::map<std::string, std::pair<double, uint64_t>> now;
+  std::vector<std::string> later;
   for (LaunchLook::File& f : look.files) {
     now[f.id] = { f.mtimeMs, f.size };
     if (!f.fresh) continue;
+    // a page of commands made again after Run was pressed: while the press waits, it is taken back (what would run is not
+    // what the page says now); once it runs, the page stays the one that was read, and the new one is looked at after the end
+    if (const LaunchRun* r = pages_.count(f.id) && pages_[f.id].run_ ? runOf(f.id) : nullptr) {
+      if (r->state == "closing" || r->state == "running") { later.push_back(f.id); continue; }
+      if (r->state == "wait") clearRun(f.id);
+    }
     LaunchPage p;
     if (parsePage(f.id, f.data, p)) {
       // a page of commands built again after its run: a new page, to be read and pressed anew
-      if (p.run_) { const LaunchRun* r = runOf(f.id); if (r && p.built > r->at && r->state != "wait" && r->state != "closing" && r->state != "running") clearRun(f.id); }
+      if (p.run_) { const LaunchRun* r = runOf(f.id); if (r && p.built > r->at) clearRun(f.id); }
       if (p.run_ && p.tool) p.calm = runpage::read(*files_, p, true).look == "cleanup";
       pages_[f.id] = std::move(p); changed = true;
     }
@@ -263,7 +284,7 @@ bool LaunchFeed::apply(LaunchLook& look) {
   for (auto it = pages_.begin(); it != pages_.end();) {
     if (look.dirThere && !now.count(it->first)) { if (state_.erase(it->first)) forgot = true; it = pages_.erase(it); changed = true; } else ++it;
   }
-  if (look.dirThere) known_ = std::move(now);
+  if (look.dirThere) { known_ = std::move(now); for (const std::string& id : later) known_.erase(id); }   // (not known = read again at the next look)
   // a row approved ahead whose text is not the approved text any more: the approval is void, and the row says so
   for (auto& kv : state_) for (auto& ap : kv.second.approved) {
     if (ap.second.gone) continue;

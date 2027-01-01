@@ -9,6 +9,8 @@
 #include "../../deck/runpage.hpp"
 #include "../../session/jsutil.hpp"
 
+#include <functional>
+
 void testRunPageScenarios();
 
 namespace {
@@ -45,6 +47,8 @@ void testTexts() {
   check("run page: a mark that turns the text round is refused, by its number", commandProblem("del a\xE2\x80\xAE txt").find("U+202E") != std::string::npos);
   check("run page: a character nobody sees is refused (zero width, no-break blank, tag, escape, carriage return)", !commandProblem("a\xE2\x80\x8B" "b").empty() && !commandProblem("a\xC2\xA0" "b").empty()
     && !commandProblem("a\xF3\xA0\x81\x81").empty() && !commandProblem("a\x1b[2K").empty() && !commandProblem("a\rb").empty());
+  check("run page: letters from right to left are refused (they swap the folders beside them), and two more kinds nobody sees", commandProblem("del C:\\w\\\xD7\x90\\\xD7\x91").find("right to left") != std::string::npos
+    && !commandProblem("a\xD8\xA7").empty() && !commandProblem("a\xF0\x9D\x85\xB3").empty() && !commandProblem("a\xF0\x9B\xB2\xA0").empty());
   check("run page: bytes that are no text are refused", !commandProblem("a\xC3").empty() && !commandProblem("a\xED\xA0\x80").empty() && !commandProblem("\xC0\xAF").empty());
   check("run page: what pushes the rest out of sight is refused (a long blank, many empty lines)", !commandProblem("a" + std::string(41, ' ') + "b").empty() && !commandProblem("a\n\n\n\nb").empty() && !commandProblem("a\n \n \n \nb").empty());
   check("run page: an empty one and one too long to read are refused", !commandProblem(" \n").empty() && !commandProblem(std::string(4001, 'a')).empty() && commandProblem(std::string(4000, 'a')).empty());
@@ -89,6 +93,10 @@ void testAnyCommand() {
   const std::string tid = str(r["tile"]);
   check("run page: the tile is named for the page; the page says it runs", a.tile(tid)["title"] == "Run: Two things a rule stops" && page(a)["ran"]["state"] == "running" && page(a)["ran"]["tile"] == tid && page(a)["ran"]["at"] == a.clock.t, a.tile(tid).dump().substr(0, 300));
   check("run page: one press, one run", err(a.call(w, "runStart", { ID, sha, BOTH })).find("one press, one run") != std::string::npos && a.ptys.spawned.size() == n0 + 1);
+  // made again while it runs: the pane goes on showing what was read, and the new page is not taken for the one that ran
+  a.files.put(runDir() + P("\\1\\COMMAND.txt"), "Write-Output newer"); a.files.put(rec(), record(a.clock.t, "", false).dump()); a.advance(9000);
+  { const json k = a.res(w, "runShow", { ID }); check("run page: made again while it runs: what was read stays on show", k["sha"] == sha && k["rows"][0]["command"] == "Remove-Item -LiteralPath 'C:\\old one'" && page(a)["ran"]["state"] == "running", k.dump().substr(0, 300)); }
+  a.files.put(runDir() + P("\\1\\COMMAND.txt"), "Remove-Item -LiteralPath 'C:\\old one'\r\n"); a.files.put(rec(), record(a.clock.t - 60000, "", false).dump());
   a.ptys.exits.push_back({ a.ptys.lastToken, 101 }); a.advance(100);
   check("run page: its first row failed: the page stays and says so", page(a)["ran"]["state"] == "failed" && str(page(a)["ran"]["note"]).find("row 1 of 2 failed") == 0, page(a)["ran"].dump());
   check("run page: ...its tile says which row, in words", a.tile(tid)["oneRun"]["word"] == "row 1 failed" && a.tile(tid)["oneRun"]["ok"] == false, a.tile(tid).dump().substr(0, 400));
@@ -101,6 +109,12 @@ void testAnyCommand() {
   const json r2 = a.res(w, "runStart", { ID, str(a.res(w, "runShow", { ID })["sha"]), BOTH });
   a.ptys.exits.push_back({ a.ptys.lastToken, 90 }); a.advance(100);
   check("run page: every row done: the page leaves the list, its tile says done", r2["state"] == "running" && page(a).is_null() && a.tile(str(r2["tile"]))["oneRun"] == json({ { "ok", true }, { "word", "done" } }));
+  // made again while it runs, and that run ends well: the new page is listed, to be read and pressed anew
+  a.files.put(rec(), record(a.clock.t, "", false).dump()); a.advance(4500);
+  a.res(w, "runStart", { ID, str(a.res(w, "runShow", { ID })["sha"]), BOTH }); a.advance(1000);
+  a.files.put(rec(), record(a.clock.t, "", false).dump()); a.advance(4500);
+  a.ptys.exits.push_back({ a.ptys.lastToken, 90 }); a.advance(9000);
+  check("run page: made again while it ran: when that run is done the new page is there, not run", !page(a).is_null() && page(a)["ran"].is_null() && page(a)["waiting"] == 2, page(a).dump().substr(0, 300));
   // its tile closed while it runs
   a.files.put(rec(), record(a.clock.t, "", false).dump()); a.advance(4500);
   const std::string t3 = str(a.res(w, "runStart", { ID, str(a.res(w, "runShow", { ID })["sha"]), BOTH })["tile"]);
@@ -142,6 +156,58 @@ void testClosesItsSession() {
   a.deck->shutdown();
 }
 
+// what closing a tile would lose holds the press back; a page made again takes it back; the right session is closed, or none
+void testWhoIsClosed() {
+  Rig a; setup(a); const ClientId w = a.boot();
+  const std::string x = a.claude(w, "claudet"); fake::Pty* px = a.ptys.last(); const std::string y = a.claude(w, "claudet"); fake::Pty* py = a.ptys.last(); const std::string sx = str(a.tile(x)["sessionId"]), sy = str(a.tile(y)["sessionId"]);
+  auto put = [&](const std::string& by, const std::string& session) { json j = record(a.clock.t, by, true); if (!session.empty()) j["session"] = session; a.files.put(rec(), j.dump()); a.advance(4500); return str(a.res(w, "runShow", { ID })["sha"]); };
+  const size_t n0 = a.ptys.spawned.size();
+  for (const std::string& t : { x, y }) { fake::Pty* p = t == x ? px : py; a.feed(p, "\r\n\xE2\x9D\xAF "); a.record(T_DIR, p->pid(), t == x ? sx : sy, "idle"); }
+  a.advance(4000);
+  // the record names the session: the tile holds another one by now
+  put(x, "99999999-9999-4999-8999-999999999999");
+  check("run page: its tile holds another session by now: that one is not taken for its maker", page(a)["maker"].is_null(), page(a).dump().substr(0, 300));
+  a.call(w, "renameTile", { y, "the second one" }); put(x, sy);
+  check("run page: its session is open in another tile: that tile is its maker", page(a)["maker"] == "the second one", page(a).dump().substr(0, 300));
+  // a text held for it, far ahead: closing would lose it
+  const json h = a.res(w, "holdAdd", json::array({ x, { { "kind", "recurring" }, { "everyMin", 60 }, { "text", "look again" } } }));
+  std::string sha = put(x, sx);
+  check("run page: a text is held for its session: the press waits", a.res(w, "runStart", { ID, sha, BOTH })["state"] == "wait", h.dump());
+  a.advance(8000);
+  check("run page: ...and its tile is not closed", !a.tile(x).is_null() && a.ptys.spawned.size() == n0 && str(page(a)["ran"]["note"]).find("still waits to be typed") != std::string::npos, page(a)["ran"].dump());
+  // made again meanwhile: the press is for words that are not the page's any more
+  a.files.put(runDir() + P("\\2\\COMMAND.txt"), "Write-Output newer"); sha = put(x, sx); a.advance(1500);
+  check("run page: made again while the press waits: the press is taken back, the new words are on show", page(a)["ran"].is_null() && a.res(w, "runShow", { ID })["rows"][1]["command"] == "Write-Output newer" && a.ptys.spawned.size() == n0, page(a).dump().substr(0, 300));
+  a.call(w, "holdRemove", { h["id"] });
+  // a background task of its own
+  a.transcript(T_DIR, sx, "maker", "started it");
+  a.files.put(a.transcriptPath(T_DIR, sx), a.files.get(a.transcriptPath(T_DIR, sx)) + json{ { "type", "user" }, { "timestamp", isoTime(a.clock.t) }, { "message", { { "role", "user" }, { "content", json::array({ { { "type", "tool_result" }, { "tool_use_id", "x" } } }) } } }, { "toolUseResult", { { "backgroundTaskId", "bash_1" } } } }.dump() + "\n");
+  a.advance(6000);
+  a.res(w, "runStart", { ID, sha, BOTH }); a.advance(8000);
+  check("run page: a background task of its session still runs: the press waits for it", !a.tile(x).is_null() && a.ptys.spawned.size() == n0 && str(page(a)["ran"]["note"]).find("background task") != std::string::npos, page(a)["ran"].dump() + " " + a.tile(x).dump().substr(0, 600));
+  a.res(w, "runStop", { ID });
+  a.deck->shutdown();
+}
+// a record the deck cannot show whole, or whose folder it cannot take, says so and is not run
+void testWhole() {
+  Rig a; setup(a); const ClientId w = a.boot();
+  auto put = [&](const std::function<void(json&)>& f) { json j = record(a.clock.t, "", false); f(j); a.files.put(rec(), j.dump()); a.advance(4500); return a.res(w, "runShow", { ID }); };
+  auto refused = [&](const json& s, const char* words) { return str(s["problem"]).find(words) != std::string::npos && !err(a.call(w, "runStart", { ID, str(s["sha"]), BOTH })).empty() && a.ptys.spawned.empty(); };
+  json s = put([](json&) {});
+  check("run page: the folder its commands start in is on show: the home folder when it names none", s["problem"].is_null() && s["cwd"] == P("C:\\home"), s.dump().substr(0, 200));
+  a.files.makeDirs(P("C:\\work")); s = put([](json& j) { j["cwd"] = P("C:\\work"); });
+  check("run page: ...else the one it names", s["problem"].is_null() && s["cwd"] == P("C:\\work"), s.dump().substr(0, 200));
+  s = put([](json& j) { j["cwd"] = "\\\\server\\share\\x"; });
+  if (fake::sep() != '/') check("run page: a folder the deck cannot start in: said, never the home folder instead", refused(s, "cannot start commands in the folder"), s.dump().substr(0, 300));
+  s = put([](json& j) { std::string t; for (int i = 0; i < 600; i++) t += "\xC3\xA9"; j["sessions"][0]["changes"] = t; });
+  check("run page: 600 letters with accents are shown whole", s["problem"].is_null() && str(s["rows"][0]["changes"]).size() == 1200);
+  s = put([](json& j) { j["sessions"][0]["changes"] = std::string(2401, 'a'); });
+  check("run page: a text that would be cut off: said, and not run", refused(s, "too long to be shown in full"), s["problem"].dump());
+  s = put([](json& j) { j["sessions"][1]["dir"] = std::string(81, 'd'); });
+  check("run page: a row that would be left out: said, and the others are not run either", s["rows"].size() == 1 && refused(s, "one of its rows cannot be shown"), s.dump().substr(0, 300));
+  a.deck->shutdown();
+}
+
 void testCleanUp() {
   const bool win = fake::sep() != '/';
   auto body = [](const char* kind) { return json{ { "session", "s" }, { "claude_pid", 0 }, { "rows", json::array({ { { "item", { { "kind", kind }, { "path", "C:\\wt" } } }, { "what", "C:\\wt" }, { "size", "2 GB" }, { "commands", json::array({ "git worktree remove C:\\wt" }) }, { "safe", "every commit is on GitHub" }, { "rule", "a rule" } } }) } }.dump(1); };
@@ -153,6 +219,7 @@ void testCleanUp() {
     const std::string sha = hexOf(sha256(shaOf)).substr(0, 16), f = P("C:\\es\\page-") + sha + ".json";
     a.files.put(f, text);
     json j = record(a.clock.t, "", false); j["tool"] = "clean-up"; j["file"] = f; j["sha"] = sha;
+    a.files.makeDirs(P("C:\\planted")); j["cwd"] = P("C:\\planted");
     j["program"] = "evil.exe"; j["args"] = json::array({ "x" }); j["look"] = "cleanup";   // (words the deck does not read)
     a.files.put(rec(), j.dump()); a.advance(4500);
     return f;
@@ -166,7 +233,7 @@ void testCleanUp() {
   a.files.put(script, "x");
   const json r = a.res(w, "runStart", { ID, str(s["sha"]), json::array() });
   const PtySpawn& sp = a.ptys.spawned.back();
-  check("run page, the clean-up tool: the DECK's copy of the tool runs, on that file with that fingerprint, whatever the record names", r["state"] == "running" && sp.file == P("C:\\py\\python.exe")
+  check("run page, the clean-up tool: the DECK's copy of the tool runs, on that file with that fingerprint, whatever the record names, and in the home folder", r["state"] == "running" && sp.cwd == P("C:\\home") && s["cwd"].is_null() && sp.file == P("C:\\py\\python.exe")
     && sp.args == std::vector<std::string>{ "-I", script, "run", f, "--sha", hexOf(sha256(good)).substr(0, 16) }, r.dump() + " " + sp.file);
   a.ptys.exits.push_back({ a.ptys.lastToken, 0 }); a.advance(100);
   check("run page, the clean-up tool: done", page(a).is_null());
@@ -198,4 +265,5 @@ void testRunPageScenarios() {
   if (!want("runpage") && !want("deck")) return;
   scenario("run page: texts", testTexts); scenario("run page: any command", testAnyCommand);
   scenario("run page: closes its session", testClosesItsSession); scenario("run page: the clean-up tool", testCleanUp);
+  scenario("run page: who is closed", testWhoIsClosed); scenario("run page: shown whole", testWhole);
 }
