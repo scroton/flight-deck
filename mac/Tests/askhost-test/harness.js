@@ -583,6 +583,68 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
       && grow(1).querySelector('.ap-start').title === 'Codex is not installed on this computer' && grow(1).querySelector('.ap-cren').hidden && gs.querySelector('.ap-all').hidden,
       [grow(1).querySelector('.ap-state').textContent, grow(1).querySelector('.ap-cren').hidden, gs.querySelector('.ap-all').hidden]);
     }
+    // ---- a page whose button runs commands (meta.launches, kind 'run'; core/deck/runpage.hpp). The words are the Windows pane's
+    {
+    deckIn({ op: 'close' });
+    const RP = { id: 'lp-7777aaaa8888', kind: 'run', title: 'Two things', note: 'The night run needs these.', why: 'a rule stops it', run: '/Users/t/runs/R7', by: 'T1', maker: 'Tile one', close: false, look: 'any', built: Date.now() - 60000, total: 2, waiting: 2, started: 0, ran: null, rows: [] };
+    const SHOW = { look: 'any', sha: 'f'.repeat(64), problem: null, rows: [
+      { dir: '1', what: 'Remove the old folder', does: 'it is not used', changes: 'deletes one folder', undo: 'no', checked: 'it is empty', command: 'rmdir "$HOME/old one"\n<b>x</b>' },
+      { dir: '2', what: 'Write the list', does: '', changes: 'adds one file', undo: 'yes', checked: 'no such file', command: 'echo two > b.txt' }] };
+    let show = SHOW, start = { ok: false, error: 'the page changed since you opened it, so nothing was run. Read it again' };
+    window.__reply = m => m.fn === 'runShow' ? { ok: true, value: show } : m.fn === 'runStart' ? start : m.fn === 'runStop' || m.fn === 'launchDismiss' ? { ok: true, value: null } : { ok: false, error: 'unexpected call ' + m.fn };
+    const put = async o => { deckIn(Object.assign({}, base, { launches: [Object.assign({}, RP, o)] })); await sleep(60); };
+    const from = mark();
+    await put({});
+    check('run: nothing is asked of the deck while the page is not on show', !since(from, m => m.fn === 'runShow').length);
+    deckIn({ op: 'open', mode: 'launch:lp-7777aaaa8888' }); await sleep(80);
+    const sec = $('.ap-run'), go = () => sec.querySelector('.ap-rgo'), rd = k => sec.querySelectorAll('.ap-rread')[k], flash = () => sec.querySelector('.ap-flash').textContent, seen = e => getComputedStyle(e).display !== 'none';
+    const starts = () => since(from, m => m.fn === 'runStart');
+    check('run: the bar says what it is, and that nothing runs by itself', title() === 'Run commands · Two things' && /nothing runs before you press Run$/.test(hint()), [title(), hint()]);
+    check('run: the red look: the stripes, and the words that nothing has checked them', sec.classList.contains('any') && seen(sec.querySelector('.ap-rstripe')) && sec.querySelector('.ap-rband').textContent === 'WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS.' && /They run on this Mac with all your rights/.test(sec.querySelector('.ap-rguide').textContent) && /a rule stops it/.test(sec.querySelector('.ap-rguide').textContent));
+    check('run: each command in full, as text, with what it changes, whether it can be undone and what was checked', sec.querySelectorAll('pre').length === 2 && sec.querySelector('pre').textContent === SHOW.rows[0].command && !sec.querySelector('pre b') && /Changes: deletes one folder/.test(sec.textContent) && /Can it be undone: no/.test(sec.textContent) && /The session says it checked: it is empty/.test(sec.textContent));
+    const colour = e => getComputedStyle(e).color + getComputedStyle(e).backgroundColor;
+    check('run: its buttons can be read (the pane\'s own colours), and a tick is as wide as its words', colour(sec.querySelector('.ap-dismiss')) === 'rgb(236, 236, 236)rgb(38, 38, 38)' && colour(sec.querySelector('.ap-rcopy')) === 'rgb(236, 236, 236)rgb(38, 38, 38)' && rd(0).offsetWidth < 260, [colour(sec.querySelector('.ap-dismiss')), rd(0).offsetWidth]);
+    check('run: Run is off while a command is not ticked', go().disabled && go().textContent === 'Run 2 commands' && sec.querySelector('.ap-count').textContent === '0 of 2 read');
+    go().click(); rd(0).click(); await sleep(30);
+    check('run: ...with one of two ticked too', go().disabled && sec.querySelector('.ap-count').textContent === '1 of 2 read' && /^✓/.test(rd(0).textContent) && !starts().length);
+    await put({});
+    check('run: a tick stays when the deck sends its state again', /^✓/.test(rd(0).textContent));
+    rd(1).click(); await sleep(30);
+    check('run: every one ticked: Run is on', !go().disabled && sec.querySelector('.ap-count').textContent === '2 of 2 read');
+    show = Object.assign({}, SHOW, { sha: 'e'.repeat(64) });
+    go().click(); await sleep(80);
+    check('run: the press carries the fingerprint of what was on show and the rows read', JSON.stringify(starts().map(m => m.args)) === JSON.stringify([['lp-7777aaaa8888', 'f'.repeat(64), ['1', '2']]]), starts());
+    check('run: refused (the page changed): the deck\'s words, the new text, and every tick is gone', /^Nothing was run: the page changed since you opened it/.test(flash()) && go().disabled && sec.querySelector('.ap-count').textContent === '0 of 2 read' && !since(from, m => m.ev === 'runTile').length, flash());
+    rd(0).click(); rd(1).click(); await sleep(30); start = { ok: true, value: { state: 'running', tile: 'T77' } }; mark(); go().click();
+    const rt = await waitFor(m => m.ev === 'runTile');
+    check('run: started: Swift is told which tile to show', !!rt && rt.id === 'lp-7777aaaa8888' && rt.tile === 'T77', rt);
+    await put({ waiting: 0, ran: { state: 'failed', note: 'row 1 of 2 failed, the rows after it were not run: see its tile', at: Date.now() - 1000, tile: 'T77' } });
+    check('run: it failed: said, no Run any more, the way to its tile stays', /row 1 of 2 failed/.test(sec.querySelector('.ap-rstate').textContent) && sec.querySelector('.ap-rstate').classList.contains('bad') && go().hidden && !sec.querySelector('.ap-rtile').hidden && rd(0).disabled);
+    // it closes its session first: the press waits, can be taken back, and the tile comes with a later state
+    start = { ok: true, value: { state: 'wait', tile: null } };
+    await put({ close: true, built: Date.now() });
+    check('run: a page that closes its session says so, by the tile\'s name', /First the deck closes the tile "Tile one"/.test(sec.querySelector('.ap-rguide').textContent) && go().textContent === 'Run 2 commands and close the session');
+    if (!/^✓/.test(rd(0).textContent)) rd(0).click(); await sleep(20); if (!/^✓/.test(rd(1).textContent)) rd(1).click(); await sleep(20);
+    const k2 = mark(); go().click(); await sleep(60);
+    await put({ close: true, ran: { state: 'wait', note: 'it is working', at: Date.now(), tile: null } });
+    check('run: ...the press waits and says for what; it can be taken back', /It waits for "Tile one": it is working\. Nothing has run yet\./.test(sec.querySelector('.ap-rstate').textContent) && !sec.querySelector('.ap-rstop').hidden && !since(k2, m => m.ev === 'runTile').length);
+    await put({ close: true, maker: null, ran: { state: 'running', note: '', at: Date.now(), tile: 'T78' } });
+    check('run: ...its session closed, it runs: Swift is told the tile, once', JSON.stringify(since(k2, m => m.ev === 'runTile').map(m => m.tile)) === '["T78"]');
+    await put({ close: true, maker: null, ran: { state: 'running', note: '', at: Date.now() - 5, tile: 'T78' } });
+    check('run: ...and not again with the next state', since(k2, m => m.ev === 'runTile').length === 1);
+    mark(); deckIn(Object.assign({}, base, { launches: [] }));
+    const gone = await waitFor(m => m.ev === 'note');
+    check('run: off the list: the pane closes and says where the result is', pane.hidden && !!gone && /every command of it ran, or you left them\. Its tile shows the result\.$/.test(gone.text), gone);
+    // a command that cannot be shown truthfully; the calm look
+    show = Object.assign({}, SHOW, { problem: 'the command of row 1 is refused: it holds a character that cannot be seen (U+202E)' });
+    await put({ built: Date.now() + 5 }); deckIn({ op: 'open', mode: 'launch:lp-7777aaaa8888' }); await sleep(80);
+    { const s2 = $('.ap-run'); check('run: a command the deck refuses: its words, nothing to tick or to run', /^Cannot be run: the command of row 1 is refused/.test(s2.querySelector('.ap-rstate').textContent) && s2.querySelector('.ap-rgo').disabled && s2.querySelector('.ap-rread').disabled); }
+    deckIn(Object.assign({}, base, { launches: [] })); await sleep(40);
+    show = Object.assign({}, SHOW, { look: 'cleanup' });
+    await put({ look: 'cleanup' }); deckIn({ op: 'open', mode: 'launch:lp-7777aaaa8888' }); await sleep(80);
+    { const s3 = $('.ap-run'); check('run: the clean-up tool\'s page is the calm one: no stripes, no warning band, no ticks, Run on', title() === 'Clean up · Two things' && s3.classList.contains('cleanup') && !seen(s3.querySelector('.ap-rstripe')) && s3.querySelector('.ap-rband').hidden && !s3.querySelector('.ap-rread') && !s3.querySelector('.ap-rgo').disabled && s3.querySelector('.ap-rgo').textContent === 'Run the clean-up', title()); }
+    deckIn(Object.assign({}, base, { launches: [] })); await sleep(40);
+    }
     // ---- a SUMMARY page (summarize-ask): waits for nobody; Dismiss puts it away and tells the session nothing
     {
     const replyWas = window.__reply; let refuse = false;

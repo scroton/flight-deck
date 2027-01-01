@@ -6776,6 +6776,7 @@ static void testPromptsFromFiles() {
 }
 
 void testScenarios(const std::string& fx, const std::string& root) {
+  testRunPageScenarios();      // a page whose button runs commands (runpage_scenarios.cpp)
   if (!want("deck")) return;
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
   scenario("tile buttons setting", testTileButtonsSetting); scenario("new session pane setting", testNewSessionPaneSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);

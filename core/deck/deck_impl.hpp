@@ -125,6 +125,8 @@ struct Tile {
   uint64_t gen = 0;                        // which process the tile holds: events of an older one are dropped (`tile.pty !== p`)
   uint32_t pid = 0;
   double createdAt = 0;
+  // a terminal that runs a page's commands (deck_run.cpp): never kept over a restart; runPage = the page while it runs
+  bool oneRun = false; std::string runWord; bool runOk = false; std::string runPage; size_t runRows = 0; bool runTool = false;
   std::unique_ptr<session::TranscriptTail> tail;
   std::string tailFile; uint64_t tailOffset = 0;
   // a long stretch of it is being read on the shell's worker (seams.hpp Worker): `tail` stays as it was until the
@@ -265,6 +267,7 @@ struct SpawnSpec {
   std::optional<std::string> agentAccount;    // kind 'codex' / 'grok': its account's id; unset = what the tile had (a new tile: the only one)
   std::optional<std::string> ownId;           // kinds 'web' / 'program': the row of this computer's settings; everything else comes from that row
   bool hasRemote = false; std::optional<bool> remote;   // the tile's own remote control, named (true / false; none = as its account): it keeps it
+  std::string runFile; std::vector<std::string> runArgs;   // kind 'shell', this start only: what it runs in place of the shell (deck_run.cpp)
   int cols = 0, rows = 0;                     // a new tile: the size of the pane it goes into, when the shell says it (0 = 120 x 30)
 };
 
@@ -582,6 +585,21 @@ struct Deck::Impl {
   void launchHeldLook();                                               // ...and what became of that held text since (0.9.14): the row says it
   void launchTick(const std::string& id, const std::string& dir, bool on);
   void launchDismiss(const std::string& id);
+  // a page whose button runs commands (runpage.hpp, deck_run.cpp): a window's calls, and what follows a press
+  struct RunPlan { std::string file, title, page, cwd; std::vector<std::string> args; size_t rows = 0; bool tool = false, closing = false; double idleAt = 0; };
+  std::map<std::string, RunPlan> runWait; int runTimer = 0;
+  json runShow(const std::string& id);
+  json runStart(const std::string& id, const std::string& sha, const json& readRows);
+  void runStop(const std::string& id);
+  void runTick();
+  void runClosed(const std::string& id);
+  std::string runSpawn(const std::string& id, const RunPlan& plan);
+  void runEnded(Tile& t, int code);
+  void runCut(Tile& t);
+  void runMeta(json& page) const;
+  Tile* runMaker(const LaunchPage& p) const;
+  std::string runMakerBusy(const Tile& t) const;
+  static std::string plainTitle(const std::string& s);
   Viewer viewer;
   struct HtmlHit { uint64_t size = 0; double mtime = 0, at = 0; json list; };
   std::map<std::string, HtmlHit> sessionHtmlCache; std::deque<std::string> sessionHtmlOrder;

@@ -24,6 +24,7 @@ Run them with your shell tool. Each is a Node script with no `.cmd`, so call it 
 | have this tile compacted after you saved your state | `deck-ctl compact` |
 | send the texts of a Send page you made to the sessions it names | `deck-ctl send <page id>` (each is marked as yours; a row the person approved ahead goes as theirs) |
 | ask the person to open new sessions, or to send your texts to running ones as their own | `node "<skill directory>/scripts/deck-page.js" <folder>`: a page they press Start or Send on |
+| have the person run commands that a rule keeps you from | a run page (`deck-page.js`, kind `run`): they read each command and press Run. Be certain first |
 | share a list of work with other sessions: take an item, hand it on, see who has what | `node "<skill directory>/scripts/deck-item.js"` |
 | raise or clear a trigger your task prompt names | `node "<skill directory>/scripts/deck-trigger.js" <name>` |
 | list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
@@ -145,6 +146,17 @@ node "<skill directory>/scripts/deck-page.js" <folder> --forget    # takes it of
   send page has `"kind": "send"`, and `tile` is the running session's title as `deck-board who` shows it.
 - Take a folder of your own for each page. Then tell the person in one line that the page waits, and why. Making it opens
   and sends nothing. `--help` has the rest.
+
+**Commands a rule keeps you from: a run page.** When you were stopped (a rule, a refusal, a folder you may not touch) and the
+person would want it done, give them a page that does it: `"kind": "run"`, one row for each command. They read every
+command, tick it as read and press Run; the deck opens a terminal tile and runs exactly what stood there. With `"close":
+true` it closes your own tile first. Only a press in the deck's window on this computer runs anything.
+
+Nothing checks those commands but the person, and they trust your word. So make one only when you are certain of every row:
+`node "<skill directory>/scripts/deck-page.js" --help`, the part **BE CERTAIN**, has the eight points. In short: only what you were stopped from;
+every path in full, looked at just now; tried without changing anything; nobody else needs it; an honest "can it be undone";
+still right if it is pressed tomorrow; readable; and never a way round a no. `deck-page.js <folder>` shows you the page and
+makes nothing; `--certain` makes it. Not certain of one point: make no page, and say what you do not know.
 
 ## A Send page you made: `deck-ctl send`
 

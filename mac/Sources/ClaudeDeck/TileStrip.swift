@@ -129,7 +129,7 @@ enum TileStrip {
       if !exited && !asleep { add("special", "special", "tile-action", "special", special) }
       if !exited && !asleep { add("refresh", "refresh", "tile-action", "refresh", hasBrowser ? "right-click: refresh " + phrase : !AgentAccounts.refreshChoices(t).isEmpty ? "right-click: refresh with or without remote control" : "") }
     } else {
-      if exited { add("restart", "restart", "tile-action", "restart", "") }
+      if exited && !(t.raw["oneRun"] is JSONObject) { add("restart", "restart", "tile-action", "restart", "") }   // (a page's commands: one press, one run)
       // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41, sidebar.cpp :951): wake while asleep; sleep once the
       // deck says its session is on disk to resume (meta sleepable)
       if (t.kind == "agy" || t.kind == "codex" || t.kind == "grok") && !exited {

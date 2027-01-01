@@ -2354,6 +2354,7 @@ class App {
         done(true, std::string());
       });
     };
+    d.placeTile = [this](const std::string& id) { pendingLaunch.push_back(id); adoptPendingNew(); };   // a page's commands run in it (core/deck/runpage.hpp)
     // the native pane's answer boxes are text fields like the app's others (focusEdit: the caret, the keys, the IME)
     d.focusEdit = [this](EditBox* e) { focusEdit(e); };
     d.focusedEdit = [this]() -> EditBox* { return st.focusEdit; };

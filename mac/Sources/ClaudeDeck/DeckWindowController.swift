@@ -430,6 +430,10 @@ final class DeckWindowController: NSObject, NSWindowDelegate, DeckConnectionDele
       }
     }
   }
+  func askRunTile(_ tileId: String) {
+    if meta.tile(tileId) != nil { WalkAndFocus.placeNew(self, tileId); return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in if let me = self, me.meta.tile(tileId) != nil { WalkAndFocus.placeNew(me, tileId) } }
+  }
   func askChanged() { sidebar.updateAsks(askPane.model, paneAll: askPane.mode == "all") }
 
   // ------------------------------------------------------------------ panels (Panels.swift)

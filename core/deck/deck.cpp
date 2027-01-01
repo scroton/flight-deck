@@ -133,6 +133,7 @@ void D::saveState(const json& extra) {
     const Tile& t = *tp;
     const bool claude = t.s.kind == "claude" && t.s.sessionId && !t.s.sessionId->empty();
     const bool cloudTile = t.s.kind == "cloud" && t.s.cloudId && !t.s.cloudId->empty();
+    if (t.oneRun) continue;                              // it ran a page's commands: not started again after a restart (deck_run.cpp)
     const bool own = owntiles::isOwnKind(t.s.kind);      // a web tile, a program tile: always kept
     if (!claude && !cloudTile && !own && !agentKind(t.s.kind) && !(opt.persistShells && t.s.kind == "shell")) continue;
     json o = { { "id", t.s.id }, { "kind", t.s.kind }, { "account", optJ(t.s.account) }, { "sessionId", optJ(t.s.sessionId) }, { "cwd", t.s.cwd },
@@ -864,6 +865,7 @@ json D::collectMeta() {
     learnModel(t);                            // a model its session runs that the deck has no row for gets one (deck_models.cpp)
     if (own) ownMeta(t);                      // ownId, webUrl, ownProblem: for this computer's windows (forRemotes takes them out)
     if (!t.elsewhere.empty()) t.meta["elsewhere"] = t.elsewhere;   // the same-session guard: "deck" | "terminal"
+    if (t.oneRun) t.meta["oneRun"] = { { "ok", t.runOk }, { "word", t.runWord } };   // it runs a page's commands: how they ended ("" = they run), and no restart
     if (t.s.kind == "agy") t.meta["agyAccount"] = t.agyAccount.empty() ? json() : json(t.agyAccount);   // its Gemini account's id
     if (t.s.kind == "codex" || t.s.kind == "grok") t.meta[t.s.kind + "Account"] = t.agentAccount.empty() ? json() : json(t.agentAccount);   // its Codex / Grok account's id (2026-12-17)
     // ...and its remote control: what its next start uses, and its own value (null = as Settings); 2026-12-11
@@ -1346,6 +1348,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
   PtySpawn ps;
   if (spec.kind == "shell") {
     ps.file = opt.shellFile; ps.args = opt.shellArgs;
+    if (!spec.runFile.empty()) { ps.file = spec.runFile; ps.args = spec.runArgs; }   // (a page's commands, once: deck_run.cpp)
     ps.env = baseEnv(sm.env->environment());
     // the deck's contract with what it hosts: which tile this is, and where the state file is (presence.hpp)
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
@@ -1789,6 +1792,7 @@ void D::watchStartup(Tile& t, uint64_t gen, const std::string& d) {
 // `then` runs once the process is gone (or the grace + 4 s has passed), as the JS awaits killPty.
 void D::killPty(Tile& t, std::function<void()> then, double graceMs) {
   if (!t.pty) { if (then) then(); return; }
+  runCut(t);                                  // (a page's commands were running in it: deck_run.cpp)
   const uint64_t gen = t.gen;
   // Ctrl+C first: agy saves its conversation as it goes, and so does Codex. Never into a Grok tile: Ctrl+C there cancels
   // its turn or clears what is typed (docs/03-keyboard-shortcuts.md); it writes every row as it goes, and its next load
@@ -1864,6 +1868,7 @@ void D::refreshTile(const std::string& id, const json& opts, std::function<void(
   // a cloud session runs nothing here to restart: its page reloads in the view, and the status is read again at once
   if (t->s.kind == "cloud") { if (t->s.cloudId && !t->s.cloudId->empty() && cloud) cloud->soon(*t->s.cloudId); pushMeta(); done(); return; }
   if (t->s.kind == "web") { pushMeta(); done(); return; }      // (its page reloads in the view, which asked)
+  if (t->oneRun) { done(); return; }                           // a page's commands: one press, one run (deck_run.cpp)
   killPty(*t, [this, id, opts, done] {
     Tile* tile = tileById(id);
     if (tile) {
@@ -1876,7 +1881,7 @@ void D::refreshTile(const std::string& id, const json& opts, std::function<void(
 }
 void D::restartTile(const std::string& id) {
   Tile* t = tileById(id);
-  if (!t || t->pty || t->s.kind == "web") return;
+  if (!t || t->pty || t->s.kind == "web" || t->oneRun) return;
   if (t->s.kind == "cloud" && t->s.cloudId && !t->s.cloudId->empty()) return;      // nothing here to restart (refreshTile reads it again)
   resetTile(id);
   if (t->s.kind == "cloud") {                  // retry a run that made no session
@@ -2823,6 +2828,8 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   if (remote) {
     bool known = false; for (const char* a : REMOTE_ACTIONS) if (fn == a) known = true;
     if (!known) throw std::runtime_error("unknown action: " + fn);
+    // ...and a page that runs commands is not there for a remote either (runpage.hpp)
+    if (launches && fn.rfind("launch", 0) == 0) if (const LaunchPage* lp = launches->page(js::str(arg(0)))) if (lp->run_) throw std::runtime_error("no such page");
     // a tile that never leaves this computer (deck_own.cpp): for a remote there is none, whatever it asks of it
     if (localOnlyId(idArg(0)) || localOnlyId(idArg(1))) throw std::runtime_error("no such session");
   }
@@ -3011,6 +3018,10 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "launchApprove") { reply(c, rid, launchApprove(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2)), js::str(arg(3))));   // a send page's row, approved ahead (0.9.15)
   } else if (fn == "launchTick") { launchTick(js::str(arg(0)), js::str(arg(1)), js::truthy(arg(2))); reply(c, rid, true);
   } else if (fn == "publishedModels") { reply(c, rid, setPublishedModels(arg(0)));   // the shell's, with its update check (never a remote's: not in REMOTE_ACTIONS)
+  // ---- a page whose button runs commands (runpage.hpp): this computer's own windows only, never in REMOTE_ACTIONS
+  } else if (fn == "runShow") { reply(c, rid, runShow(js::str(arg(0))));
+  } else if (fn == "runStart") { reply(c, rid, runStart(js::str(arg(0)), js::str(arg(1)), arg(2)));
+  } else if (fn == "runStop") { runStop(js::str(arg(0))); reply(c, rid, true);
   } else if (fn == "launchDismiss") { launchDismiss(js::str(arg(0))); reply(c, rid, true);
   } else if (fn == "askOpenLink") { openAskLink(idArg(0)); reply(c, rid, true);        // ask:open-link (a window's; a browser desk opens links itself)
   // ---- the page viewer (lib/viewer.js)
@@ -3484,6 +3495,7 @@ void Deck::onPtyExit(uint64_t token, uint32_t exitCode) {
       try { d->recoverRefusedMove(*t, *mvFrom, mvTo, t->replay.all()); recovered = true; } catch (const std::exception& e) { d->logEvent("move", std::string("recovery failed: ") + e.what()); }
     }
     if (t->s.kind == "agy" && *t->s.exitCode != 0) d->agyShowStderr(*t);   // an agy that ended with an error says why (its stderr is in a file)
+    d->runEnded(*t, *t->s.exitCode);                          // a page's commands are done, or one failed (deck_run.cpp)
     if (t->s.kind == "program") d->programEnded(*t);          // said in the tile, with Enter to start it again: no exit frame
     else if (!recovered) d->toAll({ { "t", "exit" }, { "id", t->s.id }, { "exitCode", *t->s.exitCode } });
     if (t->s.kind == "cloud") d->cloudCreated(*t);            // `claude --cloud "<task>"` has exited: did it make a session?

@@ -296,6 +296,7 @@ void settingsFill(Settings& m, const json& s) {
   m.checks["set-board-hint"] = boolOr(s, "boardHint", false);   // the board (core/deck/board.hpp): one line at an idle session's prompt when the board has lines it has not read
   E("set-compact-nudge", numStr(O(s, "compactNudgeK"), L"0"));   // deck_more.cpp compactNudgeTick: thousands of tokens, 0 = never
   E("set-claude-models", W(S(s, "claudeModels")));   // the person's own Claude model rows (core/deck/tilemodel.hpp parseUserModelRows), as typed
+  m.checks["set-sessions-run"] = boolOr(s, "sessionsMayRunPages", true);   // a page whose button runs commands (core/deck/runpage.hpp): off = listed, Run off
   m.checks["set-sessions-send"] = boolOr(s, "sessionsMaySend", true);   // bin/deck-ctl send (0.9.14): off = only the person's Send sends a send page
   m.checks["set-sessions-manage"] = boolOr(s, "sessionsMayManage", false);   // bin/deck-ctl (0.9.2): on = a session may list, end, sleep, wake, rename and close tiles
   m.checks["set-sessions-connect"] = boolOr(s, "sessionsMayConnect", true);   // core/deck/links.hpp: off = only the deck's Connect with… opens a connection
@@ -328,7 +329,7 @@ json settingsPayload(const Settings& m) {
       if (i != std::string::npos && i > 0) pages.push_back({ { "label", tr(l.substr(0, i)) }, { "file", tr(l.substr(i + 1)) } }); else pages.push_back({ { "label", "" }, { "file", l } }); } }
   json out = {
     { "aliasesExplicit", true }, { "fontSize", V("set-font") }, { "zoomFontSize", V("set-zoomfont") }, { "fontFamily", m.fontSource == "select" ? L("set-fontsel") : V("set-fontfamily") },
-    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "sessionsMaySend", C("set-sessions-send") }, { "claudeModels", V("set-claude-models") }, { "boardHint", C("set-board-hint") }, { "boardEveryone", C("set-board-everyone") }, { "compactNudgeK", V("set-compact-nudge") },
+    { "cwd", V("set-cwd") }, { "autoTrust", C("set-autotrust") }, { "resumeChoice", L("set-resume") }, { "animations", C("set-anim") }, { "stateLine", C("set-state-line") }, { "auditorAutoSend", C("set-auditor-autosend") }, { "resumeAfterRestart", C("set-resume-after-restart") }, { "sessionsMayConnect", C("set-sessions-connect") }, { "sessionsMayManage", C("set-sessions-manage") }, { "sessionsMaySend", C("set-sessions-send") }, { "sessionsMayRunPages", C("set-sessions-run") }, { "claudeModels", V("set-claude-models") }, { "boardHint", C("set-board-hint") }, { "boardEveryone", C("set-board-everyone") }, { "compactNudgeK", V("set-compact-nudge") },
     { "effortStyle", L("set-effort") }, { "effortLook", [&] {
       json o = json::object();
       for (const char* lv : ::deck::core::kEffortLevels) { const std::string k = lv; auto c = m.colors.find("eff:" + k);
@@ -1306,6 +1307,7 @@ void drawSettings(Gfx& g, const json& meta, const State& st, Settings& m, const 
     checkField(L"Sessions may connect themselves to another session (deck-link connect)", "set-sessions-connect");
     checkField(L"Sessions may manage tiles: list, end, sleep, wake, rename, close (deck-ctl)", "set-sessions-manage");
     checkField(L"Sessions may send their own Send pages: each text is typed with a first line saying which session sent it, not you (deck-ctl send)", "set-sessions-send");
+    checkField(L"Sessions may make pages that run commands: you read them in the asks tile, and only your press on this computer runs them", "set-sessions-run");
     checkField(L"Tell idle sessions about new lines on the board (a reply to a session's own line is always typed to it)", "set-board-hint");
     checkField(L"Sessions may post a short line for every session (typed to each as it works; an idle one is not woken for it)", "set-board-everyone");
     hint(L"A tile's menu has Connect with\x2026: the two sessions are each told who the other is and how to message it, and every message the deck carries says which session sent it, never you. With this on, a session can also open a connection itself; it must say why, and both sessions are told a session opened it. Off: only your Connect with\x2026 does.");

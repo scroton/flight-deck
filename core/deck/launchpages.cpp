@@ -2,6 +2,7 @@
 // (see launchpages.hpp).
 #include "launchpages.hpp"
 #include "hash.hpp"
+#include "runpage.hpp"
 #include "tilemodel.hpp"
 #include "util.hpp"
 #include "../session/jsutil.hpp"
@@ -57,15 +58,22 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
   if (!absolutePath(p.run)) return false;
   // the kind: none or "start" = sessions to start; "send" = text for sessions that run. Any other is not this deck's to list.
   { const std::string kind = lowerAscii(line(js::get(j, "kind"), 40));
-    if (kind == "send") p.send = true; else if (!kind.empty() && kind != "start") return false; }
+    if (kind == "send") p.send = true; else if (kind == "run") p.run_ = true; else if (!kind.empty() && kind != "start") return false; }
   p.idle = p.send && lowerAscii(line(js::get(j, "when"), 40)) == "idle";
-  if (p.send) {                                        // who made it: a tile's id, or nothing
+  if (p.send || p.run_) {                              // who made it: a tile's id, or nothing
     std::string by = lowerAscii(line(js::get(j, "by"), 80));
     bool ok = by.size() >= 8 && by.size() <= 64;
     for (char c : by) if (!std::isalnum((unsigned char)c) && c != '-') ok = false;
     if (ok) p.by = by;
   }
   p.note = noteText(js::get(j, "note"), kLaunchNoteMax);
+  if (p.run_) {
+    p.tool = lowerAscii(line(js::get(j, "tool"), 40)) == "clean-up";
+    if (p.tool) { p.file = folder(js::get(j, "file")); p.sha = lowerAscii(line(js::get(j, "sha"), 80)); if (!absolutePath(p.file)) return false; }
+    p.close = js::get(j, "close") == json(true);
+    p.why = line(js::get(j, "why"), 600);
+    p.cwd = folder(js::get(j, "cwd")); if (!p.cwd.empty() && !absolutePath(p.cwd)) p.cwd.clear();
+  }
   p.title = line(js::get(j, "title"), 200);
   if (p.title.empty()) p.title = baseName(p.run);
   p.page = folder(js::get(j, "page"));
@@ -89,6 +97,7 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
     }
     r.model = line(js::get(s, "model"), 80);
     r.does = line(js::get(s, "does"), 600);
+    if (p.run_) { r.changes = line(js::get(s, "changes"), 600); r.undo = line(js::get(s, "undo"), 600); r.checked = line(js::get(s, "checked"), 600); }
     r.cwd = folder(js::get(s, "cwd"));
     if (!r.cwd.empty() && !absolutePath(r.cwd)) r.cwd.clear();
     const json& o = js::get(s, "order");
@@ -182,6 +191,16 @@ void LaunchFeed::load() {
       ap.at = at.is_number() ? at.get<double>() : 0; ap.hash = js::str(js::get(r.value(), "hash")); ap.gone = js::get(r.value(), "void") == json(true);
       if (ap.at > 0 && ap.hash.size() == 64) st.approved[r.key()] = std::move(ap);
     }
+    const json& run = js::get(it.value(), "run");
+    if (run.is_object()) {
+      const json& at = js::get(run, "at"); const json& en = js::get(run, "ended");
+      st.run.at = at.is_number() ? at.get<double>() : 0; st.run.endedAt = en.is_number() ? en.get<double>() : 0;
+      st.run.state = js::str(js::get(run, "state")); st.run.note = js::str(js::get(run, "note"));
+      // a press that still waited ran nothing: the page is as it was. One that ran when the deck went away: how far it
+      // got is not known, and it is never run again by itself
+      if (st.run.state == "wait" || st.run.state == "closing") st.run = LaunchRun();
+      else if (st.run.state == "running") { st.run.state = "lost"; st.run.note = "the deck was closed while it ran: how far it got is not known"; }
+    }
     state_[it.key()] = std::move(st);
   }
 }
@@ -189,7 +208,7 @@ void LaunchFeed::save() {
   if (stateFile_.empty()) return;
   json pages = json::object();
   for (const auto& kv : state_) {
-    if (kv.second.started.empty() && kv.second.approved.empty() && !kv.second.dismissed) continue;
+    if (kv.second.started.empty() && kv.second.approved.empty() && !kv.second.dismissed && kv.second.run.state.empty()) continue;
     json s = json::object();
     for (const auto& m : kv.second.started) {
       json one = { { "at", num(m.second.at) }, { "how", m.second.how }, { "tile", m.second.tile } };
@@ -205,6 +224,10 @@ void LaunchFeed::save() {
       one["approved"] = a;
     }
     if (kv.second.dismissed) one["dismissed"] = num(kv.second.dismissed);
+    if (!kv.second.run.state.empty()) {
+      one["run"] = { { "at", num(kv.second.run.at) }, { "state", kv.second.run.state }, { "note", kv.second.run.note } };
+      if (kv.second.run.endedAt) one["run"]["ended"] = num(kv.second.run.endedAt);
+    }
     pages[kv.first] = one;
   }
   files_->writeAtomic(stateFile_, json{ { "v", 1 }, { "pages", pages } }.dump(1, ' ', false, json::error_handler_t::replace));
@@ -227,7 +250,12 @@ bool LaunchFeed::apply(LaunchLook& look) {
     now[f.id] = { f.mtimeMs, f.size };
     if (!f.fresh) continue;
     LaunchPage p;
-    if (parsePage(f.id, f.data, p)) { pages_[f.id] = std::move(p); changed = true; }
+    if (parsePage(f.id, f.data, p)) {
+      // a page of commands built again after its run: a new page, to be read and pressed anew
+      if (p.run_) { const LaunchRun* r = runOf(f.id); if (r && p.built > r->at && r->state != "wait" && r->state != "closing" && r->state != "running") clearRun(f.id); }
+      if (p.run_ && p.tool) p.calm = runpage::read(*files_, p, true).look == "cleanup";
+      pages_[f.id] = std::move(p); changed = true;
+    }
     else if (pages_.erase(f.id)) changed = true;
   }
   // a record that is gone: its page goes, and (the folder itself being there) what the deck kept of it
@@ -251,7 +279,7 @@ bool LaunchFeed::seeTiles(const std::map<std::string, std::string>& titles) {
   titles_ = titles;
   bool marked = false;
   for (const auto& kv : pages_) {
-    if (kv.second.send) continue;                      // text for tiles that are open already: a tile's being there says nothing
+    if (kv.second.send || kv.second.run_) continue;    // text for tiles that are open already: a tile's being there says nothing
     State& st = state_[kv.first];
     for (const LaunchRow& r : kv.second.rows) {
       if (st.started.count(r.dir)) continue;
@@ -340,12 +368,19 @@ void LaunchFeed::dismiss(const std::string& id) {
   state_[id].dismissed = clock_->nowMs();
   save();
 }
+const LaunchRun* LaunchFeed::runOf(const std::string& id) const {
+  const auto it = state_.find(id);
+  return it == state_.end() || it->second.run.state.empty() ? nullptr : &it->second.run;
+}
+void LaunchFeed::setRun(const std::string& id, const LaunchRun& run) { if (!page(id) && !runOf(id)) return; state_[id].run = run; save(); }
+void LaunchFeed::clearRun(const std::string& id) { const auto it = state_.find(id); if (it == state_.end()) return; it->second.run = LaunchRun(); save(); }
 bool LaunchFeed::listed(const LaunchPage& p) const {
   const double now = clock_->nowMs();
   if (p.built > 0 && now - p.built > kLaunchKeepMs) return false;
   const auto it = state_.find(p.id);
   if (it == state_.end()) return true;
   if (it->second.dismissed && it->second.dismissed >= p.built) return false;
+  if (p.run_) return it->second.run.state != "done";   // (one that failed stays until it is dismissed)
   for (const LaunchRow& r : p.rows) {
     const auto m = it->second.started.find(r.dir);
     if (m == it->second.started.end()) return true;
@@ -363,6 +398,18 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
   for (const LaunchPage* p : list) {
     const auto st = state_.find(p->id);
     json rows = json::array(); int started = 0;
+    if (p->run_) {
+      // commands to run: how many, and what became of the press. The commands themselves are read when the page is opened
+      // (deck_run.cpp runShow), and the caller says which look it has: nothing of the record decides that.
+      const LaunchRun* r = runOf(p->id);
+      json run = nullptr;
+      if (r) run = { { "at", num(r->at) }, { "state", r->state }, { "note", r->note }, { "tile", r->tile.empty() ? json() : json(r->tile) }, { "ended", r->endedAt ? num(r->endedAt) : json() } };
+      for (const LaunchRow& x : p->rows) rows.push_back({ { "dir", x.dir }, { "order", num(x.order) }, { "tile", x.tile }, { "does", x.does }, { "started", nullptr } });
+      out.push_back({ { "id", p->id }, { "kind", "run" }, { "title", p->title }, { "note", p->note }, { "why", p->why }, { "run", p->run }, { "page", nullptr }, { "built", num(p->built) },
+        { "close", p->close }, { "cwd", p->cwd }, { "by", p->by.empty() ? json() : json(p->by) }, { "total", (int)p->rows.size() }, { "started", r ? (int)p->rows.size() : 0 },
+        { "waiting", r ? 0 : (int)p->rows.size() }, { "ran", run }, { "rows", rows } });
+      continue;
+    }
     for (const LaunchRow& r : p->rows) {
       json mark = nullptr;
       if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) {
