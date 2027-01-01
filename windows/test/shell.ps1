@@ -1,6 +1,6 @@
 # windows/test/shell.ps1 — the SHELL half of local mode, headless: what windows/src does around the core deck so the
 # native exe can stand in for the Electron one on this PC (windows/README.md "Local mode: the shell half").
-#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace,bartip,triggers] [-Exe <path>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows/test/shell.ps1 [-Only keys,agentui,undim,phone,windows,restart,single,notify,state,update,asks,claude,agy,accounts,skills,rules,copyguard,tiles,askfeed,summaries,askcards,office,register,corewindow,ime,trans,holdform,prepcompact,sendmany,pausebusy,ghost,strip,tilebuttons,webtile,owntiles,modelmenu,diverged,sbmin,auditors,pausemark,tail,onedeck,quitwin,setlayout,scrolldrift,anyai,gaps,keynav,editundo,paneltext,programcopy,debugport,tipplace,bartip,triggers] [-Exe <path>]
 #
 # Every run is `--shot` (no window is ever shown) on a deck of its own in a TEMP --state-dir with a TEMP --home (so
 # accounts, the alias file, sessions and transcripts are never the user's), shells are cmd.exe in pseudoconsoles,
@@ -1501,6 +1501,52 @@ if (Want 'board') {
   Check 'an empty board: no row in the asks tile' (($log0 -match '(?m)^exit 0') -and ($log0 -notmatch '(?m)^zone asks board '))
   Check 'an empty board: the palette''s "Open the board" opens it, and it says nothing is on it yet' ($log0 -match "ask pane: mode 'board' open 1 title 'Board . nothing on it yet'")
   Check 'the board is the deck''s own file, the person''s lines marked as theirs' ((Test-Path (Join-Path $st 'local\board.json')) -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"user": ?true') -and ((Get-Content (Join-Path $st 'local\board.json') -Raw) -match '"next": ?6'))
+}
+
+# ---------------------------------------------------------------- summary pages (the summarize-ask skill; built with the SHIPPED page tool, skills/ask-page)
+# Two sessions: one with a summary alone (nothing waits), one with a summary that has a question of its own beside a page of
+# questions. The mark, the count, the pane's words; a comment, then Dismiss (which asks once more, for the comment is not
+# sent); Done with only one of the two pages touched leaves the other open.
+if (Want 'summaries') {
+  '== summaries: a summary page in the native pane - no count, "i", Dismiss, comments; Done leaves an untouched page open'
+  $py = Get-Command python -ErrorAction SilentlyContinue
+  if (-not $py) { '  SKIPPED: no python here' }
+  else {
+    $tool = Join-Path $root 'skills\ask-page\scripts\ask_page.py'; $u8 = New-Object Text.UTF8Encoding $false
+    $w = New-Temp 'summ'; foreach ($d in 'state', 'pages', 'dl', 'appdata') { New-Item -ItemType Directory -Force (Join-Path $w $d) | Out-Null }
+    [IO.File]::WriteAllText((Join-Path $w 'settings.json'), '{"theme_default":"dark"}')
+    [IO.File]::WriteAllText((Join-Path $w 'one.txt'), "KIND summary`nTITLE Summary since your message of 1:14 PM`nSUMMARY`n- The first half is done.`nNOTE What I built`nThe page tool makes the new page.`n| part | state |`n|---|---|`n| tool | done |`n| pane | next |`nNOTE How I read your words`nI took **soon** to mean this week.`nNOTE Left for tomorrow`nplain`n- the guide`nFYI`n- Nothing was sent.`n", $u8)
+    [IO.File]::WriteAllText((Join-Path $w 'two.txt'), "KIND summary`nTITLE Summary since your message of 2:00 PM`nNOTE What changed`nThe list is sorted by day now.`nQ send it`nThe note is written and checked, and nobody has it yet.`na*) today -- they see it now`nb) tomorrow -- after a second look`n? Send it today or tomorrow?`n", $u8)
+    [IO.File]::WriteAllText((Join-Path $w 'ask.txt'), "Q the colour`nThe button is grey now, and it is hard to see on the dark screen.`na*) blue -- as the other buttons`nb) green -- as the ticks`n? Which colour should the button be?`n", $u8)
+    $env2 = @{ ASK_PAGE_STATE_DIR = (Join-Path $w 'state'); ASK_PAGE_PAGES_DIR = (Join-Path $w 'pages'); ASK_PAGE_DOWNLOADS = (Join-Path $w 'dl'); ASK_PAGE_SETTINGS = (Join-Path $w 'settings.json'); ASK_PAGE_ACCOUNT = 'fixture'
+      APPDATA = (Join-Path $w 'appdata'); PYTHONIOENCODING = 'utf-8'; ASK_PAGE_OK_WARNINGS = '1'; TERM_PROGRAM = $null; ASK_PAGE_SESSION_ID = ''; ASK_PAGE_SESSION_NAME = '' }
+    $keep = @{}; foreach ($n in $env2.Keys) { $keep[$n] = [Environment]::GetEnvironmentVariable($n) }
+    $s1 = 'cccccccc-dddd-4eee-8fff-000000000011'; $s2 = 'dddddddd-dddd-4eee-8fff-000000000012'; $ids = @{}
+    try {
+      foreach ($n in $env2.Keys) { [Environment]::SetEnvironmentVariable($n, $env2[$n]) }
+      foreach ($x in @(@($s2, 'asker', 'two'), @($s2, 'asker', 'ask'), @($s1, 'reader', 'one'))) {   # the newest is first in the pane: the reader
+        $env:ASK_PAGE_SESSION_ID = $x[0]; $env:ASK_PAGE_SESSION_NAME = $x[1]
+        $o = & $py.Source $tool build (Join-Path $w "$($x[2]).txt") --no-open 2>&1 | Out-String
+        $ids[$x[2]] = if ($o -match '(?m)^id: (\S+)') { $Matches[1] } else { $o }
+      }
+      Check 'the shipped page tool built two summaries and a page of questions' (@($ids.Values | Where-Object { $_ -match '^ask_' }).Count -eq 3)
+      $f1 = Get-ChildItem (Join-Path $w 'pages') -Recurse -Filter "$($ids.one).html" | Select-Object -First 1
+      $st = New-Temp 'st'; $hm = New-Temp 'home'
+      $log = Run 'summaries' ("wait 1800; shot shell-summaries-tile; ask open all; wait 1500; ask dump; ask native; shot shell-summaries-open; " +
+        "ask nclick box 0 C1; text the pane comes first; wait 500; ask native; ask nclick ui dismiss 0; wait 400; ask native; shot shell-summaries-sure; ask nclick ui dismiss 0; wait 1500; ask dump; ask native; shot shell-summaries-dismissed; " +
+        "ask nclick pick 0 Q1 a; wait 500; ask nclick ui done 0; wait 1500; ask dump; ask native; shot shell-summaries-done") $st $hm '' -After 600
+      $nat = @($log -split "`n" | Where-Object { $_ -match 'ask native: ' })   # (`ask dump` prints one too) 0, 1 open; 2 typed; 3 sure; 4, 5 dismissed; 6, 7 done
+      Check 'the bar: one session waits, one has a summary to read' ($log -match "title 'Asks . 1 session waiting . 1 summary to read'")
+      Check 'a summary alone: the mark "i", no question counted, a Dismiss button beside Done' ($nat[0] -match '"kind":"summary","text":"i"' -and $nat[0] -match '"count":"a summary: comments are optional"' -and $nat[0] -match '"dismiss":\{[^}]*"text":"Dismiss"')
+      Check 'its comment areas read optional, and the extra "Read, nothing to add" card is there only for a deck with no Dismiss' ($nat[0] -match '"qid":"C1","state":"optional"')
+      Check 'a comment is kept as a draft and counted as none answered' ($log -match ('fire askDraft \["' + [regex]::Escape($ids.one) + '",\{"answered":0,"drafted":1'))
+      Check 'Dismiss with a comment that is not sent asks once more' ($nat[3] -match '"text":"Sure\? 1 comment not sent"')
+      Check '...then the summary is put away: its answers file says dismissed, nothing answered' ($log -match ('call askDismiss \["' + $s1 + '"\]') -and (Get-Content (Join-Path $f1.DirectoryName "$($ids.one).answers.json") -Raw) -match '"dismissed":\s*true')
+      Check '...and its section is gone at once' ($nat.Count -ge 6 -and $nat[5] -notmatch [regex]::Escape($ids.one))
+      Check 'Done with one of two pages touched: only that page is sent' ($log -match ('call askDone \["' + $s2 + '"') -and @(Get-ChildItem (Join-Path $w 'pages') -Recurse -Filter '*.answers.json').Count -eq 2)
+      Check 'scene == whole frame' (NoMismatch $log)
+    } finally { foreach ($n in $keep.Keys) { [Environment]::SetEnvironmentVariable($n, $keep[$n]) } }
+  }
 }
 
 # A page built by the REAL ask_page.py (the ask-page skill, only read) from its own sample spec, in a TEMP skill state

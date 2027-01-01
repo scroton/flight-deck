@@ -132,10 +132,10 @@ final class PalettePanel: NSObject, DeckPanel, NSTextFieldDelegate, NSTableViewD
       let am = wc.asks
       let curSid = ctx.selected.flatMap { am.tile($0) }.map { AskIds.of($0) } ?? ""
       if !am.asks.isEmpty { row("Asks", "Answer every session's questions (\(am.asks.count) waiting)", "the asks tile") { [weak c] in c?.openAsks("all") } }
-      if am.session(curSid) != nil { row("Asks", "Answer this session's questions", AskModel.asksKey) { [weak c] in c?.openAsks(curSid) } }
+      if let cs = am.session(curSid) { row("Asks", am.toRead(cs) ? "Read this session's summary" : "Answer this session's questions", AskModel.asksKey) { [weak c] in c?.openAsks(curSid) } }
       for s in am.asks where s.str("sessionId") != curSid {
         let sid = s.str("sessionId")
-        row("Asks", "Answer \(am.name(s))", "\(am.openCount(s)) waiting") { [weak c] in c?.openAsks(sid) }
+        row("Asks", am.toRead(s) ? "Read the summary of \(am.name(s))" : "Answer \(am.name(s))", am.toRead(s) ? "a summary" : "\(am.openCount(s)) waiting") { [weak c] in c?.openAsks(sid) }
       }
       if !am.askLog.isEmpty { row("Asks", "Recently answered", "the last \(am.askLog.count), read-only") { [weak c] in c?.openAsks("all", scrollTo: AskModel.recent) } }
       // the board (core/deck/board.hpp): always here, so its first line can be written before the asks tile has its row

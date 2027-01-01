@@ -409,12 +409,14 @@ Page parsePage(const std::string& html0) {
   p.data = OJ::parse(Dom::textOf(data), nullptr, false);
   if (!p.data.is_object()) { p.data = OJ::object(); p.error = "the page's askdata is not JSON"; return p; }
   p.id = sfield(p.data, "id");
+  p.sumPage = sfield(p.data, "kind") == "summary";
   if (const OJ* r = field(p.data, "replies")) if (r->is_object())
     for (auto it = r->begin(); it != r->end(); ++it) { ReplyDef d; d.code = it.key(); d.label = sfield(*it, "label"); d.fill = sfield(*it, "fill"); d.status = sfield(*it, "status"); p.replies.push_back(d); }
   if (const OJ* its = field(p.data, "items")) if (its->is_array())
     for (auto& i : *its) {
       Item it; it.raw = i; it.qid = sfield(i, "qid"); it.title = sfield(i, "title"); it.question = sfield(i, "question");
       it.multi = truthy(field(i, "multi"));
+      it.note = truthy(field(i, "note")); it.seen = truthy(field(i, "seen"));
       if (const OJ* os = field(i, "options")) if (os->is_array()) for (auto& o : *os) {
         const OJ* k = field(o, "key");
         it.options.emplace_back(k && k->is_string() ? k->get<std::string>() : jsString(k), sfield(o, "label"));
@@ -531,7 +533,10 @@ std::string State::status(const std::string& qid) const {
   if (truthy(&p)) return "answered";
   return t.empty() ? "skipped" : "answered";
 }
-std::string State::stateLabel(const std::string& qid) const { const std::string s = status(qid); return s == "skipped" ? "open" : s; }
+std::string State::stateLabel(const std::string& qid) const { const std::string s = status(qid);
+  const int i = p_ ? p_->itemOf(qid) : -1;
+  if (i >= 0 && p_->items[i].note) return s == "skipped" ? "optional" : p_->items[i].seen ? "read" : "comment";
+  return s == "skipped" ? "open" : s; }
 bool State::checked(const std::string& qid, const std::string& k) const {
   const OJ p = pickOf(qid);
   if (p.is_array()) { for (auto& x : p) if (x.is_string() && x.get_ref<const std::string&>() == k) return true; return false; }
@@ -593,17 +598,17 @@ State::Progress State::progress() const {
   if (!p_) return g;
   for (auto& i : p_->items) {
     const std::string s = status(i.qid);
-    if (s == "answered" || s == "dropped") g.answered++; else if (s == "later") g.later++;
+    if (!i.note) { g.total++; if (s == "answered" || s == "dropped") g.answered++; else if (s == "later") g.later++; }
     if (const OJ* e = entry(S_, i.qid)) {
       const OJ* t = field(*e, "text");
       if (truthy(field(*e, "pick")) || (t && t->is_string() && !jsTrim(u16(t->get<std::string>())).empty()) || truthy(field(*e, "later"))) g.drafted++;
     }
   }
-  g.total = (int)p_->items.size();
   return g;
 }
 std::string State::countText() const {
   const Progress g = progress();
+  if (!g.total && p_ && sfield(p_->data, "kind") == "summary") return "A summary: comments are optional";
   return std::to_string(g.answered) + " of " + std::to_string(g.total) + " answered" + (g.later ? ", " + std::to_string(g.later) + " later" : "");
 }
 OJ State::progressJson(bool withState) const {
@@ -616,7 +621,7 @@ OJ State::progressJson(bool withState) const {
 
 OJ State::answers(const std::string& savedAt) const {
   OJ list = OJ::array(), qids = OJ::array(), lines = OJ::array();
-  int answered = 0, later = 0;
+  int answered = 0, later = 0, total = 0, comments = 0;
   const OJ D = p_ ? p_->data : OJ::object();
   if (p_) for (auto& i : p_->items) {
     const std::string s = status(i.qid);
@@ -637,7 +642,8 @@ OJ State::answers(const std::string& savedAt) const {
     const OJ p = pickOf(i.qid);
     x["reply"] = isReply(p) ? OJ(p.get<std::string>().substr(2)) : OJ();
     x["answer"] = !t16.empty() ? u8(t16) : s == "later" ? std::string("later") : std::string();
-    if (s == "answered" || s == "dropped") answered++; else if (s == "later") later++;
+    if (i.note) { x["note"] = true; if (s != "skipped") comments++; }
+    else { total++; if (s == "answered" || s == "dropped") answered++; else if (s == "later") later++; }
     if (s != "skipped") lines.push_back(line(i.qid));
     const OJ* q = field(i.raw, "qid"); qids.push_back(q ? *q : OJ());
     list.push_back(x);
@@ -649,14 +655,15 @@ OJ State::answers(const std::string& savedAt) const {
   A["saved_at"] = savedAt;
   if (const OJ* v = field(D, "items_hash")) A["items_hash"] = *v;
   A["question_ids"] = qids;
-  A["answered"] = answered; A["later"] = later; A["total"] = (int)list.size();
-  A["answers"] = list; A["lines"] = lines;
+  A["answered"] = answered; A["later"] = later; A["total"] = total;
+  A["answers"] = list; if (sfield(D, "kind") == "summary") A["comments"] = comments;
+  A["lines"] = lines;
   return A;
 }
 std::string State::asText(const OJ& A) {
   std::vector<std::string> open;
   if (const OJ* as = field(A, "answers")) if (as->is_array())
-    for (auto& x : *as) if (sfield(x, "status") == "skipped") open.push_back(jsString(field(x, "qid")) + " (" + jsString(field(x, "title")) + ")");
+    for (auto& x : *as) if (sfield(x, "status") == "skipped" && !truthy(field(x, "note"))) open.push_back(jsString(field(x, "qid")) + " (" + jsString(field(x, "title")) + ")");
   std::vector<std::string> out = { jsString(field(A, "id")),
     jsString(field(A, "session_name")) + " (" + jsString(field(A, "account")) + ") round " + jsString(field(A, "round")) + ", saved " + jsString(field(A, "saved_at")) };
   const OJ* later = field(A, "later");

@@ -576,19 +576,25 @@ const askOpenN = s => s.rounds.reduce((n, r) => n + Math.max(0, r.total - r.answ
 const askProgP = id => { const f = askFr.get(id); return f && f.kind === 'ask' && f.prog ? f.prog : null; };
 const askDraftN = s => s.rounds.reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askProgP(r.id) || {}).drafted || 0)), 0);
 const askUnsentP = s => s.rounds.some(r => !r.sent);
+// a summary page waits for nobody unless it has questions of its own (the desk's 49-asks.js askWants)
+const askWantsP = s => s.rounds.some(r => !r.sent && !(r.kind === 'summary' && r.total <= r.answered));
+const askSummaryP = s => s.rounds.some(r => !r.sent && r.kind === 'summary');
+const askToReadP = s => askSummaryP(s) && !askWantsP(s);
+const asksWaitP = list => { const q = list.filter(s => !askToReadP(s)).length, r = list.length - q; return [q && `${q} waiting`, r && `${r} to read`].filter(Boolean).join(' \u00b7 ') || 'nothing waiting'; };
 const askNameOf = s => { const t = tileOfSession(s.sessionId); return t ? (t.title || 'session') : (s.title || s.name); };
 const askWhen = ms => { const d = new Date(ms); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 function askMarkEl(s) {
   const m = el('span', 't-ask');
   if (!askUnsentP(s)) { m.classList.add('sent'); m.textContent = '✓'; }
+  else if (askToReadP(s)) { m.classList.add('summary'); m.textContent = 'i'; }
   else { if (askDraftN(s)) m.classList.add('drafted'); m.textContent = String(askOpenN(s)); }
   return m;
 }
 function asksTileEl() {
   const list = asksOf(), log = askLogOf();
-  const e = el('div', 'asks-tile' + (list.length ? '' : ' none') + (list.some(askUnsentP) ? ' asking' : ''));   // not a .tile: that class is a session's (tests, effort marks)
+  const e = el('div', 'asks-tile' + (list.length ? '' : ' none') + (list.some(askWantsP) ? ' asking' : ''));   // not a .tile: that class is a session's (tests, effort marks)
   const top = el('div', 't-top');
-  top.append(el('span', 'at-glyph', '?'), el('div', 't-title', 'Asks'), el('span', 'at-count', list.length ? `${list.length} waiting` : 'nothing waiting'));
+  top.append(el('span', 'at-glyph', '?'), el('div', 't-title', 'Asks'), el('span', 'at-count', asksWaitP(list)));
   e.appendChild(top);
   for (const s of list) {
     const row = el('div', 'at-row');
@@ -639,10 +645,11 @@ function askSecP(s) {
   const sid = s.sessionId;
   const sEl = el('section', 'ap-sess'), head = el('div', 'ap-head'), body = el('div', 'ap-body');
   head.innerHTML = '<div class="ap-who"><span class="ap-mark"></span><span class="ap-name"></span><span class="ap-count"></span></div>'
-    + '<div class="ap-row"><button class="tbtn primary ap-done">Done</button><button class="tbtn ap-copy">Copy all</button><button class="tbtn ap-term">Terminal</button><button class="tbtn ap-discard">Discard…</button></div>'
+    + '<div class="ap-row"><button class="tbtn primary ap-done">Done</button><button class="tbtn ap-dismiss" hidden>Dismiss</button><button class="tbtn ap-copy">Copy all</button><button class="tbtn ap-term">Terminal</button><button class="tbtn ap-discard">Discard…</button></div>'
     + '<div class="ap-confirm" hidden><span class="ap-confirm-text"></span><button class="tbtn primary ap-keep">Keep them</button><button class="tbtn danger ap-discard-yes">Discard</button></div>'
     + '<div class="ap-flash"></div>';
   head.querySelector('.ap-done').addEventListener('click', () => askDoneP(sid));
+  head.querySelector('.ap-dismiss').addEventListener('click', ev => askDismissP(sid, ev.currentTarget));
   head.querySelector('.ap-copy').addEventListener('click', () => askCopyP(sid));
   head.querySelector('.ap-term').addEventListener('click', () => { const t = tileOfSession(sid); if (t) openTile(t.id); else back(); });
   head.querySelector('.ap-discard').addEventListener('click', () => {
@@ -700,7 +707,8 @@ function renderAsks() {
     h.querySelector('.ap-mark').replaceChildren(askMarkEl(s));
     h.querySelector('.ap-name').textContent = askNameOf(s) + (s.ended ? ' (session ended)' : tileOfSession(s.sessionId) ? '' : ' (outside the deck)');
     let total = 0, answered = 0; for (const r of s.rounds) { const p = askProgP(r.id); total += r.total; answered += p ? p.answered : r.answered; }
-    h.querySelector('.ap-count').textContent = `${answered}/${total}`;
+    h.querySelector('.ap-count').textContent = askToReadP(s) && !total ? 'summary' : `${answered}/${total}`;
+    { const d = h.querySelector('.ap-dismiss'); d.hidden = !askSummaryP(s); if (!d.classList.contains('sure')) d.textContent = 'Dismiss'; }
     const done = h.querySelector('.ap-done'); done.disabled = !askUnsentP(s); done.textContent = askUnsentP(s) ? 'Done' : 'Sent';
     h.querySelector('.ap-discard').disabled = !askDraftN(s);
   });
@@ -734,7 +742,7 @@ function renderAsks() {
     let pre = body.querySelector('.ap-lines');
     if (f.legacy) { if (!pre) { pre = el('pre', 'ap-lines'); body.appendChild(pre); } pre.textContent = e.lines.join('\n'); } else if (pre) pre.remove();
   });
-  $('#asks-title').textContent = lid ? 'Answered (read-only)' : askMode === 'all' ? (list.length ? `Asks · ${list.length} waiting` : 'Asks') : `${askNameOf(askOf(askMode))} asks`;
+  $('#asks-title').textContent = lid ? 'Answered (read-only)' : askMode === 'all' ? (list.length ? `Asks · ${asksWaitP(list)}` : 'Asks') : askNameOf(askOf(askMode)) + (askToReadP(askOf(askMode)) ? ' · summary' : ' asks');
   $('#asks-empty').hidden = !!list.length || showRec;
 }
 const askPostP = (f, m) => { try { f.frame.contentWindow.postMessage(Object.assign({ id: f.id }, m), '*'); } catch { /* reloading */ } };
@@ -775,8 +783,9 @@ async function askCollectP(sid) {
 }
 const askTextP = pages => pages.filter(p => (p.answers.lines || []).length).map(p => [p.id, ...p.answers.lines].join('\n')).join('\n');   // as lib/asks.js composeDone
 async function askDoneP(sid) {
-  const pages = await askCollectP(sid); if (!pages) return;
-  if (!askTextP(pages).trim()) { askFlashP(sid, 'nothing answered yet'); return; }
+  const all = await askCollectP(sid); if (!all) return;
+  const pages = all.filter(p => askTextP([p]).trim());        // a page nobody touched stays open (a summary beside questions)
+  if (!pages.length) { askFlashP(sid, askSummaryP(askOf(sid) || { rounds: [] }) ? 'nothing written yet: comment, or tap Dismiss' : 'nothing answered yet'); return; }
   try {
     const res = await call('askDone', sid, pages);
     for (const p of pages) { const f = askFr.get(p.id); if (f) { f.locked = true; askPostP(f, { askpage: 'lock' }); } }
@@ -786,6 +795,20 @@ async function askDoneP(sid) {
     const others = asksOf().some(x => x.sessionId !== sid && askUnsentP(x));
     if (askCfgP().closeOnDone !== false && (askMode === sid || !others)) { toast(msg); back(); } else askFlashP(sid, msg);
   } catch (e) { askFlashP(sid, String((e && e.message) || e)); }
+}
+// Dismiss: the summary goes off the list and nothing is typed into the session; comments not sent yet: one more tap
+async function askDismissP(sid, btn) {
+  const s = askOf(sid); if (!s) return;
+  const n = s.rounds.reduce((k, r) => k + (r.sent || r.kind !== 'summary' ? 0 : Math.max(r.drafted || 0, (askProgP(r.id) || {}).drafted || 0)), 0);
+  if (n && !btn.classList.contains('sure')) {
+    btn.classList.add('sure'); btn.textContent = `Sure? ${n} not sent`;
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('sure'); btn.textContent = 'Dismiss'; }, 6000);
+    return;
+  }
+  clearTimeout(btn._t); btn.classList.remove('sure');
+  const others = asksOf().some(x => (x.sessionId !== sid ? askUnsentP(x) : x.rounds.some(r => !r.sent && r.kind !== 'summary')));
+  try { await call('askDismiss', sid); if (askCfgP().closeOnDone !== false && !others) { toast('summary dismissed'); back(); } else askFlashP(sid, 'summary dismissed'); }
+  catch (e) { askFlashP(sid, String((e && e.message) || e)); }
 }
 async function askCopyP(sid) {
   const pages = await askCollectP(sid); if (!pages) return;
@@ -825,7 +848,7 @@ function applyMeta() {
     const t = tileById(termId);
     // its questions on an ask page: the "?" button, with the count (or a tick once sent; its last answers after)
     { const b = $('#term-ask'), s = askOf(askIdOf(t)), last = askIdOf(t) && askLogOf().find(e => askLc(e.sessionId) === askIdOf(t));
-      if (b) { b.hidden = !s && !last; b.textContent = s ? (askUnsentP(s) ? `? ${askOpenN(s)}` : '? \u2713') : '?'; b.classList.toggle('on', !!s && askUnsentP(s)); } }
+      if (b) { b.hidden = !s && !last; b.textContent = s ? (askToReadP(s) ? 'i' : askUnsentP(s) ? `? ${askOpenN(s)}` : '? \u2713') : '?'; b.classList.toggle('on', !!s && askWantsP(s)); } }
     $('#term-title').textContent = t ? (t.title || 'session') : 'session';
     if (viewMode === 'text' && t) {
       const box = $('#compose-input');
@@ -3338,6 +3361,8 @@ const AGY_REMOTE_NOTE = 'takes effect after a restart of this tile, its conversa
 // ---- copied word for word from renderer/js/30-tiles.js
 const HHMM = m => `${String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, '0')}:${String(((m % 60) + 60) % 60).padStart(2, '0')}`;
 function heldWhen(i) {
+  if (i.src === 'board') return 'brd';   // a line of the deck's board
+  if (i.src === 'link') return 'lnk';    // a connected session's message
   if (i.kind === 'next') return 'next turn';
   if (i.kind === 'typed') return 'as if typed';
   if (i.kind === 'recurring') return `every ${i.everyMin}m` + ((i.startMin !== i.endMin) ? ` ${HHMM(i.startMin)}–${HHMM(i.endMin)}` : '');
@@ -3389,7 +3414,7 @@ function endSessionQueue(id) {
 // the words for a held prompt's state; a standing one (recurring, triggered) that waits reads "on", not "held"
 function heldStateWord(i) {
   const standing = i.kind === 'recurring' || i.kind === 'triggered';
-  return i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting' : i.state === 'sent' ? (i.note ? 'typed?' : 'sent') : i.state === 'failed' ? 'failed' : standing ? 'on' : 'held';
+  return i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting' : i.state === 'sent' ? (i.note ? 'check' : 'sent') : i.state === 'failed' ? 'failed' : standing ? 'on' : 'held';
 }
 const heldCount = t => (t.held || []).filter(h => h.state !== 'sent' && h.state !== 'failed').length;
 // what Pause / Pause until restart / Resume may be offered for a tile (30-tiles.js pauseItems, the same conditions)

@@ -45,6 +45,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .t-ask.drafted { background: var(--ask); color: var(--ask-ink); }
 .t-ask.sent { border-color: var(--ask-dim); color: var(--ask-dim); }
 .t-ask.sent::before { content: ""; margin: 0; }
+.t-ask.summary { border-color: var(--ask-dim); color: var(--ask-dim); }
+.t-ask.summary::before { content: ""; margin: 0; }
 #ask-pane { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); outline: none; }
 #ask-pane .ap-bar { flex: 0 0 auto; display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; background: #0f0f0f; border-bottom: 1px solid var(--tile-border); }
 #ask-pane .ap-title { font-weight: 600; font-size: 13px; }
@@ -133,6 +135,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     askDraft: (id, payload) => tell({ ev: 'fire', fn: 'askDraft', args: [id, payload] }),
     askClear: id => call('askClear', [id]),
     askDone: (sid, pages) => call('askDone', [sid, pages]),
+    askDismiss: sid => call('askDismiss', [sid]),
     writeClipboard: text => { tell({ ev: 'clipboard', text }); return Promise.resolve(); },
     boardPost: (text, replyTo, all) => call('boardPost', all ? [text, null, true] : [text, replyTo || null]),   // the person's own line, or reply, on the board (core/deck/board.hpp)
     // the session launch pages (core/deck/launchpages.hpp). Start is not a deck call from here: Swift makes the tile
@@ -170,6 +173,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   const askFrameProg = id => { const f = askFrames.get(id); return f && f.prog ? f.prog : null; };
   const askDrafted = s => roundsOf(s).reduce((n, r) => n + (r.sent ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
   const askUnsent = s => roundsOf(s).some(r => !r.sent);
+  // a SUMMARY page (the summarize-ask skill) waits for nobody unless it has questions of its own: no number, no pulse, a Dismiss button
+  const askWants = s => roundsOf(s).some(r => !r.sent && !(r.kind === 'summary' && (r.total || 0) <= (r.answered || 0)));
+  const askSummary = s => roundsOf(s).some(r => !r.sent && r.kind === 'summary');
+  const askToRead = s => askSummary(s) && !askWants(s);
+  function asksWaitText(list) {
+    const q = list.filter(s => !askToRead(s)).length, rd = list.length - q;
+    return [q && `${q} session${plural(q)} waiting`, rd && (rd === 1 ? '1 summary to read' : `${rd} summaries to read`)].filter(Boolean).join(' · ');
+  }
   const askLastLog = sid => st.askLog.find(e => e.sessionId === sid) || null;
   function askName(s) { const t = askTileOf(s.sessionId); return t ? tileTitle(t) : (s.title || s.name || ''); }
   function askAbbr(s) { const t = askTileOf(s.sessionId); const a = t ? acct(t.account) : null; return a && a.abbr ? a.abbr : ''; }
@@ -182,8 +193,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const s = sessionId ? askSession(sessionId) : null;
     if (!s) return null;
     const open = askOpenCount(s), drafted = askDrafted(s);
-    const kind = !askUnsent(s) ? 'sent' : drafted ? 'drafted' : 'waiting';
     const key = askKh().asks || 'Cmd+Shift+A';
+    if (askToRead(s)) return { kind: 'summary', text: 'i', title: `a summary to read; nothing on it needs an answer (${key})` + (drafted ? `; ${drafted} comment${plural(drafted)} not sent yet` : '') };
+    const kind = !askUnsent(s) ? 'sent' : drafted ? 'drafted' : 'waiting';
     const title = kind === 'sent' ? 'answers sent; the session has not read them yet'
       : kind === 'drafted' ? `${drafted} of ${open} answered on the page, not sent yet (${key})`
         : `${open} question${plural(open)} waiting on an ask page (${key})`;
@@ -196,6 +208,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (!m) return;
     el.classList.toggle('drafted', m.kind === 'drafted');
     el.classList.toggle('sent', m.kind === 'sent');
+    el.classList.toggle('summary', m.kind === 'summary');
     if (el.textContent !== m.text) el.textContent = m.text;
     if (el.title !== m.title) el.title = m.title;
   }
@@ -258,7 +271,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const el = document.createElement('section'); el.className = 'ap-sess'; el.dataset.sid = s.sessionId;
     const head = document.createElement('div'); head.className = 'ap-head';
     head.innerHTML = '<div class="ap-who"><span class="ap-mark t-ask"></span><span class="ap-abbr"></span><span class="ap-name"></span><span class="ap-meta"></span></div>'
-      + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-copy">Copy all</button>'
+      + '<div class="ap-row"><button type="button" class="ap-done primary">Done</button><button type="button" class="ap-dismiss" hidden>Dismiss</button><button type="button" class="ap-copy">Copy all</button>'
       + '<button type="button" class="ap-term"></button><span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span>'
       + '<button type="button" class="ap-discard">Discard answers…</button></div>'
       + '<div class="ap-confirm" hidden><span class="ap-confirm-text"></span><button type="button" class="ap-keep primary">Keep them</button><button type="button" class="ap-discard-yes danger">Discard</button></div>';
@@ -267,6 +280,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const sid = s.sessionId;
     const guarded = f => ev => { if (ev.currentTarget.disabled) return; if (st.guest) { askFlash(sid, guestLine(), 6000); return; } f(ev); };
     head.querySelector('.ap-done').addEventListener('click', guarded(() => askDone(sid)));
+    head.querySelector('.ap-dismiss').addEventListener('click', ev => { if (st.guest) { askFlash(sid, guestLine(), 6000); return; } askDismiss(sid, ev.currentTarget); });
     head.querySelector('.ap-copy').addEventListener('click', () => askCopy(sid));
     head.querySelector('.ap-term').addEventListener('click', () => askToTerminal(sid));
     head.querySelector('.ap-discard').addEventListener('click', guarded(() => askConfirmOn(sid)));
@@ -376,10 +390,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const nb = st.board ? (st.board.count || 0) : 0;
     const lnid = launchModeId();
     if (askPaneMode === 'board') bar.textContent = `Board · ${nb ? `${nb} line${plural(nb)}` : 'nothing on it yet'}`;
-    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${st.asks.length} session${plural(st.asks.length)} waiting` : st.launches.length ? (st.launches.some(l => l.kind !== 'send') ? 'Asks · sessions to start' : 'Asks · text to send to sessions') : 'Asks · nothing waiting';
+    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${asksWaitText(st.asks)}` : st.launches.length ? (st.launches.some(l => l.kind !== 'send') ? 'Asks · sessions to start' : 'Asks · text to send to sessions') : 'Asks · nothing waiting';
     else if (lnid) { const l = launchById(lnid); if (l) { launchTitle = l.title || ''; launchSendPage = l.kind === 'send'; } bar.textContent = `${launchSendPage ? 'Send to sessions' : 'Start sessions'} · ${launchTitle}`; }
     else if (lid) { const e = st.askLog.find(x => x.id === lid); bar.textContent = e ? `${askLogName(e)} · answered ${askTime(e.at)} · read-only` : 'Answered'; }
-    else { const s = askSession(askPaneMode); bar.textContent = s ? `${askName(s)} asks` : 'Asks'; }
+    else { const s = askSession(askPaneMode); bar.textContent = s ? (askToRead(s) ? `${askName(s)} · summary` : `${askName(s)} asks`) : 'Asks'; }
     const key = `${askKh().zoom || 'Cmd+Shift+Enter'} or ${askKh().asks || 'Cmd+Shift+A'}`;   // both close every ask screen (asksZoom; 2026-11-29)
     hint.textContent = askPaneMode === 'board' ? `${key} closes · Enter posts · a reply is typed to the session that wrote the line`
       : lnid ? (launchSendPage ? `${key} closes · Send types a row's text, as it is, into the session the row names, as your own paste would arrive`
@@ -444,11 +458,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
     let total = 0, answered = 0, later = 0;
     for (const r of rs) { const p = askFrameProg(r.id); total += r.total || 0; answered += p ? p.answered : (r.answered || 0); later += p ? p.later : (r.later || 0); }
     const unsent = askUnsent(s);
-    h.querySelector('.ap-count').textContent = `${answered} of ${total} answered` + (later ? `, ${later} later` : '') + (unsent ? '' : ' · sent');
+    h.querySelector('.ap-count').textContent = askToRead(s) && !total ? 'a summary: comments are optional' : `${answered} of ${total} answered` + (later ? `, ${later} later` : '') + (unsent ? '' : ' · sent');
     const done = h.querySelector('.ap-done');
     done.disabled = !unsent || !!sec.busy || st.guest;
     done.textContent = unsent ? 'Done' : 'Sent';
     done.title = st.guest ? guestLine() : !unsent ? 'Sent; it shows read-only until the session reads it' : s.ended ? 'Its session has ended: save the answers file next to the page; it is read when the session is resumed' : t ? 'Save the answers file next to the page and tell the session where it is, in one line (after its turn, if it is busy)' : 'Save the answers file next to the page; the session picks it up';
+    const dis = h.querySelector('.ap-dismiss'); dis.hidden = !askSummary(s) || st.guest;
+    if (!dis.classList.contains('danger')) { dis.textContent = 'Dismiss'; dis.title = 'Put the summary away; the session is told nothing. It stays under Recently answered'; }
     const term = h.querySelector('.ap-term');
     term.textContent = t ? 'Answer in the terminal' : 'Answer in its terminal';
     term.title = t ? `Close this and go to the session (${askKh().asks || 'Cmd+Shift+A'} brings it back)` : 'It runs outside the deck: close this and answer it there';
@@ -529,8 +545,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
     return pages.filter(p => (p.answers.lines || []).some(l => String(l).trim())).map(p => [p.id, ...p.answers.lines].join('\n')).join('\n');
   }
   async function askDone(sid) {
-    const pages = await askCollect(sid); if (!pages) return;
-    if (!pages.length || !askText(pages).trim()) { askFlash(sid, 'Nothing answered yet: pick an option or a reply, or type in a box.'); return; }
+    const all = await askCollect(sid); if (!all) return;
+    const pages = all.filter(p => askText([p]).trim());      // a page nobody touched stays open (a summary beside questions)
+    if (!pages.length) { const s0 = askSession(sid); askFlash(sid, s0 && askSummary(s0) ? 'Nothing written yet: comment, or press Dismiss.' : 'Nothing answered yet: pick an option or a reply, or type in a box.'); return; }
     const sec = askSections.get(sid), btn = sec && sec.head.querySelector('.ap-done');
     if (sec) sec.busy = true;
     if (btn) btn.disabled = true;
@@ -557,6 +574,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
       askFlash(sid, String((e && e.message) || e), 8000);
       if (btn) btn.disabled = false;
     }
+  }
+  // Dismiss: the session's summary goes off the list, and nothing is typed into the session. Comments written on it and
+  // not sent would be lost, so then the button asks once more.
+  async function askDismiss(sid, btn) {
+    const s = askSession(sid); if (!s) return;
+    const n = roundsOf(s).reduce((k, r) => k + (r.sent || r.kind !== 'summary' ? 0 : Math.max(r.drafted || 0, (askFrameProg(r.id) || {}).drafted || 0)), 0);
+    if (n && btn && !btn.classList.contains('danger')) {
+      btn.classList.add('danger'); btn.textContent = `Sure? ${n} comment${plural(n)} not sent`;
+      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('danger'); paintAskHead(sid); }, 6000);
+      return;
+    }
+    if (btn) { clearTimeout(btn._t); btn.classList.remove('danger'); }
+    const others = st.asks.some(x => (x.sessionId !== sid ? askUnsent(x) : roundsOf(x).some(r => !r.sent && r.kind !== 'summary')));
+    try {
+      await deck.askDismiss(sid);
+      const msg = 'Summary dismissed; the session was told nothing.';
+      if (askCfg().closeOnDone !== false && !others) { closeAskPane({}); paneNote(msg, 4000); } else askFlash(sid, msg);
+    } catch (e) { askFlash(sid, String((e && e.message) || e), 8000); }
   }
   async function askCopy(sid) {
     const pages = await askCollect(sid); if (!pages) return;

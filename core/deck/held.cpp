@@ -97,6 +97,7 @@ json HeldPrompts::pub(const json& i) const {
     { "lastSentAt", orNull("lastSentAt") }, { "note", orNull("note") }, { "after", orNull("after") } };
   if (js::truthy(js::get(i, "checkpoint"))) o["checkpoint"] = js::get(i, "checkpoint");   // (only on a prompt that has it)
   if (js::get(i, "answers").is_number()) o["answers"] = js::get(i, "answers");             // (an answer to a question: held.hpp)
+  if (js::truthy(js::get(i, "src"))) o["src"] = js::get(i, "src");                          // ("board": a line of the deck's board)
   return o;
 }
 
@@ -114,6 +115,7 @@ json HeldPrompts::add(const std::string& tileId, const json& spec) {
   const double now = d_.now();
   json base = { { "id", d_.uuid() }, { "tileId", tileId }, { "sessionId", js::truthy(t.sessionId) ? t.sessionId : json() }, { "kind", kind }, { "text", text },
     { "createdAt", numJ(now) }, { "state", "held" }, { "tries", 0 }, { "note", nullptr } };
+  if (js::get(spec, "src") == "board") base["src"] = "board";
   auto n = [&](const char* k) { return js::toNumber(spec.is_object() && spec.contains(k) ? spec[k] : json(std::nan(""))); };
   if (kind == "timed") {
     const double when = n("at");

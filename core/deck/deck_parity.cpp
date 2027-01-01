@@ -137,6 +137,9 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
   json forText = json::array();
   for (const json& p : ours) { const json& lines = js::get(js::get(p, "answers"), "lines"); forText.push_back({ { "id", p["id"] }, { "lines", js::truthy(lines) ? lines : json::array() } }); }
   if (js::trim(composeDone(forText)).empty()) throw std::runtime_error("nothing answered yet");
+  // a page nobody touched stays open (a summary beside a page of questions): only the ones that hold anything go
+  { std::vector<json> held2; for (const json& p : ours) { bool any = false; const json& ls = js::get(js::get(p, "answers"), "lines"); if (ls.is_array()) for (const json& l : ls) if (!js::trim(js::toString(l)).empty()) any = true; if (any) held2.push_back(p); }
+    ours.swap(held2); }
   Tile* tile = askTileFor(sessionId); if (tile && tile->s.exited) tile = nullptr;   // a Claude tile, or a Gemini tile by its conversation id
   // Every Done hands over a FILE first: the answers file, exactly as the page's Done saves it in a browser, where
   // the skill's `wait` looks. A session in this deck then gets ONE line naming it; nothing long is typed.
@@ -184,6 +187,16 @@ json D::doneAsk(const std::string& sessionId, const json& pages) {
   return { { "how", "file" }, { "files", files }, { "tileId", tileId }, { "esc", esc }, { "waiting", !esc && waiting } };
 }
 
+// A session's summary pages, read and put away (main.js dismissAsk): nothing is typed into the session.
+json D::dismissAsk(const std::string& sessionId) {
+  if (!asks) throw std::runtime_error("the ask pane is not running");
+  if (asks->guest()) throw std::runtime_error(kAskGuestReason);
+  const std::vector<std::string> ids = asks->dismiss(sessionId);
+  if (ids.empty()) throw std::runtime_error("this session has no summary to dismiss");
+  pushMeta();
+  return { { "dismissed", ids } };
+}
+
 // A toast when a session puts up a new ask page while no deck window is focused. One per session; clicking it
 // brings the window up on that session's questions (Deck::toastClicked).
 void D::notifyNewAsks() {
@@ -203,14 +216,9 @@ void D::notifyNewAsks() {
     const Account* acct = (t && t->s.account && !t->s.account->empty()) ? acctById(t->s.account) : accountById(accounts, sAccount);
     std::string who = t ? tileTitle(*t) : std::string();
     if (who.empty()) who = js::truthy(js::get(s, "name")) ? js::toString(js::get(s, "name")) : std::string("a session");
-    double q = 0; bool replaces = false;
-    if (rounds.is_array()) for (const json& r : rounds) {
-      if (js::get(r, "total").is_number()) q += js::get(r, "total").get<double>();
-      if (js::get(r, "replaces").is_array() && !js::get(r, "replaces").empty()) replaces = true;
-    }
     Toast toast;
     toast.title = (acct ? acct->label : (!sAccount.empty() ? sAccount : std::string("Claude"))) + " \xC2\xB7 " + who;
-    toast.body = "asks you: " + js::numberText(q) + " question" + (q == 1 ? "" : "s") + " on a page" + (replaces ? " (it replaces an earlier page)" : "");
+    toast.body = toastWords(rounds);
     toast.silent = js::get(n, "sound").is_boolean() && !js::get(n, "sound").get<bool>();
     toast.kind = "ask"; toast.sessionId = sid; toast.tileId = t ? t->s.id : std::string();
     sm.notifier->toast(toast);

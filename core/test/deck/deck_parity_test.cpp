@@ -43,7 +43,7 @@ void testAsksWiring() {
   const ClientId w = r.boot();
   const json deckFile = r.files.getJson("C:\\asks\\deck.json");
   check("asks: deck.json is written into the skill's folder at start", deckFile["kind"] == "claude-deck-asks" && deckFile["beat_seconds"] == 30 && deckFile["picker"] == "alongside" && deckFile["deck_threshold"].is_null()
-    && deckFile["use_pages"] == true && deckFile["background"] == true && deckFile["shows_pages"] == true && deckFile["migrates_drafts"] == true && deckFile.contains("pid") && deckFile.contains("at"), deckFile.dump());
+    && deckFile["use_pages"] == true && deckFile["background"] == true && deckFile["shows_pages"] == true && deckFile["migrates_drafts"] == true && deckFile["summaries"] == true && deckFile.contains("pid") && deckFile.contains("at"), deckFile.dump());
   json m = r.fresh();
   check("asks: meta.asks lists the session with its page waiting", m["asks"].size() == 1 && m["asks"][0]["sessionId"] == SID && m["asks"][0]["name"] == "outside session" && m["asks"][0]["rounds"].size() == 1
     && m["asks"][0]["rounds"][0]["id"] == PAGE1 && m["asks"][0]["rounds"][0]["total"] == 2 && m["asks"][0]["rounds"][0]["drafted"] == 0, m["asks"].dump());
@@ -121,6 +121,30 @@ void testAsksWiring() {
     r.clock.t += 50; r.files.put(std::string("C:\\asks\\") + SID2 + ".json", st.dump() + " "); }
   r.advance(4200);
   check("asks: once the session has read the file, the line still held for it is dropped", r.tile(tid)["held"].empty(), r.tile(tid)["held"].dump());
+
+  // ---- a SUMMARY page: no question in its toast or its count; Dismiss puts it away and types nothing
+  { const std::string PAGE3 = "ask_other_89abcdef_r2_1118-0950_d00d", file3 = "C:\\asks\\pages\\" + PAGE3 + ".html";
+    json st = askState(SID2, "skill name", PAGE3, file3);
+    st["rounds"][0]["round"] = 2; st["rounds"][0]["kind"] = "summary";
+    st["rounds"][0]["items"] = json::array({ { { "qid", "C1" }, { "key", "r2-C1" }, { "title", "what I did" }, { "question", "" }, { "note", true } }, { { "qid", "C2" }, { "key", "r2-C2" }, { "title", "how I read it" }, { "question", "" }, { "note", true } } });
+    r.files.put(file3, "<body>summary</body>");
+    r.clock.t += 50; r.files.put(std::string("C:\\asks\\") + SID2 + ".json", st.dump());
+    const size_t t0 = r.notes.toasts.size(), w0 = p->writes.size();
+    r.advance(4200);
+    const Toast* sumToast = nullptr; for (size_t i = t0; i < r.notes.toasts.size(); i++) if (r.notes.toasts[i].kind == "ask") sumToast = &r.notes.toasts[i];
+    check("asks: a summary's toast counts no question", sumToast && sumToast->body == "has a summary for you", sumToast ? sumToast->body : "no toast");
+    auto rowOf = [&](const json& meta) { for (const json& s : meta["asks"]) for (const json& x : s["rounds"]) if (x["id"] == PAGE3) return x; return json(); };
+    const json row = rowOf(r.fresh());
+    check("asks: ...its row says what it is, with no question in the count", row["kind"] == "summary" && row["total"] == 0 && row["notes"] == 2, row.dump());
+    check("asks: askDismiss of a session with no summary is refused", r.call(w, "askDismiss", { SID })["error"] == "this session has no summary to dismiss");
+    const json gone = r.call(ph, "askDismiss", { SID2 });      // (a phone has the button too)
+    const std::string ans3 = "C:\\asks\\pages\\" + PAGE3 + ".answers.json";
+    check("asks: askDismiss answers which pages went", gone["result"] == json{ { "dismissed", { PAGE3 } } }, gone.dump());
+    const json after = r.fresh();
+    check("asks: ...off the list at once, under Recently answered as dismissed", rowOf(after).is_null() && after["askLog"][0]["id"] == PAGE3 && after["askLog"][0]["how"] == "dismissed", after["askLog"].dump());
+    check("asks: ...its answers file says so for the session", r.files.getJson(ans3)["dismissed"] == true && r.files.getJson(ans3)["session_id"] == SID2 && r.files.getJson(ans3)["lines"] == json::array(), r.files.get(ans3));
+    r.record(T_DIR, p->pid_, SID2, "idle"); r.advance(8000);
+    check("asks: ...and nothing is typed into the session, nor held for it", p->writes.size() == w0 && r.tile(tid)["held"].empty(), r.tile(tid)["held"].dump()); }
 
   // ---- quit: the skill opens its own browser window again
   r.deck->shutdown();

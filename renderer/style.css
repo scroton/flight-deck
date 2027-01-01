@@ -727,6 +727,8 @@ webview.cloud-pane { display: flex; }
 .t-ask.drafted { background: var(--ask); color: var(--ask-ink); }
 .t-ask.sent { border-color: var(--ask-dim); color: var(--ask-dim); }
 .t-ask.sent::before { content: ""; margin: 0; }
+.t-ask.summary { border-color: var(--ask-dim); color: var(--ask-dim); }   /* a summary to read: no count, no "?" */
+.t-ask.summary::before { content: ""; margin: 0; }
 /* connected with other sessions (lib/links.js): ⇄ and how many */
 .t-link { flex: 0 0 auto; margin-left: 4px; font-size: 11px; line-height: 13px; color: #a5b4fc; white-space: nowrap; }
 .pane-name .pane-ask { margin-left: 6px; vertical-align: 1px; }

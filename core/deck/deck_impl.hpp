@@ -336,6 +336,7 @@ struct Deck::Impl {
   // spawn queue
   std::deque<std::function<void()>> spawnQueue; bool spawnTimerOn = false;
   double restoringUntil = 0, restoreCapAt = 0; int restorePending = 0;
+  bool tilesRead = false;                  // restore() has read tiles.json; until then nothing is saved (saveState): a window can move first
   // kills in flight
   struct Dying { std::unique_ptr<Pty> pty; uint64_t gen; bool done; std::function<void()> then; };
   std::vector<Dying> dying;
@@ -1096,6 +1097,7 @@ struct Deck::Impl {
   // ask pages
   json doneAsk(const std::string& sessionId, const json& pages);
   void notifyNewAsks();
+  json dismissAsk(const std::string& sessionId);
   void openAskLink(const std::string& url);
   // the page viewer
   json pagesShown();

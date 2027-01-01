@@ -515,6 +515,8 @@ const heldSig = new Map();
 const HHMM = m => `${String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, '0')}:${String(((m % 60) + 60) % 60).padStart(2, '0')}`;
 // how a special prompt's timing reads in the list, per kind
 function heldWhen(i) {
+  if (i.src === 'board') return 'brd';   // a line of the deck's board
+  if (i.src === 'link') return 'lnk';    // a connected session's message
   if (i.kind === 'next') return 'next turn';
   if (i.kind === 'typed') return 'as if typed';
   if (i.kind === 'recurring') return `every ${i.everyMin}m` + ((i.startMin !== i.endMin) ? ` ${HHMM(i.startMin)}–${HHMM(i.endMin)}` : '');
@@ -596,9 +598,9 @@ function renderHeld(t, box) {
   box.hidden = !items.length && !mail.length;
   for (const m of mail) box.appendChild(auditorMailRow(m));
   for (const i of items) {
-    const row = document.createElement('div'); row.className = `held-row ${i.state}`;
+    const row = document.createElement('div'); row.className = `held-row ${i.state === 'sent' && i.note ? 'due' : i.state}`;   // ("check" is something to look at: amber)
     const when = document.createElement('span'); when.className = 'held-when'; when.textContent = heldWhen(i);
-    when.title = i.kind === 'timed' ? new Date(i.at).toLocaleString() : `${i.kind} prompt`;
+    when.title = i.src === 'board' ? 'a line from the deck\'s board' : i.src === 'link' ? 'a message from a connected session' : i.kind === 'timed' ? new Date(i.at).toLocaleString() : `${i.kind} prompt`;
     const text = document.createElement('span'); text.className = 'held-text';
     text.textContent = i.text.split('\n')[0].slice(0, 120);
     text.title = i.text;
@@ -606,7 +608,7 @@ function renderHeld(t, box) {
     // recurring/triggered never end; show them as "on" when idle-waiting
     const standing = i.kind === 'recurring' || i.kind === 'triggered';
     st.textContent = i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting'
-      : i.state === 'sent' ? (i.note ? 'typed?' : 'sent') : i.state === 'failed' ? 'failed'
+      : i.state === 'sent' ? (i.note ? 'check' : 'sent') : i.state === 'failed' ? 'failed'
       : standing ? 'on' : 'held';
     if (i.note) st.title = i.note;
     const x = document.createElement('button'); x.className = 'held-x'; x.textContent = '×'; x.title = 'forget this prompt';

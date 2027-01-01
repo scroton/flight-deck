@@ -573,6 +573,36 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
       && grow(1).querySelector('.ap-start').title === 'Codex is not installed on this computer' && grow(1).querySelector('.ap-cren').hidden && gs.querySelector('.ap-all').hidden,
       [grow(1).querySelector('.ap-state').textContent, grow(1).querySelector('.ap-cren').hidden, gs.querySelector('.ap-all').hidden]);
     }
+    // ---- a SUMMARY page (summarize-ask): waits for nobody; Dismiss puts it away and tells the session nothing
+    {
+    const replyWas = window.__reply; let refuse = false;
+    window.__reply = m => (m.fn === 'askDismiss' ? (refuse ? { ok: false, error: 'no summary of that session' } : { ok: true, value: true }) : replyWas(m));
+    const SR = { id: 'ask_t5', round: 1, kind: 'summary', notes: 3, total: 0, answered: 0, drafted: 0, created: Date.now() - 60000 };
+    const SS = { sessionId: 'S2', name: 'sess-two', account: 'vv', rounds: [SR], total: 0, latest: new Date().toISOString() };
+    const only = Object.assign({}, base, { asks: [SS], launches: [] });
+    deckIn(only); deckIn({ op: 'open', mode: 'all' }); await sleep(80);
+    const ss = () => $('.ap-sess[data-sid="S2"]'), dis = () => ss().querySelector('.ap-dismiss');
+    check('summary: the bar counts it as one to read, not as waiting', title() === 'Asks \u00b7 1 summary to read', title());
+    check('summary: the mark is an i, the count says comments are optional', ss().querySelector('.ap-mark').textContent === 'i' && ss().querySelector('.ap-count').textContent === 'a summary: comments are optional', [ss().querySelector('.ap-mark').textContent, ss().querySelector('.ap-count').textContent]);
+    check('summary: Dismiss is there', !dis().hidden && dis().textContent === 'Dismiss', dis().textContent);
+    deckIn(Object.assign({}, only, { asks: [S1, SS] })); await sleep(60);
+    check('summary beside a page of questions: both counted, Dismiss only on the summary', title() === 'Asks \u00b7 1 session waiting \u00b7 1 summary to read' && $('.ap-sess[data-sid="S1"] .ap-dismiss').hidden && !dis().hidden, title());
+    deckIn(Object.assign({}, only, { guest: true })); await sleep(40);
+    check('summary: a guest has no Dismiss', dis().hidden);
+    // comments written and not sent: it asks once more
+    deckIn(Object.assign({}, only, { asks: [Object.assign({}, SS, { rounds: [Object.assign({}, SR, { drafted: 2 })] })] })); await sleep(40);
+    let k0 = mark();
+    dis().click(); await sleep(60);
+    check('Dismiss with 2 comments not sent: the first press only asks', dis().textContent === 'Sure? 2 comments not sent' && !since(k0, m => m.fn === 'askDismiss').length, dis().textContent);
+    refuse = true; dis().click();
+    const c1 = await waitFor(m => m.ev === 'call' && m.fn === 'askDismiss'); await sleep(60);
+    check('the second press sends it; a refusal is said and the pane stays', !!c1 && c1.args[0] === 'S2' && !pane.hidden && ss().querySelector('.ap-flash').textContent === 'no summary of that session', ss().querySelector('.ap-flash').textContent);
+    refuse = false; deckIn(only); await sleep(40);
+    k0 = mark(); dis().click();
+    const c2 = await waitFor(m => m.ev === 'call' && m.fn === 'askDismiss'), cl = await waitFor(m => m.ev === 'closed'), nt = await waitFor(m => m.ev === 'note');
+    check('nothing written: one press dismisses, the pane closes and says so; Done was never called', !!c2 && c2.args[0] === 'S2' && !!cl && pane.hidden && !!nt && nt.text === 'Summary dismissed; the session was told nothing.' && !since(k0, m => m.fn === 'askDone').length, nt);
+    window.__reply = replyWas;
+    }
   } catch (e) {
     check('the driver ran to its end', false, String(e && e.stack || e));
   }

@@ -258,6 +258,21 @@ void testRestart() {
   check("statefile: an unreadable tiles.json is kept aside and the newest good backup restores the tiles", kept && d.fresh()["tiles"].size() == 3, d.fresh()["tiles"].dump().substr(0, 200));
   (void)w4;
   d.deck->shutdown();
+
+  // a window that moves BEFORE the tiles are read (a Mac: the first window does not fit the screen, and the system moves it)
+  // saves nothing: the list in memory is still empty
+  Rig e; e.opt.persistShells = true; e.files.files = b.files.files; e.clock.t = b.clock.t + 60000;
+  const std::string before = e.files.get(P("C:\\state\\tiles.json"));
+  e.make();
+  const ClientId w5 = e.deck->addWindow({ { "x", 0 }, { "y", 0 }, { "width", 1400 }, { "height", 960 } });
+  e.deck->windowBounds(w5, { { "x", 0 }, { "y", 25 }, { "width", 1400 }, { "height", 930 } });
+  check("restart: a window moved before the tiles are read leaves tiles.json as it is", e.files.get(P("C:\\state\\tiles.json")) == before, e.files.get(P("C:\\state\\tiles.json")).substr(0, 200));
+  e.deck->start();
+  e.advance(4000);
+  check("restart: ...and every tile comes back", e.fresh()["tiles"].size() == 3 && e.fresh()["restoring"] == false, e.fresh()["tiles"].dump().substr(0, 200));
+  e.deck->windowBounds(w5, { { "x", 7 }, { "y", 25 }, { "width", 1111 }, { "height", 930 } });
+  check("restart: ...a move after that is saved, with the tiles", e.tilesFile()["tiles"].size() == 3 && e.tilesFile()["windows"][0]["bounds"]["width"] == 1111, e.tilesFile().dump().substr(0, 300));
+  e.deck->shutdown();
 }
 
 // ---------------------------------------------------------------- Claude tiles: the seam, the launch, its startup dialogs
@@ -2558,6 +2573,9 @@ static void testLinks() {
   a.files.put(dir + x + ".1764795600001-a1b2c4.request.json", json({ { "tile", x }, { "key", "wrong" }, { "op", "send" }, { "link", lid }, { "text", "spoof" } }).dump());
   a.advance(kLinksPollMs + 500);
   const json ok = a.files.getJson(dir + x + ".1764795600000-a1b2c3.result.json"), bad = a.files.getJson(dir + x + ".1764795600001-a1b2c4.result.json");
+  // on its way it is a row on the receiver's tile (src "link"; the board's lines are "board"), and stays one for a minute after it was typed
+  { const json hy = a.tile(y)["held"]; json row; for (const json& h : hy) if (str(h["text"]).find("which fixture?") != std::string::npos) row = h;
+    check("links: the message is a row on the receiver's tile, marked as a connected session's", row["src"] == "link" && row["kind"] == "typed" && str(row["id"]).rfind("link:", 0) == 0, hy.dump()); }
   check("links: deck-link send with the key: queued, and said so", ok["ok"] == true && str(ok["note"]).find("queued on link " + lid) == 0, ok.dump());
   check("links: the wrong key: refused (no session sends as another)", bad["ok"] == false && str(bad["error"]).find("does not know this session") != std::string::npos, bad.dump());
   idle();
@@ -2570,6 +2588,8 @@ static void testLinks() {
     const size_t n0 = py->writes.size();
     a.files.put(dir + x + ".1764795600003-a1b2c6.request.json", json({ { "tile", x }, { "key", kx }, { "op", "send" }, { "link", lid }, { "text", "are you still on the fixture?" }, { "at", a.clock.t } }).dump());
     a.advance(kLinksPollMs + 500); a.advance(5 * 60 * 1000);
+    { const json hy = a.tile(y)["held"]; json row; for (const json& h : hy) if (str(h["text"]).find("still on the fixture") != std::string::npos) row = h;
+      check("links: ...and shows as held on its tile", row["src"] == "link" && row["state"] == "held" && row["sentAt"].is_null(), hy.dump()); }
     check("links: a message for a session at work waits while its turn is young (5 minutes)", a.tile(y)["status"] == "busy" && py->writes.size() == n0, a.tile(y)["status"].dump() + " " + py->typed().substr(py->typed().size() > 200 ? py->typed().size() - 200 : 0));
     a.advance(6 * 60 * 1000);
     bool esc = false; for (size_t i = n0; i < py->writes.size(); i++) if (py->writes[i] == "\x1b") esc = true;
@@ -2580,9 +2600,20 @@ static void testLinks() {
     const size_t n1 = py->writes.size();
     a.files.put(dir + x + ".1764795600004-a1b2c7.request.json", json({ { "tile", x }, { "key", kx }, { "op", "send" }, { "link", lid }, { "text", "and the second one?" }, { "at", a.clock.t } }).dump());
     a.advance(kLinksPollMs + 500); a.advance(15 * 60 * 1000);
+    { // the cross on the row: the message is forgotten; the one after it still goes
+      a.files.put(dir + x + ".1764795600005-a1b2c8.request.json", json({ { "tile", x }, { "key", kx }, { "op", "send" }, { "link", lid }, { "text", "never mind this one" }, { "at", a.clock.t } }).dump());
+      a.advance(kLinksPollMs + 500);
+      const json hq = a.tile(y)["held"]; std::string rid; for (const json& h : hq) if (str(h["text"]).find("never mind this one") != std::string::npos) rid = str(h["id"]);
+      check("links: a message on its way can be forgotten from its row", rid.rfind("link:", 0) == 0 && a.res(w, "holdRemove", { rid }) == true && a.res(w, "holdRemove", { rid }) == false, rid + " in " + hq.dump());
+      const json hr = a.tile(y)["held"]; bool still = false; for (const json& h : hr) if (str(h["id"]) == rid) still = true;
+      check("links: ...its row goes with it", !still); }
     check("links: a session with a question up is never typed into, however long", py->writes.size() == n1, py->typed().substr(py->typed().size() > 200 ? py->typed().size() - 200 : 0));
     idle(); a.advance(2500);   // (the deliveries are looked at every two seconds: AUDITOR_TICK_MS)
     check("links: ...its message goes in at its idle prompt", ptyOf(a, sy)->typed().find("and the second one?") != std::string::npos, ptyOf(a, sy)->typed().substr(ptyOf(a, sy)->typed().size() > 200 ? ptyOf(a, sy)->typed().size() - 200 : 0)); }
+  check("links: the forgotten message was never typed", ptyOf(a, sy)->typed().find("never mind this one") == std::string::npos);
+  a.advance(70 * 1000);
+  { const json hz = a.tile(y)["held"]; bool any = false; for (const json& h : hz) if (h.value("src", std::string()) == "link") any = true;
+    check("links: a minute after it was typed the row is gone", !any, a.tile(y)["held"].dump()); }
   // closing a tile ends its links, and the other is told
   a.call(w, "closeTile", { y });
   a.advance(3000); idle();

@@ -730,13 +730,18 @@ struct SidebarPainter {
   static int askOpenCount(const json& s) { int n = 0; const json& rs = O(s, "rounds"); if (rs.is_array()) for (auto& r : rs) n += std::max(0, (int)N(r, "total") - (int)N(r, "answered")); return n; }
   static int askDrafted(const json& s) { int n = 0; const json& rs = O(s, "rounds"); if (rs.is_array()) for (auto& r : rs) if (!truthy(r, "sent")) n += (int)N(r, "drafted"); return n; }
   static bool askUnsent(const json& s) { const json& rs = O(s, "rounds"); if (rs.is_array()) for (auto& r : rs) if (!truthy(r, "sent")) return true; return false; }
+  // a SUMMARY page (the summarize-ask skill) waits for nobody unless it has questions of its own: no number, no pulse
+  static bool askWants(const json& s) { const json& rs = O(s, "rounds"); if (rs.is_array()) for (auto& r : rs) if (!truthy(r, "sent") && !(S(r, "kind") == "summary" && N(r, "total") <= N(r, "answered"))) return true; return false; }
+  static bool askToRead(const json& s) { if (askWants(s)) return false; const json& rs = O(s, "rounds"); if (rs.is_array()) for (auto& r : rs) if (!truthy(r, "sent") && S(r, "kind") == "summary") return true; return false; }
   AskMark askMark(const std::string& sessionId) const {
     AskMark m; if (sessionId.empty()) return m;
     const json& asks = O(meta, "asks"); if (!asks.is_array()) return m;
     for (auto& s : asks) {
       if (lower(S(s, "sessionId")) != lower(sessionId)) continue;
       int open = askOpenCount(s), drafted = askDrafted(s);
-      m.any = true; m.kind = !askUnsent(s) ? "sent" : drafted ? "drafted" : "waiting";
+      m.any = true;
+      if (askToRead(s)) { m.kind = "summary"; m.text = L"i"; m.title = L"a summary to read; nothing on it needs an answer (F7)" + (drafted ? fmt(L"; %d comment%ls not sent yet", drafted, drafted == 1 ? L"" : L"s") : std::wstring()); return m; }
+      m.kind = !askUnsent(s) ? "sent" : drafted ? "drafted" : "waiting";
       m.text = m.kind == "sent" ? L"✓" : std::to_wstring(open);
       m.title = m.kind == "sent" ? L"answers sent; the session has not read them yet"
         : m.kind == "drafted" ? fmt(L"%d of %d answered on the page, not sent yet (F7)", drafted, open)
@@ -765,16 +770,17 @@ struct SidebarPainter {
   // .t-ask: min-width 15, height 13, padding 0 3, 1px border, 10px/11px 700; ::before "?" (margin-right 1, opacity .75)
   float markW(const AskMark& m) {
     Font f = F(10, 700);
-    float w = tw(m.text, f, true) + (m.kind == "sent" ? 0 : tw(L"?", f) + 1) + 6 + 2;
+    float w = tw(m.text, f, true) + (m.kind == "sent" || m.kind == "summary" ? 0 : tw(L"?", f) + 1) + 6 + 2;
     return std::max(15.f, w);
   }
   void drawMark(const AskMark& m, float x, float top) {
     float w = markW(m); RectF r(x, top, w, 13);
-    Rgba col = m.kind == "sent" ? kAskDim : kAsk;
+    const bool quiet = m.kind == "sent" || m.kind == "summary";   // no "?", dim
+    Rgba col = quiet ? kAskDim : kAsk;
     if (m.kind == "drafted") { fill(r, kAsk); col = kAskInk; } else border(r, col);
     if (m.kind == "drafted") border(r, kAsk);
     Font f = F(10, 700);
-    float qw = m.kind == "sent" ? 0 : tw(L"?", f) + 1, textW = tw(m.text, f, true);
+    float qw = quiet ? 0 : tw(L"?", f) + 1, textW = tw(m.text, f, true);
     float sx = x + (w - (qw + textW)) / 2, base = top + 1 + baseIn(11, 10);
     if (qw > 0) tb(L"?", sx, base, qw + 2, f, col.alpha(0.75f), Align::Left, false);
     tbn(m.text, sx + qw, base, textW + 2, f, col);
@@ -1665,21 +1671,24 @@ struct SidebarPainter {
         const RectF row(cx - 2, hy, cw + 4, 13);
         fill(row, kBox);
         std::wstring when;
-        if (hk == "next") when = L"next turn";
+        const std::string src = S(i, "src");                 // who wrote it: a line of the board, a connected session's message
+        if (src == "board") when = L"brd";
+        else if (src == "link") when = L"lnk";
+        else if (hk == "next") when = L"next turn";
         else if (hk == "typed") when = L"as if typed";
         else if (hk == "recurring") when = fmt(L"every %dm", (int)N(i, "everyMin")) + (N(i, "startMin") != N(i, "endMin") ? L" " + HHMM(N(i, "startMin")) + L"–" + HHMM(N(i, "endMin")) : std::wstring());
         else if (hk == "triggered") when = L"⚑ " + W(S(i, "trigger"));
         else when = fmtHeldTime(N(i, "at"), now);
         const bool standing = hk == "recurring" || hk == "triggered";
-        const std::wstring stateText = hs == "sending" ? L"typing" : hs == "due" ? L"waiting" : hs == "sent" ? (truthy(i, "note") ? L"typed?" : L"sent") : hs == "failed" ? L"failed" : standing ? L"on" : L"held";
-        const Rgba stateC = hs == "due" ? kAmber : hs == "sent" ? kGreen : hs == "failed" ? kDanger : kFaint;
+        const std::wstring stateText = hs == "sending" ? L"typing" : hs == "due" ? L"waiting" : hs == "sent" ? (truthy(i, "note") ? L"check" : L"sent") : hs == "failed" ? L"failed" : standing ? L"on" : L"held";
+        const Rgba stateC = hs == "due" || (hs == "sent" && truthy(i, "note")) ? kAmber : hs == "sent" ? kGreen : hs == "failed" ? kDanger : kFaint;
         const float hbase = hy + baseIn(13, 10);
         const float inner = cw;                                        // padding 0 2 inside the bled box
         const float whenW = std::min(tw(when, hf), inner * 0.46f);     // max-width: 46%
         const Font xf = F(12); const float xW = tw(L"×", xf) + 4, stW = tw(stateText, hf);
         float lx = cx;
         tb(when, lx, hbase, whenW, hf, Rgba::hex(0x9ecbff), Align::Left, true);
-        zone("tile", id, RectF(lx, hy, whenW, 13), hk == "timed" || hk.empty() ? fmtLocaleString(N(i, "at")) : W(hk) + L" prompt");
+        zone("tile", id, RectF(lx, hy, whenW, 13), src == "board" ? std::wstring(L"a line from the deck's board") : src == "link" ? std::wstring(L"a message from a connected session") : hk == "timed" || hk.empty() ? fmtLocaleString(N(i, "at")) : W(hk) + L" prompt");
         lx += whenW + 4;
         const float textW = std::max(0.f, cx + inner - xW - 4 - stW - 4 - lx);
         std::wstring first = W(S(i, "text")); { size_t nl = first.find(L'\n'); if (nl != std::wstring::npos) first = first.substr(0, nl); if (first.size() > 120) first = first.substr(0, 120); }
@@ -1790,7 +1799,7 @@ struct SidebarPainter {
     const float topH = std::max(17.f, asc + desc);
     const float h = 1 + kPadY + topH + 2 + rowsH + kPadY + 1;
     if (!draw) return h;
-    bool asking = false; if (n) for (auto& s : asks) if (askUnsent(s)) { asking = true; break; }
+    bool asking = false; int nRead = 0; if (n) for (auto& s : asks) { if (askWants(s)) asking = true; if (askToRead(s)) nRead++; }
     const bool none = n == 0 && nL == 0, hot = st.hoverPart == "asks";
     const RectF box(x, y, w, h);
     // css .asks-tile.active (the tile is the selection: asksSelect): #262013, the amber border
@@ -1812,7 +1821,10 @@ struct SidebarPainter {
       tb(L"?", gr.x, base, 15, F(11, 700), asking ? Rgba::hex(0x1a1408) : gc, Align::Center, false);
     }
     tb(L"Asks", cx + 15 + 6, base, 60, F(13, none ? 500 : 600), none ? kDim : kFg, Align::Left, false);
-    const std::wstring count = guest ? (n ? fmt(L"%d waiting \u00b7 read-only", (int)n) : std::wstring(L"read-only")) : n ? fmt(L"%d waiting", (int)n) : nL ? (toStart && toSend ? fmt(L"%d to start \u00b7 %d to send", toStart, toSend) : toSend ? fmt(L"%d to send", toSend) : fmt(L"%d to start", toStart)) : std::wstring(L"nothing waiting");
+    // the sessions whose questions wait, then those with only a summary to read
+    const int nAsk = (int)n - nRead;
+    const std::wstring waits = !nRead ? fmt(L"%d waiting", nAsk) : nAsk ? fmt(L"%d waiting \u00b7 %d to read", nAsk, nRead) : fmt(L"%d to read", nRead);
+    const std::wstring count = guest ? (n ? waits + L" \u00b7 read-only" : std::wstring(L"read-only")) : n ? waits : nL ? (toStart && toSend ? fmt(L"%d to start \u00b7 %d to send", toStart, toSend) : toSend ? fmt(L"%d to send", toSend) : fmt(L"%d to start", toStart)) : std::wstring(L"nothing waiting");
     tbn(count, cx, base, cw, F(12, 600), none ? kFaint : kAmber, Align::Right);
     // .at-rows
     float ry = top + topH + 2;

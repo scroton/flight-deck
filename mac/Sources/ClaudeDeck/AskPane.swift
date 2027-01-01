@@ -95,6 +95,11 @@ struct AskModel {
   /// the deck's drafted counts (the page's own, in progress, reach the deck with askDraft and come back in the meta)
   func drafted(_ s: JSONObject) -> Int { AskModel.rounds(s).reduce(0) { $0 + (AskModel.truthy($1["sent"]) ? 0 : ($1.int("drafted") ?? 0)) } }
   func unsent(_ s: JSONObject) -> Bool { AskModel.rounds(s).contains { !AskModel.truthy($0["sent"]) } }
+  /// a SUMMARY page (the summarize-ask skill) waits for nobody unless it has questions of its own: no number, no pulse
+  func wants(_ s: JSONObject) -> Bool {
+    AskModel.rounds(s).contains { r in !AskModel.truthy(r["sent"]) && !(r.str("kind") == "summary" && (r.int("total") ?? 0) <= (r.int("answered") ?? 0)) }
+  }
+  func toRead(_ s: JSONObject) -> Bool { !wants(s) && AskModel.rounds(s).contains { !AskModel.truthy($0["sent"]) && $0.str("kind") == "summary" } }
   func lastLog(_ sid: String) -> JSONObject? { askLog.first { $0.str("sessionId") == sid } }
   static func tileTitle(_ t: JSONObject) -> String {          // 30-tiles.js tileTitle
     let ti = t.str("title"); if !ti.isEmpty { return ti }
@@ -115,6 +120,9 @@ struct AskModel {
   func mark(_ sid: String) -> Mark? {
     guard let s = session(sid) else { return nil }
     let open = openCount(s), d = drafted(s)
+    if toRead(s) {
+      return Mark(kind: "summary", text: "i", title: "a summary to read; nothing on it needs an answer (\(AskModel.asksKey))" + (d > 0 ? "; \(d) comment\(d == 1 ? "" : "s") not sent yet" : ""))
+    }
     let kind = !unsent(s) ? "sent" : d > 0 ? "drafted" : "waiting"
     let title = kind == "sent" ? "answers sent; the session has not read them yet"
       : kind == "drafted" ? "\(d) of \(open) answered on the page, not sent yet (\(AskModel.asksKey))"
@@ -164,7 +172,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// open in a minimised window: nobody can see it; closed after this, made again when the window comes back
   static let offscreenSeconds: TimeInterval = 120
   /// the deck calls a page's bridge needs (49-asks.js's `deck.*`); nothing else is passed on
-  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove"]
+  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "askDismiss", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove"]
 
   weak var host: AskPaneHost?
   let view = AskPaneContainer(frame: .zero)                  // over the terminal area; the web view fills it
@@ -293,7 +301,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
     let sid = AskIds.of(t), key = AskModel.asksKey
     if let s = model.session(sid) {
       let n = model.openCount(s)
-      return ("Answer its question\(n == 1 ? "" : "s") (\(n))  \(key)", { [weak self] in self?.host?.askActivate(tileId); self?.openPane(sid) })
+      return (model.toRead(s) ? "Read its summary  \(key)" : "Answer its question\(n == 1 ? "" : "s") (\(n))  \(key)", { [weak self] in self?.host?.askActivate(tileId); self?.openPane(sid) })
     }
     if let last = model.lastLog(sid) {
       let lid = last.str("id")

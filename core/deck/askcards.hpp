@@ -72,12 +72,14 @@ struct Item {                            // D.items[i]: what the logic reads
   OJ raw;                                // the item as D has it (answers() copies key / title / question from it)
   std::vector<std::pair<std::string, std::string>> options;   // String(o.key), o.label
   bool multi = false;
+  bool note = false, seen = false;       // a summary page's comment area: no question, in no count; seen = its "read, nothing to add"
 };
 struct ReplyDef { std::string code, label, fill, status; bool known = true; };
 
 struct Page {
   bool ok = false;                       // parsed: there are cards to show
   bool legacy = false;                   // no askdata: an older skill's page (its own buttons answer it)
+  bool sumPage = false;                  // a summary page (D.kind): the heading over its cards says so
   std::string error;                     // why not ok
   OJ data = OJ::object();                // D, as the page embeds it
   std::string id, title;                 // D.id; the document's <title>
@@ -114,7 +116,7 @@ class State {
   std::string text(const std::string& qid) const;              // the box's value
   OJ pickOf(const std::string& qid) const;                      // null | string | array (page.html pickOf)
   std::string status(const std::string& qid) const;            // answered | later | dropped | skipped
-  std::string stateLabel(const std::string& qid) const;        // the head's chip: 'open' for skipped
+  std::string stateLabel(const std::string& qid) const;        // the head's chip: 'open' for skipped; a comment area: optional / comment / read
   bool checked(const std::string& qid, const std::string& k) const;   // aria-checked of the button data-pick=k
   bool answered(const std::string& qid) const { const std::string s = status(qid); return s == "answered" || s == "dropped"; }
   bool later(const std::string& qid) const { return status(qid) == "later"; }

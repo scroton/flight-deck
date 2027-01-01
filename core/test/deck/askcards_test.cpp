@@ -93,7 +93,7 @@ std::map<std::string, std::string> contextsOf(const std::string& html) {
   for (size_t a = 0; (a = html.find("<article class=\"", a)) != std::string::npos; a++) {
     const size_t q = html.find("data-qid=\"", a); if (q == std::string::npos) break;
     const std::string qid = html.substr(q + 10, html.find('"', q + 10) - q - 10);
-    const size_t c = html.find("<div class=\"context\">", a), r = html.find("<div class=\"replies\">", a);
+    const size_t c = html.find("<div class=\"context\">", a), r = std::min(html.find("<div class=\"replies\">", a), html.find("<textarea", a));   // (a plain comment area has no buttons)
     if (c == std::string::npos || r == std::string::npos) continue;
     size_t e = html.find("<div class=\"options\"", c); if (e == std::string::npos || e > r) e = r;
     std::string inner = html.substr(c + 21, e - c - 21);
@@ -155,10 +155,19 @@ void testAskCards(const std::string& fixtures) {
       std::vector<std::string> a, b; for (auto& o : c.options) a.push_back(o.key); for (auto& o : it.options) b.push_back(o.first);
       if (a != b) { keys = false; why += c.qid + " options "; }
       if (c.title != it.title) { keys = false; why += c.qid + " title '" + c.title + "' "; }
+      if (it.note) {                                         // a comment area: two quiet buttons (none on a plain one or the "read" card), no question
+        std::string rs; for (auto& x : c.replies) rs += x.pick + " ";
+        const bool bare = it.seen || c.title == "left for tomorrow";
+        if (rs != (bare ? "" : "r:wrong r:explain ")) { keys = false; why += c.qid + " replies '" + rs + "' "; }
+        if (!c.question.empty() || c.placeholder != "A comment, if you have one") { keys = false; why += c.qid + " a comment area's box "; }
+        continue;
+      }
       if (c.replies.empty() || c.replies.back().pick != "r:none" || !c.replies.back().none) { keys = false; why += c.qid + " replies "; }
       if (c.placeholder != "Your answer to " + c.qid) { keys = false; why += c.qid + " placeholder "; }
     }
     check(at + "every card is one of the page's items", named, why);
+    { size_t notes = 0; for (auto& i : p.items) if (i.note) notes++;
+      check(at + "a summary page is known as one, by its comment areas", p.sumPage == (name.rfind("summary", 0) == 0) && (notes > 0) == p.sumPage, std::to_string(notes)); }
     check(at + "options, titles, reply rows and boxes as the page has them", keys, why);
     // the context, re-rendered as render_md writes it, is the page's own
     const auto ctx = contextsOf(html);

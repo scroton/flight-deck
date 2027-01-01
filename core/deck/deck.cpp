@@ -120,7 +120,9 @@ json D::windowsState() {
 
 // ---------------------------------------------------------------- persistence (main.js saveState / loadSettings)
 void D::saveState(const json& extra) {
-  if (restoring(now())) return;
+  // Before the tiles are read the list in memory is empty, and saving it would empty the file. A window exists by then, and
+  // the system may move it (a Mac whose screen the first window does not fit): windowBounds saves.
+  if (!tilesRead || restoring(now())) return;
   json data = tilesStore->read();
   if (!data.is_object()) data = json::object();
   for (auto it = extra.begin(); it != extra.end(); ++it) data[it.key()] = it.value();
@@ -775,6 +777,7 @@ json D::collectMeta() {
     in.shownBy = shownBy(t);
     if (Entry* w = windowHolding(t.s.id)) in.inWindow = w->index;
     in.held = held ? held->forTile(t.s.id) : json::array();
+    for (auto& r : deliveries.linkRows(t.s.id, at)) in.held.push_back(r);   // connected sessions' messages on their way
     in.contextWindow = t.s.kind == "claude" ? claudeWindowOf(t) : acct ? acct->contextWindow : 200000;
     in.resumable = isResumable(t, at);
     in.remoteWatching = watching(t.s.id);
@@ -1423,6 +1426,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     agentmodel::apply("codex", ps.args, s.model ? *s.model : std::string(), std::string());   // the tile's own model (-m; release 41)
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+    envPut(ps.env, "CLAUDE_DECK_SUMMARIES", "1");               // a summary page has a Dismiss button here (asks.cpp deckBeat `summaries`)
     envPut(ps.env, kAgentAsksEnv, agentAsksDir(s.cwd));   // where its ask-page skill puts a page for the deck (deck_agentasks.cpp)
     envPut(ps.env, kSkillDraftsEnv, draftsDirOf(s.cwd));  // where it writes a skill it proposes (deck_skilldrafts.cpp)
     agentLinkEnv(*tile, ps.env);           // its key for bin/deck-link, and the folder it writes its requests in (release 41)
@@ -1464,6 +1468,7 @@ std::string D::spawnTile(const SpawnSpec& spec, Tile* existing) {
     agentmodel::apply("grok", ps.args, s.model ? *s.model : std::string(), s.effort ? *s.effort : std::string());   // the tile's own model (-m) and effort (--reasoning-effort; release 41)
     for (const auto& kv : tileEnv(s.id, presenceFile())) envPut(ps.env, kv.first, kv.second);
     envPut(ps.env, "CLAUDE_DECK_USERDATA", stateDir);
+    envPut(ps.env, "CLAUDE_DECK_SUMMARIES", "1");               // a summary page has a Dismiss button here (asks.cpp deckBeat `summaries`)
     envPut(ps.env, kAgentAsksEnv, agentAsksDir(s.cwd));   // where its ask-page skill puts a page for the deck (deck_agentasks.cpp)
     envPut(ps.env, kSkillDraftsEnv, draftsDirOf(s.cwd));  // where it writes a skill it proposes (deck_skilldrafts.cpp)
     agentLinkEnv(*tile, ps.env);           // its key for bin/deck-link, and the folder it writes its requests in (release 41)
@@ -2530,6 +2535,7 @@ void D::restore() {
   const json& list = js::get(st, "tiles");
   const size_t count = list.is_array() ? list.size() : 0;
   restoringUntil = now() + count * SPAWN_GAP_MS + 2000;
+  tilesRead = true;
   int queued = 0;
   std::vector<std::string> restoredClaude;     // restorerefresh.hpp: the sessions refreshed once the restore is over
   // A Gemini, Codex or Grok tile the deck last closed ASLEEP comes back asleep, as a Claude tile does below
@@ -2766,7 +2772,7 @@ void D::fail(const Client& c, const json& rid, const std::string& error) {
   if (c.remote || (rid.is_number() && rid.get<double>() != 0)) send(c.id, { { "t", "err" }, { "rid", rid }, { "error", error } });
 }
 
-static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogState", "askDraft", "askClear", "askDone", "userInput", "resize", "newTile", "closeTile",
+static const char* const REMOTE_ACTIONS[] = { "input", "askDraftGet", "askLogState", "askDraft", "askClear", "askDone", "askDismiss", "userInput", "resize", "newTile", "closeTile",
   "moveTile", "divergedChoice", "restartTile", "refreshTile", "renameTile", "pin", "setGroup", "setGroups", "viewHtml", "sessionHtml", "transcript", "externalSessions", "pastSessions",
   "adoptSession", "bringHere", "moveAll", "refreshUsage", "setDriver", "holdAdd", "triggersList", "triggersView", "triggerSet", "holdRemove", "getSettings", "saveSettings", "sleepTile", "wakeTile",
   "reorder", "saveAccounts", "nudge", "screenProbeReply", "triggerDeclare", "triggerRemove", "restartWhenQuiet", "restartNow", "updateLater", "pasteImage",
@@ -2951,7 +2957,10 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
       try { triggerDeclare(spec["trigger"].get<std::string>(), remote ? "remote" : "desk"); } catch (...) { /* the prompt stays */ }
     }
     reply(c, rid, added);
-  } else if (fn == "holdRemove") { reply(c, rid, held->remove(idArg(0)));
+  } else if (fn == "holdRemove") {
+    const std::string hid = idArg(0);
+    if (deliveries.forgetLink(hid)) { logEvent("link", hid.substr(5) + ": a message on its way was forgotten by the person"); pushMeta(); reply(c, rid, true); }
+    else reply(c, rid, held->remove(hid));
   } else if (fn == "triggersList") { reply(c, rid, triggersList());
   } else if (fn == "triggersView") { reply(c, rid, triggersView());   // Settings' list of triggers (0.9.17)
   } else if (fn == "triggerDeclare") { reply(c, rid, triggerDeclare(js::truthy(arg(0)) ? js::toString(arg(0)) : std::string(), remote ? "remote" : "desk"));
@@ -2994,6 +3003,7 @@ void D::call(Client& c, const json& rid, const std::string& fn, const json& args
   } else if (fn == "askDraft") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->setDraft(idArg(0), arg(1)); reply(c, rid, true);
   } else if (fn == "askClear") { if (asks && asks->guest()) throw std::runtime_error(kAskGuestReason); if (asks) asks->clearDraft(idArg(0)); reply(c, rid, true);
   } else if (fn == "askDone") { reply(c, rid, doneAsk(idArg(0), arg(1)));
+  } else if (fn == "askDismiss") { reply(c, rid, dismissAsk(idArg(0)));
   // ---- session launch pages (launchpages.hpp): a row's ask to copy or show, its tick, the page dismissed
   } else if (fn == "launchAsk") { reply(c, rid, launchAsk(js::str(arg(0)), js::str(arg(1))));
   } else if (fn == "launchSend") { reply(c, rid, launchSend(js::str(arg(0)), js::str(arg(1))));   // a send page's row: its text typed into the session it names

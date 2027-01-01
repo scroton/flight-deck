@@ -37,6 +37,7 @@ bool pickerOnScreen(const std::string& recent, const std::vector<std::string>& q
 // newAskRows(seen, view): `seen` null on the first call (the JS's Set, here an array of ids).
 // -> { "seen": [ids, in order], "fresh": [{ "session": s, "rounds": [rows] }] }
 json newAskRows(const json& seenOrNull, const json& view);
+std::string toastWords(const json& rounds);               // the toast's words for those pages: a summary is not a question
 // url.pathToFileURL(p).href as Node prints it (matched against Node 24); "" where Node throws (a UNC path with
 // no resource, an invalid host). `win`: path.win32 rules, else posix. See asks.cpp for what is not covered.
 std::string pathToFileUrl(const std::string& path, bool win);
@@ -106,6 +107,7 @@ class AskFeed {
   std::string answersDir(const std::string& pageId);                   // "" = null
   std::string writeAnswersFile(const std::string& pageId, const json& answers);   // throws std::runtime_error, the JS's words
   void markSent(const std::vector<std::string>& ids, const json& info);
+  std::vector<std::string> dismiss(const std::string& sessionId);   // its summary pages, put away without a word to it: their ids
   void logDone(const std::string& pageId, const json& answers, const std::string& how, const json& title);
   // THE GUARD (not in lib/asks.js, which just writes): before every write the file is read, and when it carries a
   // heartbeat of ANOTHER deck (a pid that is not ours, `at` less than 90 s old) this deck is a GUEST — nothing is

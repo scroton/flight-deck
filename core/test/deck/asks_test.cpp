@@ -75,6 +75,7 @@ void pureFunctions(const json& fx) {
     }
     i++;
   }
+  for (const json& c : fx["toastWords"]) sameText("asks toastWords " + c["in"].dump(), toastWords(c["in"]), c["out"].get<std::string>());
   for (const json& c : fx["urls"]) {
     const std::string path = c["path"].get<std::string>();
     sameText(std::string("asks pathToFileUrl ") + (c["win"].get<bool>() ? "win " : "posix ") + show(c["path"]), pathToFileUrl(path, c["win"].get<bool>()), str(c["out"]));
@@ -175,6 +176,7 @@ void scenario(const json& fx, const json& sc) {
     }
     else if (op == "deckFile") { synthetic.erase(deckJson); same(at + "the body", feed->writeDeckFile(), st["body"]); }
     else if (op == "removeDeckFile") feed->removeDeckFile();
+    else if (op == "dismiss") { const std::vector<std::string> got = feed->dismiss(st["sid"].get<std::string>()); same(at + "returns", json(got), st["ret"]); }
     else check(at + "an op this test knows", false);
     if (!st.contains("after")) continue;
     // the JS's 300 ms timers, run at the end of the step

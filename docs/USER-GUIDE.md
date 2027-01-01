@@ -522,7 +522,7 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   often need your variables); Gemini's holds six secret-looking names. Gemini's block also has
   whether its squares are offered, remote control and its session folder.
 - **Deck skills** (in Providers): the skills the deck's menus and prompts ask a session to run
-  (`prep-compact`, `end-session`, `ask-page`, and `deck`: the board, links, triggers, `deck-ctl`, a Claude tile's model), shipped with
+  (`prep-compact`, `end-session`, `ask-page`, from 0.9.20 `summarize-ask` (3.13), and `deck`: the board, links, triggers, `deck-ctl`, a Claude tile's model), shipped with
   the deck in one set for Claude, one for Gemini, one for Codex and one for Grok (`ask-page`, `deck`; from 0.9.14
   `end-session` and `prep-compact` too). A line for each says how many are installed; **Install the missing ones** copies the rest into every Claude account's
   `skills` folder, `~/.gemini/config/skills`, `~/.codex/skills` and, where Grok is found, `~/.grok/skills` (only on your
@@ -1018,6 +1018,27 @@ date.
 
 ---
 
+### 3.13 A summary you can comment on
+
+From 0.9.20. Ask a session "summarize it as an ask", or run `/summarize-ask`. It writes one page that says what it did, what
+it decided without you and how it read your words, since **your** last message. A line from the board or from another session,
+the deck's own notes, a timer and `/compact` are not you. Your answers on an ask page are not a message either: the summary
+reaches back past them and says what came of them.
+
+- **Nothing on it waits for you.** Each part is a comment area: a box, and mostly two buttons, **Not what I meant** and
+  **Explain**. A real question is on it only where the session needs one, and only those are counted.
+- In the asks tile it reads **1 to read**, not "1 waiting"; its mark is a quiet `i` in place of `?` and a number, the tile
+  does not pulse for it, and the toast says "has a summary for you".
+- **Dismiss**, beside Done, puts it away. The session is told nothing, and the page stays under **Recently answered**. With a
+  comment on it that is not sent, the button asks once more.
+- **Done** sends what you wrote, like any ask. With a page of questions open beside the summary, Done sends the pages you
+  touched and leaves the other open.
+- A newer summary of the same session replaces the older one. A page of questions is never pushed out by a summary.
+
+It works for Claude, Gemini, Codex and Grok sessions, on the phone and in a remote view too. The skill comes with the deck: Settings
+-> Providers -> Deck skills installs it (3.5). In a session outside the deck, or on an older one, the page has one card more,
+"Read, nothing to add", for there is no Dismiss there.
+
 ## 4. Where things live
 
 | What | Where |
@@ -1141,7 +1162,12 @@ time, the deck types the text into the session the way you would, bracketed past
 when the session is idle at its prompt. A session that is busy, still starting, or waiting on a
 question (a menu, a permission, the trust prompt) is never typed into; the prompt waits, the row
 says why, and after six hours past its time it gives up and says so. The send is confirmed by the
-session turning busy; a typed prompt that did not get a reaction is marked "typed?" so you look.
+session turning busy; a prompt the deck typed that got no
+reaction is marked `check` (until 0.9.19: "typed?") so you look.
+
+From 0.9.20 a row also says where a line came from: `brd` is a line from the board (3.8), `lnk` a message from a session
+connected with this one. A connected session's message had no row before; it has one while it waits and for a minute after it
+was typed, and its cross forgets it.
 
 ### 5.7 What your sessions know about where you are
 

@@ -541,6 +541,12 @@ def _keyword_is_context(head: str, in_card: bool) -> bool:
     return False
 
 
+def is_summary(x: dict | None) -> bool:
+    """A summary page (its spec or its round): what a session did, decided and took the user's words to mean. Its
+    comment areas ("note" cards) wait for nobody; its Q cards are ordinary questions."""
+    return (x or {}).get("kind") == "summary"
+
+
 def parse_text_spec(text: str) -> dict:
     spec: dict = {"summary": [], "items": [], "fyi": []}
     where, card = None, None
@@ -549,6 +555,9 @@ def parse_text_spec(text: str) -> dict:
         head = line.strip()
         if _keyword_is_context(head, where == "card" and card is not None):
             card["context"].append(line)
+            continue
+        if re.match(r"^KIND\s+summary$", head, re.I) and not spec["items"]:
+            spec["kind"] = "summary"                     # a summary page (the summarize-ask skill): NOTE = a comment area
             continue
         if re.match(r"^TITLE\s+", head):
             spec["title"] = head[6:].strip()
@@ -568,6 +577,12 @@ def parse_text_spec(text: str) -> dict:
             spec["sunset"] = head[7:].strip()
             where, card = None, None
             continue
+        m = re.match(r"^NOTE\s+(.+)$", head) if is_summary(spec) else None
+        if m:
+            card = {"note": True, "title": m.group(1).strip(), "context": [], "options": [], "recommend": None, "question": ""}
+            spec["items"].append(card)
+            where = "card"
+            continue
         m = re.match(r"^Q\s+(.+)$", head)
         if m:
             card = {"title": m.group(1).strip(), "context": [], "options": [], "recommend": None, "question": ""}
@@ -579,6 +594,12 @@ def parse_text_spec(text: str) -> dict:
                 spec[where].append(re.sub(r"^[-*]\s+", "", head))
             continue
         if where != "card" or card is None:
+            continue
+        if card.get("note"):                             # a comment area is text: no options, no question
+            if head.lower() == "plain":
+                card["plain"] = True                     # the box alone, no buttons
+            else:
+                card["context"].append(line)
             continue
         rp = re.match(r"^replaces:\s*(.+)$", head, re.I)
         if rp:
@@ -626,6 +647,15 @@ def validate_spec(spec: dict, sunset: bool = False) -> tuple[list[str], list[str
     groups_seen: set[str] = set()
     for n, it in enumerate(items, 1):
         tag = it.get("id") or f"item {n}"
+        if it.get("note"):
+            if not is_summary(spec):
+                errs.append(f"{tag}: a comment area (note) belongs on a summary page: put KIND summary on the first line")
+            if not str(it.get("title") or "").strip():
+                errs.append(f"{tag}: no title")
+            ctx = it.get("context")
+            if not ("\n".join(ctx) if isinstance(ctx, list) else str(ctx or "")).strip():
+                errs.append(f"{tag}: the comment area says nothing: write what was done or decided")
+            continue
         # a card nobody answers by the sunset takes its default - the starred option, or a free-text
         # card's "default:" - unless it cannot be undone ("waits")
         dflt = str(it.get("default") or "").strip()
@@ -704,6 +734,8 @@ def open_items(state: dict, rnd: dict) -> list[dict]:
     """Items of a round whose answer is missing or 'later' (carried forward)."""
     out = []
     for it in rnd["items"]:
+        if it.get("note"):                    # a comment area is never asked again
+            continue
         a = state["answers"].get(it["key"])
         if not a or a.get("status") not in ("answered", "dropped"):
             out.append(it)
@@ -753,6 +785,9 @@ def cmd_build(a) -> int:
     if in_deck() and a.background and not st.get("deck_background", True) and not a.force:
         print("not built: the deck's setting keeps terminal questions off its asks tile - the terminal ask is all")
         return 0
+    if a.background and "KIND summary" in Path(a.spec).read_text(encoding="utf-8-sig")[:200]:
+        print("error: a summary page is not a terminal question's copy: build it without --background")
+        return 1
     raw = Path(a.spec).read_text(encoding="utf-8-sig")
     spec = json.loads(raw) if raw.lstrip().startswith("{") else parse_text_spec(raw)
     sunset_given = (getattr(a, "sunset", None) or str(spec.get("sunset") or "")).strip()
@@ -767,6 +802,10 @@ def cmd_build(a) -> int:
             print(f"error: the sunset {sunset_given} ({clock(sunset_at)}) has passed - give a time ahead (SUNSET +30, "
                   "SUNSET 17:30)")
             return 1
+    summary = is_summary(spec)
+    if summary and sunset_at:
+        print("error: a summary page has no sunset: nothing on it waits (ask what must be decided by a time on a page of its own)")
+        return 1
     errs, warns = validate_spec(spec, sunset=bool(sunset_at))
     for w in warns:
         print("warning:", w)
@@ -852,7 +891,7 @@ def cmd_build(a) -> int:
         return (r.get("status") == "open" and not r.get("read_at") and not r.get("superseded_by")
                 and age <= window * 60 and not (drafts.get(r["id"]) or {}).get("drafted")
                 and not any(state["answers"].get(i["key"]) for i in r["items"]))
-    fresh = [r for r in state["rounds"] if window and _untouched(r)]
+    fresh = [r for r in state["rounds"] if window and _untouched(r) and is_summary(r) == summary]
     taken = {k for it in spec["items"] for (_p, _q, k) in it.get("_from", []) if k}
     rebuilt: list[tuple[dict, dict]] = []
     for it in spec["items"]:
@@ -861,7 +900,7 @@ def cmd_build(a) -> int:
         for r in fresh:
             old = next((o for o in r["items"] if o["key"] not in taken and o["key"] not in drop_keys
                         and (norm(o.get("title")) == norm(it.get("title"))
-                             or norm(o.get("question")) == norm(it.get("question")))), None)
+                             or (norm(it.get("question")) and norm(o.get("question")) == norm(it.get("question"))))), None)
             if old:
                 it["_from"].append((r["id"], old["qid"], old["key"]))
                 taken.add(old["key"])
@@ -869,7 +908,7 @@ def cmd_build(a) -> int:
                 break
 
     # Another session already asks this (an open page) or the user already answered it there.
-    sib = [] if a.source == "picker" else sibling_asks(st, ctx, spec["items"])
+    sib = [] if a.source == "picker" else sibling_asks(st, ctx, [i for i in spec["items"] if not i.get("note")])
     for w in sib:
         print("warning:", w)
     # Build once: no page while anything warns. The session fixes the spec and builds again; nothing was made, nothing
@@ -905,8 +944,13 @@ def cmd_build(a) -> int:
             collated += [x for x in new_items if gkey(x) == g]
         else:
             collated.append(it)
-    items, i, n = [], 0, 0
+    items, i, n, c = [], 0, 0, 0
     while i < len(collated):
+        if collated[i].get("note"):
+            c += 1
+            items.append({**collated[i], "qid": f"C{c}", "key": f"r{rnd_no}-C{c}", "first_round": rnd_no})
+            i += 1
+            continue
         g = gkey(collated[i])
         members = [x for x in collated[i:] if gkey(x) == g] if g else [collated[i]]
         n += 1
@@ -918,6 +962,11 @@ def cmd_build(a) -> int:
                 items.append({**it, "qid": f"Q{n}{L}", "key": f"r{rnd_no}-Q{n}{L}", "first_round": rnd_no, "group": g,
                               "group_lead": f"Q{n}a", "group_pos": j, "group_size": len(members)})
         i += len(members)
+    if summary and not (st.get("_deck") or {}).get("summaries"):
+        # a host with no Dismiss button (a browser, a Flight Deck before 0.9.20): one click that says "read"
+        items.append({"note": True, "seen": True, "title": SEEN_TITLE, "context": [SEEN_TEXT], "recommend": None, "question": "",
+                      "options": [{"key": "a", "label": "Read, nothing to add", "consequence": "it closes; the session does nothing"}],
+                      "qid": f"C{c + 1}", "key": f"r{rnd_no}-C{c + 1}", "first_round": rnd_no})
     have = {str(i.get("id")) for i in spec_carried}
     carried = [{**it, "qid": it["id"], "key": it["id"], "first_round": int(CARRIED.match(it["id"]).group(1))}
                for it in spec_carried]
@@ -930,6 +979,10 @@ def cmd_build(a) -> int:
         seen_keys = set(have) | replaced_keys
         for r in state["rounds"]:
             if r.get("status") not in ("open", "partial") and r is not prev:
+                continue
+            # a summary and a page of questions stand side by side: a summary replaces only an earlier summary, and
+            # an unread summary is not pushed out by questions
+            if is_summary(r) != summary and (summary or r.get("status") == "open"):
                 continue
             if r.get("status") == "superseded":
                 continue
@@ -990,7 +1043,7 @@ def cmd_build(a) -> int:
               "--force only when the user says so.")
         return 6
     limit, why = effective_threshold(st)
-    if len(items) <= limit and not a.background:
+    if len(items) <= limit and not a.background and not summary:
         print(f"note: {len(items)} item(s) - at or under the threshold ({limit}, {why}); terminal text is fine too")
 
     page_id = make_id(ctx, rnd_no)
@@ -999,7 +1052,8 @@ def cmd_build(a) -> int:
     page_path = out_dir / f"{page_id}.html"
     clean = [{"qid": i["qid"], "key": i["key"], "first_round": i["first_round"], "title": i["title"].strip(),
               "context": i.get("context"), "options": i.get("options") or [], "recommend": i.get("recommend"),
-              "question": i["question"].strip(), "multi": bool(i.get("multi")),
+              "question": ("" if i.get("note") else i["question"]).strip(), "multi": bool(i.get("multi")),
+              **({k: True for k in ("note", "plain", "seen") if i.get(k)}),
               **({k: i[k] for k in ("group", "group_lead", "group_pos", "group_size")} if i.get("group_size") else {}),
               # the sunset's default: the star on a card with options, "default:" on a free-text one; none on "waits"
               "default": card_default(i), "waits": bool(i.get("waits"))}
@@ -1013,6 +1067,7 @@ def cmd_build(a) -> int:
            "title": spec.get("title") or "", "items_hash": items_hash(clean), "items": clean,
            "summary": spec.get("summary") or [], "fyi": spec.get("fyi") or [],
            "status": "open", "answers_files": [], "read_at": None, "carried_into": None,
+           **({"kind": "summary"} if summary else {}),
            "source": a.source, "background": bool(a.background), "inherits": inherits,
            "sunset": sunset_at.isoformat(timespec="seconds") if sunset_at else None}
     html_text = render_page(st, state, rnd)
@@ -1057,8 +1112,18 @@ def cmd_build(a) -> int:
     else:
         print("not opened (open_with is \"none\"): listed on claude-asks.html")
     cmd = os.environ.get("ASK_PAGE_COMMAND") or f'{PY} "{Path(__file__).resolve()}"{who_args(a)}'      # a wrapper names itself
-    print(f"watch (in the background, every page its own): {cmd} wait {page_id}"
+    if not (summary and in_deck()):
+        print(f"watch (in the background, every page its own): {cmd} wait {page_id}"
           + (f" - unanswered cards take their defaults at {clock(sunset_at)}" if sunset_at else ""))
+    if summary:
+        asks = len([i for i in clean if not i.get("note")])
+        what = "A summary for you" + (f", with {asks} question{'' if asks == 1 else 's'}" if asks else ", nothing on it needs an answer")
+        how = ("F7 on this tile, or the deck's asks tile" if shown_by_deck and in_deck()
+               else f"in the Flight Deck's asks tile ({page_path})" if shown_by_deck else str(page_path))
+        if in_deck():
+            print("no watch needed: Done types one line here, Dismiss types nothing. End your turn")
+        print(f"tell the user (one line): {what}: {how}. Comment where you like, or dismiss it.")
+        return 0
     n = len(clean)
     sun = f" Sunset {clock(sunset_at)}: what is unanswered then takes its default." if sunset_at else ""
     if shown_by_deck and in_deck():
@@ -1246,11 +1311,14 @@ def render_page(st: dict, state: dict, rnd: dict) -> str:
             "round": rnd["round"], "asked_at": rnd["created"], "items_hash": rnd["items_hash"],
             "superseded_by": rnd.get("superseded_by"), "inherits": rnd.get("inherits") or {},
             "sunset": sunset,
-            "replies": {k: {"label": v["label"], "fill": v["fill"], "status": v["status"]} for k, v in REPLIES.items()},
+            "replies": {k: {"label": v["label"], "fill": v["fill"], "status": v["status"]}
+                        for k, v in (ALL_REPLIES if is_summary(rnd) else REPLIES).items()},
+            **({"kind": "summary"} if is_summary(rnd) else {}),
             "items": [{"qid": i["qid"], "key": i["key"], "title": i["title"], "question": i["question"],
                        "options": [{"key": str(o["key"]), "label": o["label"]} for o in i["options"]],
                        "recommend": None if i.get("recommend") in (None, "") else str(i["recommend"]),
-                       "multi": bool(i.get("multi")), "default": i.get("default"), "waits": bool(i.get("waits"))}
+                       "multi": bool(i.get("multi")), "default": i.get("default"), "waits": bool(i.get("waits")),
+                       **({k: True for k in ("note", "seen") if i.get(k)})}
                       for i in rnd["items"]]}
     index_href = Path(os.path.relpath(Path(st["pages_dir"]) / "claude-asks.html", Path(rnd["page"]).parent)).as_posix()
     rep = {
@@ -1272,6 +1340,8 @@ def render_page(st: dict, state: dict, rnd: dict) -> str:
         "__DATA__": json.dumps(data, ensure_ascii=False).replace("</", "<\\/"),
     }
     page = _tpl("page.html")
+    if is_summary(rnd):
+        page = page.replace("<h2>Questions and decisions</h2>", "<h2>What was done and decided (comments are optional)</h2>")
     for k, v in rep.items():
         page = page.replace(k, v)
     return page
@@ -1313,6 +1383,40 @@ REPLIES = {
 }
 
 
+# A comment area's own buttons (a summary page): few, and leaving all of it empty is fine.
+NOTE_REPLIES = {
+    "wrong": {"label": "Not what I meant", "fill": "not what I meant", "status": "answered", "prior": -3,
+              "tip": "You read me wrong here: put it right", "do": "you read them wrong: put it right as the note says, or ask what they meant if there is no note"},
+}
+ALL_REPLIES = {**REPLIES, **NOTE_REPLIES}
+NOTE_DO = {"explain": "explain it in your next message, in plain words"}
+SEEN_TITLE = "Nothing to add?"
+SEEN_TEXT = "Pick this and press Done, and the summary closes."
+
+
+def render_note(it: dict) -> str:
+    """A comment area: what was done or decided, two buttons (none on a plain one) and a box."""
+    q = html.escape(it["qid"])
+    opts = "".join(f'<button type="button" class="opt" data-pick="{html.escape(str(o["key"]))}" role="radio" aria-checked="false">'
+                   f'<span class="okey">{html.escape(str(o["key"]))}</span><span class="otext"><span class="olabel">{inline(o["label"])}</span>'
+                   f'<span class="cons"> - {inline(o.get("consequence") or "")}</span></span></button>' for o in it["options"])
+    if opts:
+        opts = f'<div class="options" role="radiogroup" aria-label="{q} options">{opts}</div>'
+    chips = "" if it.get("plain") or it.get("seen") else "".join(
+        f'<button type="button" class="reply" data-pick="r:{c}" role="radio" aria-checked="false" '
+        f'title="{html.escape(ALL_REPLIES[c]["tip"])}">{html.escape(ALL_REPLIES[c]["label"])}</button>' for c in ("wrong", "explain"))
+    chips = f'<div class="replies">{chips}</div>' if chips else ""
+    return f"""
+<article class="card note" id="{q}" data-qid="{q}">
+  <div class="cardhead"><span class="qid">{q}</span><h3>{html.escape(it["title"])}</h3><span class="state chip">optional</span></div>
+  <div class="context">{render_md(it.get("context"))}</div>
+  {opts}
+  {chips}
+  <textarea rows="1" spellcheck="true" aria-label="{q} comment" placeholder="A comment, if you have one"></textarea>
+  <div class="tools"><button type="button" class="copy">Copy</button><span class="note"></span></div>
+</article>"""
+
+
 def reply_order(st: dict | None = None) -> list[str]:
     order = [c for c in (st or {}).get("reply_order") or [] if c in REPLIES and c not in ("none", "all")]
     order += [c for c in sorted(REPLIES, key=lambda c: -REPLIES[c]["prior"]) if c not in order and c not in ("none", "all")]
@@ -1321,6 +1425,8 @@ def reply_order(st: dict | None = None) -> list[str]:
 
 def render_card(it: dict, carried: bool = False, order: list[str] | None = None, sunset: str | None = None,
                 taken: bool | None = None) -> str:
+    if it.get("note"):
+        return render_note(it)
     q = html.escape(it["qid"])
     rec = None if it.get("recommend") in (None, "") else str(it["recommend"])
     opts = ""
@@ -1369,12 +1475,14 @@ def render_card(it: dict, carried: bool = False, order: list[str] | None = None,
 def round_counts(state: dict, rnd: dict) -> tuple[int, int, int]:
     ans = later = 0
     for it in rnd["items"]:
+        if it.get("note"):                    # a comment area waits for nobody
+            continue
         a = state["answers"].get(it["key"]) or {}
         if a.get("status") in ("answered", "dropped"):
             ans += 1
         elif a.get("status") == "later":
             later += 1
-    return ans, later, len(rnd["items"])
+    return ans, later, sum(1 for it in rnd["items"] if not it.get("note"))
 
 
 def write_index(st: dict) -> Path:
@@ -1504,7 +1612,7 @@ def answer_from_state(it: dict, s: dict | None):
         return ("later", text or "later", None, "later")
     if isinstance(pick, str) and pick.startswith("r:"):
         code = pick[2:]
-        r = REPLIES.get(code)
+        r = ALL_REPLIES.get(code)
         if not r or (code == "none" and not text):
             return ("answered", text, None, None) if text else None
         return (r["status"], text or r["fill"] or code, None, code)
@@ -1899,7 +2007,7 @@ def find_answers(st: dict, page_id: str, since: float = 0) -> list[tuple[Path, d
 
 
 PAGE_ID_LINE = re.compile(r"^\s*(ask_[A-Za-z0-9-]+_[0-9a-f]{8}_r\d+_\d{4}-\d{4}_[0-9a-f]{4})\s*:?\s*$")
-START = re.compile(r"^\s*(?:[-*]\s*)?((?:r\d+-)?Q\d+[a-z]?)\b\s*(?:\((.*?)\))?\s*[:.)\-\u2013\u2014]\s*", re.I)
+START = re.compile(r"^\s*(?:[-*]\s*)?((?:r\d+-)?Q\d+[a-z]?|C\d+(?=\s*\())\b\s*(?:\((.*?)\))?\s*[:.)\-\u2013\u2014]\s*", re.I)
 MID = re.compile(r"(?<=[\s;,])((?:r\d+-)?Q\d+[a-z]?)\b\s*(?:\((.*?)\))?\s*:\s*", re.I)
 BARE = re.compile(r"^(\s*)(\d+[a-z]?)\s*[:.)]\s+", re.M)
 LATER_WORDS = {"later", "defer", "deferred", "skip", "not now", "ask me later"}
@@ -1907,7 +2015,7 @@ LATER_WORDS = {"later", "defer", "deferred", "skip", "not now", "ask me later"}
 
 def _norm_qid(q: str) -> str:
     q = re.sub(r"(?i)^r(\d+)-q", r"r\1-Q", q)
-    q = re.sub(r"(?i)^q", "Q", q)
+    q = re.sub(r"(?i)^([qc])(?=\d)", lambda m: m.group(1).upper(), q)
     return re.sub(r"(\d)([A-Za-z])$", lambda m: m.group(1) + m.group(2).lower(), q)      # Q38A -> Q38a
 
 
@@ -1938,7 +2046,7 @@ def parse_lines(text: str) -> list[tuple[str, str]]:
 
 def reply_of(answer: str) -> str | None:
     a = (answer or "").strip().lower()
-    for code, r in REPLIES.items():
+    for code, r in ALL_REPLIES.items():
         for w in {r["fill"], r["label"].lower()} - {""}:
             if a == w or a.startswith((w + " ", w + ",", w + ";", w + ".")):
                 return code
@@ -1952,7 +2060,7 @@ def status_of(answer: str) -> str:
     if a in LATER_WORDS:
         return "later"
     r = reply_of(answer)
-    return REPLIES[r]["status"] if r else "answered"
+    return ALL_REPLIES[r]["status"] if r else "answered"
 
 
 def choice_of(it: dict, answer: str) -> str | None:
@@ -2015,20 +2123,29 @@ def print_answers(state: dict, rnd: dict) -> None:
         a = state["answers"].get(it["key"])
         if a and a["status"] in ("answered", "later", "dropped"):
             rp = a.get("reply")
-            extra = (f"  [{rp}: {REPLIES[rp]['do']}]" if rp in REPLIES else
+            extra = (f"  [{rp}: {(NOTE_DO.get(rp) if it.get('note') else None) or ALL_REPLIES[rp]['do']}]" if rp in ALL_REPLIES else
                      f"  [option {a['choice']}]" if a.get("choice") else "")
             shown = a["answer"] or ("later" if a["status"] == "later" else "")
             print(f"{it['qid']} ({it['title']}): {shown}{extra}")
             if a.get("replaces_default"):
                 print(f"   ^ replaces the default taken at the sunset ({a['replaces_default']}): undo what the default did "
                       "if this differs")
-            if a["status"] == "later":
+            if a["status"] == "later" and not it.get("note"):
                 open_.append(it["qid"])
-        else:
+        elif not it.get("note"):
             open_.append(it["qid"])
     ans, later, total = round_counts(state, rnd)
-    print(f"-- {ans} of {total} answered" + (f", {later} later" if later else ""))
-    explains = [it["qid"] for it in rnd["items"] if (state["answers"].get(it["key"]) or {}).get("reply") == "explain"]
+    if is_summary(rnd):
+        said = [it for it in rnd["items"] if it.get("note") and not it.get("seen") and (state["answers"].get(it["key"]) or {}).get("status")]
+        if rnd.get("dismissed"):
+            print("dismissed without a comment: nothing to do and nothing to say about it")
+        elif not said and not ans and not later:
+            print("read, nothing to add: nothing to do and nothing to say about it")
+        else:
+            print(f"-- {len(said)} comment(s): act on each one, then say in a line or two what you changed")
+    if total or not is_summary(rnd):
+        print(f"-- {ans} of {total} answered" + (f", {later} later" if later else ""))
+    explains = [it["qid"] for it in rnd["items"] if not it.get("note") and (state["answers"].get(it["key"]) or {}).get("reply") == "explain"]
     if len(explains) >= 2:
         print(f"-- {len(explains)} 'Explain' replies ({', '.join(explains)}): those cards were too thin (a page is meant to be answered in one "
               "pass). Rewrite them with the missing facts (what it is, why now, what each option does) for the "
@@ -2210,6 +2327,8 @@ def cmd_read(a) -> int:
         qids = [i["qid"] for i in rnd["items"]]
         if data.get("question_ids") and data["question_ids"] != qids:
             print(f"WARNING: question ids differ: file {data['question_ids']} vs page {qids}")
+        if data.get("dismissed"):
+            rnd["dismissed"] = True
         for x in data.get("answers", []):
             rp = x.get("reply")
             r_new, q_new = translate_qid(state, rnd["id"], x.get("qid")) if rnd.get("superseded_by") else (None, None)
