@@ -247,6 +247,7 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
     const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '',
       said: (t, line) => { said.push([t.id, line]); },   // the deck's log lines (a prompt that waits long, one that is dropped)
       write: (t, d) => { writes.push([t.id, d]); if (d === '\r' && t.busyOnEnter) t.status = 'busy'; },   // busyOnEnter: the send is confirmed
+      lost: t => !!t.lost,   // a Gemini tile whose conversation is empty: what was typed never reached it
       noteInput: t => { t.noted = (t.noted || 0) + 1; if (t.stampInput) t.lastInputAt = clock; },   // stampInput: the deck's own typing is the tile's newest input
       turnOverAt: t => t.turnOverAt == null ? null : t.turnOverAt, compactedAt: t => t.compactedAt == null ? null : t.compactedAt, lastInputAt: t => t.lastInputAt || 0, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
     let q = new Q.HeldPrompts(deps);
@@ -404,6 +405,23 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'tick', now: 1500 + 6 * H + 1, tileId: 't2' },
       { op: 'tick', now: 2000 + 30 * H, tileId: 't2' }, { op: 'reload' }, { op: 'tick', now: 2000 + 60 * H, tileId: 't2' },
       { op: 'remove', qid: 'id-2' }, { op: 'remove', qid: 'id-3' },
+    ]),
+    scenario('spaced', [   // the rows of a start or send page: one text after the other, whatever their sessions; a prompt of the person's own does not wait for them
+      { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', busyOnEnter: true } }, { op: 'tile', id: 't3', tile: { ...idle, sessionId: 's3', busyOnEnter: true } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'first row', spaced: true } },
+      { op: 'add', now: 1001, tileId: 't2', spec: { kind: 'typed', text: 'second row', spaced: true } },
+      { op: 'add', now: 1002, tileId: 't3', spec: { kind: 'next', text: 'the person\'s own' } },
+      { op: 'add', now: 1003, tileId: 't3', spec: { kind: 'timed', text: 'a timed one is never spaced', at: 1e12, spaced: true } },
+      { op: 'tick', now: 2000, tileId: 't2' }, { op: 'tick', now: 4000, tileId: 't2' }, { op: 'tick', now: 5000, tileId: 't2' },
+    ]),
+    scenario('lost-text', [   // nothing reached the session: typed once more, never a third time; a session that took it is left alone
+      { op: 'tile', id: 't1', tile: { ...idle, kind: 'agy', lost: true } }, { op: 'tile', id: 't2', tile: { ...idle, kind: 'agy', sessionId: 's2' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'the ask' } },
+      { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'next', text: 'answered at once' } },
+      { op: 'tick', now: 2000, tileId: 't1' }, { op: 'tick', now: 4000, tileId: 't1' }, { op: 'tick', now: 6000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, kind: 'agy', lost: true } },
+      { op: 'add', now: 7000, tileId: 't1', spec: { kind: 'next', text: 'the second time it goes in' } },
+      { op: 'tick', now: 8000, tileId: 't1' }, { op: 'tile', id: 't1', tile: { ...idle, kind: 'agy', busyOnEnter: true } }, { op: 'tick', now: 10000, tileId: 't1' },
     ]),
     scenario('old-file', [
       { op: 'file', text: JSON.stringify({ items: [{ id: 'old-1', tileId: 't1', text: 'from before kinds', at: 500, state: 'sending', tries: 1, createdAt: 100 }, { id: '', tileId: 't1', text: 'no id' }, { id: 'x', tileId: 't1', text: 7 }, null] }) },

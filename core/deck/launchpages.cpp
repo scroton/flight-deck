@@ -316,7 +316,7 @@ bool LaunchFeed::approvalHolds(const std::string& id, const std::string& dir, co
 std::vector<std::string> LaunchFeed::heldOpen() const {
   std::vector<std::string> out;
   for (const auto& kv : state_) for (const auto& m : kv.second.started)
-    if (m.second.how == "sent" && !m.second.held.empty() && !m.second.typed && m.second.note.empty()) out.push_back(m.second.held);
+    if ((m.second.how == "sent" || m.second.how == "deck") && !m.second.held.empty() && !m.second.typed && m.second.note.empty()) out.push_back(m.second.held);
   return out;
 }
 bool LaunchFeed::heldDone(const std::string& heldId, double typedAt, const std::string& note) {
@@ -346,8 +346,13 @@ bool LaunchFeed::listed(const LaunchPage& p) const {
   const auto it = state_.find(p.id);
   if (it == state_.end()) return true;
   if (it->second.dismissed && it->second.dismissed >= p.built) return false;
-  for (const LaunchRow& r : p.rows) if (!it->second.started.count(r.dir)) return true;
-  return false;                                        // every row is started
+  for (const LaunchRow& r : p.rows) {
+    const auto m = it->second.started.find(r.dir);
+    if (m == it->second.started.end()) return true;
+    // a row the deck started whose ask is not in yet, or did nothing: its page stays, or nobody would ever see it
+    if (m->second.how == "deck" && !m->second.held.empty() && (!m->second.typed || !m->second.note.empty())) return true;
+  }
+  return false;                                        // every row is started, and every ask the deck held went in
 }
 json LaunchFeed::view(const std::function<json(const std::string& account)>& account, const ModelList* models, const std::function<json(const LaunchRow& row)>& target,
                       const std::function<json(const LaunchRow& row)>& agent) const {
@@ -362,7 +367,7 @@ json LaunchFeed::view(const std::function<json(const std::string& account)>& acc
       json mark = nullptr;
       if (st != state_.end()) { const auto m = st->second.started.find(r.dir); if (m != st->second.started.end()) {
         mark = { { "at", num(m->second.at) }, { "how", m->second.how } }; started++;
-        // a sent row (0.9.14): what became of its held text. `wait`: it is held still; `typed`: when it went in;
+        // a sent row (0.9.14), and a started one (its ask): what became of its held text. `wait`: it is held still; `typed`: when it went in;
         // `note`: why it was not typed, or the held prompt's own word on a text it typed
         if (!m->second.held.empty()) {
           mark["typed"] = m->second.typed ? num(m->second.typed) : json();

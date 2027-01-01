@@ -12,6 +12,7 @@
 namespace {
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " - after: " + after); }
 }
 fake::Pty* ptyOf(Rig& r, const std::string& sid) {
@@ -636,7 +637,8 @@ void testBoardArchive(bool beside) {
   } else {
     // the archive's file held by another program: the lines stay on the board, and leave when it can be written
     a.files.busy.insert(fake::norm(now));
-    a.advance(deck::core::kBoardSettleMs + 60000);
+    // (a day passes: what the window was sent is dropped on the way. Kept, it was 200 board lines in each of thousands of metas: 13 GB, 2026-12-31)
+    for (double left = deck::core::kBoardSettleMs + 60000; left > 0; left -= 600000) { a.advance(std::min(left, 600000.0)); a.out.clear(); }
     for (int i = 0; i < 3; i++) a.res(w, "boardPost", json::array({ "x" }));
     const size_t held = (size_t)a.fresh()["board"]["count"].get<double>();
     a.advance(30000);

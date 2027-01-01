@@ -1613,7 +1613,7 @@ class AskPane {
                 + askTime(obj(mark, "at")) + (found && how == "sent" ? " \xC2\xB7 to \"" + toTitle + "\"" : "");
               const std::string hn = str(mark, "note");
               if (how != "sent") {}
-              else if (obj(mark, "typed").is_number()) state += " \xC2\xB7 typed " + askTime(obj(mark, "typed")) + (hn.empty() ? std::string() : " (" + hn + ")");
+              else if (obj(mark, "typed").is_number()) { state += " \xC2\xB7 typed " + askTime(obj(mark, "typed")) + (hn.empty() ? std::string() : " (" + hn + ")"); notTyped = !hn.empty(); }
               else if (!hn.empty()) { state += " \xC2\xB7 " + hn; notTyped = true; }
               else if (truthy(obj(mark, "wait"))) state += " \xC2\xB7 not typed yet";
             }
@@ -1642,15 +1642,19 @@ class AskPane {
           const std::string acctName = hasAcct ? (!str(acct, "label").empty() ? str(acct, "label") : str(acct, "id")) : str(r, "account");
           std::string state, tip;
           if (isStarted) state = (how == "deck" ? "Started here " : how == "seen" ? "A tile with this name was seen " : "Ticked by hand ") + askTime(obj(mark, "at")) + (open ? " \xC2\xB7 its tile is open" : "");
-          else if (!hasAcct && !str(r, "why").empty()) state = str(r, "why") + ": Start is off, Copy ask still works";   // (a Gemini or Codex row: the deck's own reason)
-          else if (!hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
+          // what became of its ask (2026-12-31: a Gemini session sat idle without it, and the row said "Started"); a deck from before says nothing of it
+          const std::string askNote = isStarted && how == "deck" ? str(mark, "note") : std::string();
+          if (!askNote.empty()) state += " \xC2\xB7 its ask: " + askNote;
+          else if (isStarted && how == "deck" && truthy(obj(mark, "wait"))) state += " \xC2\xB7 its ask is not typed yet";
+          else if (!isStarted && !hasAcct && !str(r, "why").empty()) state = str(r, "why") + ": Start is off, Copy ask still works";   // (a Gemini or Codex row: the deck's own reason)
+          else if (!isStarted && !hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
           if (isStarted) tip = "Started already. Untick it to start it again.";
           else if (!hasAcct && !str(r, "why").empty()) tip = str(r, "why");
           else if (!hasAcct) tip = "The deck does not know the row's account";
           else if (!str(r, "ai").empty()) tip = "A new " + acctName + " tile, named \"" + str(r, "tile") + "\"; its ask is typed at its first prompt" + (!str(r, "model").empty() ? "; it starts on the program's own model (the row says \"" + str(r, "model") + "\": set it in the tile's Model menu)" : "");
           else tip = "A new tile on " + acctName + ", named \"" + str(r, "tile") + "\"; its ask is typed at its first prompt" + (obj(r, "modelId").is_string() ? "; model " + str(r, "modelId") + (obj(r, "effort").is_string() ? ", effort " + str(r, "effort") : "") : !str(r, "model").empty() ? "; \"" + str(r, "model") + "\" is not a model the deck knows: the account's default" : "");
           json R = { { "dir", dir }, { "n", show(obj(r, "order")) + "." }, { "tile", str(r, "tile") }, { "who", join({ acctName, str(r, "model") }, " \xC2\xB7 ") }, { "does", str(r, "does") },
-            { "started", isStarted }, { "canStart", !isStarted && hasAcct && !guest_ }, { "state", state }, { "stateBad", !isStarted && !hasAcct }, { "startTip", tip },
+            { "started", isStarted }, { "canStart", !isStarted && hasAcct && !guest_ }, { "state", state }, { "stateBad", (!isStarted && !hasAcct) || !askNote.empty() }, { "startTip", tip },
             { "tickTip", isStarted ? "Started. Click to untick it (a tile with this name ticks it again)" : "Not started. Click to tick it by hand" },
             { "startLabel", "Start" }, { "askLabel", "Copy ask" }, { "askTip", "The ask, as it is in its ASK.md now, onto the clipboard" }, { "noRename", str(r, "rename").empty() },
             { "rename", str(r, "rename") }, { "shown", launchShown_.count(key) > 0 }, { "showLabel", launchShown_.count(key) > 0 ? "Hide the ask" : "Show the ask" }, { "ask", launchText_.count(key) ? json(launchText_[key]) : json(nullptr) } };

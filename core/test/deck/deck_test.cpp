@@ -283,6 +283,7 @@ static void testHeld(const std::string& fx) {
     d.onChange = [&] { changes++; };
     json said = json::array();                               // the deck's log lines (gen-fixtures.js `said`)
     d.said = [&](const std::string& id, const std::string& line) { said.push_back(json::array({ id, line })); };
+    d.lost = [&](const std::string& id) { auto it = tiles.find(id); return it != tiles.end() && it->second.value("lost", false); };
     d.later = [](double, std::function<void()>) {};
     d.confirmMs = 0;
     std::unique_ptr<HeldPrompts> q(new HeldPrompts(d));

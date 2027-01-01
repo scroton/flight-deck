@@ -47,7 +47,21 @@ std::string D::agyTurn(Tile& t, bool fresh) {
   if (fresh && t.pty) t.agyStatus = agy::readStatus(agy::statusFileFor(agyDirsOf(t).status, t.s.id, t.agyConversation), t.agyStatus, *sm.files);
   return agy::turnOf(!!t.pty, t.agyWaiting, agyLive(t));
 }
-bool D::agyAtPrompt(Tile& t) { return agyTurn(t, false) == "idle" && agy::promptVisible(t.replay.all()); }
+// A Gemini tile that is not ready for its first prompt, though agy says idle and draws its prompt: agy makes its
+// conversation by itself 1 to 5 seconds after its start, and a text typed before that is lost, or only its end arrives
+// (2026-12-30 and 12-31, held.hpp). It is ready once the tile holds its conversation; AGY_START_MS after its start at the
+// latest, for an agy that makes one only at the first prompt.
+bool D::agyStarting(const Tile& t) const { return t.s.kind == "agy" && t.pty && t.agyConversation.empty() && now() - t.s.startedAt < AGY_START_MS; }
+// Nothing that was typed has reached its session: agy is idle, and its conversation has not one line (its transcript is
+// not even there until the first prompt runs). Read now, in place: whether a text is typed again is not decided on an older look.
+bool D::agyLost(Tile& t) {
+  if (t.s.kind != "agy" || !t.pty || t.agyConversation.empty() || agyTurn(t, true) != "idle") return false;
+  const agy::Dirs dirs = agyDirsOf(t);
+  if (!sm.files->isDir(dirs.conversations)) return false;
+  const agy::View v = agy::transcriptView(agy::transcriptPath(dirs.conversations, t.agyConversation), nullptr, *sm.files);
+  return !v.hasPrompt && v.last.empty();
+}
+bool D::agyAtPrompt(Tile& t) { return agyTurn(t, false) == "idle" && !agyStarting(t) && agy::promptVisible(t.replay.all()); }
 // A Gemini tile for the restart check and for Pause (main.js agyQuiet; agy.hpp quiet): its turn - agy's statusLine, else
 // its transcript, else its screen - and the background tasks this process started that are still open.
 agy::Quiet D::agyQuiet(Tile& t, double at) {
@@ -58,13 +72,13 @@ agy::Quiet D::agyQuiet(Tile& t, double at) {
 }
 
 // A tile holds the first conversation file that appears around its first Enter and that no other tile holds (one list a
-// meta tick, and only while an agy tile that was prompted holds none yet). Where agy's statusLine bridge runs (its folder
+// meta tick, and only while an agy tile that was prompted, or has just started (agyStarting), holds none yet). Where agy's statusLine bridge runs (its folder
 // exists), the status file that names the tile is the claim, and the only one.
 void D::agyClaimTick() {
   const double at = now();
   if (agyUnsaved && !restoring(at)) { agyUnsaved = false; saveState(); }
   std::vector<Tile*> waiting;
-  for (auto& t : tiles) if (t->s.kind == "agy" && t->pty && t->agyConversation.empty() && (t->agySubmitAt != 0 || t->agyRc)) waiting.push_back(t.get());
+  for (auto& t : tiles) if (t->s.kind == "agy" && t->pty && t->agyConversation.empty() && (t->agySubmitAt != 0 || t->agyRc || agyStarting(*t))) waiting.push_back(t.get());
   if (waiting.empty()) return;
   // at most every 2 s (a tile with remote control waits from its start, prompted or not)
   bool due = false; for (Tile* t : waiting) if (at - t->agyScanAt >= agy::SCAN_MS) due = true;

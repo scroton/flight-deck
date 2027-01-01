@@ -12,47 +12,88 @@ import Foundation
 enum Auditors {
   /// One row of "Set as child of…": an auditor; the tick = the tile's auditor now
   struct Sub { let label: String; let fn: String; let args: [Any]; let checked: Bool }
-  /// What a row does: a deck call by name; ask for the auditor's name first (Make / Rename: then `makeAuditor [id,
-  /// name]`; `initial` fills the box); or a submenu (the tile menu's "Set as child of…")
-  enum Act { case call(String, [Any]); case name(tileId: String, initial: String); case sub([Sub]) }
+  /// What a row does: a deck call by name; ask for a name first (Make / Rename: then `makeAuditor [id, name]`, with the
+  /// role behind it for a chat or a QB; `initial` fills the box); a submenu of calls (the tile menu's "Set as child of…");
+  /// or the submenu of Make… (rows that each ask for a name)
+  enum Act { case call(String, [Any]); case name(tileId: String, initial: String, role: String); case sub([Sub]); case make([Item]) }
   struct Item { let label, hint: String; let act: Act }
 
-  /// 30-tiles.js nextAuditorString: "auditor <k>", the smallest k no auditor has (lib/auditors.js nextString)
-  static func next(_ tiles: [Tile]) -> String {
-    let used = Set(tiles.compactMap { $0.auditor?.str("string").lowercased() })
-    var k = 1
-    while used.contains("auditor \(k)") { k += 1 }
-    return "auditor \(k)"
+  /// Make… : Auditor, Chat, QB (30-tiles.js MAKE_ROLES; 2026-12-31). role "" = an auditor; `tag` is what the deck puts
+  /// behind the run's name. Chat and QB only where the deck takes a role (meta `auditorRoles`)
+  struct Role { let role, row, word, flat, hint, tag: String }
+  static let roles: [Role] = [
+    Role(role: "", row: "Auditor", word: "auditor", flat: "Make auditor\u{2026}", hint: "the deck types the AUDITOR prompt into it", tag: ""),
+    Role(role: "chat", row: "Chat", word: "chat", flat: "Make chat\u{2026}", hint: "the one tile you talk to: it answers from the QB's files and passes your words on", tag: " \u{00B7} Chat"),
+    Role(role: "qb", row: "QB (4+ working sessions)", word: "QB", flat: "Make QB (4+ working sessions)\u{2026}", hint: "a quarterback: it routes the other sessions and does none of their work", tag: " \u{00B7} QB"),
+  ]
+  static func role(_ r: String) -> Role { roles.first { $0.role == r } ?? roles[0] }
+  /// "ORDERS · QB" -> "ORDERS" (lib/auditors.js runOf)
+  static func runOf(_ s: String) -> String {
+    guard let i = s.range(of: " \u{00B7} ", options: .backwards), i.lowerBound > s.startIndex else { return s }
+    return String(s[..<i.lowerBound])
   }
 
-  /// 30-tiles.js auditorItems: an auditor can be renamed or un-made; any other Claude session can be made an auditor
-  /// (unless it is a child), set as the child of another auditor, un-childed, and sent its auditor's files waiting for
-  /// Send. `flat` (the palette): one "Set as child of <auditor>" row per auditor instead of a submenu.
-  static func items(_ t: Tile, _ tiles: [Tile], flat: Bool) -> [Item] {
+  /// 30-tiles.js nextAuditorString: "auditor <k>", the smallest k no auditor has; for a QB or a chat the run that has the
+  /// other of the two and not this one, else "Run <k>" (lib/auditors.js nextString, nextRun)
+  static func next(_ tiles: [Tile], _ r: String = "") -> String {
+    let all = tiles.compactMap { $0.auditor?.str("string") }
+    let used = Set(all.map { $0.lowercased() })
+    func has(_ s: String) -> Bool { used.contains(s.lowercased()) }
+    var k = 1
+    if r.isEmpty {
+      while has("auditor \(k)") { k += 1 }
+      return "auditor \(k)"
+    }
+    let mine = role(r).tag, other = role(r == "qb" ? "chat" : "qb").tag
+    for s in all where s.hasSuffix(other) && !has(runOf(s) + mine) { return runOf(s) }
+    while has("Run \(k)" + mine) || has("Run \(k)" + other) { k += 1 }
+    return "Run \(k)"
+  }
+
+  /// 30-tiles.js auditorItems: an auditor, a QB or a chat can be renamed or un-made; any other session can be made one
+  /// (unless it is a child), set as the child of an auditor or a QB, un-childed, and sent its auditor's files waiting for
+  /// Send; a QB can be a chat's child. `flat` (the palette): one row each instead of the submenus. `hasRoles`: the deck
+  /// sends `auditorRoles` (one from before the roles gets "Make auditor…" alone).
+  static func items(_ t: Tile, _ tiles: [Tile], hasRoles: Bool, flat: Bool) -> [Item] {
     // a Claude tile, and a Codex or Grok tile (release 41, feat/agent-links; app.cpp auditorItems); a Gemini tile's come through
     // GeminiTile's own registration (asClaude)
     guard t.kind == "claude" || t.kind == "codex" || t.kind == "grok", !t.exited else { return [] }
+    var out: [Item] = []
+    let myRole = t.auditor?.str("role") ?? ""
     if let a = t.auditor {
       let n = a.arr("children").count
-      return [
-        Item(label: "Rename auditor\u{2026}", hint: "its children are renamed with it", act: .name(tileId: t.id, initial: a.str("string"))),
-        Item(label: "Un-make auditor (\(n) \(n == 1 ? "child" : "children"))", hint: "its children end with it", act: .call("unmakeAuditor", [t.id])),
-      ]
+      let m = role(myRole)
+      out.append(Item(label: "Rename \(m.word)\u{2026}", hint: "its children are renamed with it", act: .name(tileId: t.id, initial: myRole.isEmpty ? a.str("string") : runOf(a.str("string")), role: myRole)))
+      out.append(Item(label: "Un-make \(m.word) (\(n) \(n == 1 ? "child" : "children"))", hint: "its children end with it", act: .call("unmakeAuditor", [t.id])))
+      if myRole != "qb" { return out }                      // a QB goes on: it can be a chat's child
+    } else if t.child == nil {
+      let rows = roles.filter { hasRoles || $0.role.isEmpty }
+      if flat || !hasRoles {
+        for m in rows { out.append(Item(label: m.flat, hint: m.hint, act: .name(tileId: t.id, initial: next(tiles, m.role), role: m.role))) }
+      } else {
+        out.append(Item(label: "Make\u{2026}", hint: "an auditor, a chat or a QB", act: .make(rows.map { m in
+          Item(label: m.row, hint: m.hint, act: .name(tileId: t.id, initial: next(tiles, m.role), role: m.role))
+        })))
+      }
     }
-    var out: [Item] = []
-    let auds = tiles.filter { $0.auditor != nil && $0.id != t.id && !$0.exited }
+    // whose child it can be: an auditor's or a QB's; a QB only a chat's, and a chat has one (30-tiles.js auditorParents)
+    let auds = tiles.filter { (x: Tile) -> Bool in
+      guard let a = x.auditor, x.id != t.id, !x.exited else { return false }
+      let chat = a.str("role") == "chat"
+      if myRole != "qb" { return !chat }
+      return chat && !a.arr("children").contains { (($0 as? JSONObject)?.str("id") ?? "") != t.id }
+    }
     let parent = t.child?.str("parent") ?? ""
-    if t.child == nil { out.append(Item(label: "Make auditor\u{2026}", hint: "the deck types the AUDITOR prompt into it", act: .name(tileId: t.id, initial: next(tiles)))) }
     if flat {
       for a in auds where a.id != parent {
-        out.append(Item(label: "Set as child of \(a.auditor?.str("string") ?? "")", hint: "the deck tells the auditor; nothing is typed here", act: .call("setAuditorChild", [t.id, a.id])))
+        out.append(Item(label: "Set as child of \(a.auditor?.str("string") ?? "")", hint: "the deck tells the \(role(a.auditor?.str("role") ?? "").word); nothing is typed here", act: .call("setAuditorChild", [t.id, a.id])))
       }
     } else if !auds.isEmpty {
       let sub = auds.map { a in Sub(label: a.auditor?.str("string") ?? "", fn: "setAuditorChild", args: [t.id, a.id], checked: a.id == parent) }
-      out.append(Item(label: "Set as child of\u{2026}", hint: "the auditors", act: .sub(sub)))
+      out.append(Item(label: "Set as child of\u{2026}", hint: t.auditor != nil ? "the chats" : "the auditors and QBs", act: .sub(sub)))
     }
     if let c = t.child {
-      out.append(Item(label: "Un-child (child \(c.int("n") ?? 0) of \(c.str("auditorName")))", hint: "the auditor's files no longer reach it", act: .call("unchildTile", [t.id])))
+      out.append(Item(label: "Un-child (child \(c.int("n") ?? 0) of \(c.str("auditorName")))", hint: "the \(role(c.str("role")).word)'s files no longer reach it", act: .call("unchildTile", [t.id])))
     }
     for m in t.auditorMail where m.str("state") == "hold" {
       out.append(Item(label: "Send \(m.str("name")) from \(m.str("from"))", hint: m.str("firstLine"), act: .call("auditorSend", [m.str("id")])))

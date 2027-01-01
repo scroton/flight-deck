@@ -17,6 +17,7 @@ static const double WAIT_SAID = 3600 * 1000.0;         // a "next turn" prompt t
 static const double TYPING_QUIET = 4000.0;       // a line the deck types waits until the person's last key in that pane is this old (2026-12-27:
                                                  // a board reply landed in the middle of the sentence its person was typing into a Gemini tile)
 static const double TURN_OVER_SETTLE = 3000.0;   // a busy session's own turn has been over this long before a held prompt goes in
+static const double SPACED_GAP = 3000.0;         // between two texts of start / send pages, whatever their sessions (held.hpp)
 static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
 static const size_t TEXT_MAX = 20000;
 static const int DAY = 24 * 60;
@@ -116,6 +117,7 @@ json HeldPrompts::add(const std::string& tileId, const json& spec) {
   json base = { { "id", d_.uuid() }, { "tileId", tileId }, { "sessionId", js::truthy(t.sessionId) ? t.sessionId : json() }, { "kind", kind }, { "text", text },
     { "createdAt", numJ(now) }, { "state", "held" }, { "tries", 0 }, { "note", nullptr } };
   if (js::get(spec, "src") == "board") base["src"] = "board";
+  if (js::get(spec, "spaced") == true && (kind == "next" || kind == "typed")) base["spaced"] = true;
   auto n = [&](const char* k) { return js::toNumber(spec.is_object() && spec.contains(k) ? spec[k] : json(std::nan(""))); };
   if (kind == "timed") {
     const double when = n("at");
@@ -310,6 +312,7 @@ void HeldPrompts::tick() {
       reason = checkpointHold(i, t, now);
       if (js::get(i, "state") == "failed") { dirty = true; continue; }   // its series was dropped
     }
+    if (reason.empty() && js::truthy(js::get(i, "spaced")) && spacedAt_ > 0 && now - spacedAt_ < SPACED_GAP) reason = "the text for another session goes in first";
     if (!reason.empty()) {
       // A prompt with a TIME is late after HOLD_WINDOW and is dropped. "Next turn" and "as if typed" name no time: while
       // their session runs they wait for it, however long (lib/queue.js tick; 2026-12-23: a run sat in ONE turn for 15.8
@@ -341,6 +344,7 @@ void HeldPrompts::deliver(const std::string& id, double now) {
   json& i = *ip;
   const std::string tileId = js::str(js::get(i, "tileId"));
   i["state"] = "sending"; i["tries"] = (int)num(js::get(i, "tries")) + 1; i["note"] = nullptr;
+  if (js::truthy(js::get(i, "spaced"))) spacedAt_ = now;
   if (js::truthy(js::get(i, "waitSaid")) && d_.said) d_.said(tileId, "the prompt that waited goes in now, after " + std::to_string((long long)std::floor((now - num(js::get(i, "at"))) / WAIT_SAID)) + " h");
   // a checkpoint asked for: the prompts behind it count its answer from now; the first of those in: the rest are free
   if (gateIs(i, "ask")) { i["askedAt"] = numJ(now); for (json& x : items_) if (gateIs(x, "need") && js::get(x, "askId") == id) x["askedAt"] = numJ(now); }
@@ -356,7 +360,7 @@ void HeldPrompts::deliver(const std::string& id, double now) {
     if (t.kind == "grok" && t.status != "idle" && t.status != "busy") { noEnter_.insert(id); return; }
     d_.write(tileId, "\r");
   };
-  if (d_.confirmMs == 0) { enter(); if (enterHeldBack(id, now)) return; finishSent(id, now, confirmedNow(tileId)); changed(); return; }
+  if (d_.confirmMs == 0) { enter(); if (enterHeldBack(id, now)) return; const bool ok = confirmedNow(tileId); if (!ok && again(id, tileId)) return; finishSent(id, now, ok); changed(); return; }
   { const HeldTile t = d_.tile(tileId); d_.later(t.kind == "grok" ? 300 : 150, enter); }   // (Grok: the Enter in a read of its own, grok.hpp ENTER_AFTER_MS)
   d_.later(d_.confirmMs, [this, id, tileId, now] { confirm(id, tileId, now, 0); });
 }
@@ -399,7 +403,21 @@ void HeldPrompts::finishSent(const std::string& id, double now, bool confirmed) 
   if (kind == "recurring") { it["lastSentAt"] = numJ(now); it["state"] = "held"; it["note"] = nullptr; }
   else if (kind == "triggered") { it["firedAt"] = numJ(d_.triggerRisenAt ? d_.triggerRisenAt(js::str(js::get(it, "trigger"))) : now); it["state"] = "held"; it["note"] = nullptr; }
   else { it["state"] = "sent"; it["sentAt"] = numJ(now); it["doneAt"] = numJ(now); it["note"] = nullptr; }
-  if (!confirmed && oneShot(it)) it["note"] = "typed, but the session did not turn busy \xE2\x80\x94 check it";
+  if (!confirmed && oneShot(it)) {
+    const std::string how = num(js::get(it, "tries")) > 1 ? "typed twice" : "typed";
+    it["note"] = how + ", but the session did not turn busy \xE2\x80\x94 check it";
+    if (d_.said) d_.said(js::str(js::get(it, "tileId")), "a prompt was " + how + ", but the session did not turn busy: look at it");
+  }
+}
+// no turn began, and the session says nothing reached it: the text goes in once more (never a second time)
+bool HeldPrompts::again(const std::string& id, const std::string& tileId) {
+  json* p = find(id); if (!p || !oneShot(*p) || num(js::get(*p, "tries")) > 1 || !d_.lost) return false;
+  const HeldTile t = d_.tile(tileId);
+  if (!t.exists || !t.hasPty || !d_.lost(tileId)) return false;
+  (*p)["state"] = "due"; (*p)["note"] = "typed, but nothing reached the session: it is typed once more";
+  if (d_.said) d_.said(tileId, "a prompt was typed, but nothing reached the session: it is typed once more");
+  changed();
+  return true;
 }
 // The text stands in the composer, not sent: say so (a one-shot is done with; a standing kind comes round again)
 bool HeldPrompts::enterHeldBack(const std::string& id, double now) {
@@ -416,6 +434,7 @@ void HeldPrompts::confirm(const std::string& id, const std::string& tileId, doub
   // Enter once more if it did not turn busy (a paste still being read) - never into a Grok tile: on its empty composer
   // mid-turn an Enter sends the queue and cancels the turn (agent_view/queue.rs try_send_now_queued_from_prompt)
   if (tries < 2 && t.exists && t.hasPty && t.kind != "grok") { d_.write(tileId, "\r"); d_.later(d_.confirmMs, [this, id, tileId, now, tries] { confirm(id, tileId, now, tries + 1); }); return; }
+  if (again(id, tileId)) return;
   finishSent(id, now, false); changed();
 }
 

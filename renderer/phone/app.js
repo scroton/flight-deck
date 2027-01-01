@@ -3939,10 +3939,30 @@ function connectSheet(id) {
     }
   });
 }
-// "auditor <k>", the smallest k no auditor has (lib/auditors.js nextString)
-function nextAuditorString() {
-  const used = new Set(state.tiles.filter(x => x.auditor).map(x => String(x.auditor.string).toLowerCase()));
-  for (let k = 1; ; k++) if (!used.has(`auditor ${k}`)) return `auditor ${k}`;
+// Make… : [role, row, name word, hint]. 30-tiles.js, word for word. Chat and QB only where the deck takes a role (meta `auditorRoles`)
+const MAKE_ROLES = [
+  ['auditor', 'Auditor', 'auditor', 'the deck types the AUDITOR prompt into it'],
+  ['chat', 'Chat', 'chat', 'the one tile you talk to: it answers from the QB\'s files and passes your words on'],
+  ['qb', 'QB (4+ working sessions)', 'QB', 'a quarterback: it routes the other sessions and does none of their work'],
+];
+const roleWord = role => (MAKE_ROLES.find(r => r[0] === role) || MAKE_ROLES[0])[2];
+// A QB and a chat are asked for the RUN's name: "ORDERS" makes the tile "ORDERS \u00b7 QB" (lib/auditors.js ROLE_TAG, runOf)
+const ROLE_TAG = { qb: ' \u00b7 QB', chat: ' \u00b7 Chat' };
+const runOf = s => { const i = String(s).lastIndexOf(' \u00b7 '); return i > 0 ? String(s).slice(0, i) : String(s); };
+const roleAsks = role => (ROLE_TAG[role] ? `the run's name (the tile becomes "<name>${ROLE_TAG[role]}")` : 'auditor name');
+// what the name box offers: "auditor <k>", the smallest k no such tile has; for a QB or a chat the run that has the other of
+// the two and not this one, else "Run <k>" (lib/auditors.js nextString, nextRun)
+function nextAuditorString(role) {
+  const all = state.tiles.filter(x => x.auditor).map(x => String(x.auditor.string)), used = new Set(all.map(s => s.toLowerCase()));
+  const has = s => used.has(s.toLowerCase()), mine = ROLE_TAG[role], other = ROLE_TAG[role === 'qb' ? 'chat' : 'qb'];
+  if (mine) for (const s of all) if (s.endsWith(other) && !has(runOf(s) + mine)) return runOf(s);
+  for (let k = 1; ; k++) if (mine ? !has(`Run ${k}${mine}`) && !has(`Run ${k}${other}`) : !has(`auditor ${k}`)) return mine ? `Run ${k}` : `auditor ${k}`;
+}
+// whose child a tile can be: an auditor's or a QB's; a QB only a chat's, and a chat has one (lib/auditors.js setChild)
+function auditorParents(t) {
+  const qb = !!t.auditor;
+  return state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited
+    && (qb ? x.auditor.role === 'chat' && !(x.auditor.children || []).some(c => c.id !== t.id) : x.auditor.role !== 'chat'));
 }
 // the auditor rows of the Prompts sheet
 function auditorRows(h, t, id) {
@@ -3952,19 +3972,24 @@ function auditorRows(h, t, id) {
   const madeMsg = (r, what) => (r && typeof r.note === 'string' && r.note ? `${what}. ${r.note}` : what);
   if (t.auditor) {
     const n = (t.auditor.children || []).length;
-    h.head('Auditor');
-    h.add('Rename auditor\u2026', 'g3', () => h.prompt('Its children are renamed with it.', t.auditor.string, 'auditor name', 'Rename', v => call('makeAuditor', id, v), r => madeMsg(r, 'auditor renamed')));
-    h.add(`Un-make auditor (${n} ${n === 1 ? 'child' : 'children'})`, 'g3', () => h.confirm('Its children end with it.', 'Un-make auditor', () => call('unmakeAuditor', id), 'auditor ended'));
-    return;
+    const word = roleWord(t.auditor.role);
+    h.head(word[0].toUpperCase() + word.slice(1));
+    h.add(`Rename ${word}\u2026`, 'g3', () => h.prompt('Its children are renamed with it.', t.auditor.role ? runOf(t.auditor.string) : t.auditor.string, roleAsks(t.auditor.role), 'Rename', v => call('makeAuditor', id, v), r => madeMsg(r, `${word} renamed`)));
+    h.add(`Un-make ${word} (${n} ${n === 1 ? 'child' : 'children'})`, 'g3', () => h.confirm('Its children end with it.', `Un-make ${word}`, () => call('unmakeAuditor', id), `${word} ended`));
+    if (t.auditor.role !== 'qb') return;                 // a QB goes on: it can be a chat's child
+  } else h.head('Auditors');
+  const make = (h2, role, label) => { const word = roleWord(role), hint = MAKE_ROLES.find(r => r[0] === role)[3];
+    h2.add2(label, hint, 'g3', () => h2.prompt(`${hint[0].toUpperCase()}${hint.slice(1)}.${ROLE_TAG[role] ? ` Give ${roleAsks(role)}.` : ''}`, nextAuditorString(role), roleAsks(role), `Make ${word}`, v => (role === 'auditor' ? call('makeAuditor', id, v) : call('makeAuditor', id, v, role)), r => madeMsg(r, `${word} made`))); };
+  if (!t.child && !t.auditor) {
+    if (!state.auditorRoles) make(h, 'auditor', 'Make auditor\u2026');   // a deck from before the roles
+    else h.add('Make\u2026', 'g3', () => subSheet(id, 'Make', h2 => { for (const [role, row] of MAKE_ROLES) make(h2, role, row); }));
   }
-  const auds = state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited);
-  h.head('Auditors');
-  if (!t.child) h.add('Make auditor\u2026', 'g3', () => h.prompt('The deck types the AUDITOR prompt into it.', nextAuditorString(), 'auditor name', 'Make auditor', v => call('makeAuditor', id, v), r => madeMsg(r, 'auditor made')));
+  const auds = auditorParents(t);
   if (auds.length) h.add('Set as child of\u2026', 'g3', () => subSheet(id, 'Set as child of', h2 => {
-    h2.note('The deck tells the auditor; nothing is typed here.');
+    h2.note(`The deck tells the ${t.auditor ? 'chat' : 'auditor or QB'}; nothing is typed here.`);
     for (const a of auds) { const on = !!(t.child && t.child.parent === a.id); h2.add(on ? `\u2713 ${a.auditor.string}` : a.auditor.string, 'g2', () => { hideSheet(); call('setAuditorChild', id, a.id).then(() => toast(`child of ${a.auditor.string}`)).catch(e => toast(String(e.message || e))); }); }
   }));
-  if (t.child) h.add(`Un-child (child ${t.child.n} of ${t.child.auditorName})`, 'g3', () => h.confirm("The auditor's files no longer reach it.", 'Un-child', () => call('unchildTile', id), 'un-childed'));
+  if (t.child) h.add(`Un-child (child ${t.child.n} of ${t.child.auditorName})`, 'g3', () => h.confirm(`The ${roleWord(t.child.role)}'s files no longer reach it.`, 'Un-child', () => call('unchildTile', id), 'un-childed'));
   for (const m of (t.auditorMail || [])) if (m.state === 'hold') {
     h.add2(`Send ${m.name} from ${m.from}`, m.firstLine || '', 'g3', () => { hideSheet(); call('auditorSend', m.id).then(() => toast('sent')).catch(e => toast(String(e.message || e))); });
     h.add2(`Drop ${m.name} from ${m.from}`, "do not send it (the file goes to the inbox's refused folder)", 'g3', () => { hideSheet(); call('auditorDrop', m.id).then(() => toast('dropped')).catch(e => toast(String(e.message || e))); });

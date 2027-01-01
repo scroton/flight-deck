@@ -294,11 +294,11 @@ enum Providers {
     }
     let ct = GeminiTile.asClaude(t)
     for p in Pause.items(ct) { for s in p.sub { row("This session", "\(p.palette): \(s.palette)", p.hint) { conn?.call(s.fn, s.args) { [weak c] in c?.callDone($0) } } } }
-    for a in Auditors.items(ct, meta.tiles, flat: true) {
+    for a in Auditors.items(ct, meta.tiles, hasRoles: meta.hasAuditorRoles, flat: true) {
       switch a.act {
       case .call(let fn, let args): row("This session", a.label, a.hint) { conn?.call(fn, args) { [weak c] in c?.callDone($0) } }
-      case .name(let tileId, let initial): row("This session", a.label, a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial) }
-      case .sub: break
+      case .name(let tileId, let initial, let role): row("This session", a.label, a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial, role: role) }
+      case .sub, .make: break
       }
     }
   }

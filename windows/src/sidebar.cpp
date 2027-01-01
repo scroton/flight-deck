@@ -1848,7 +1848,7 @@ struct SidebarPainter {
       double built = N(l, "built"); const std::wstring age = built > 0 ? fmtAge(now - built) : L"";
       const float ageW = tw(age, smF, true);
       const bool send = S(l, "kind") == "send";
-      tb((send ? L"Send to sessions: " : L"Start sessions: ") + W(S(l, "title")) + fmt(L" (%d)", (int)N(l, "waiting")), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kFg, Align::Left, true);
+      tb((send ? L"Send to sessions: " : L"Start sessions: ") + W(S(l, "title")) + (N(l, "waiting") > 0 ? fmt(L" (%d)", (int)N(l, "waiting")) : std::wstring(L" (look)")), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kFg, Align::Left, true);
       tbn(age, rEdge - ageW, b, ageW + 2, smF, kFaint);
       zone("asks", lid, r, W(S(l, "run")) + fmt(send ? L" \u00b7 %d of %d sent \u00b7 click: a row per session, each with Send, Copy text and Show the text" : L" \u00b7 %d of %d started \u00b7 click: a row per session, each with Start, Copy ask and Copy rename", (int)N(l, "started"), (int)N(l, "total")));
       ry += rowH + 1;

@@ -141,7 +141,7 @@ enum TileMenuSection: CaseIterable {
   case rename, pin, specialPrompt
   case compaction     // Prepare for compaction, End session (M11)
   case pause          // Pause / Pause until restart / Resume (inside Prompts)
-  case auditors       // Make auditor…, Set as child of… (inside Prompts)
+  case auditors       // Make… (Auditor, Chat, QB), Set as child of… (inside Prompts)
   case connect        // Connect with…, Disconnect (M15)
   case model          // Model, Effort (M08)
   case layout         // Fill the window, Remove from layout, Open in a new window
@@ -272,16 +272,17 @@ enum BuiltinMenu {
       TileMenuRow(p.label, tip: p.hint, submenu: p.sub.map { TileMenuRow.call($0.label, $0.fn, $0.args, c, checked: $0.checked, tip: p.hint) })
     }
   }
-  /// the auditors and their children (Prompts.swift; "Set as child of…" a submenu of the auditors, the tick = its auditor now)
+  /// the auditors and their children (Prompts.swift; Make… a submenu of the three roles, "Set as child of…" one of the auditors, the tick = its auditor now)
   static func auditors(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {
-    // VERIFY: the multi-statement closure's return type (TileMenuRow) is inferred from the three `return`s; if not, annotate `a -> TileMenuRow in`
-    Auditors.items(t, meta.tiles, flat: false).map { a in
+    func row(_ a: Auditors.Item) -> TileMenuRow {
       switch a.act {
       case .call(let fn, let args): return TileMenuRow.call(a.label, fn, args, c, tip: a.hint)
-      case .name(let tileId, let initial): return TileMenuRow(a.label, tip: a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial) }
+      case .name(let tileId, let initial, let role): return TileMenuRow(a.label, tip: a.hint) { [weak c] in c?.askAuditorName(tileId, initial: initial, role: role) }
       case .sub(let subs): return TileMenuRow(a.label, tip: a.hint, submenu: subs.map { TileMenuRow.call($0.label, $0.fn, $0.args, c, checked: $0.checked, tip: a.hint) })
+      case .make(let items): return TileMenuRow(a.label, tip: a.hint, submenu: items.map(row))
       }
     }
+    return Auditors.items(t, meta.tiles, hasRoles: meta.hasAuditorRoles, flat: false).map(row)
   }
   /// F1-F3 without the keyboard or a drag
   static func layout(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {

@@ -307,7 +307,7 @@
     resumeTile: (id, opts) => call('resumeTile', id, opts),
     pauseAll: (opts) => call('pauseAll', opts),
     resumeAll: (opts) => call('resumeAll', opts),
-    makeAuditor: (id, string) => call('makeAuditor', id, string),
+    makeAuditor: (id, string, role) => (role ? call('makeAuditor', id, string, role) : call('makeAuditor', id, string)),
     unmakeAuditor: (id) => call('unmakeAuditor', id),
     setAuditorChild: (id, parent) => call('setAuditorChild', id, parent),
     unchildTile: (id) => call('unchildTile', id),

@@ -87,6 +87,7 @@ Up upTile(Rig& r, ClientId w) {
 }
 
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " - after: " + after); }
 }
 
@@ -549,7 +550,7 @@ void testGrokLaunchRow() {
     bool mo = false; for (const std::string& s : sp.args) if (s == "-m" || s == "--reasoning-effort") mo = true;
     check("launch pages, a Grok row: a row whose words are no name starts on Grok's own model", !y.empty() && !mo && a.tile(y)["kind"] == "grok", json(sp.args).dump()); }
   const json L2 = a.fresh()["launches"];
-  check("launch pages, a Grok row: ...both rows started, the page is off the list", L2.empty(), L2.dump().substr(0, 300));
+  check("launch pages, a Grok row: ...both rows are started, and the page stays while their asks are not in", L2.size() == 1 && L2[0]["waiting"] == 0 && L2[0]["rows"][0]["started"]["wait"] == true && L2[0]["rows"][1]["started"]["wait"] == true, L2.dump().substr(0, 300));
   a.deck->shutdown();
 }
 

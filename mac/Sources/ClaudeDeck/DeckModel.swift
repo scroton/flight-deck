@@ -61,7 +61,7 @@ struct Tile: RawBacked {
   var state = "", stateFrom = "", stateNeedsYou = false
   // Pause / Resume (core/deck/pause.hpp view: { state, untilRestart, want, by, kind }; null = none): Pause.swift reads it
   var pause: JSONObject?
-  // Auditors (core/deck/auditors.hpp view; null = none): `auditor` { string, children }, `child` { parent, n, auditorName },
+  // Auditors (core/deck/auditors.hpp view; null = none): `auditor` { string, role?, children }, `child` { parent, n, auditorName, role? },
   // `auditorMail` its auditor's files [{ id, name, from, firstLine, state, sentAt }] (Prompts.swift reads them)
   var auditor: JSONObject?, child: JSONObject?
   var auditorMail: [JSONObject] = []
@@ -103,6 +103,8 @@ struct DeckMeta: RawBacked {
   var triggers: [JSONObject] = []           // meta.triggers [{ name, value, at, by }]: the Special prompt form lists their names
   var now: Double = 0                       // meta.now: the deck's clock (ages are measured against it, not this machine's)
   var raw: JSONObject = [:]
+  /// the deck's makeAuditor takes a role: Make… lists Chat and QB (Prompts.swift Auditors.items)
+  var hasAuditorRoles: Bool { raw["auditorRoles"] is [Any] }
   /// meta.settings with the typed readers: `meta.setting.str("sidebarSide")`
   var setting: JSONView { JSONView(raw: settings) }
 

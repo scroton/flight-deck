@@ -240,9 +240,10 @@ std::string D::launchStart(const json& spec) {
   if (!other) { t->nameOverKnown = true; t->nameOver = sp.name; }
   if (!sp.model.empty()) t->s.model = sp.model;        // the row's model and effort are the tile's own from here on (tilemodel.hpp)
   if (!sp.effort.empty()) t->s.effort = sp.effort;
-  try { if (held) held->add(tid, json{ { "kind", "next" }, { "text", ask } }); }
+  std::string hid;                                     // its ask, held: the row says what became of it (launchHeldLook)
+  try { if (held) hid = js::str(js::get(held->add(tid, json{ { "kind", "next" }, { "text", ask }, { "spaced", true } }), "id")); }
   catch (const std::exception& e) { logEvent("launch", id8(tid) + ": \"" + r.tile + "\" was started, but its ask was not held for it: " + e.what()); }
-  launches->markStarted(id, dir, "deck", tid);
+  launches->markStarted(id, dir, "deck", tid, hid);
   launches->seeTiles(launchTitles());
   saveState();
   logEvent("launch", id8(tid) + ": \"" + r.tile + "\" started on " + onWhat + " from the launch page \"" + page->title + "\"" + (sp.model.empty() ? "" : ", model " + sp.model) + (sp.effort.empty() ? "" : ", effort " + sp.effort)
@@ -309,7 +310,7 @@ json D::launchSend(const std::string& id, const std::string& dir, const Tile* by
   const bool pointer = chars + units(head) > kHeldMax;   // too long for one paste: the session is told where it is
   if (pointer) text = "Read the file " + file + " in full and do what it asks: it is text for this session, too long to paste here.";
   const std::string tid = t->s.id, title = boardTitle(*t), state = boardState(*t);
-  const json h = held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", head + text } });   // (throws its own words: the page says them)
+  const json h = held->add(tid, json{ { "kind", idle ? "next" : "typed" }, { "text", head + text }, { "spaced", true } });   // (throws its own words: the page says them)
   launches->markStarted(id, dir, "sent", tid, js::str(js::get(h, "id")), byName, approvedAt);
   logEvent("launch", id8(tid) + ": the text of the row \"" + r.tile + "\" of the page \"" + pageTitle + "\" is held for \"" + title + "\" (" + state + "), "
     + (pointer ? "over " + std::to_string(kHeldMax) + " characters, so it is told to read " + file : std::to_string(chars) + " characters")
@@ -486,10 +487,11 @@ json D::ctlSend(const json& raw, const std::string& me) {
     : std::string("\n") + (asTheirs ? "Each other text" : "Each text") + " is typed under a first line that says this session sent it and that it is not the user's word.") } };
 }
 
-// The rows of send pages whose text is still held (0.9.14; 2026-12-28 "lets just do all of these": the page said
+// The rows of start and send pages whose text is still held (0.9.14; 2026-12-28 "lets just do all of these": the page said
 // "Sent" at the press, and nothing of when the text went in). Looked at whenever the held prompts change: a text that
 // was typed gives the row its time (and the held prompt's own word, when it has one: "typed, but the session did not
-// turn busy"); one that failed, or that somebody removed before its turn, gives the row that.
+// turn busy"); one that failed, or that somebody removed before its turn, gives the row that. A started row too since
+// 2026-12-31: two Gemini sessions sat idle without their ask, and their rows said "Started".
 void D::launchHeldLook() {
   if (!launches || !held) return;
   const std::vector<std::string> open = launches->heldOpen();
@@ -500,7 +502,8 @@ void D::launchHeldLook() {
     for (const json& x : all) if (js::str(js::get(x, "id")) == hid) { it = &x; break; }
     if (!it) { launches->heldDone(hid, 0, "not typed: its held text was removed first"); continue; }
     const std::string st = js::str(js::get(*it, "state")), note = js::str(js::get(*it, "note"));
-    if (st == "sent") { const json& at = js::get(*it, "sentAt"); launches->heldDone(hid, at.is_number() ? at.get<double>() : now(), note); }
+    if (st == "sent") { const json& at = js::get(*it, "sentAt"); launches->heldDone(hid, at.is_number() ? at.get<double>() : now(), note);
+      if (note.empty()) logEvent("launch", id8(js::str(js::get(*it, "tileId"))) + ": its row's text is in: the session began a turn"); }
     else if (st == "failed") launches->heldDone(hid, 0, note.empty() ? std::string("not typed") : "not typed: " + note);
   }
 }

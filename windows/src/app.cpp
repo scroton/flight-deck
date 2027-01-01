@@ -31,6 +31,7 @@
 #include "../../core/deck/hash.hpp"
 #include "../../core/deck/agy.hpp"                  // models(): a Gemini tile's Model submenu
 #include "../../core/deck/agentmodel.hpp"           // efforts(): a Gemini, Codex or Grok tile's Effort submenu (release 41)
+#include "../../core/deck/auditors.hpp"             // auditorNextRun, auditorRunOf: what the name box of Make… offers
 #include "../../core/deck/prompts.hpp"              // the ONE table of the deck's built-in prompts, every provider's (prompts::builtin); App::promptText puts the user's own files over it
 #include "update.hpp"
 #include "agystatus.hpp"                       // `--agy-status`: the deck's own Gemini status bridge (release 41)
@@ -5372,10 +5373,21 @@ class App {
   // child of..." opens a second menu of the auditors) and the palette (flat: one row per auditor). Every action is the
   // deck's by name (makeAuditor, setAuditorChild, ...), so local and remote mode are the same.
   struct AuditorItem { std::wstring label, hint; std::function<void()> run; std::vector<ui::MenuItem> sub; std::wstring tip; };   // sub: "Set as child of…" in the tile menu; tip: the menu row's title (35-groups.js)
-  std::string nextAuditorString() const {
-    std::set<std::string> used;
-    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& x : meta["tiles"]) if (x.contains("auditor") && x["auditor"].is_object()) { std::string s = str(x["auditor"], "string"); for (char& c : s) c = (char)std::tolower((unsigned char)c); used.insert(s); }
-    for (int k = 1; ; k++) if (!used.count("auditor " + std::to_string(k))) return "auditor " + std::to_string(k);
+  // Make… : Auditor, Chat, QB (30-tiles.js MAKE_ROLES; 2026-12-31). Chat and QB only where the deck takes a role (meta `auditorRoles`)
+  struct MakeRole { const char* role; const wchar_t *row, *word, *flat, *hint, *asks; };
+  static const std::vector<MakeRole>& makeRoles() {
+    static const std::vector<MakeRole> v = {
+      { "", L"Auditor", L"auditor", L"Make auditor\x2026", L"the deck types the AUDITOR prompt into it", L"auditor name" },
+      { "chat", L"Chat", L"chat", L"Make chat\x2026", L"the one tile you talk to: it answers from the QB's files and passes your words on", L"the run's name (the tile becomes \"<name> \x00b7 Chat\")" },
+      { "qb", L"QB (4+ working sessions)", L"QB", L"Make QB (4+ working sessions)\x2026", L"a quarterback: it routes the other sessions and does none of their work", L"the run's name (the tile becomes \"<name> \x00b7 QB\")" } };
+    return v;
+  }
+  static const MakeRole& makeRole(const std::string& role) { for (const MakeRole& m : makeRoles()) if (role == m.role) return m; return makeRoles()[0]; }
+  // what the name box offers (core/deck/auditors.hpp): "auditor <k>"; for a QB or a chat the run that has the other of the two, else "Run <k>"
+  std::string nextAuditorString(const std::string& role) const {
+    std::vector<std::string> used;
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& x : meta["tiles"]) if (x.contains("auditor") && x["auditor"].is_object()) used.push_back(str(x["auditor"], "string"));
+    return role.empty() ? deck::core::auditorNextString(used) : deck::core::auditorNextRun(used, role);
   }
   std::vector<AuditorItem> auditorItems(const json& t, float x, float y, bool flat) {
     std::vector<AuditorItem> out;
@@ -5386,28 +5398,48 @@ class App {
     const float px = std::min(x, viewW - 200), py = std::min(y, viewH - 40);
     // (the deck's note on what the person must know - a Grok auditor asks before each file it writes - is said in the pane)
     auto made = [this, none](bool ok, const json& r) { if (ok && r.is_object() && r.contains("note") && r["note"].is_string()) note(r["note"].get<std::string>(), 6000); none(ok, r); };
-    auto ask = [this, id, px, py, made](const std::wstring& initial) { promptInline(px, py, L"auditor name", [this, id, made](const std::wstring& v) { call("makeAuditor", json::array({ id, narrow(v) }), made); }, initial); };
+    // (an auditor sends no role, as before the roles; a rename neither: the deck keeps the one it has)
+    auto ask = [this, id, px, py, made](const MakeRole& m, const std::wstring& initial, bool rename) {
+      const std::string role = rename ? std::string() : m.role;
+      promptInline(px, py, m.asks, [this, id, made, role](const std::wstring& v) { json args = json::array({ id, narrow(v) }); if (!role.empty()) args.push_back(role); call("makeAuditor", args, made); }, initial); };
     const json au = t.contains("auditor") && t["auditor"].is_object() ? t["auditor"] : json();
     const json ch = t.contains("child") && t["child"].is_object() ? t["child"] : json();
+    const std::string myRole = au.is_object() ? str(au, "role") : std::string();
     if (au.is_object()) {
       const size_t n = au.contains("children") && au["children"].is_array() ? au["children"].size() : 0;
-      const std::wstring s = widen(str(au, "string"));
-      out.push_back({ L"Rename auditor\x2026", L"its children are renamed with it", [ask, s] { ask(s); } });
-      out.push_back({ L"Un-make auditor (" + std::to_wstring(n) + (n == 1 ? L" child)" : L" children)"), L"its children end with it", [this, id, none] { call("unmakeAuditor", json::array({ id }), none); } });
-      return out;
+      const MakeRole& m = makeRole(myRole);
+      const std::wstring s = widen(myRole.empty() ? str(au, "string") : deck::core::auditorRunOf(str(au, "string")));
+      out.push_back({ std::wstring(L"Rename ") + m.word + L"\x2026", L"its children are renamed with it", [ask, &m, s] { ask(m, s, true); } });
+      out.push_back({ std::wstring(L"Un-make ") + m.word + L" (" + std::to_wstring(n) + (n == 1 ? L" child)" : L" children)"), L"its children end with it", [this, id, none] { call("unmakeAuditor", json::array({ id }), none); } });
+      if (myRole != "qb") return out;                       // a QB goes on: it can be a chat's child
+    } else if (!ch.is_object()) {
+      auto make = [this, ask](const MakeRole& m) { return [this, ask, &m] { ask(m, widen(nextAuditorString(m.role)), false); }; };
+      const bool roles = meta.contains("auditorRoles") && meta["auditorRoles"].is_array();   // (a deck from before the roles sends none)
+      if (flat || !roles) { for (const MakeRole& m : makeRoles()) if (roles || !*m.role) out.push_back({ m.flat, m.hint, make(m) }); }
+      else {
+        std::vector<ui::MenuItem> sub;
+        for (const MakeRole& m : makeRoles()) { ui::MenuItem i = mi(m.row, make(m)); i.tip = m.hint; sub.push_back(i); }
+        out.push_back({ L"Make\x2026", L"an auditor, a chat or a QB", [this, sub, x, y] { showCtxMenu(x, y, sub); }, sub });
+      }
     }
-    std::vector<std::pair<std::string, std::string>> auds;          // the other auditors: tile id, string
-    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& a : meta["tiles"]) if (a.contains("auditor") && a["auditor"].is_object() && str(a, "id") != id && !exitedOf(a)) auds.push_back({ str(a, "id"), str(a["auditor"], "string") });
+    // whose child it can be: an auditor's or a QB's; a QB only a chat's, and a chat has one (30-tiles.js auditorParents)
+    struct Parent { std::string id, string, role; };
+    std::vector<Parent> auds;
+    if (meta.contains("tiles") && meta["tiles"].is_array()) for (const auto& a : meta["tiles"]) {
+      if (!a.contains("auditor") || !a["auditor"].is_object() || str(a, "id") == id || exitedOf(a)) continue;
+      const std::string role = str(a["auditor"], "role"); bool full = false;
+      if (role == "chat" && a["auditor"].contains("children") && a["auditor"]["children"].is_array()) for (const auto& k : a["auditor"]["children"]) if (str(k, "id") != id) full = true;
+      if (myRole == "qb" ? role == "chat" && !full : role != "chat") auds.push_back({ str(a, "id"), str(a["auditor"], "string"), role });
+    }
     const std::string parent = ch.is_object() ? str(ch, "parent") : std::string();
-    if (!ch.is_object()) { const std::wstring def = widen(nextAuditorString()); out.push_back({ L"Make auditor\x2026", L"the deck types the AUDITOR prompt into it", [ask, def] { ask(def); } }); }
     if (!auds.empty() && flat) {
-      for (const auto& a : auds) { if (a.first == parent) continue; const std::string aid = a.first; out.push_back({ L"Set as child of " + widen(a.second), L"the deck tells the auditor; nothing is typed here", [this, id, aid, none] { call("setAuditorChild", json::array({ id, aid }), none); } }); }
+      for (const Parent& a : auds) { if (a.id == parent) continue; const std::string aid = a.id; out.push_back({ L"Set as child of " + widen(a.string), std::wstring(L"the deck tells the ") + makeRole(a.role).word + L"; nothing is typed here", [this, id, aid, none] { call("setAuditorChild", json::array({ id, aid }), none); } }); }
     } else if (!auds.empty()) {
       std::vector<ui::MenuItem> items;
-      for (const auto& a : auds) { const std::string aid = a.first; items.push_back(mi(widen(a.second), [this, id, aid, none] { call("setAuditorChild", json::array({ id, aid }), none); }, aid == parent)); }
-      out.push_back({ L"Set as child of\x2026", L"the auditors", [this, items, x, y] { showCtxMenu(x, y, items); }, items });
+      for (const Parent& a : auds) { const std::string aid = a.id; items.push_back(mi(widen(a.string), [this, id, aid, none] { call("setAuditorChild", json::array({ id, aid }), none); }, aid == parent)); }
+      out.push_back({ L"Set as child of\x2026", au.is_object() ? L"the chats" : L"the auditors and QBs", [this, items, x, y] { showCtxMenu(x, y, items); }, items });
     }
-    if (ch.is_object()) out.push_back({ L"Un-child (child " + std::to_wstring(ch.contains("n") && ch["n"].is_number() ? ch["n"].get<int>() : 0) + L" of " + widen(str(ch, "auditorName")) + L")", L"the auditor's files no longer reach it", [this, id, none] { call("unchildTile", json::array({ id }), none); } });
+    if (ch.is_object()) out.push_back({ L"Un-child (child " + std::to_wstring(ch.contains("n") && ch["n"].is_number() ? ch["n"].get<int>() : 0) + L" of " + widen(str(ch, "auditorName")) + L")", std::wstring(L"the ") + makeRole(str(ch, "role")).word + L"'s files no longer reach it", [this, id, none] { call("unchildTile", json::array({ id }), none); } });
     if (t.contains("auditorMail") && t["auditorMail"].is_array()) for (const auto& m : t["auditorMail"]) if (str(m, "state") == "hold") { const std::string mid = str(m, "id"); out.push_back({ L"Send " + widen(str(m, "name")) + L" from " + widen(str(m, "from")), widen(str(m, "firstLine")), [this, mid, none] { call("auditorSend", json::array({ mid }), none); } }); }
     return out;
   }
@@ -8210,7 +8242,7 @@ class App {
     }
     else if (what == "fonts") { o << fontsNote << "\nconsole font '" << narrow(monoFamily) << "' (asked for '" << (setting("fontFamily").is_string() ? setting("fontFamily").get<std::string>() : std::string()) << "'), history " << json(fontHistory()).dump() << "\n"; { const CellMetrics& m = metrics(baseFontSize()); o << "cell " << m.w << " x " << m.h << " at " << baseFontSize() << "px\n"; } }
     else if (what == "layout") { json o = json::object(); for (const auto& kv : layout) o[kv.first] = kv.second; logLine("layout " + o.dump() + " shown " + json(std::vector<std::string>(st.shown.begin(), st.shown.end())).dump()); return; }
-    else if (what == "ozones") { if (ctx.open) { o << "ctx " << rc(ctx.box) << "\n"; for (size_t i = 0; i < ctx.items.size() && i < ctx.rows.size(); i++) o << "  " << (ctx.items[i].sep ? "---" : narrow(ctx.items[i].label)) << (ctx.items[i].checked ? " [x]" : "") << (ctx.items[i].dim ? " (dim)" : "") << (ctx.items[i].sub.empty() ? "" : " (sub)") << ((int)i == ctx.hover ? " (lit)" : "") << " " << rc(ctx.rows[i]) << "\n"; for (size_t k = ctx.parents.size(); k-- > 0;) { const auto& lv = ctx.parents[k]; o << "ctxp" << k << " " << rc(lv.box) << "\n"; for (size_t i = 0; i < lv.items.size() && i < lv.rows.size(); i++) o << "  " << (lv.items[i].sep ? "---" : narrow(lv.items[i].label)) << (lv.items[i].sub.empty() ? "" : " (sub)") << ((int)i == lv.hover ? " (open)" : "") << " " << rc(lv.rows[i]) << "\n"; } } panelDump(o); }
+    else if (what == "ozones") { if (ctx.open) { o << "ctx " << rc(ctx.box) << "\n"; if (ctx.prompt) o << "  input \"" << narrow(ctx.input.text) << "\"\n"; for (size_t i = 0; i < ctx.items.size() && i < ctx.rows.size(); i++) o << "  " << (ctx.items[i].sep ? "---" : narrow(ctx.items[i].label)) << (ctx.items[i].checked ? " [x]" : "") << (ctx.items[i].dim ? " (dim)" : "") << (ctx.items[i].sub.empty() ? "" : " (sub)") << ((int)i == ctx.hover ? " (lit)" : "") << " " << rc(ctx.rows[i]) << "\n"; for (size_t k = ctx.parents.size(); k-- > 0;) { const auto& lv = ctx.parents[k]; o << "ctxp" << k << " " << rc(lv.box) << "\n"; for (size_t i = 0; i < lv.items.size() && i < lv.rows.size(); i++) o << "  " << (lv.items[i].sep ? "---" : narrow(lv.items[i].label)) << (lv.items[i].sub.empty() ? "" : " (sub)") << ((int)i == lv.hover ? " (open)" : "") << " " << rc(lv.rows[i]) << "\n"; } } panelDump(o); }
     else {
       o << "selected " << st.selected << "  focusInTerminal " << st.focusInTerminal << "  edit " << (st.focusEdit ? narrow(st.focusEdit->text) : std::string("-")) << "  zoom " << zoom << "\n";
       o << "layout " << json(std::map<std::string, L::Cells>(layout.begin(), layout.end())).dump() << "  preview " << json(previewSet).dump() << "  leaving " << json(leaving).dump() << "  emptySlot " << json(emptySlot).dump() << "  walk " << stepSnap.on << "\n";

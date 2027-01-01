@@ -2252,7 +2252,7 @@ static void testAuditorsPure() {
     && auditorToIndex("to-2.now.txt") == 0 && auditorToIndex("to-.now.md") == 0 && auditorToIndex("to-12345.now.md") == 0);
   check("auditors: the log line", auditorLogLine("2026-11-23 15:02:10 -05:00", 2, "to-2.now.md", "delivered mid-turn (Esc)") == "2026-11-23 15:02:10 -05:00 | child 2 | to-2.now.md | delivered mid-turn (Esc)");
   check("auditors: the left line (lib/auditors.js leftLine)", auditorLeftLine(2, "Receiving \"page\"", "closed") == "CHILD 2 left: tile \"Receiving 'page'\" (closed)" && auditorLeftLine(3, "x", "") == "CHILD 3 left: tile \"x\" (un-childed)", auditorLeftLine(2, "Receiving \"page\"", "closed"));
-  check("auditors: browser off / default", auditorChildLine(1, AuditorChildFacts{ "", "", "", "", 0 }).find("browser off") != std::string::npos && auditorChildLine(1, AuditorChildFacts{}).find("session -, tile \"\", account -, folder -, browser default") != std::string::npos);
+  check("auditors: browser off / default", auditorChildLine(1, AuditorChildFacts{ "", "", "", "", 0, "" }).find("browser off") != std::string::npos && auditorChildLine(1, AuditorChildFacts{}).find("session -, tile \"\", account -, folder -, browser default") != std::string::npos);
   Auditors s;
   check("auditors: make with the default string; the next free; a taken one refused", s.make("a1", "", true, "Long job").string == "auditor 1" && s.make("a2", "", false, "").string == "auditor 2" && !s.make("a3", "AUDITOR 1", false, "").ok && !s.make("a3", std::string(41, 'x'), false, "").ok);
   check("auditors: children numbered per auditor", s.setChild("c1", "a1").n == 1 && s.setChild("c2", "a1").n == 2 && s.setChild("c3", "a2").n == 1 && s.nameOf("c2") == "auditor 1.2" && s.setChild("c1", "a1").again);
@@ -2319,6 +2319,88 @@ static void testAuditorsPure() {
   check("deliveries: urgent - the file that waits still waits for the idle turn", dq.step({ busy(true, false) }, T0 + 4 * S, wake).empty() && (tu = dq.step({ v("c5", true, T0 + 5 * S) }, T0 + 6 * S, wake), tu.size() == 1 && tu[0].name == "to-1.md" && !tu[0].esc));
   Deliveries::Item u2 = u1; dq.add(u2, false, T0 + 7 * S);
   check("deliveries: urgent into an idle child - no Esc", (tu = dq.step({ v("c5", true, T0 + 7 * S) }, T0 + 8 * S, wake), tu.size() == 1 && tu[0].urgent && !tu[0].esc));
+}
+
+// the roles (2026-12-31): Make... > Auditor, Chat, QB; the JS file's checks (test/auditors-unit.js)
+static void testAuditorRoles() {
+  const std::string QB = "ORDERS \xC2\xB7 QB", CHAT = "ORDERS \xC2\xB7 Chat";
+  Auditors s;
+  check("roles: no name given - a run of its own, the chat joins the run that has a QB and no chat", s.make("q1", "", true, "Night run", "qb").string == "Run 1 \xC2\xB7 QB" && s.make("h1", "", false, "", "chat").string == "Run 1 \xC2\xB7 Chat"
+    && s.make("a1", "", false, "").string == "auditor 1" && s.make("q2", "", false, "", "qb").string == "Run 2 \xC2\xB7 QB" && s.role("q1") == "qb" && s.role("h1") == "chat" && s.role("a1").empty() && s.role("zz").empty());
+  check("roles: an unknown role is an auditor", s.make("a2", "", false, "", "boss").role.empty() && s.isAuditor("a2"));
+  check("roles: a rename keeps the role; another role is refused", s.make("q1", "ORDERS", false, "").string == QB && s.make("q1", "", false, "").string == QB && !s.make("q1", "", false, "").renamed && s.make("h1", CHAT, false, "").renamed && s.auditor("h1")->string == CHAT
+    && s.make("q1", "x", false, "", "chat").why == "it is a QB: un-make it first");
+  check("roles: one QB and one chat of a name", !s.make("q3", "orders qb", false, "", "qb").ok && !s.make("h3", "ORDERS", false, "", "chat").ok && !s.isAuditor("q3"));
+  check("roles: the run's name, with or without the role typed; 33 characters at most", auditorRunName("ORDERS QB", "qb") == "ORDERS" && auditorRunName(QB, "qb") == "ORDERS" && auditorRunName("qb", "qb").empty() && auditorRunName("ORDERSQB", "qb") == "ORDERSQB" && auditorRunName("Shop chat", "qb") == "Shop chat"
+    && auditorRunOf("Shop \xC2\xB7 floor \xC2\xB7 QB") == "Shop \xC2\xB7 floor" && s.make("q3", std::string(34, 'x'), false, "", "qb").why == "a run's name is 1 to 33 characters" && auditorNextRun({ CHAT }, "qb") == "ORDERS" && auditorNextRun({ CHAT, QB, "run 1 \xC2\xB7 chat" }, "chat") == "Run 2");
+  { Auditors u; const std::string run(33, 'x'); u.make("h", run, false, "", "chat"); Auditors v; v.load("h", u.saved("h")); check("roles: the longest run's name is saved and loaded", v.nameOf("h") == run + " \xC2\xB7 Chat" && v.role("h") == "chat", u.saved("h").dump()); }
+  std::string kid, chat;
+  check("roles: the deck joins a run's QB and chat, whichever comes second", s.joinFor("q1", kid, chat) && kid == "q1" && chat == "h1" && s.joinFor("h1", kid, chat) && kid == "q1" && chat == "h1" && !s.joinFor("q2", kid, chat) && !s.joinFor("a1", kid, chat) && !s.joinFor("zz", kid, chat));
+  check("roles: a QB has children, named after the run, its number, its own title", s.setChild("w1", "q1").n == 1 && s.nameOf("w1") == "ORDERS \xC2\xB7 1" && s.setChild("w2", "q1").n == 2 && s.nameOf("w1", "Floor counts") == "ORDERS \xC2\xB7 1 Floor counts"
+    && s.nameOf("w1", "orders \xC2\xB7 Floor counts") == "ORDERS \xC2\xB7 1 Floor counts" && s.nameOf("w1", std::string(99, 'y')) == "ORDERS \xC2\xB7 1 " + std::string(60, 'y') && auditorChildName("auditor 1", 2, "", "Floor counts") == "auditor 1.2");
+  check("roles: a chat takes a QB, nothing else", s.setChild("w9", "h1").why == "a chat takes a QB as its child, and nothing else" && !s.setChild("a1", "h1").ok && !s.setChild("w1", "h1").ok);
+  check("roles: a QB is the child of a chat only; an auditor and a chat are nobody's", s.setChild("q1", "a1").why == "a QB can only be the child of a chat" && !s.setChild("q1", "q2").ok && !s.setChild("a2", "a1").ok && s.setChild("h1", "a1").why == "a chat cannot be a child: un-make it first" && !s.setChild("q1", "q1").ok);
+  check("roles: the QB joins the chat and keeps its own name and its children's", s.setChild("q1", "h1").n == 1 && s.nameOf("q1") == QB && s.nameOf("w2") == "ORDERS \xC2\xB7 2");
+  check("roles: a chat has one QB; joined already, nothing to join", s.setChild("q2", "h1").why == CHAT + " has its QB already: un-child that one first" && s.setChild("q1", "h1").again && !s.joinFor("q1", kid, chat) && !s.joinFor("h1", kid, chat));
+  s.setPrevTitle("q1", true, "not kept");
+  check("roles: the meta - a QB with its children, and the child of its chat; roles named", s.view("q1") == json::parse(R"({"auditor":{"string":"ORDERS · QB","role":"qb","children":[{"id":"w1","n":1},{"id":"w2","n":2}]},"child":{"parent":"h1","n":1,"auditorName":"ORDERS · Chat","role":"chat"}})")
+    && s.view("w1") == json::parse(R"({"child":{"parent":"q1","n":1,"auditorName":"ORDERS · QB","role":"qb"}})") && s.view("a1") == json::parse(R"({"auditor":{"string":"auditor 1","children":[]}})"), s.view("q1").dump());
+  check("roles: saved - the role with it, none for an auditor; a chat's QB as both", s.saved("q1") == json::parse(R"({"auditor":{"string":"ORDERS · QB","role":"qb","last":2,"prevTitle":"Night run"},"child":{"parent":"h1","n":1}})") && s.saved("a1") == json::parse(R"({"auditor":{"string":"auditor 1","last":0}})"), s.saved("q1").dump());
+  Auditors t; const std::vector<std::string> ids = { "w2", "w1", "a1", "h1", "q2", "q1" };
+  for (const auto& id : ids) t.load(id, s.saved(id));
+  t.load("q9", json::parse(R"({"auditor":{"string":"Nine · QB","role":"qb"},"child":{"parent":"h1","n":7}})"));   // a second QB of the one chat
+  t.load("a9", json::parse(R"({"auditor":{"string":"auditor 9"},"child":{"parent":"q1","n":5}})"));               // an auditor is no child
+  t.load("w8", json::parse(R"({"child":{"parent":"h1","n":2}})"));                                                // a plain session is not a chat's
+  t.settle();
+  bool same = true; for (const auto& id : ids) if (t.view(id) != s.view(id)) same = false;
+  check("roles: loaded - the same; what breaks the rules ends", same && !t.child("q9") && t.role("q9") == "qb" && !t.child("a9") && !t.child("w8"));
+  Auditors::Ended e, prev; std::vector<Auditors::Ended> kids;
+  check("roles: un-child a QB - still a QB, its own name given back", t.unchild("q1", &e) && e.prevTitle == QB && t.isAuditor("q1") && t.children("q1").size() == 2 && t.setChild("q1", "h1").n == 2);
+  check("roles: un-make the chat - its QB goes on under its own name", t.unmake("h1", prev, kids) && kids.size() == 1 && kids[0].id == "q1" && kids[0].n == 2 && kids[0].prevTitle == QB && !t.child("q1") && t.nameOf("w1") == "ORDERS \xC2\xB7 1" && prev.parent.empty());
+  prev = Auditors::Ended(); kids.clear();
+  check("roles: un-make a QB - its children end, and it is its chat's child no more", s.unmake("q1", prev, kids) && prev.prevTitle == "Night run" && kids.size() == 2 && prev.parent == "h1" && prev.parentN == 1 && !s.child("q1") && s.children("h1").empty() && s.setChild("q2", "h1").n == 2);
+  // the prompts, in the four kinds' wording
+  const std::string I = "C:\\state\\auditors\\t1"; bool filled = true; std::string all;
+  for (const char* k : { "claude", "agy", "codex", "grok" }) for (const char* role : { "qb", "chat" }) {
+    const std::string p = auditorPrompt("a template of the person's own", role == std::string("qb") ? QB : CHAT, I, "\\", k, role);
+    if (p.find('{') != std::string::npos || p.find(" made this session ") == std::string::npos || (deck::edition::kPublic && (p.find(": the user made this session ") == std::string::npos || p.find("Claude Deck") != std::string::npos))) filled = false;   // (the export rewrites the person's name, in a check too: so the public words are asked for)
+    all += (all.empty() ? "" : "\n----\n") + auditorRolePromptText(role, k);
+  }
+  check("roles: the prompts - no placeholder left, the template is the auditor's alone, the public edition names nobody", filled);
+  const std::string q = auditorPrompt("", QB, I, "\\", "claude", "qb"), c = auditorPrompt("", CHAT, I, "\\", "claude", "chat");
+  check("roles: the QB's and the chat's own points", q.find("The deck renames your children ORDERS \xC2\xB7 1, ORDERS \xC2\xB7 2, ...") != std::string::npos && q.find("--to \"ORDERS \xC2\xB7 *\"") != std::string::npos && q.find(I + "\\state.md: who has what") != std::string::npos && c.find("The run's QB is the tile \"ORDERS \xC2\xB7 QB\"") != std::string::npos, q.substr(0, 200));
+  // the private edition's wording is lib/auditors.js rolePrompt's: the same sha256 in test/auditors-unit.js
+  if (!deck::edition::kPublic) { const std::string got = deck::core::hexOf(deck::core::sha256(all)); check("roles: the wording is the JS file's", got == "7578eb5ae7aabec061c30acc3d03e92ea31d175b2524e6c7c81416a6427280c1", got); }
+  AuditorChildFacts f; f.sessionId = "s"; f.title = QB; f.account = "work"; f.cwd = "/r"; f.browser = 0; f.files = I;
+  check("roles: the CHILD line of a chat's QB says where its files are", auditorChildLine(1, f) == "CHILD 1: session s, tile \"ORDERS \xC2\xB7 QB\", account work, folder /r, browser off, files " + I, auditorChildLine(1, f));
+}
+
+// ---- the deck: a QB, its children and its chat, joined by the run's name (main.js makeAuditor; auditors.hpp joinFor)
+static void testAuditorRun() {
+  Rig r; r.opt.allowClaude = true;
+  const ClientId w = r.boot();
+  const std::string q = r.claude(w); fake::Pty* pq = r.ptys.last(); const std::string sq = str(r.tile(q)["sessionId"]);
+  const std::string h = r.claude(w); fake::Pty* ph = r.ptys.last(); const std::string sh = str(r.tile(h)["sessionId"]);
+  const std::string k = r.claude(w); fake::Pty* pk = r.ptys.last(); const std::string sk = str(r.tile(k)["sessionId"]);
+  r.transcript(T_DIR, sq, "Old plan", "x"); r.transcript(T_DIR, sh, "Talk", "y"); r.transcript(T_DIR, sk, "Reporting page", "z");
+  for (auto& x : std::vector<std::pair<fake::Pty*, std::string>>{ { pq, sq }, { ph, sh }, { pk, sk } }) r.record(T_DIR, x.first->pid(), x.second, "idle");
+  r.advance(2000);
+  auto until = [&](fake::Pty* p, const std::string& sid, const std::string& text) { for (int i = 0; i < 6 && p->typed().find(text) == std::string::npos; i++) { r.record(T_DIR, p->pid(), sid, "busy"); r.advance(2000); r.record(T_DIR, p->pid(), sid, "idle"); r.advance(4000); } return p->typed().find(text) != std::string::npos; };
+  check("run: made a QB - the tile carries the run's name", r.res(w, "makeAuditor", { q, "ORDERS", "qb" })["string"] == "ORDERS \xC2\xB7 QB" && r.tile(q)["title"] == "ORDERS \xC2\xB7 QB" && r.tile(q)["auditor"]["role"] == "qb" && r.tile(q)["child"].is_null(), r.tile(q)["auditor"].dump());
+  check("run: its child - the run, its number, its own title", r.res(w, "setAuditorChild", { k, q })["name"] == "ORDERS \xC2\xB7 1 Reporting page" && r.tile(k)["title"] == "ORDERS \xC2\xB7 1 Reporting page" && r.tile(k)["child"]["role"] == "qb");
+  check("run: the QB prompt, typed", until(pq, sq, "\x1b[200~QB: ") && until(pq, sq, "CHILD 1: session " + sk + ", tile \"Reporting page\""));
+  check("run: another role on it is refused", r.call(w, "makeAuditor", { q, "x", "chat" })["error"] == "it is a QB: un-make it first");
+  r.res(w, "makeAuditor", { h, "orders", "chat" });
+  check("run: the chat of the same run, made second: the deck joins the two", r.tile(h)["title"] == "orders \xC2\xB7 Chat" && r.tile(q)["child"]["parent"] == h && r.tile(q)["child"]["n"] == 1 && r.tile(q)["title"] == "ORDERS \xC2\xB7 QB" && r.tile(h)["auditor"]["children"].size() == 1, r.tile(q)["child"].dump());
+  const bool typed = until(ph, sh, "CHILD 1:");
+  check("run: the CHAT prompt first, then the CHILD line with the QB's folder", typed && ph->typed().find("\x1b[200~CHAT: ") < ph->typed().find("CHILD 1:") && ph->typed().find("tile \"ORDERS \xC2\xB7 QB\"") != std::string::npos && ph->typed().find(", files " + P("C:\\state\\auditors\\") + q) != std::string::npos, ph->typed().substr(ph->typed().size() > 300 ? ph->typed().size() - 300 : 0));
+  check("run: tiles.json keeps both ties of the QB", r.tilesFile()["tiles"][0]["auditor"]["role"] == "qb" && r.tilesFile()["tiles"][0]["child"]["parent"] == h, r.tilesFile()["tiles"][0].dump().substr(0, 300));
+  check("run: un-child the QB - still a QB with its child", r.res(w, "unchildTile", { q }) == true && r.tile(q)["child"].is_null() && r.tile(q)["title"] == "ORDERS \xC2\xB7 QB" && r.tile(k)["child"]["n"] == 1);
+  check("run: a rename to another run and back joins them again; the children follow", r.res(w, "makeAuditor", { q, "Shop" })["string"] == "Shop \xC2\xB7 QB" && r.tile(k)["title"] == "Shop \xC2\xB7 1 Reporting page" && r.tile(q)["child"].is_null() && (r.res(w, "makeAuditor", { q, "ORDERS" }), r.tile(q)["child"]["parent"] == h && r.tile(q)["child"]["n"] == 2));
+  until(ph, sh, "CHILD 2:");
+  check("run: un-make the QB - its child gets its name back, the chat is told", r.res(w, "unmakeAuditor", { q }) == true && r.tile(k)["title"] == "Reporting page" && r.tile(q)["title"] == "Old plan" && r.tile(h)["auditor"]["children"].empty() && until(ph, sh, "CHILD 2 left: tile \"ORDERS \xC2\xB7 QB\" (un-made)"), ph->typed().substr(ph->typed().size() > 200 ? ph->typed().size() - 200 : 0));
+  check("log: made, typed", r.log.count("[auditor] " + q.substr(0, 8) + " made a QB, \"ORDERS \xC2\xB7 QB\"") == 1 && r.log.count("[auditor] the QB prompt typed into ORDERS \xC2\xB7 QB") == 1 && r.log.count("[auditor] the CHAT prompt typed into orders \xC2\xB7 Chat") == 1, r.log.all().substr(0, 600));
+  r.deck->shutdown();
 }
 
 // ---- the deck: make an auditor, set children, the inbox typed into the child as the user's own turn (main.js; auditors.hpp)
@@ -2501,6 +2583,7 @@ static void testAuditorUrgent() {
 
 // a scenario that throws (a JSON shape it did not expect) is one failure, not the end of the run
 template <class F> void scenario(const char* name, F f) {
+  began(name);
   try { f(); } catch (const std::exception& e) { const std::string after = lastCheck; check(std::string(name) + ": ran to its end", false, std::string(e.what()) + " — after: " + after); }
 }
 // 14b (2026-11-19, built 2026-11-23): exactly one screen answers a session's terminal queries, named per tile in
@@ -2814,6 +2897,8 @@ static void testLaunchPages() {
       for (int i = 0; i < 80 && px->writes.empty(); i++) a.advance(100);
       bool typed = false; for (const std::string& s : px->writes) if (s.find("\x1b[200~I want you to act as TOP9 \xC2\xB7 0 Control.\nDo the control work.\x1b[201~") == 0) typed = true;
       check("launch pages: ...and typed at the session's first idle prompt, as a paste", typed && a.tile(x)["title"] == t0, px->typed().substr(0, 200));
+      a.record(T_DIR, px->pid(), sx, "busy"); a.advance(4000);   // it works on its ask
+      check("launch pages: ...the session began a turn: its row says when its ask went in", pages(a)[0]["rows"][0]["started"]["typed"].is_number() && pages(a)[0]["rows"][0]["started"]["note"].is_null(), pages(a)[0]["rows"][0].dump());
     } else check("launch pages: the started tile runs", false);
   }
   check("launch pages: a row whose tile is open is not started twice", str(a.call(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", "0" } } } } }))["error"]).find("is open already") != std::string::npos);
@@ -4199,12 +4284,13 @@ static void testAgyPresent() {
   check("agy: a second tile, remote control off: `agy` with its full-screen setting alone, in the folder asked for", r.ptys.spawned.back().args == std::vector<std::string>{ "--settings", AGY_FS, "--add-dir", AGY_PD() } && r.ptys.spawned.back().cwd == P("C:\\work"), js::toString(json(r.ptys.spawned.back().args)));
   agyStatus(r, AGY_B, id2, json::object());
   r.advance(4100);
-  check("agy claim (bridge): no remote control and never prompted: nothing claimed yet", r.tile(id2)["conversationId"].is_null());
+  // (since 2026-12-31 before its first prompt too: that prompt waits for the conversation, agyStarting)
+  check("agy claim (bridge): no remote control and never prompted: the status file that names a tile just started is its conversation", r.tile(id2)["conversationId"] == AGY_B, r.tile(id2).value("conversationId", json()).dump());
   r.send(w, { { "t", "input" }, { "id", id2 }, { "d", "hello\r" }, { "kind", "key" } });
   r.advance(100);
   agyStatus(r, AGY_B, id2, { { "at", r.clock.t } });
   r.advance(4100);
-  check("agy claim (bridge): after its first Enter, the status file naming the tile is its conversation", r.tile(id2)["conversationId"] == AGY_B && r.tile(id)["conversationId"] == AGY_A, r.tile(id2).value("conversationId", json()).dump());
+  check("agy claim (bridge): after its first Enter it is still that one", r.tile(id2)["conversationId"] == AGY_B && r.tile(id)["conversationId"] == AGY_A, r.tile(id2).value("conversationId", json()).dump());
   // ---- the quota is the ACCOUNT's, and a window past its reset time reads 0 (2026-12-22: "same issue as with codex" -
   // Gemini tiles that had sat idle drew a full week bar under a reset date of the day before, beside a tile with today's)
   { agyStatus(r, AGY_A, id, { { "quota", { { "gemini-5h", { { "remaining", 0.0 }, { "resetInSec", 2 } } }, { "gemini-weekly", { { "remaining", 0.0 }, { "resetInSec", 600 } } } } } });
@@ -4478,6 +4564,51 @@ static void testAgyPrompts() {
 // every start of that tile; a change waits for agy idle at its prompt, then the tile restarts with its conversation.
 // A Gemini tile's OWN remote control (2026-12-11, ask r34: "off by default, and a per-tile switch"): on, off, or as
 // Settings. It rides on setTileModel: kept at once, the tile restarted at its next idle, saved with the tile.
+// The rows of a start page, two Gemini sessions at once (2026-12-31: two of four never got their ask, one got its end): no
+// text before a session holds its conversation, one after the other, once more when nothing reached it, and the row says so
+static void testLaunchLostText() {
+  Rig a; a.opt.allowClaude = true; a.opt.launchStateDir = P("C:\\launch"); agyInstall(a, false);
+  a.files.makeDirs(P("C:\\launch")); a.files.makeDirs(agyConv()); a.files.makeDirs(agyStatusDir());
+  const ClientId w = a.boot();
+  const std::string run = P("C:\\runs\\ORDERS"), id = "lp-eeee3333ffff", g1 = "ORDERS \xC2\xB7 1 Reader", g2 = "ORDERS \xC2\xB7 2 Checker";
+  const std::string C1 = "1a1a1a1a-0000-4000-8000-00000000000a", C2 = "2b2b2b2b-0000-4000-8000-00000000000b";
+  a.files.put(run + P("\\1\\ASK.md"), "Read the order list.\n"); a.files.put(run + P("\\2\\ASK.md"), "Check the order list.\n");
+  a.files.put(P("C:\\launch\\") + id + ".json", json{ { "v", 1 }, { "id", id }, { "run", run }, { "title", "ORDERS" }, { "built", a.clock.t - 60000 }, { "sessions", json::array({
+    { { "order", 1 }, { "dir", "1" }, { "tile", g1 }, { "ai", "gemini" } }, { { "order", 2 }, { "dir", "2" }, { "tile", g2 }, { "ai", "gemini" } } }) } }.dump());
+  a.advance(4500);
+  auto start = [&](const char* dir) { return str(a.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", id }, { "dir", dir } } } } }))); };
+  const std::string x = start("1"); fake::Pty* p1 = a.ptys.last(); const std::string y = start("2"); fake::Pty* p2 = a.ptys.last();
+  check("lost text: both rows started", !x.empty() && !y.empty() && p1 != p2, x + " " + y);
+  if (x.empty() || y.empty()) return;
+  auto noConv = [&](const std::string& t) { a.files.put(agyStatusDir() + P("\\tile-") + t + ".json", json{ { "v", 1 }, { "conversationId", nullptr }, { "tile", t }, { "state", "idle" }, { "agentState", "idle" }, { "at", a.clock.t } }.dump(), a.clock.t); };
+  const json IDLE = { { "state", "idle" }, { "agentState", "idle" } };
+  auto times = [](fake::Pty* p, const std::string& s) { int n = 0; const std::string t = p->typed(); for (size_t at = t.find(s); at != std::string::npos; at = t.find(s, at + 1)) n++; return n; };
+  auto row = [&](int n) { const json L = a.fresh()["launches"]; return L.size() == 1 ? L[0]["rows"][(size_t)n]["started"] : json(); };
+  noConv(x); noConv(y);
+  for (fake::Pty* p : { p1, p2 }) a.feed(p, "\xE2\x94\x80\r\n>\r\n? for shortcuts");
+  a.advance(5000);
+  check("lost text: idle, its prompt drawn, but no conversation yet: nothing is typed, and the prompt says why", p1->typed().find("Read the") == std::string::npos && p2->typed().find("Check the") == std::string::npos
+    && a.tile(x)["held"][0]["note"] == "the session is still starting", a.tile(x)["held"].dump());
+  check("lost text: ...and the row says it waits", row(0)["how"] == "deck" && row(0)["wait"] == true && row(0)["note"].is_null(), row(0).dump());
+  agyStatus(a, C1, x, IDLE); agyStatus(a, C2, y, IDLE);
+  double t1 = 0, t2 = 0;
+  for (int i = 0; i < 80 && !(t1 && t2); i++) { a.advance(250); if (!t1 && times(p1, "Read the order list.")) t1 = a.clock.t; if (!t2 && times(p2, "Check the order list.")) t2 = a.clock.t; }
+  check("lost text: with their conversations both get their ask, never at the same moment", t1 > 0 && t2 > 0 && std::abs(t2 - t1) >= 2500, std::to_string(t1) + " " + std::to_string(t2));
+  // neither begins a turn, and both conversations are empty: once more. The first then works, the second never does
+  for (int i = 0; i < 120 && times(p1, "Read the order list.") < 2; i++) a.advance(250);
+  check("lost text: nothing reached it: typed once more, and the log says so", times(p1, "Read the order list.") == 2 && a.log.all().find(x.substr(0, 8) + ": a prompt was typed, but nothing reached the session: it is typed once more") != std::string::npos, std::to_string(times(p1, "Read the order list.")));
+  agyStatus(a, C1, x, json::object());
+  a.advance(40000);
+  check("lost text: the turn began: the row says when it was typed, with nothing wrong", row(0)["typed"].is_number() && row(0)["note"].is_null() && row(0)["wait"] == false, row(0).dump());
+  check("lost text: still nothing after the second time: never a third, and the row says what is wrong", times(p2, "Check the order list.") == 2 && str(row(1)["note"]).find("typed twice, but the session did not turn busy") == 0, row(1).dump() + " " + std::to_string(times(p2, "Check the order list.")));
+  check("lost text: ...and so does the log", a.log.all().find(y.substr(0, 8) + ": a prompt was typed twice, but the session did not turn busy: look at it") != std::string::npos);
+  // a session that took the text and was done before the deck looked: its conversation has it, so nothing is typed again
+  a.files.put(P("C:\\agy\\brain\\") + C2 + P("\\.system_generated\\logs\\transcript.jsonl"), agyLine({ { "type", "USER_INPUT" }, { "content", "<USER_REQUEST>\nshort one\n</USER_REQUEST>" } }) + agyLine({ { "source", "MODEL" }, { "type", "PLANNER_RESPONSE" }, { "content", "Done." } }));
+  a.res(w, "holdAdd", { y, { { "kind", "next" }, { "text", "short one" } } });
+  a.advance(30000);
+  check("lost text: a conversation with something in it is never typed into twice", times(p2, "short one") == 1, std::to_string(times(p2, "short one")));
+}
+
 static void testAgyRemoteTile() {
   Rig r; r.opt.allowClaude = true; agyInstall(r);                 // Settings: remote control ON (the tile takes its conversation at its start)
   const ClientId w = r.boot();
@@ -5005,7 +5136,7 @@ static void testLaunchCodexRow() {
       m && L[0]["rows"][0]["modelId"] == "gpt-5.2-codex" && L[0]["rows"][0]["effort"].is_null() && L[0]["rows"][0]["model"] == "gpt-5.2-codex, high" && t.dump().find("gpt-5.2-codex") != std::string::npos,
       json(sp.args).dump() + " " + L[0]["rows"][0].dump().substr(0, 300)); }
   const json L2 = a.fresh()["launches"];
-  check("launch pages, a Codex row: ...and its only row started, the page is off the list", L2.empty(), L2.dump().substr(0, 300));
+  check("launch pages, a Codex row: ...its only row is started, and the page stays while the row's ask is not in", L2.size() == 1 && L2[0]["waiting"] == 0 && L2[0]["rows"][0]["started"]["wait"] == true, L2.dump().substr(0, 300));
 }
 static json cxTileJson(const std::string& id, const std::string& session) {
   return { { "id", id }, { "kind", "codex" }, { "account", nullptr }, { "sessionId", nullptr }, { "cwd", P("C:\\home\\codex") }, { "pinned", true }, { "group", nullptr },
@@ -6649,8 +6780,8 @@ void testScenarios(const std::string& fx, const std::string& root) {
   scenario("one window", testOneWindow); scenario("restart", testRestart); scenario("claude", [&] { testClaude(fx); });
   scenario("tile buttons setting", testTileButtonsSetting); scenario("new session pane setting", testNewSessionPaneSetting); scenario("state line meta", testStateLineMeta); scenario("respawn size", testRespawnSize); scenario("quiet and sleep", testQuietAndSleep); scenario("clients", testClients); scenario("sessions", testSessions); scenario("presence", testPresence); scenario("labels", testLabelFallback);
   scenario("real runs", [&] { testRealRuns(fx); }); scenario("trust size", testTrustSize); scenario("trust screen", [&] { testTrustScreen(fx); }); scenario("trust open", [&] { testTrustOpen(fx); }); scenario("startup no clock", [&] { testStartupNoClock(fx); }); scenario("restore refresh", testRestoreRefresh); scenario("pause", testPause); scenario("pause + clear", testPauseClear); scenario("pause kinds", testPauseKinds); scenario("tail off thread", testTailOffThread); scenario("live off thread", testLiveOffThread); scenario("looks beside", testLooksBeside); scenario("agy looks beside", testAgyLooksBeside); scenario("inboxes beside", testInboxesBeside); scenario("transcript page later", testTranscriptPageLater); scenario("accounts beside", testAccountsBeside); scenario("ask log pages beside", testAskLogPagesBeside); scenario("shared layout beside", testSharedLayoutBeside); scenario("prompts beside", testPromptsBeside); scenario("codex looks beside", testCodexLooksBeside); scenario("main thread disk budget", testMainThreadDiskBudget); scenario("pause mark", testPauseMark); scenario("pause resume setting", testPauseResumeSetting); scenario("prompts from files", testPromptsFromFiles); scenario("follow", testFollow);
-  scenario("auditors (pure)", testAuditorsPure); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
-  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("send pages, sent by their session", testSendPagesBySession); scenario("send pages, a row approved ahead", testSendPagesApproved); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a row's model", testLaunchAgentModels); scenario("agy pause, at work", testAgyPauseAtWork); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
+  scenario("auditors (pure)", testAuditorsPure); scenario("auditor roles (pure)", testAuditorRoles); scenario("auditor run", testAuditorRun); scenario("auditors", testAuditors); scenario("auditor leaves", testAuditorLeaves); scenario("auditor urgent", testAuditorUrgent);
+  scenario("answerer", testAnswerer); scenario("tile model", testTileModel); scenario("model list", testModelList); scenario("launch pages", testLaunchPages); scenario("send pages", testSendPages); scenario("send pages, sent by their session", testSendPagesBySession); scenario("send pages, a row approved ahead", testSendPagesApproved); scenario("launch pages, other kinds", testLaunchAgents); scenario("launch pages, a lost text", testLaunchLostText); scenario("launch pages, a row's model", testLaunchAgentModels); scenario("agy pause, at work", testAgyPauseAtWork); scenario("launch pages, a Codex row", testLaunchCodexRow); scenario("links", testLinks); scenario("ctl", testCtl); scenario("compact note", testCompactNudge); scenario("diverged move", testDivergedMove); scenario("fullscreen tui", testFullscreenTui);
   testGrokScenarios();
   testBoardScenarios();        // the board every session can post to and read (board_scenarios.cpp)
   testOwnTilesScenarios();     // a web tile and a program tile, and what no remote ever gets of them (owntiles_scenarios.cpp)

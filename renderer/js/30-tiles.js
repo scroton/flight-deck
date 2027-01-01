@@ -675,10 +675,30 @@ function auditorMailRow(m) {
   }
   return row;
 }
-// "auditor <k>", the smallest k no auditor has (lib/auditors.js nextString)
-function nextAuditorString() {
-  const used = new Set(state.tiles.filter(x => x.auditor).map(x => String(x.auditor.string).toLowerCase()));
-  for (let k = 1; ; k++) if (!used.has(`auditor ${k}`)) return `auditor ${k}`;
+// Make… : [role, row, name word, hint]. Chat and QB only where the deck takes a role (meta `auditorRoles`)
+const MAKE_ROLES = [
+  ['auditor', 'Auditor', 'auditor', 'the deck types the AUDITOR prompt into it'],
+  ['chat', 'Chat', 'chat', 'the one tile you talk to: it answers from the QB\'s files and passes your words on'],
+  ['qb', 'QB (4+ working sessions)', 'QB', 'a quarterback: it routes the other sessions and does none of their work'],
+];
+const roleWord = role => (MAKE_ROLES.find(r => r[0] === role) || MAKE_ROLES[0])[2];
+// A QB and a chat are asked for the RUN's name: "ORDERS" makes the tile "ORDERS \u00b7 QB" (lib/auditors.js ROLE_TAG, runOf)
+const ROLE_TAG = { qb: ' \u00b7 QB', chat: ' \u00b7 Chat' };
+const runOf = s => { const i = String(s).lastIndexOf(' \u00b7 '); return i > 0 ? String(s).slice(0, i) : String(s); };
+const roleAsks = role => (ROLE_TAG[role] ? `the run's name (the tile becomes "<name>${ROLE_TAG[role]}")` : 'auditor name');
+// what the name box offers: "auditor <k>", the smallest k no such tile has; for a QB or a chat the run that has the other of
+// the two and not this one, else "Run <k>" (lib/auditors.js nextString, nextRun)
+function nextAuditorString(role) {
+  const all = state.tiles.filter(x => x.auditor).map(x => String(x.auditor.string)), used = new Set(all.map(s => s.toLowerCase()));
+  const has = s => used.has(s.toLowerCase()), mine = ROLE_TAG[role], other = ROLE_TAG[role === 'qb' ? 'chat' : 'qb'];
+  if (mine) for (const s of all) if (s.endsWith(other) && !has(runOf(s) + mine)) return runOf(s);
+  for (let k = 1; ; k++) if (mine ? !has(`Run ${k}${mine}`) && !has(`Run ${k}${other}`) : !has(`auditor ${k}`)) return mine ? `Run ${k}` : `auditor ${k}`;
+}
+// whose child a tile can be: an auditor's or a QB's; a QB only a chat's, and a chat has one (lib/auditors.js setChild)
+function auditorParents(t) {
+  const qb = !!t.auditor;
+  return state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited
+    && (qb ? x.auditor.role === 'chat' && !(x.auditor.children || []).some(c => c.id !== t.id) : x.auditor.role !== 'chat'));
 }
 // Auditors and their children for one tile (lib/auditors.js): the tile menu (ev: where it opened) and the palette
 // (flat: one row per auditor instead of a second menu) list the same
@@ -693,19 +713,24 @@ function auditorItems(t, ev, flat) {
   const later = f => (ev ? f() : setTimeout(f, 0));   // from the palette: after the click that ran it (document click closes menus)
   if (t.auditor) {
     const n = (t.auditor.children || []).length;
-    items.push({ label: 'Rename auditor…', hint: 'its children are renamed with it', run: () => later(() => promptInline(at, 'auditor name', v => say(deck.makeAuditor(t.id, v)), t.auditor.string)) });
-    items.push({ label: `Un-make auditor (${n} ${n === 1 ? 'child' : 'children'})`, hint: 'its children end with it', run: () => say(deck.unmakeAuditor(t.id)) });
-    return items;
+    const word = roleWord(t.auditor.role);
+    items.push({ label: `Rename ${word}…`, hint: 'its children are renamed with it', run: () => later(() => promptInline(at, roleAsks(t.auditor.role), v => say(deck.makeAuditor(t.id, v)), t.auditor.role ? runOf(t.auditor.string) : t.auditor.string)) });
+    items.push({ label: `Un-make ${word} (${n} ${n === 1 ? 'child' : 'children'})`, hint: 'its children end with it', run: () => say(deck.unmakeAuditor(t.id)) });
+    if (t.auditor.role !== 'qb') return items;                 // a QB goes on: it can be a chat's child
+  } else if (!t.child) {
+    const make = role => () => later(() => promptInline(at, roleAsks(role), v => say(role === 'auditor' ? deck.makeAuditor(t.id, v) : deck.makeAuditor(t.id, v, role)), nextAuditorString(role)));
+    if (!state.auditorRoles) items.push({ label: 'Make auditor…', hint: MAKE_ROLES[0][3], run: make('auditor') });   // a deck from before the roles
+    else if (flat) for (const [role, row, word, hint] of MAKE_ROLES) items.push({ label: role === 'qb' ? `Make ${row}…` : `Make ${word}…`, hint, run: make(role) });
+    else { const sub = MAKE_ROLES.map(([role, row, , hint]) => ({ label: row, title: hint, run: make(role) })); items.push({ label: 'Make…', hint: 'an auditor, a chat or a QB', sub, run: () => showCtxMenu(at, sub) }); }
   }
-  const auds = state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited);
-  if (!t.child) items.push({ label: 'Make auditor…', hint: 'the deck types the AUDITOR prompt into it', run: () => later(() => promptInline(at, 'auditor name', v => say(deck.makeAuditor(t.id, v)), nextAuditorString())) });
+  const auds = auditorParents(t);
   if (auds.length && flat) {
-    for (const a of auds) if (!(t.child && t.child.parent === a.id)) items.push({ label: `Set as child of ${a.auditor.string}`, hint: 'the deck tells the auditor; nothing is typed here', run: () => say(deck.setAuditorChild(t.id, a.id)) });
+    for (const a of auds) if (!(t.child && t.child.parent === a.id)) items.push({ label: `Set as child of ${a.auditor.string}`, hint: `the deck tells the ${roleWord(a.auditor.role)}; nothing is typed here`, run: () => say(deck.setAuditorChild(t.id, a.id)) });
   } else if (auds.length) {
     const sub = auds.map(a => ({ label: a.auditor.string, checked: !!(t.child && t.child.parent === a.id), run: () => say(deck.setAuditorChild(t.id, a.id)) }));
-    items.push({ label: 'Set as child of…', hint: 'the auditors', sub, run: () => showCtxMenu(at, sub) });
+    items.push({ label: 'Set as child of…', hint: t.auditor ? 'the chats' : 'the auditors and QBs', sub, run: () => showCtxMenu(at, sub) });
   }
-  if (t.child) items.push({ label: `Un-child (child ${t.child.n} of ${t.child.auditorName})`, hint: 'the auditor\'s files no longer reach it', run: () => say(deck.unchildTile(t.id)) });
+  if (t.child) items.push({ label: `Un-child (child ${t.child.n} of ${t.child.auditorName})`, hint: `the ${roleWord(t.child.role)}'s files no longer reach it`, run: () => say(deck.unchildTile(t.id)) });
   for (const m of (t.auditorMail || [])) if (m.state === 'hold') items.push({ label: `Send ${m.name} from ${m.from}`, hint: m.firstLine || '', run: () => say(deck.auditorSend(m.id)) });
   return items;
 }
