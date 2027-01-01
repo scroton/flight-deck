@@ -411,6 +411,9 @@ window.webkit = { messageHandlers: { deck: { postMessage: m => {
     LP2.rows[0].started = { at: Date.now(), how: 'deck', typed: Date.now(), note: 'typed twice, but the session did not turn busy', wait: false };
     deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
     check('launch: ...one whose ask did nothing says so, as something wrong', / · its ask: typed twice, but the session did not turn busy$/.test(lrow(0).querySelector('.ap-state').textContent) && lrow(0).querySelector('.ap-state').classList.contains('bad'), lrow(0).querySelector('.ap-state').textContent);
+    LP2.rows[2].started = { at: Date.now(), how: 'hand' };
+    deckIn(Object.assign({}, base, { launches: [LP2] })); await sleep(40);
+    check('launch: a ticked row whose account is not in this deck says that it was ticked, nothing about the account', /^Ticked by hand /.test(lrow(2).querySelector('.ap-state').textContent) && !lrow(2).querySelector('.ap-state').classList.contains('bad'), lrow(2).querySelector('.ap-state').textContent);
     mark();
     ls.querySelector('.ap-open').click();
     const op = await waitFor(m => m.ev === 'launchOpen');

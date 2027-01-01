@@ -1292,7 +1292,7 @@ if (Want 'launch') {
     "ask nclick ui launch-start 0; wait 600; ask native; ask nclick ui launch-start 2; wait 300; " +
     "ask nclick ui launch-start-all 0; wait 300; ask nclick ui launch-start-all 0; wait 900; ask native; " +
     "ask nclick ui launch-tick 0; wait 4600; ask native; dump zones; shot shell-launch-ticked; " +
-    "ask nclick ui launch-tick 1; wait 600; ask nclick ui launch-tick 2; wait 1500; ask dump; dump zones"
+    "ask nclick ui launch-tick 2; wait 1500; ask native; ask nclick ui launch-tick 1; wait 1500; ask dump; dump zones"
   try {
     $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
     $log = Run 'launch' $do $st $hm '--allow-claude' -WindowShot
@@ -1311,7 +1311,8 @@ if (Want 'launch') {
     Check 'Start all counts the rows that can be started, asks once more, then starts them through the same path as Start' ($log -match '"all":"Start all \(2\)"' -and $log -match '"all":"Sure\? Start 2 sessions"' -and
       ([regex]::Matches($log, 'BLOCKED newTile \[\{"kind":"claude","launch":\{"dir":"0","id":"' + $lid + '"\}\}\]')).Count -eq 2)
     Check 'a tick by hand: the row is started' ($log -match ('call launchTick \["' + $lid + '","0",true\]') -and $log -match '"count":"1 of 3 started"' -and $log -match '"canStart":false,"dir":"0","shown":false,"started":true,"state":"Ticked by hand ')
-    Check 'every row ticked: the page leaves the list and the pane closes, saying so' ($log -match "(?s)call launchTick \[`"$lid`",`"2`",true\].*ask pane: mode '' open 0" -and $log -notmatch ('(?s)call launchTick \["' + $lid + '","2",true\].*\nzone asks launch:'))
+    Check 'a ticked row whose account is not in this deck says that it was ticked, nothing about the account' ($log -match '"dir":"2","shown":false,"started":true,"state":"Ticked by hand ')
+    Check 'every row ticked: the page leaves the list and the pane closes, saying so' ($log -match "(?s)call launchTick \[`"$lid`",`"1`",true\].*ask pane: mode '' open 0" -and $log -notmatch ('(?s)call launchTick \["' + $lid + '","1",true\].*\nzone asks launch:'))
     Check 'the marks are in the deck''s own file; the registry and the run folder are not written' ((Test-Path (Join-Path $st 'local\launch-pages.json')) -and ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"how": ?"hand"') -and (@(Get-ChildItem $ldir).Count -eq 1) -and -not (Test-Path (Join-Path $run 'LAUNCH.html')))
     # ---- the same page in the WEB pane (config.json askPane "web"): the host document draws the deck's own rows, and
     # every button goes the same way as in the native pane
@@ -2186,12 +2187,12 @@ if (Want 'stall') {
 if (Want 'cascade') {
   '== cascade: hover a submenu row -> a panel beside it, the parent stays; nesting; pick / Esc / outside close all; no room: to the left'
   $st = New-Temp 'st'; $hm = New-Temp 'home'
-  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'cas-s1'; faketile status 'idle'; faketile auditorMail [{'id':'m1','state':'hold','name':'to-1.md','from':'auditor 1','firstLine':'x'}]; wait 300; " +
+  $do = "click 60 800; wait 1400; faketile kind 'claude'; faketile sessionId 'cas-s1'; faketile status 'idle'; faketile auditorMail [{'id':'m1','state':'hold','name':'t.md','from':'aud 1','firstLine':'x'}]; wait 300; " +
     "rzone tile sel; wait 150; shot shell-cascade-0; hmenu Prompts; wait 60; dump ozones; shot shell-cascade-a; " +
     "wait 450; shot shell-cascade-b; dump ozones; " +
     "hmenu Pause; wait 450; shot shell-cascade-c; dump ozones; " +
     "hmenu Make; wait 450; shot shell-cascade-m; dump ozones; " +
-    "hmenu Send to-1.md; wait 450; shot shell-cascade-d; dump ozones; " +
+    "hmenu Send t.md; wait 450; shot shell-cascade-d; dump ozones; " +
     "hmenu Rename; wait 450; shot shell-cascade-e; dump ozones; " +
     "pmenu Prompts; wait 60; shot shell-cascade-f; dump ozones; " +
     "pmenu Pause; wait 60; shot shell-cascade-g; dump ozones; " +
@@ -2357,7 +2358,7 @@ if (Want 'auditors') {
     $s = & $seg '3' '4'; Check 'Right: the Prompts submenu - Pause lit, Pause until restart, Resume, Make...' ($s -match '(?m)^  Pause \(sub\) \(lit\)' -and $s -match '(?m)^  Pause until restart' -and $s -match '(?m)^  Resume \(sub\)' -and $s -match '(?m)^  Make\S* \(sub\)')
     $s = & $seg '4' '4b'; Check 'Down x3: Make... lit (a submenu)' ($s -match '(?m)^  Make\S* \(sub\) \(lit\)')
     $s = & $seg '4b' '5'; Check 'Enter: its submenu - Auditor lit, Chat, QB (4+ working sessions)' ($s -match '(?m)^  Auditor \(lit\)' -and $s -match '(?m)^  Chat ' -and $s -match '(?m)^  QB \(4\+ working sessions\) ')
-    $s = & $seg '5' '6'; Check 'Enter: the name box, "auditor 1" in it' ($s -match 'auditor 1')
+    $s = & $seg '5' '6'; Check 'Enter: the name box, "auditor 1" in it' ($s -match '(?m)^  input "auditor 1"')
     $s = & $seg '6' '7'
     Check 'Enter: makeAuditor sent with "auditor 1"' ($log -match ('call makeAuditor \["' + $A + '","auditor 1"\]'))
     Check 'the auditor is "auditor 1": its title and its auditor field' ($s -match ("(?m)^aud tile $A 'auditor 1' kind claude \S+ \S+ auditor \{[^\n]*`"string`":`"auditor 1`""))
@@ -2411,9 +2412,9 @@ if (Want 'auditors') {
     $s = & $seg '25' '26'
     Check 'Un-make: unmakeAuditor sent; every name given back, no auditor, no child' ($log -match ('call unmakeAuditor \["' + $A + '"\]') -and $s -match "(?m)^aud tile $A 'audit one' kind claude [^\n]* auditor - child - " -and $s -match "(?m)^aud tile $C2 'child two' kind claude [^\n]* auditor - child - ")
     # the run (2026-12-31): a middle dot sits between the run's name and the role ('.' below, the log is read as UTF-8)
-    $s = & $seg '26' '27'; Check 'Make... -> QB: the name box, "Run 1" in it' ($s -match 'Run 1')
+    $s = & $seg '26' '27'; Check 'Make... -> QB: the name box, "Run 1" in it' ($s -match '(?m)^  input "Run 1"')
     $s = & $seg '27' '28'; Check 'ORDERS typed: makeAuditor sent with the role; the tile is "ORDERS . QB"' ($log -match ('call makeAuditor \["' + $C2 + '","ORDERS","qb"\]') -and $s -match "(?m)^aud tile $C2 'ORDERS . QB' kind claude [^\n]*`"role`":`"qb`"")
-    $s = & $seg '28' '29'; Check 'Make... -> Chat: the box offers the run that has a QB and no chat' ($s -match 'ORDERS')
+    $s = & $seg '28' '29'; Check 'Make... -> Chat: the box offers the run that has a QB and no chat' ($s -match '(?m)^  input "ORDERS"')
     $s = & $seg '29' '30'; Check 'the chat "ORDERS . Chat": the deck made the QB its child by itself' ($log -match ('call makeAuditor \["' + $A + '","ORDERS","chat"\]') -and $s -match "(?m)^aud tile $A 'ORDERS . Chat' kind claude [^\n]*`"role`":`"chat`"" -and $s -match "(?m)^aud tile $C2 'ORDERS . QB' kind claude [^\n]* child \{[^\n]*`"parent`":`"$A`"")
     $s = & $seg '30' '31'; Check 'another tile: Set as child of... lists the QB, not the chat' ($s -match '(?m)^  ORDERS . QB ' -and $s -notmatch '(?m)^  ORDERS . Chat ')
     $s = & $seg '31' '32'; Check 'the QB''s child: the run, its number, its own title' ($s -match "(?m)^aud tile $C1 'ORDERS . 1 child one' kind claude")

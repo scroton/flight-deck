@@ -2363,7 +2363,7 @@ static void testAuditorRoles() {
   const std::string I = "C:\\state\\auditors\\t1"; bool filled = true; std::string all;
   for (const char* k : { "claude", "agy", "codex", "grok" }) for (const char* role : { "qb", "chat" }) {
     const std::string p = auditorPrompt("a template of the person's own", role == std::string("qb") ? QB : CHAT, I, "\\", k, role);
-    if (p.find('{') != std::string::npos || p.find(" made this session ") == std::string::npos || (deck::edition::kPublic && (p.find("the user") != std::string::npos || p.find("Claude Deck") != std::string::npos))) filled = false;
+    if (p.find('{') != std::string::npos || p.find(" made this session ") == std::string::npos || (deck::edition::kPublic && (p.find(": the user made this session ") == std::string::npos || p.find("Claude Deck") != std::string::npos))) filled = false;   // (the export rewrites the person's name, in a check too: so the public words are asked for)
     all += (all.empty() ? "" : "\n----\n") + auditorRolePromptText(role, k);
   }
   check("roles: the prompts - no placeholder left, the template is the auditor's alone, the public edition names nobody", filled);

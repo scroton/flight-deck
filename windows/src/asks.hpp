@@ -1646,8 +1646,8 @@ class AskPane {
           const std::string askNote = isStarted && how == "deck" ? str(mark, "note") : std::string();
           if (!askNote.empty()) state += " \xC2\xB7 its ask: " + askNote;
           else if (isStarted && how == "deck" && truthy(obj(mark, "wait"))) state += " \xC2\xB7 its ask is not typed yet";
-          else if (!hasAcct && !str(r, "why").empty()) state = str(r, "why") + ": Start is off, Copy ask still works";   // (a Gemini or Codex row: the deck's own reason)
-          else if (!hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
+          else if (!isStarted && !hasAcct && !str(r, "why").empty()) state = str(r, "why") + ": Start is off, Copy ask still works";   // (a Gemini or Codex row: the deck's own reason)
+          else if (!isStarted && !hasAcct) state = "No account in this deck's Settings is kept in " + (str(r, "account").empty() ? std::string("(none named)") : str(r, "account")) + ": Start is off, Copy ask still works";
           if (isStarted) tip = "Started already. Untick it to start it again.";
           else if (!hasAcct && !str(r, "why").empty()) tip = str(r, "why");
           else if (!hasAcct) tip = "The deck does not know the row's account";

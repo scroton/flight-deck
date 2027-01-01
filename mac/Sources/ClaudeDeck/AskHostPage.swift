@@ -933,8 +933,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
         const askNote = mark && mark.how === 'deck' && typeof mark.note === 'string' ? mark.note : '';
         if (askNote) state += ` · its ask: ${askNote}`;
         else if (mark && mark.how === 'deck' && mark.wait === true) state += ' · its ask is not typed yet';
-        else if (!acct && typeof R.why === 'string' && R.why) state = `${R.why}: Start is off, Copy ask still works`;   // (a Gemini or Codex row: the deck's own reason)
-        else if (!acct) state = `No account in this deck's Settings is kept in ${R.account || '(none named)'}: Start is off, Copy ask still works`;
+        else if (!mark && !acct && typeof R.why === 'string' && R.why) state = `${R.why}: Start is off, Copy ask still works`;   // (a Gemini or Codex row: the deck's own reason)
+        else if (!mark && !acct) state = `No account in this deck's Settings is kept in ${R.account || '(none named)'}: Start is off, Copy ask still works`;
         const startTip = mark ? 'Started already. Untick it to start it again.' : !acct && typeof R.why === 'string' && R.why ? R.why : !acct ? "The deck does not know the row's account"
           : typeof R.ai === 'string' && R.ai ? `A new ${acctName} tile, named "${R.tile || ''}"; its ask is typed at its first prompt` + (R.model ? `; it starts on the program's own model (the row says "${R.model}": set it in the tile's Model menu)` : '')
           : `A new tile on ${acctName}, named "${R.tile || ''}"; its ask is typed at its first prompt` + (typeof R.modelId === 'string' ? `; model ${R.modelId}${typeof R.effort === 'string' ? `, effort ${R.effort}` : ''}` : R.model ? `; "${R.model}" is not a model the deck knows, so the account's default` : '');
