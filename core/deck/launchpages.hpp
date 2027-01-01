@@ -48,6 +48,9 @@
 // approval VOID: the row waits for the person again (the look at the folder reads the approved rows' texts and says
 // so on the row before anybody sends). Only a window's call approves: no session can approve a row.
 //
+// A THIRD KIND, "run": commands the person runs with one press (runpage.hpp says what it is and what guards it;
+// deck_run.cpp runs it). Only a window of this computer is shown one: a phone and a remote desk never get it.
+//
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
 #pragma once
 #include "seams.hpp"
@@ -66,6 +69,7 @@ constexpr uint64_t kLaunchRecordMax = 256 * 1024;   // a record is a few KB; any
 constexpr size_t kLaunchRowsMax = 60;
 constexpr size_t kLaunchAskMax = 200 * 1024;        // an ASK.md is a few KB
 constexpr size_t kLaunchNoteMax = 2000;             // a page's note for the person, in bytes
+constexpr size_t kRunWordsMax = 2400, kRunNameMax = 800;   // a run page's texts and names, in bytes (the page tool: 600 and 200 characters)
 
 std::string launchStateDir(Files& files, Env& env);   // LAUNCH_PAGE_STATE_DIR, else <home>/.local/state/launch-pages
 bool launchIdOk(const std::string& id);               // [A-Za-z0-9_-]{4,64}
@@ -90,10 +94,21 @@ std::string launchTextHash(const std::string& text);
 // session: a send row's id (8+ characters), "" = by its title. ai: the kind of session a START row is for, from the
 // record's "ai": "" = Claude (none named, or "claude"), "agy" ("gemini" or "agy"), "codex", "grok"; any other word is
 // kept as "?" + the word, and such a row is never started
-struct LaunchRow { std::string dir, tile, account, model, does, cwd, session, ai; double order = 0; };
+// changes, undo, checked: a RUN row's (runpage.hpp): what its command changes, whether it can be undone, what was checked
+struct LaunchRow { std::string dir, tile, account, model, does, cwd, session, ai, changes, undo, checked; double order = 0; };
 // by: a send page - the tile of the session that made it (the record's "by": the tool writes the tile it ran in). Only
 // that session may send the page itself (deck-ctl send, 0.9.14); "" = nobody but the person
-struct LaunchPage { std::string id, run, title, page, note, by; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows; };   // send: text for open tiles; idle: typed only at an idle prompt
+struct LaunchPage { std::string id, run, title, page, note, by; bool send = false, idle = false; double built = 0; std::vector<LaunchRow> rows;   // send: text for open tiles; idle: typed only at an idle prompt
+  // run: commands to run (runpage.hpp). tool: by the clean-up tool, from its page `file` with the fingerprint `sha`; close: the
+  // session that made the page (`by`) is closed first; why: what stops that session from running them; cwd: where they start
+  bool run_ = false, tool = false, close = false;
+  bool calm = false;   // its file passed the look "cleanup" when the record was read (the asks tile's word; the pane asks runShow)
+  std::string bySession;   // the session that made it, when the record says so: `by` can hold another one by now
+  std::string bad;         // the deck could not take the record as it is (a text too long, a row or a folder it does not take): said, and nothing of it is run
+  std::string file, sha, why, cwd; };
+// what became of a run page's press: "wait" (for its session to finish), "closing", "running", "done", "failed",
+// "stopped" (its tile was closed or started again), "lost" (the deck was closed while it ran)
+struct LaunchRun { double at = 0, endedAt = 0; std::string state, tile, note; };
 
 class LaunchFeed {
  public:
@@ -131,13 +146,16 @@ class LaunchFeed {
   bool heldDone(const std::string& heldId, double typedAt, const std::string& note);
   void unmark(const std::string& id, const std::string& dir);
   void dismiss(const std::string& id);
+  const LaunchRun* runOf(const std::string& id) const;   // a run page's press; null = not pressed
+  void setRun(const std::string& id, const LaunchRun& run);
+  void clearRun(const std::string& id);                  // the press was taken back before anything ran
   // <run>/<dir>/ASK.md, read now. "" + why when it cannot be given.
   std::string askPath(const std::string& id, const std::string& dir) const;
   std::string askText(const std::string& id, const std::string& dir, std::string& why) const;
  private:
   struct Mark { double at = 0; std::string how, tile, held, by; double typed = 0; std::string note; double approved = 0; };
   struct Approval { double at = 0; std::string hash; bool gone = false; };   // gone: the text is no longer the approved one
-  struct State { std::map<std::string, Mark> started; std::map<std::string, Approval> approved; double dismissed = 0; };
+  struct State { std::map<std::string, Mark> started; std::map<std::string, Approval> approved; double dismissed = 0; LaunchRun run; };
   bool listed(const LaunchPage& p) const;
   void load();
   void save();

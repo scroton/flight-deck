@@ -224,9 +224,10 @@ class CardsView {
     const EditBox* fe = d_.focused ? d_.focused() : nullptr;
     o["focus"] = nullptr;
     // the session launch pages on show: what each row says and offers
-    o["launches"] = json::array();
+    o["launches"] = json::array(); o["runs"] = json::array();
     if (model_.is_object() && model_.contains("launches") && model_["launches"].is_array()) for (auto& L : model_["launches"]) {
       if (b(L, "hidden")) continue;
+      if (b(L, "isRun")) { o["runs"].push_back(L); continue; }   // (a page of commands: the whole model, as drawn)
       json rows = json::array();
       if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"])
         rows.push_back({ { "dir", s(R, "dir") }, { "tile", s(R, "tile") }, { "who", s(R, "who") }, { "started", b(R, "started") }, { "canStart", b(R, "canStart") }, { "state", s(R, "state") },
@@ -773,7 +774,78 @@ class CardsView {
     put(t, x + 11, y + (h - t->h) / 2, mixc(on, ink, a));
     return w;
   }
+  // a page whose button runs commands (asks.hpp runModel). Two looks that cannot be taken for each other: the clean-up tool's
+  // is the calm one of the other pages, in blue; commands a session wrote have a striped band, a red edge and red ground,
+  // the words that nothing has checked them, and a red button.
+  float runButton(Gfx& g, float x, float y, const std::string& label, const std::string& what, const std::string& id, const std::string& dir, const std::wstring& tip, bool off, int style, uint32_t on) {
+    auto t = plain(g, label, font(g, 12, style ? 600 : 400), 20, 1000, false);
+    const float w = t->w + 22, h = 22, a = off ? 0.4f : 1;
+    const uint32_t bg = style == 2 ? K_DANGER : style == 1 ? K_ACCENT : K_BTN, line = style ? bg : K_HBTN_LINE, ink = style == 2 ? 0xffffff : style == 1 ? K_ACCENT_FG : K_FG;
+    const int ti = target(RectF(x, y, w, h), "ui", what, id, dir, tip, off);
+    fill(RectF(x, y, w, h), mixc(on, bg, a), 1, off ? -1 : ti, bright(bg, 1.25f));
+    stroke(RectF(x, y, w, h), mixc(on, line, a), 1, 1, false, off ? -1 : ti, bright(line, 1.25f));
+    put(t, x + 11, y + (h - t->h) / 2, mixc(on, ink, a));
+    return w;
+  }
+  float runSection(Gfx& g, const json& L, float y, float W) {
+    const std::string id = s(L, "id"); const bool calm = b(L, "calm");
+    const uint32_t ground = calm ? K_HEAD : 0x2b1414, rowBg = calm ? K_LROW : 0x190d0d, edge = calm ? K_ACCENT : 0xe5484d, rowLine = calm ? K_LINE : 0x7a2c2c, loud = 0xff8a80;
+    Sec sec; sec.top = y; secs_.push_back(sec); curSec_ = -1;
+    const float top = y, left = calm ? 10.f : 16.f, tw0 = std::max(60.f, W - left - 10);
+    const size_t bgAt = prims_.size(); fill(RectF(0, y, W, 0), ground);
+    if (!calm) { for (float x = 0; x < W; x += 24) { fill(RectF(x, y, std::min(12.f, W - x), 10), 0xe5484d); if (x + 12 < W) fill(RectF(x + 12, y, std::min(12.f, W - x - 12), 10), 0x1a0808); } y += 10; }
+    y += 4;
+    auto nm = plain(g, s(L, "name"), font(g, 13.5f, 600), 18.9f, std::max(40.f, tw0 * 0.62f), false, true);
+    put(nm, left, y, K_FG);
+    auto meta = plain(g, s(L, "meta"), font(g, 11.5f), 18.9f, std::max(10.f, tw0 - nm->w - 6), false, true);
+    put(meta, left + nm->w + 6, y + (nm->base - meta->base), K_FAINT); y += 19 + 3;
+    auto para = [&](const std::string& t, const Font& f, float lh, uint32_t c) { if (t.empty()) return; auto p = plain(g, t, f, lh, tw0, true); put(p, left, y, c); y += p->h + 5; };
+    para(s(L, "band"), font(g, 13, 700), 18, loud);
+    para(s(L, "note"), font(g, 12.5f), 17.5f, K_FG);
+    para(s(L, "guide"), font(g, 12.5f), 17.5f, calm ? K_DIM : K_FG);
+    para(s(L, "state"), font(g, 12.5f, 600), 17.5f, b(L, "stateBad") ? loud : K_GREEN);
+    prims_[bgAt].r.h = y - top; fill(RectF(0, top, calm ? 2.f : 6.f, y - top), edge); fill(RectF(0, y - 1, W, 1), rowLine);
+    y += 4;
+    if (L.contains("rows") && L["rows"].is_array()) for (auto& R : L["rows"]) {
+      const float rt = y, x0 = 8, w = W - 16, tx = x0 + 10, tw = std::max(60.f, w - 20);
+      const size_t rowAt = prims_.size(); fill(RectF(x0, rt, w, 0), rowBg);
+      y += 6;
+      auto h = plain(g, s(R, "n") + " " + s(R, "what"), font(g, 13.5f, 600), 18.9f, tw, true); put(h, tx, y, K_FG); y += h->h + 2;
+      if (R.contains("facts") && R["facts"].is_array()) for (auto& f : R["facts"]) {
+        const std::string k = f[0].get<std::string>(), v = f[1].get<std::string>();
+        auto d = plain(g, k.empty() ? v : k + " " + v, font(g, 12), 16.8f, tw, true); put(d, tx, y, K_DIM); y += d->h + 2;
+      }
+      y += 3;
+      auto c = plain(g, s(R, "command"), Font{ L"Consolas", 12.5f, 400, false }, 17.5f, std::max(60.f, tw - 14), true);
+      fill(RectF(tx, y, tw, c->h + 10), K_BG); stroke(RectF(tx, y, tw, c->h + 10), rowLine); put(c, tx + 7, y + 5, K_FG); y += c->h + 10 + 6;
+      if (!s(R, "tickLabel").empty()) { runButton(g, tx, y, s(R, "tickLabel"), "launch-tick", id, s(R, "dir"), L"Run is off until every command is ticked as read", !b(R, "canTick"), b(R, "ticked") ? 1 : 0, rowBg); y += 22 + 6; }
+      prims_[rowAt].r.h = y - rt; stroke(RectF(x0, rt, w, y - rt), rowLine);
+      y += 2;
+    }
+    // the buttons stand under the last command: on the way to Run every command has gone by
+    y += 4;
+    float x = 8;
+    auto place = [&](const std::string& label, const char* what, const std::wstring& tip, bool off, int style) {
+      if (label.empty()) return;
+      const float need = plain(g, label, font(g, 12, style ? 600 : 400), 20, 1000, false)->w + 22;
+      if (x > 8 && x + need > W - 8) { x = 8; y += 22 + 4; }
+      x += runButton(g, x, y, label, what, id, "", tip, off, style, K_BG) + 4;
+    };
+    place(s(L, "runLabel"), "launch-run", widen(s(L, "runTip")), !b(L, "canRun"), calm ? 1 : 2);
+    if (b(L, "canStop")) place("Take it back", "launch-run-stop", L"Nothing has run yet: the page is then as it was", false, 0);
+    if (b(L, "hasTile")) place("Go to its tile", "launch-run-go", L"The terminal they run in", false, 0);
+    place(s(L, "dismissLabel"), "launch-dismiss", L"Takes the page off the list. Nothing is run", false, 0);
+    place("Copy all", "launch-run-copy", L"The commands, onto the clipboard", false, 0);
+    { auto cnt = plain(g, s(L, "count"), font(g, 12), 16.8f, 300, false); put(cnt, x + 6, y + (22 - cnt->h) / 2, K_DIM); }
+    y += 22 + 4;
+    if (!s(L, "flash").empty()) { auto f = plain(g, s(L, "flash"), font(g, 12), 16.8f, W - 20, true); put(f, 10, y, calm ? K_GREEN : loud); y += f->h + 4; }
+    y += 4;
+    secs_.back().headH = 0; secs_.back().bottom = y;
+    fill(RectF(0, y, W, 1), K_LINE); y += 1;
+    return y;
+  }
   float launchSection(Gfx& g, const json& L, float y, float W) {
+    if (b(L, "isRun")) return runSection(g, L, y, W);
     const std::string id = s(L, "id");
     Sec sec; sec.top = y; secs_.push_back(sec); curSec_ = (int)secs_.size() - 1;
     // the head: the name line, then Dismiss / Open the page, the count, the section's line of text

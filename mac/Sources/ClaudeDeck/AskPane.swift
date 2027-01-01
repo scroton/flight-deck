@@ -73,9 +73,11 @@ struct AskModel {
   var asksUnused: Bool { noAskKind && asks.isEmpty && askLog.isEmpty && launches.isEmpty && boardCount == 0 }
   static let launchPrefix = "launch:"                              // the asks tile's row and the pane's mode for one launch page
   func launch(_ id: String) -> JSONObject? { id.isEmpty ? nil : launches.first { $0.str("id") == id } }
-  var launchWaiting: Int { launches.reduce(0) { $0 + ($1.str("kind") == "send" ? 0 : ($1.int("waiting") ?? 0)) } }
+  var launchWaiting: Int { launches.reduce(0) { $0 + ($1.str("kind") == "send" || $1.str("kind") == "run" ? 0 : ($1.int("waiting") ?? 0)) } }
   /// the rows still to send, of the pages that are text for sessions that already run (core/deck/launchpages.hpp "send")
   var launchToSend: Int { launches.reduce(0) { $0 + ($1.str("kind") == "send" ? ($1.int("waiting") ?? 0) : 0) } }
+  /// the pages whose button runs commands, not pressed yet (core/deck/runpage.hpp)
+  var launchToRun: Int { launches.filter { $0.str("kind") == "run" && ($0.int("waiting") ?? 0) > 0 }.count }
   // Settings -> Asks (ASK_DEFAULTS: every one on)
   var showTile: Bool { (cfg["showTile"] as? Bool) != false }
   var showMarks: Bool { (cfg["showMarks"] as? Bool) != false }
@@ -163,6 +165,8 @@ protocol AskPaneHost: AnyObject {
   func askChanged()
   /// a launch page's Start: a new tile from `spec`, placed where there is room; `done` says whether the deck made it, and why not
   func askNewTile(_ spec: JSONObject, done: @escaping (Bool, String) -> Void)
+  /// the tile a page's commands run in (core/deck/runpage.hpp): placed where there is room and selected; the pane closes
+  func askRunTile(_ tileId: String)
 }
 
 // ---------------------------------------------------------------------------------------------- the pane
@@ -172,7 +176,7 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
   /// open in a minimised window: nobody can see it; closed after this, made again when the window comes back
   static let offscreenSeconds: TimeInterval = 120
   /// the deck calls a page's bridge needs (49-asks.js's `deck.*`); nothing else is passed on
-  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "askDismiss", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove"]
+  private static let calls: Set<String> = ["askDraftGet", "askLogState", "askClear", "askDone", "askDismiss", "boardPost", "launchAsk", "launchTick", "launchDismiss", "launchSend", "launchApprove", "runShow", "runStart", "runStop"]
 
   weak var host: AskPaneHost?
   let view = AskPaneContainer(frame: .zero)                  // over the terminal area; the web view fills it
@@ -405,6 +409,9 @@ final class AskPane: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKU
       host?.askNote(m.str("text"), seconds: (m.double("ms") ?? 2500) / 1000)
     case "launchStart":                                      // a launch page's Start: the window's own new-tile path
       launchStart(m)
+    case "runTile":                                          // a page's commands run in this tile: shown, the pane out of its way
+      let t = m.str("tile")
+      if !t.isEmpty, model.launch(m.str("id"))?.str("kind") == "run" { closePane(); host?.askRunTile(t) }
     case "launchOpen":                                       // "Open the page": the run's own LAUNCH.html, in the browser
       // the path is the one the deck's meta gave for that page, never one the document sends; a remote desk has no such file
       let p = model.launch(m.str("id"))?.str("page") ?? ""

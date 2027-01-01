@@ -653,8 +653,12 @@ final class AsksTileView: NSView {
     NSAttributedString(string: "Asks", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: n > 0 ? .semibold : .medium), .foregroundColor: n > 0 ? Theme.fg : Theme.fgDim])
       .draw(at: CGPoint(x: glyph.maxX + 6, y: y))
     // a guest (another deck serves the pages): they show read-only (windows/src/sidebar.cpp, the same words)
-    let toStart = model.launchWaiting, toSend = model.launchToSend
-    let toDo = toStart > 0 && toSend > 0 ? "\(toStart) to start · \(toSend) to send" : toSend > 0 ? "\(toSend) to send" : toStart > 0 ? "\(toStart) to start" : "nothing waiting"
+    let toStart = model.launchWaiting, toSend = model.launchToSend, toRun = model.launchToRun
+    var parts: [String] = []
+    if toStart > 0 { parts.append("\(toStart) to start") }
+    if toSend > 0 { parts.append("\(toSend) to send") }
+    if toRun > 0 { parts.append("\(toRun) to run") }
+    let toDo = !parts.isEmpty ? parts.joined(separator: " · ") : model.launches.contains { $0.str("kind") == "run" } ? "to look at" : "nothing waiting"   // (a run that failed stays until it is dismissed)
     let nRead = model.asks.filter { model.toRead($0) }.count, nAsk = n - nRead   // questions that wait, then summaries to read
     let waits = nRead == 0 ? "\(nAsk) waiting" : nAsk > 0 ? "\(nAsk) waiting · \(nRead) to read" : "\(nRead) to read"
     let countText = model.guest ? (n > 0 ? "\(waits) · read-only" : "read-only") : (n > 0 ? waits : toDo)
@@ -692,9 +696,10 @@ final class AsksTileView: NSView {
       let age = NSAttributedString(string: model.age(l["built"]), attributes: [.font: Theme.ageFont, .foregroundColor: Theme.fgFaint])
       age.draw(at: CGPoint(x: right - age.size().width, y: y))
       let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
-      let lead = l.str("kind") == "send" ? "Send to sessions" : "Start sessions"   // (a page of text for sessions that already run)
+      let runs = l.str("kind") == "run", loud = runs && l.str("look") != "cleanup"   // (commands nothing has checked: red, here too)
+      let lead = runs ? (loud ? "! Run commands" : "Clean up") : l.str("kind") == "send" ? "Send to sessions" : "Start sessions"   // (a page of text for sessions that already run)
       let left = l.int("waiting") ?? 0   // none to start: the page stays only for an ask that is not in, or did nothing
-      let name = NSAttributedString(string: "\(lead): \(l.str("title")) (\(left > 0 ? String(left) : "look"))", attributes: [.font: small, .foregroundColor: Theme.fg, .paragraphStyle: p])
+      let name = NSAttributedString(string: "\(lead): \(l.str("title")) (\(left > 0 ? String(left) : "look"))", attributes: [.font: small, .foregroundColor: loud ? Theme.rgb(0xff8a80) : Theme.fg, .paragraphStyle: p])
       name.draw(with: CGRect(x: x0 + 2, y: y, width: max(20, right - age.size().width - 6 - (x0 + 2)), height: AsksTileView.rowH), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
       y += AsksTileView.rowH
     }

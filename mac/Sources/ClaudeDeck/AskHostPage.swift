@@ -100,6 +100,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ap-bline button { height: 18px; padding: 0 8px; font-size: 11.5px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); margin-left: auto; flex: 0 0 auto; }
 .ap-bline button + button { margin-left: 0; }
 .ap-launch .ap-head { border-left-color: var(--green); }
+.ap-run .ap-head { border-left-color: var(--ask); }
+.ap-run .ap-rguide { white-space: pre-wrap; color: var(--fg); margin: 2px 0 5px; }
+.ap-run .ap-rstate { margin: 2px 0 4px; color: var(--green); }
+.ap-run .ap-rstate.bad { color: #ff8a80; }
+.ap-run .ap-lines { overflow-wrap: anywhere; }
+.ap-run .ap-rfact { color: var(--fg-dim); }
+.ap-run .ap-rfact b { color: var(--fg); font-weight: 600; }
+.ap-run.any { background: #1d0f0f; }
+.ap-run.any .ap-head { border-left: 6px solid #e5484d; background: #2b1414; }
+.ap-run.any .ap-lnrow { border-color: #7a2c2c; background: #190d0d; }
+.ap-run .ap-rstripe { display: none; height: 10px; margin: -4px -8px 6px -8px; background: repeating-linear-gradient(135deg, #e5484d 0 12px, #1a0808 12px 24px); }
+.ap-run.any .ap-rstripe { display: block; }
+.ap-run .ap-rband { color: #ff8a80; font-weight: 700; margin: 2px 0 4px; }
+.ap-run .ap-rfoot { padding: 2px 8px 6px; }
+.ap-run .ap-rfoot button { height: 22px; padding: 0 10px; font-size: 12px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); }
+.ap-run .ap-rfoot button:hover:not(:disabled) { filter: brightness(1.25); }
+.ap-run .ap-rfoot button:disabled { opacity: .4; cursor: default; }
+.ap-run .ap-rfoot button.primary { background: var(--ask); border-color: var(--ask); color: var(--ask-ink); font-weight: 600; }
+.ap-run.any .ap-rfoot button.ap-rgo { background: #c94a4a; border-color: #c94a4a; color: #fff; }
+.ap-run .ap-rread { display: block; align-self: flex-start; margin-top: 2px; }
 .ap-lnote { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); margin: 2px 0 5px; }
 .ap-lnrows { gap: 2px; padding-top: 4px; }
 .ap-lnrow { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--tile-border); background: #121212; padding: 4px 6px 5px; }
@@ -149,6 +169,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     launchApprove: (id, dir, on, seen) => call('launchApprove', [id, dir, on, seen]),
     launchStart: (id, dir) => new Promise((res, rej) => { const r = ++rid; pending.set(r, { res, rej }); tell({ ev: 'launchStart', rid: r, id, dir }); }),
     launchOpen: id => tell({ ev: 'launchOpen', id }),
+    // a page whose button runs commands (core/deck/runpage.hpp): `sha` is of what this pane showed, `read` the rows ticked
+    runShow: id => call('runShow', [id]), runStart: (id, sha, read) => call('runStart', [id, sha, read]), runStop: id => call('runStop', [id]),
   };
 
   // ---- the deck's state (Swift sends it with every meta: AskPane.statePayload)
@@ -332,7 +354,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
     if (launchModeId() && !launchById(launchModeId())) {
       const was = launchTitle;
-      closeAskPane(); paneNote(`${was ? `"${was}"` : 'That launch page'} is off the list: ${launchSendPage ? 'every row of it is sent' : 'every session of it is started'}, or it was dismissed.`, 6000);
+      closeAskPane(); paneNote(`${was ? `"${was}"` : 'That launch page'} is off the list: ${launchRunPage ? 'every command of it ran, or you left them. Its tile shows the result' : launchSendPage ? 'every row of it is sent, or it was dismissed' : 'every session of it is started, or it was dismissed'}.`, 6000);
       paintLaunches();                              // (its section goes)
       return;
     }
@@ -390,13 +412,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
     const nb = st.board ? (st.board.count || 0) : 0;
     const lnid = launchModeId();
     if (askPaneMode === 'board') bar.textContent = `Board · ${nb ? `${nb} line${plural(nb)}` : 'nothing on it yet'}`;
-    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${asksWaitText(st.asks)}` : st.launches.length ? (st.launches.some(l => l.kind !== 'send') ? 'Asks · sessions to start' : 'Asks · text to send to sessions') : 'Asks · nothing waiting';
-    else if (lnid) { const l = launchById(lnid); if (l) { launchTitle = l.title || ''; launchSendPage = l.kind === 'send'; } bar.textContent = `${launchSendPage ? 'Send to sessions' : 'Start sessions'} · ${launchTitle}`; }
+    else if (askPaneMode === 'all') bar.textContent = st.asks.length ? `Asks · ${asksWaitText(st.asks)}` : st.launches.length ? (st.launches.some(l => l.kind !== 'send' && l.kind !== 'run') ? 'Asks · sessions to start' : st.launches.some(l => l.kind === 'send') ? 'Asks · text to send to sessions' : 'Asks · commands to run') : 'Asks · nothing waiting';
+    else if (lnid) { const l = launchById(lnid); if (l) { launchTitle = l.title || ''; launchSendPage = l.kind === 'send'; launchRunPage = l.kind === 'run'; } bar.textContent = `${launchRunPage ? (l && l.look === 'cleanup' ? 'Clean up' : 'Run commands') : launchSendPage ? 'Send to sessions' : 'Start sessions'} · ${launchTitle}`; }
     else if (lid) { const e = st.askLog.find(x => x.id === lid); bar.textContent = e ? `${askLogName(e)} · answered ${askTime(e.at)} · read-only` : 'Answered'; }
     else { const s = askSession(askPaneMode); bar.textContent = s ? (askToRead(s) ? `${askName(s)} · summary` : `${askName(s)} asks`) : 'Asks'; }
     const key = `${askKh().zoom || 'Cmd+Shift+Enter'} or ${askKh().asks || 'Cmd+Shift+A'}`;   // both close every ask screen (asksZoom; 2026-11-29)
     hint.textContent = askPaneMode === 'board' ? `${key} closes · Enter posts · a reply is typed to the session that wrote the line`
-      : lnid ? (launchSendPage ? `${key} closes · Send types a row's text, as it is, into the session the row names, as your own paste would arrive`
+      : lnid ? (launchRunPage ? `${key} closes · nothing runs before you press Run` : launchSendPage ? `${key} closes · Send types a row's text, as it is, into the session the row names, as your own paste would arrive`
                                : `${key} closes · Start opens a tile on the row's account, names it and its session, and types its ask`)
       : lid ? `${key} closes · it shows here until the session asks again`
       : st.guest ? `${key} closes · read-only: ${st.guestWhy || 'another deck is serving the ask pages'}`
@@ -718,6 +740,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   let launchSure = '', launchSureT = 0;   // 'dismiss\n<page id>' / 'all\n<page id>': that button was pressed once and asks "sure?"
   let launchTitle = '';            // the page the pane shows alone (said when it leaves the list)
   let launchSendPage = false;      // ...and whether it is text for sessions that already run (core/deck/launchpages.hpp "send")
+  let launchRunPage = false;       // ...or commands to run (core/deck/runpage.hpp)
   const joinDot = parts => parts.filter(Boolean).join(' · ');
   const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
   function launchFlash(id, text, ms = 6000) {
@@ -765,6 +788,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
       try { await deck.launchDismiss(id); } catch (e) { launchFlash(id, String(e.message || e)); }
       return;
     }
+    if (l.kind === 'run') { runUi(what, l, dir); return; }
     if (what === 'launch-start-all') {
       const rows = (l.rows || []).filter(r => launchCanStart(r, send)).map(r => ({ dir: r.dir, tile: r.tile }));
       if (!rows.length) return;
@@ -817,13 +841,125 @@ button { font: inherit; color: inherit; cursor: pointer; }
       } catch (e) { launchFlash(id, `"${tile}" was not approved: ${e.message || e}`, 12000); }
     }
   }
+  // ---- a page whose button runs commands (core/deck/runpage.hpp; windows/src/asks.hpp runModel + runSection + runUi, the
+  // same words). Its rows are what the deck read when this pane opened it, never the record's words; its look is the deck's
+  // answer too. The red one is for commands nothing has checked.
+  const runs = new Map();          // page id -> { shown, built, error, asked, read: Set of the rows ticked as read }
+  const runMine = new Set();       // pressed in this window: its tile is placed here
+  const runOf = id => { let p = runs.get(id); if (!p) { p = { shown: null, built: undefined, error: '', asked: false, read: new Set() }; runs.set(id, p); } return p; };
+  async function runAsk(id, built) {
+    const p = runOf(id);
+    if (p.asked) return;
+    p.asked = true;
+    try { const r = await deck.runShow(id); p.error = ''; if (!p.shown || p.shown.sha !== r.sha) p.read.clear(); p.shown = r; }   // (other words than before: read them anew)
+    catch (e) { p.error = String(e.message || e); p.shown = null; p.read.clear(); }
+    p.asked = false; p.built = built;
+    paintLaunches();
+  }
+  async function runUi(what, l, dir) {
+    const id = l.id, p = runOf(id), ran = l.ran && typeof l.ran === 'object' ? l.ran : null;
+    if (what === 'run-tick') {
+      if (ran || st.guest || !p.shown) return;
+      if (p.read.has(dir)) p.read.delete(dir); else p.read.add(dir);
+      paintLaunches();
+    } else if (what === 'run-go') {
+      if (st.guest || !p.shown || ran) return;
+      runMine.add(id);
+      try { const r = await deck.runStart(id, p.shown.sha, [...p.read].sort()) || {}; if (typeof r.tile === 'string' && runMine.delete(id)) tell({ ev: 'runTile', id, tile: r.tile }); }
+      catch (e) { runMine.delete(id); launchFlash(id, `Nothing was run: ${e.message || e}.`, 15000); runAsk(id, l.built); }
+    } else if (what === 'run-stop') {
+      try { await deck.runStop(id); runMine.delete(id); launchFlash(id, 'Taken back: nothing was run.', 8000); } catch (e) { launchFlash(id, String(e.message || e), 8000); }
+    } else if (what === 'run-tile') { if (ran && typeof ran.tile === 'string') tell({ ev: 'runTile', id, tile: ran.tile }); }
+    else if (what === 'run-copy') {
+      const all = p.shown ? p.shown.rows.map(r => r.command).join('\n') : '';
+      if (all) { deck.writeClipboard(all); launchFlash(id, 'The commands are on the clipboard.'); }
+    }
+  }
+  function paintRun(L, k, one) {
+    const id = L.id;
+    let el = launchSecs.get(id);
+    if (!el) {
+      el = document.createElement('section'); el.dataset.launch = id;
+      el.innerHTML = '<div class="ap-head"><div class="ap-rstripe"></div><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div><div class="ap-rband"></div>'
+        + '<div class="ap-lnote"></div><div class="ap-rguide"></div><div class="ap-rstate"></div></div><div class="ap-body ap-lnrows"></div>'
+        + '<div class="ap-row ap-rfoot"><button type="button" class="ap-rgo primary"></button><button type="button" class="ap-rstop">Take it back</button><button type="button" class="ap-rtile">Go to its tile</button>'
+        + '<button type="button" class="ap-dismiss"></button><button type="button" class="ap-rcopy">Copy all</button><span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span></div>';
+      for (const [cls, what] of [['ap-rgo', 'run-go'], ['ap-rstop', 'run-stop'], ['ap-rtile', 'run-tile'], ['ap-dismiss', 'launch-dismiss'], ['ap-rcopy', 'run-copy']])
+        el.querySelector('.' + cls).addEventListener('click', ev => { if (!ev.currentTarget.disabled) launchUi(what, id, ''); });
+      askList.appendChild(el); launchSecs.set(id, el);
+    }
+    el.style.order = String(50000 + k);
+    el.hidden = !(askOpen() && (askPaneMode === 'all' || one === id));
+    if (el.hidden) return;
+    const p = runOf(id);
+    if (!p.asked && p.built !== (L.built || 0)) { runAsk(id, L.built || 0); }
+    const S = p.shown, got = !!S, calm = got && S.look === 'cleanup', ran = L.ran && typeof L.ran === 'object' ? L.ran : null, state = ran ? ran.state : '';
+    const maker = typeof L.maker === 'string' ? L.maker : '', problem = got ? String(S.problem || '') : p.error, closes = !!L.close && !!maker;
+    const rows = got && Array.isArray(S.rows) ? S.rows : [], n = rows.length, left = calm ? 0 : rows.filter(r => !p.read.has(r.dir)).length;
+    el.className = 'ap-sess ap-run ' + (calm ? 'cleanup' : 'any');
+    const text = (cls, t) => { const e = el.querySelector(cls); e.hidden = !t; set(e, t || ''); return e; };
+    text('.ap-name', `${calm ? 'Clean up' : 'Run commands'}: ${L.title || ''}`);
+    text('.ap-meta', joinDot([maker ? `made by "${maker}"` : 'its session is not open', L.built ? askTime(L.built) : '']));
+    text('.ap-rband', calm || !got ? '' : 'WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS.');
+    text('.ap-lnote', L.note || '');
+    let guide = !got ? (p.error ? '' : 'Reading the commands…')
+      : calm ? 'The session may not remove these itself. The deck runs its own clean-up tool: it looks at each thing once more and skips what changed since.'
+      : 'They run on this Mac with all your rights, as if you had typed them. Be certain of each one before you tick it: that it names the right folder or program, and that you can live with what it changes. '
+        + 'If a line is not clear to you, don\'t run it: ask the session.';
+    if (got && L.why) guide += `\nWhy the session does not run them itself: ${L.why}`;
+    if (got && !calm && S.cwd) guide += `\nEach one starts in the folder ${S.cwd}`;
+    if (got && L.close && !maker && !ran) guide += '\nThe tile of its session is not open any more: nothing is closed first.';
+    if (got && closes) guide += `\nFirst the deck closes the tile "${maker}", once it has finished its turn. You can open that session again from the past sessions.`;
+    text('.ap-rguide', guide);
+    let say = '', bad = false;
+    if (ran) {
+      const at = askTime(ran.at), note = ran.note || '';
+      if (state === 'wait') say = `You pressed Run ${at}. It waits for "${maker}"${note ? `: ${note}` : ' to finish'}. Nothing has run yet.`;
+      else if (state === 'closing') say = 'Closing its session\'s tile, then it runs.';
+      else if (state === 'running') say = `Running since ${at} in its own tile.`;
+      else { say = `You pressed Run ${at}: ${note}.`; bad = true; }
+    } else if (problem) { say = `Cannot be run: ${problem}.`; bad = true; }
+    text('.ap-rstate', say).classList.toggle('bad', bad);
+    const cmds = `${n} command${plural(n)}`;
+    const go = text('.ap-rgo', ran || !got ? '' : calm ? (closes ? 'Run and close the session' : 'Run the clean-up') : closes ? `Run ${cmds} and close the session` : `Run ${cmds}`);
+    go.disabled = !(got && !ran && !problem && !left && n && !st.guest);
+    go.title = left ? 'Tick every command as read first' : 'Opens a terminal tile and runs exactly what stands here, in this order. The first that fails stops the rest.';
+    text('.ap-count', ran || !got || calm ? '' : `${n - left} of ${n} read`);
+    el.querySelector('.ap-rstop').hidden = state !== 'wait';
+    el.querySelector('.ap-rtile').hidden = !(ran && typeof ran.tile === 'string' && state !== 'stopped');
+    text('.ap-dismiss', launchSure === 'dismiss\n' + id ? 'Sure? Take it off the list' : ran ? 'Dismiss' : 'Leave them');
+    const fl = launchFlashes.get(id); text('.ap-flash', fl ? fl.text : '');
+    const canTick = !calm && !ran && !problem && !st.guest;
+    const rowsEl = el.querySelector('.ap-lnrows'), key = JSON.stringify([calm, canTick, rows, [...p.read].sort()]);
+    if (rowsEl.dataset.key === key) return;
+    rowsEl.dataset.key = key; rowsEl.textContent = '';
+    rows.forEach((R, i) => {
+      const row = document.createElement('div'); row.className = 'ap-lnrow'; row.dataset.dir = R.dir;
+      const head = document.createElement('div'); head.className = 'ap-lnline';
+      const nm = document.createElement('span'); nm.className = 'ap-name'; nm.textContent = `${i + 1}. ${R.what || ''}`; head.append(nm); row.append(head);
+      for (const [lab, v] of [['', R.does], ['Changes:', R.changes], ['Can it be undone:', R.undo], [calm ? 'Why it is safe:' : 'The session says it checked:', R.checked]]) {
+        if (!v) continue;
+        const d = document.createElement('div'); d.className = 'ap-rfact';
+        if (lab) { const b = document.createElement('b'); b.textContent = lab + ' '; d.append(b); }
+        d.append(v); row.append(d);
+      }
+      const pre = document.createElement('pre'); pre.className = 'ap-lines'; pre.textContent = R.command; row.append(pre);
+      if (!calm) {
+        const on = p.read.has(R.dir), b = document.createElement('button'); b.type = 'button'; b.className = 'ap-rread' + (on ? ' primary' : '');
+        b.textContent = on ? '✓ I read this command' : 'I read this command'; b.disabled = !canTick; b.addEventListener('click', () => launchUi('run-tick', id, R.dir)); row.append(b);
+      }
+      rowsEl.append(row);
+    });
+  }
   function paintLaunches() {
     const one = launchModeId();
     const want = new Set(st.launches.map(l => l.id));
     for (const [id, el] of [...launchSecs]) if (!want.has(id)) { el.remove(); launchSecs.delete(id); }
     for (const k of [...launchShown]) if (!want.has(k.slice(0, k.indexOf('\n')))) { launchShown.delete(k); launchText.delete(k); }
+    for (const id of [...runs.keys()]) if (!want.has(id)) { runs.delete(id); runMine.delete(id); }
     st.launches.forEach((L, k) => {
       const id = L.id;
+      if (L.kind === 'run') { paintRun(L, k, one); return; }
       let el = launchSecs.get(id);
       if (!el) {
         el = document.createElement('section'); el.className = 'ap-sess ap-launch'; el.dataset.launch = id;
@@ -965,6 +1101,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     if (typeof m.base === 'string' && m.base) st.base = m.base;
     // the pages already up are locked (a guest now) or loaded again unlocked (this deck serves them now): made afresh
     if (st.guest !== wasGuest) { for (const id of [...askFrames.keys()]) dropFrame(askFrames, id); for (const sid of askSections.keys()) askConfirmOff(sid); }
+    // commands this window was told to run while their session still worked: their tile is there now
+    for (const l of st.launches) if (l.kind === 'run' && l.ran && typeof l.ran === 'object' && typeof l.ran.tile === 'string' && runMine.delete(l.id)) tell({ ev: 'runTile', id: l.id, tile: l.ran.tile });
     if (askOpen() || askSections.size) paintAskPane();      // 49-asks.js paintAsks
   }
   window.deckIn = m => {

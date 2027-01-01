@@ -118,6 +118,8 @@ json D::forRemotes(const json& meta) const {
   json out = meta;
   if (!out.is_object()) return out;
   out.erase("webTiles"); out.erase("programTiles");
+  // a page that runs commands (runpage.hpp): a remote runs none, and an older view would take it for sessions to start
+  if (js::get(out, "launches").is_array()) { json L = json::array(); for (const json& l : out["launches"]) if (js::get(l, "kind") != json("run")) L.push_back(l); out["launches"] = L; }
   if (js::get(out, "groups").is_array()) out["groups"] = remoteGroups(js::get(meta, "groups"));   // (also with no such tile there now)
   bool own = false; for (const auto& t : tiles) if (owntiles::isOwnKind(t->s.kind)) own = true;
   if (!own || !js::get(out, "tiles").is_array()) return out;

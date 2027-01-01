@@ -124,6 +124,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ap-bline button { height: 18px; padding: 0 8px; font-size: 11.5px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); margin-left: auto; flex: 0 0 auto; }
 .ap-bline button + button { margin-left: 0; }
 .ap-launch .ap-head { border-left-color: var(--green); }
+.ap-run .ap-head { border-left-color: var(--accent, #6aa9ff); }
+.ap-run .ap-rguide { white-space: pre-wrap; color: var(--fg); margin: 2px 0 5px; }
+.ap-run .ap-rstate { margin: 2px 0 4px; color: var(--green); } .ap-run .ap-rstate.bad { color: #ff8a80; }
+.ap-run .ap-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ap-run .ap-rfact { color: var(--fg-dim); } .ap-run .ap-rfact b { color: var(--fg); font-weight: 600; }
+.ap-run.any { background: #1d0f0f; }
+.ap-run.any .ap-head { border-left: 6px solid #e5484d; background: #2b1414; }
+.ap-run.any .ap-lnrow { border-color: #7a2c2c; background: #190d0d; }
+.ap-run .ap-rstripe { display: none; height: 10px; margin: -4px -8px 6px -8px; background: repeating-linear-gradient(135deg, #e5484d 0 12px, #1a0808 12px 24px); }
+.ap-run.any .ap-rstripe { display: block; }
+.ap-run .ap-rband { color: #ff8a80; font-weight: 700; margin: 2px 0 4px; }
+.ap-run .ap-rfoot { padding: 2px 8px 6px; }
+.ap-run .ap-rfoot button, .ap-run .ap-rread { height: 22px; padding: 0 10px; font-size: 12px; background: var(--btn); border: 1px solid var(--btn-border); border-radius: 0; color: var(--fg); }
+.ap-run .ap-rread { display: block; align-self: flex-start; margin-top: 5px; }
+.ap-run .ap-rfoot button:hover:not(:disabled), .ap-run .ap-rread:hover:not(:disabled) { filter: brightness(1.25); }
+.ap-run .ap-rfoot button:disabled, .ap-run .ap-rread:disabled { opacity: .4; cursor: default; }
+.ap-run .ap-rfoot button.primary, .ap-run .ap-rread.primary { background: var(--ask); border-color: var(--ask); color: var(--ask-ink); font-weight: 600; }
+.ap-run.any .ap-rfoot button.ap-rgo { background: #c94a4a; border-color: #c94a4a; color: #fff; }
 .ap-lnote { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); margin: 2px 0 5px; }
 .ap-lnrows { gap: 2px; padding-top: 4px; }
 .ap-lnrow { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--tile-border); background: #121212; padding: 4px 6px 5px; }
@@ -209,10 +227,45 @@ button { font: inherit; color: inherit; cursor: pointer; }
   // ---- the session launch pages (core/deck/launchpages.hpp): a section each, the rows and buttons the native pane
   // draws (askcards.hpp launchSection). Nothing of a run's own LAUNCH.html is loaded here: the deck's own rows only.
   const lsecs = new Map();      // launch page id -> its section
+  // a page whose button runs commands (core/deck/runpage.hpp): every command in full; "any" (red, striped) = nothing but the
+  // person who reads it has checked it, "cleanup" = the deck's own clean-up tool runs it
+  function runSection(L) {
+    const ui = (what, dir) => tell({ ev: 'ui', what, sid: L.id, id: dir || '' });
+    let el = lsecs.get(L.id);
+    if (!el) {
+      el = document.createElement('section'); el.dataset.launch = L.id;
+      el.innerHTML = '<div class="ap-head"><div class="ap-rstripe"></div><div class="ap-who"><span class="ap-name"></span><span class="ap-meta"></span></div><div class="ap-rband"></div>'
+        + '<div class="ap-lnote"></div><div class="ap-rguide"></div><div class="ap-rstate"></div></div><div class="ap-body ap-lnrows"></div>'
+        + '<div class="ap-row ap-rfoot"><button type="button" class="ap-rgo primary"></button><button type="button" class="ap-rstop">Take it back</button><button type="button" class="ap-rtile">Go to its tile</button>'
+        + '<button type="button" class="ap-dismiss"></button><button type="button" class="ap-rcopy">Copy all</button><span class="ap-count"></span><span class="ap-flash" aria-live="polite"></span></div>';
+      for (const [cls, what] of [['ap-rgo', 'launch-run'], ['ap-rstop', 'launch-run-stop'], ['ap-rtile', 'launch-run-go'], ['ap-dismiss', 'launch-dismiss'], ['ap-rcopy', 'launch-run-copy']])
+        el.querySelector('.' + cls).addEventListener('click', ev => { if (!ev.currentTarget.disabled) ui(what); });
+      list.appendChild(el); lsecs.set(L.id, el);
+    }
+    el.className = 'ap-sess ap-run ' + (L.calm ? 'cleanup' : 'any'); el.style.order = String(50000 + L.order); el.hidden = !!L.hidden;
+    const text = (cls, t) => { const e = el.querySelector(cls); e.hidden = !t; set(e, t || ''); return e; };
+    text('.ap-name', L.name); text('.ap-meta', L.meta); text('.ap-rband', L.band); text('.ap-lnote', L.note); text('.ap-rguide', L.guide);
+    text('.ap-rstate', L.state).classList.toggle('bad', !!L.stateBad); text('.ap-count', L.count); text('.ap-flash', L.flash);
+    const go = text('.ap-rgo', L.runLabel); go.disabled = !L.canRun; go.title = L.runTip || '';
+    el.querySelector('.ap-rstop').hidden = !L.canStop; el.querySelector('.ap-rtile').hidden = !L.hasTile; text('.ap-dismiss', L.dismissLabel);
+    const rowsEl = el.querySelector('.ap-lnrows'), key = JSON.stringify(L.rows);
+    if (rowsEl.dataset.key === key) return;
+    rowsEl.dataset.key = key; rowsEl.textContent = '';
+    for (const R of L.rows) {
+      const row = document.createElement('div'); row.className = 'ap-lnrow'; row.dataset.dir = R.dir;
+      const head = document.createElement('div'); head.className = 'ap-lnline';
+      const nm = document.createElement('span'); nm.className = 'ap-name'; nm.textContent = R.n + ' ' + R.what; head.append(nm); row.append(head);
+      for (const [k, v] of R.facts) { const d = document.createElement('div'); d.className = 'ap-rfact'; if (k) { const b = document.createElement('b'); b.textContent = k + ' '; d.append(b); } d.append(v); row.append(d); }
+      const pre = document.createElement('pre'); pre.className = 'ap-lines'; pre.textContent = R.command; row.append(pre);
+      if (R.tickLabel) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ap-rread' + (R.ticked ? ' primary' : ''); b.textContent = R.tickLabel; b.disabled = !R.canTick; b.addEventListener('click', () => ui('launch-tick', R.dir)); row.append(b); }
+      rowsEl.append(row);
+    }
+  }
   function launches(Ls) {
     const want = new Set(Ls.map(L => L.id));
     for (const [id, el] of [...lsecs]) if (!want.has(id)) { el.remove(); lsecs.delete(id); }
     for (const L of Ls) {
+      if (L.isRun) { runSection(L); continue; }
       let el = lsecs.get(L.id);
       const ui = (what, dir) => tell({ ev: 'ui', what, sid: L.id, id: dir || '' });
       if (!el) {
@@ -519,6 +572,8 @@ struct Deps {
   // a row of a session launch page, started: the app's own new-tile path (newTile { launch: { id, dir } }; the tile is
   // placed as any new tile is). done(false, why) = refused.
   std::function<void(const std::string& id, const std::string& dir, std::function<void(bool ok, const std::string& why)> done)> launchStart;
+  // the tile a page's commands run in (core/deck/runpage.hpp), made on this window's press: placed as any new tile is
+  std::function<void(const std::string& tileId)> placeTile;
 };
 
 struct Mark { bool has = false; std::string kind, text, title; };            // 49-asks.js askMarkInfo
@@ -655,7 +710,7 @@ class AskPane {
     if (mode.rfind("launch:", 0) == 0) {
       const json* l = launchById(mode.substr(7));
       if (!l) { note("That launch page is not on the list any more."); return; }
-      launchTitle_ = str(*l, "title"); launchSendPage_ = str(*l, "kind") == "send";
+      launchTitle_ = str(*l, "title"); launchSendPage_ = str(*l, "kind") == "send"; launchRunPage_ = str(*l, "kind") == "run";
     }
     else if (mode != "all" && mode != "board" && mode.rfind("log:", 0) != 0 && !askSession(mode)) { note("No questions from this session."); return; }
     if (mode == "board") boardFocusN_++;                  // the keyboard goes to the board's box
@@ -964,6 +1019,12 @@ class AskPane {
   std::string launchSure_;                                  // "dismiss\n<page id>" / "all\n<page id>": that button was pressed once and asks "sure?"
   UINT_PTR launchSureT_ = 0;
   std::string launchTitle_;                                 // the page the pane shows alone (said when it leaves the list)
+  bool launchRunPage_ = false;                              // ...or commands to run (core/deck/runpage.hpp)
+  // a run page as the deck read it when this pane opened it (runShow): the rows with their commands, the look, the
+  // fingerprint the press carries; `built` = the page it was read for. And the rows the person ticked as read
+  struct RunPage { json built; json shown; std::string error; bool asked = false; std::set<std::string> read; };
+  std::map<std::string, RunPage> runs_;
+  std::set<std::string> runMine_;                           // pressed in this window: its tile is placed here
   bool launchSendPage_ = false;                             // ...and whether it is text for sessions that already run (launchpages.hpp "send")
   bool asksFocused_ = false; std::string asksPick_;
   std::set<std::string> recentOpen_, movedSeen_;
@@ -1377,10 +1438,12 @@ class AskPane {
     // the launch page on show left the list (every row started, or dismissed): the pane closes and says so
     if (!launchModeId().empty() && !launchById(launchModeId())) {
       const std::string was = launchTitle_;
-      closePane(); note((was.empty() ? std::string("That launch page") : "\"" + was + "\"") + (launchSendPage_ ? " is off the list: every row of it is sent, or it was dismissed." : " is off the list: every session of it is started, or it was dismissed."), 6000);
+      closePane(); note((was.empty() ? std::string("That launch page") : "\"" + was + "\"") + (launchRunPage_ ? " is off the list: every command of it ran, or you left them. Its tile shows the result." : launchSendPage_ ? " is off the list: every row of it is sent, or it was dismissed." : " is off the list: every session of it is started, or it was dismissed."), 6000);
       return;
     }
     // what was kept for pages that are gone
+    for (auto it = runs_.begin(); it != runs_.end();) { if (!launchById(it->first)) it = runs_.erase(it); else ++it; }
+    for (auto& l : launches_) if (str(l, "kind") == "run" && runMine_.count(str(l, "id")) && obj(obj(l, "ran"), "tile").is_string()) { runMine_.erase(str(l, "id")); if (deps_.placeTile) deps_.placeTile(str(obj(l, "ran"), "tile")); }
     for (auto it = launchShown_.begin(); it != launchShown_.end();) { if (!launchById(it->substr(0, it->find('\n')))) { launchText_.erase(*it); it = launchShown_.erase(it); } else ++it; }
     if (!mode_.empty() && mode_ != "all" && mode_ != "board" && logModeId().empty() && launchModeId().empty() && !live.count(mode_)) {
       const std::string gone = mode_; const json* last = askLastLog(gone);
@@ -1431,14 +1494,14 @@ class AskPane {
       }
     }
     if (mode_ == "board") { const int nb = (int)num(board_, "count"); barTitle_ = "Board \xC2\xB7 " + (nb ? std::to_string(nb) + " line" + plural(nb) : std::string("nothing on it yet")); }
-    else if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); if (l) launchSendPage_ = str(*l, "kind") == "send"; barTitle_ = std::string(launchSendPage_ ? "Send to sessions \xC2\xB7 " : "Start sessions \xC2\xB7 ") + (l ? str(*l, "title") : launchTitle_); }
-    else if (mode_ == "all") { bool anyStart = false; for (auto& l : launches_) if (str(l, "kind") != "send") anyStart = true;
-      barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + waitText() : !launches_.empty() ? (anyStart ? "Asks \xC2\xB7 sessions to start" : "Asks \xC2\xB7 text to send to sessions") : "Asks \xC2\xB7 nothing waiting"; }
+    else if (!launchModeId().empty()) { const json* l = launchById(launchModeId()); if (l) { launchSendPage_ = str(*l, "kind") == "send"; launchRunPage_ = str(*l, "kind") == "run"; } barTitle_ = std::string(launchRunPage_ ? (l && str(*l, "look") == "cleanup" ? "Clean up \xC2\xB7 " : "Run commands \xC2\xB7 ") : launchSendPage_ ? "Send to sessions \xC2\xB7 " : "Start sessions \xC2\xB7 ") + (l ? str(*l, "title") : launchTitle_); }
+    else if (mode_ == "all") { bool anyStart = false, anySend = false; for (auto& l : launches_) { if (str(l, "kind") == "send") anySend = true; else if (str(l, "kind") != "run") anyStart = true; }
+      barTitle_ = !asks_.empty() ? "Asks \xC2\xB7 " + waitText() : !launches_.empty() ? (anyStart ? "Asks \xC2\xB7 sessions to start" : anySend ? "Asks \xC2\xB7 text to send to sessions" : "Asks \xC2\xB7 commands to run") : "Asks \xC2\xB7 nothing waiting"; }
     else if (!lid.empty()) { const json* e = nullptr; for (auto& x : askLog_) if (str(x, "id") == lid) { e = &x; break; } barTitle_ = e ? askLogName(*e) + " \xC2\xB7 answered " + askTime(obj(*e, "at")) + " \xC2\xB7 read-only" : "Answered"; }
     else { const json* s = askSession(mode_); barTitle_ = s ? askName(*s) + (askToRead(*s) ? " \xC2\xB7 summary" : " asks") : "Asks"; }
     const std::string key = khZoom_ + " or " + khAsks_;   // both close every ask screen (asksZoom, asksKey; 2026-11-29)
     barHint_ = mode_ == "board" ? key + " closes \xC2\xB7 Enter posts \xC2\xB7 a reply is typed to the session that wrote the line"
-      : !launchModeId().empty() ? key + (launchSendPage_ ? " closes \xC2\xB7 Send types a row's text, as it is, into the session the row names, as your own paste would arrive"
+      : !launchModeId().empty() ? key + (launchRunPage_ ? " closes \xC2\xB7 nothing runs before you press Run" : launchSendPage_ ? " closes \xC2\xB7 Send types a row's text, as it is, into the session the row names, as your own paste would arrive"
                                                        : " closes \xC2\xB7 Start opens a tile on the row's account, names it and its session, and types its ask")
       : !lid.empty() ? key + " closes \xC2\xB7 it shows here until the session asks again"
       : guest_ ? key + " closes \xC2\xB7 read-only: " + guestWhy_
@@ -1572,6 +1635,7 @@ class AskPane {
       for (auto& l : launches_) {
         const std::string id = str(l, "id");
         const bool vis = isOpen() && (mode_ == "all" || one == id);
+        if (str(l, "kind") == "run") { Ls.push_back(runModel(l, id, k++, vis)); continue; }
         const int total = (int)num(l, "total"), started = (int)num(l, "started");
         // a page of text for sessions that already run (launchpages.hpp "send"): Send in the place of Start, the session
         // the deck found for each row in the place of an account, no rename
@@ -1831,6 +1895,102 @@ class AskPane {
       });
     }
   }
+  // ---- a page whose button runs commands (core/deck/runpage.hpp). Its rows are what the deck read when this pane opened it,
+  // never the record's words; its look is the deck's answer too. The red one is for commands nothing has checked.
+  void runAsk(const std::string& id, const json& built) {
+    RunPage& p = runs_[id];
+    if (p.asked || !deps_.call) return;
+    p.asked = true;
+    std::shared_ptr<bool> alive = alive_;
+    deps_.call("runShow", json::array({ id }), [this, alive, id, built](bool ok, const json& res, const std::string& e) {
+      if (!*alive) return;
+      RunPage& q = runs_[id]; q.asked = false; q.built = built;
+      if (!ok) { q.error = e; q.shown = json(); q.read.clear(); }
+      else { q.error.clear(); if (str(q.shown, "sha") != str(res, "sha")) q.read.clear(); q.shown = res; }   // (other words than before: read them anew)
+      render(); changed();
+    });
+  }
+  json runModel(const json& l, const std::string& id, int order, bool vis) {
+    if (vis) { const auto it = runs_.find(id); if (it == runs_.end() || (!it->second.asked && it->second.built != obj(l, "built"))) runAsk(id, obj(l, "built")); }
+    const RunPage& p = runs_[id];
+    const json& S = p.shown; const json& ran = obj(l, "ran");
+    const bool got = S.is_object(), calm = got && str(S, "look") == "cleanup";
+    const std::string maker = obj(l, "maker").is_string() ? str(l, "maker") : std::string(), st = str(ran, "state");
+    const std::string problem = got ? str(S, "problem") : p.error;
+    const bool closes = truthy(obj(l, "close")) && !maker.empty();
+    std::string title = str(l, "title");
+    json L = { { "id", id }, { "order", order }, { "hidden", !vis }, { "isRun", true }, { "calm", calm }, { "name", (calm ? "Clean up: " : "Run commands: ") + title }, { "note", str(l, "note") },
+      { "meta", join({ maker.empty() ? std::string("its session is not open") : "made by \"" + maker + "\"", truthy(obj(l, "built")) ? askTime(obj(l, "built")) : "" }, " \xC2\xB7 ") },
+      { "flash", launchFlash_.count(id) ? launchFlash_[id] : std::string() }, { "rows", json::array() } };
+    L["band"] = calm || !got ? std::string() : std::string("WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS.");
+    const std::string why = str(l, "why");
+    std::string guide = !got ? (p.error.empty() ? std::string("Reading the commands\xE2\x80\xA6") : std::string())
+      : calm ? "The session may not remove these itself. The deck runs its own clean-up tool: it looks at each thing once more and skips what changed since."
+      : "They run on this PC with all your rights, as if you had typed them. Be certain of each one before you tick it: that it names the right folder or program, and that you can live with what it changes. "
+        "If a line is not clear to you, don't run it: ask the session.";
+    if (got && !why.empty()) guide += "\nWhy the session does not run them itself: " + why;
+    if (got && !calm && !str(S, "cwd").empty()) guide += "\nEach one starts in the folder " + str(S, "cwd");
+    if (got && truthy(obj(l, "close")) && maker.empty() && !ran.is_object()) guide += "\nThe tile of its session is not open any more: nothing is closed first.";
+    if (got && closes) guide += "\nFirst the deck closes the tile \"" + maker + "\", once it has finished its turn. You can open that session again from the past sessions.";
+    L["guide"] = guide;
+    size_t left = 0, n = 0;
+    if (got) for (auto& r : arr(S, "rows")) {
+      const std::string dir = str(r, "dir"); const bool ticked = p.read.count(dir) > 0; n++;
+      if (!calm && !ticked) left++;
+      json facts = json::array();
+      if (!str(r, "does").empty()) facts.push_back({ "", str(r, "does") });
+      if (!str(r, "changes").empty()) facts.push_back({ "Changes:", str(r, "changes") });
+      if (!str(r, "undo").empty()) facts.push_back({ "Can it be undone:", str(r, "undo") });
+      if (!str(r, "checked").empty()) facts.push_back({ calm ? "Why it is safe:" : "The session says it checked:", str(r, "checked") });
+      L["rows"].push_back({ { "dir", dir }, { "n", std::to_string(n) + "." }, { "what", str(r, "what") }, { "facts", facts }, { "command", str(r, "command") }, { "ticked", ticked },
+        { "tickLabel", calm ? std::string() : ticked ? std::string("\xE2\x9C\x93 I read this command") : std::string("I read this command") }, { "canTick", !calm && !ran.is_object() && problem.empty() && !guest_ } });
+    }
+    std::string state; bool bad = false;
+    if (ran.is_object()) {
+      const std::string note = str(ran, "note"), at = askTime(obj(ran, "at"));
+      if (st == "wait") state = "You pressed Run " + at + ". It waits for \"" + maker + "\"" + (note.empty() ? " to finish" : ": " + note) + ". Nothing has run yet.";
+      else if (st == "closing") state = "Closing its session's tile, then it runs.";
+      else if (st == "running") state = "Running since " + at + " in its own tile.";
+      else { state = "You pressed Run " + at + ": " + note + "."; bad = true; }
+    } else if (!problem.empty()) { state = "Cannot be run: " + problem + "."; bad = true; }
+    L["state"] = state; L["stateBad"] = bad;
+    const std::string cmds = std::to_string(n) + " command" + plural((int)n);
+    L["runLabel"] = ran.is_object() || !got ? std::string() : calm ? (closes ? std::string("Run and close the session") : std::string("Run the clean-up")) : closes ? "Run " + cmds + " and close the session" : "Run " + cmds;
+    L["canRun"] = got && !ran.is_object() && problem.empty() && !left && n && !guest_;
+    L["runTip"] = left ? "Tick every command as read first" : "Opens a terminal tile and runs exactly what stands here, in this order. The first that fails stops the rest.";
+    L["count"] = ran.is_object() || !got || calm ? std::string() : std::to_string(n - left) + " of " + std::to_string(n) + " read";
+    L["canStop"] = st == "wait"; L["hasTile"] = obj(ran, "tile").is_string() && st != "stopped";
+    L["dismissLabel"] = launchSure_ == "dismiss\n" + id ? std::string("Sure? Take it off the list") : ran.is_object() ? std::string("Dismiss") : std::string("Leave them");
+    return L;
+  }
+  bool runUi(const std::string& what, const std::string& id, const std::string& dir, const json& l) {
+    std::shared_ptr<bool> alive = alive_;
+    RunPage& p = runs_[id];
+    if (what == "launch-tick") {
+      if (obj(l, "ran").is_object() || guest_ || !p.shown.is_object()) return true;
+      if (p.read.count(dir)) p.read.erase(dir); else p.read.insert(dir);
+      render(); changed(); return true;
+    }
+    if (what == "launch-run") {
+      if (guest_ || !deps_.call || !p.shown.is_object() || obj(l, "ran").is_object()) return true;
+      const json built = obj(l, "built");
+      runMine_.insert(id);
+      deps_.call("runStart", json::array({ id, str(p.shown, "sha"), json(p.read) }), [this, alive, id, built](bool ok, const json& res, const std::string& e) {
+        if (!*alive) return;
+        if (!ok) { runMine_.erase(id); launchFlash(id, "Nothing was run: " + e + ".", 15000); runs_[id].asked = false; runAsk(id, built); return; }
+        if (obj(res, "tile").is_string()) { if (runMine_.erase(id) && deps_.placeTile) deps_.placeTile(str(res, "tile")); }
+      });
+      return true;
+    }
+    if (what == "launch-run-stop") { if (deps_.call) deps_.call("runStop", json::array({ id }), [this, alive, id](bool ok, const json&, const std::string& e) { if (!*alive) return; if (ok) runMine_.erase(id); launchFlash(id, ok ? std::string("Taken back: nothing was run.") : e, 8000); }); return true; }
+    if (what == "launch-run-go") { const std::string t = str(obj(l, "ran"), "tile"); if (!t.empty() && deps_.activate) deps_.activate(t); return true; }
+    if (what == "launch-run-copy") {
+      std::string all; if (p.shown.is_object()) for (auto& r : arr(p.shown, "rows")) all += (all.empty() ? "" : "\n") + str(r, "command");
+      if (!all.empty() && deps_.writeClipboard) { deps_.writeClipboard(all); launchFlash(id, "The commands are on the clipboard."); }
+      return true;
+    }
+    return what != "launch-dismiss";                     // (dismissed as the other pages are)
+  }
   // ---- a launch page's buttons (askcards.hpp launchSection): `id` the page's, `dir` the row's folder
   void launchFlash(const std::string& id, const std::string& text, int ms = 6000) {
     launchFlash_[id] = text;
@@ -1876,6 +2036,7 @@ class AskPane {
     const std::string sure = launchSure_;
     if (!sure.empty() && sure != (what == "launch-dismiss" ? "dismiss\n" : what == "launch-start-all" ? "all\n" : "?\n") + id) launchSure(std::string());
     if (what == "launch-dismiss" && sure != "dismiss\n" + id) { launchSure("dismiss\n" + id); return; }
+    if (str(*l, "kind") == "run" && runUi(what, id, dir, *l)) return;
     if (what == "launch-start-all") {
       std::vector<std::pair<std::string, std::string>> rows;
       for (auto& r : arr(*l, "rows")) if (!obj(r, "started").is_object() && (send ? obj(obj(r, "to"), "id").is_string() : obj(r, "acct").is_object()) && !guest_) rows.push_back({ str(r, "dir"), str(r, "tile") });

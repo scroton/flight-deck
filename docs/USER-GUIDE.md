@@ -419,7 +419,9 @@ configuration of yours that keeps the deck's `CLAUDE_DECK_*` variables out (`she
 - **End session** (the row below it in the same menu) sends `/end-session`, the fast close: the session
   makes one pass to land what would otherwise be lost and answers with a short reply, so you can close
   the tile. One prompt: at the session's next turn when it is idle, in plain words at once when it is
-  busy. The deck does not close the tile for you.
+  busy. The deck does not close the tile for you. On Windows the session also removes what it made itself on this
+  PC and nobody needs (worktrees, test servers, temporary folders), and only what its tool can prove to be its own, unused
+  and saved on GitHub; what a rule keeps it from goes on a "Clean up" page in the asks tile (section 3.11).
 - **Your own prompts**: the words of every prompt named above (Pause, Resume, Prepare for compaction,
   End session) can be replaced with a text file of your own, one file per prompt, no restart needed:
   section 3.6.
@@ -557,6 +559,9 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   says which session sent it and that it is not your word, so the session that gets it treats it as another
   session's message and not as your instruction. A row you approved ahead (the row's Approve button, 0.9.15) is
   typed as yours. Off: such a page waits for your own Send, and its rows show no Approve button.
+- **Sessions may make pages that run commands** (Tiles; on by default): a session that a rule keeps from a command may
+  put it on a page in the asks tile, where you read it and press Run (section 3.11, "Pages that run commands"). Off: such
+  a page is still listed and can be read, and its Run button is off.
 - **Sessions may manage tiles** (Tiles; off by default): lets a session run `deck-ctl` in its own tile to list the
   tiles and end, sleep, wake, rename or close another one (never its own; a working tile is closed only with
   `--force`), and from 0.9.19 to put a tile into a pane (`deck-ctl place <tile>`: the first free cell, never a new
@@ -1000,6 +1005,37 @@ The record: `{ "v": 1, "id", "kind": "send", "run", "title", "note", "built": <m
 [{ "order", "dir", "tile", "session"?, "does" }] }`; a row's text is the file `ASK.md` in `<run>/<dir>`. A page
 of a kind the deck does not know is not listed. `"by"` is the id of the tile whose session made the page (a tool
 that runs in a tile reads it from `CLAUDE_DECK_TILE`); without it only your own Send sends the page.
+
+**Pages that run commands.** A session that a rule stops (a refusal, a folder it may not touch) can give you a page that
+does the thing once you have read it. The page has one of two looks, and the deck decides which, never the session:
+
+- **Run commands: ...** (red, with a striped band, "WRITTEN BY A SESSION. NOTHING HAS CHECKED THESE COMMANDS."; its row
+  in the asks tile is red too): commands the session wrote. Each row shows the whole command, what it changes, whether
+  it can be undone and what the session checked. Press **I read this command** on every row; only then is **Run** on.
+  They run with all your rights, as if you had typed them: if a line is not clear to you, don't run it, ask the session.
+- **Clean up: ...** (calm, blue): things a session made on this PC and may not remove itself, found by the `end-session`
+  skill. The deck runs its own clean-up tool on them, never a program the page names. The tool looks at each thing
+  once more, runs exactly the commands shown, skips what changed since or what a program still uses, and says so when
+  something is still there afterwards. Nothing to tick. Windows only.
+
+**Run** opens a terminal tile and runs the rows in their order, each in a shell of its own that starts in the folder the page
+names; the first that fails stops the rest. A row counts as done only when its last line was reached and no program in it
+ended with an error. What runs is what was on show: when the page or a command changed after you opened it, nothing runs and
+you read it again. Some pages close their own session first (the button says "... and close the session"): the deck waits
+until that session has finished its turn, asks nothing, has no background task running and no text waiting to be typed into
+it, closes its tile, then runs; until then **Take it back** undoes your press (a page the session makes again undoes it too),
+and the session can be opened again from the past sessions. The tile says **done**, or which row failed. One press is one run: the tile is never
+started again, not after a restart of the deck either. **Leave them** takes the page off the list, and nothing runs.
+
+Only your press in a deck window on this computer runs a page. A phone, a remote desk, `deck-ctl` and other sessions cannot,
+and the phone and remote desks do not list these pages. A command is refused when it cannot be shown as it is: characters
+nobody sees, marks and letters that are written from right to left, long blanks, more than 4,000 characters (10,000 on a page, 10 rows). Windows
+runs them in Windows PowerShell, a Mac in zsh. Every press and its result is a line in `deck.log`.
+
+The record: `{ "v": 1, "id", "kind": "run", "run", "title", "note"?, "why", "close"?, "cwd"?, "by"?, "session"?, "built": <ms>,
+"sessions": [{ "dir", "tile", "does", "changes", "undo", "checked" }] }`; a row's command is the file `COMMAND.txt` in
+`<run>/<dir>`. The clean-up tool's record has `"tool": "clean-up"`, its `"file"` and that file's fingerprint `"sha"` instead.
+Sessions make the first kind with the `deck` skill's `deck-page.js`, which asks them eight questions before it makes one.
 
 ### 3.12 Triggers: the list in Settings
 

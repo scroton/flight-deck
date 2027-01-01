@@ -568,6 +568,7 @@ enum BuiltinFace {
     if t.exited && !t.str("elsewhere").isEmpty { return t.str("elsewhere") == "deck" ? "open in the other deck" : "open elsewhere" }
     if t.exited, let gone = t.raw["accountGone"] as? JSONObject { return "account \(gone.str("id")) is not in Settings" }
     if t.exited {
+      if let run = t.raw["oneRun"] as? JSONObject { return run.str("word") }   // a page's commands ran in it (core/deck/deck_run.cpp)
       if cloud && t.str("cloudId").isEmpty { return "no cloud session made" }
       return (t.exitCode ?? 0) == 0 ? "exited" : "exited (\(t.exitCode ?? 0))"
     }

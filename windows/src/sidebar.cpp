@@ -974,7 +974,7 @@ struct SidebarPainter {
       if (!exited && !asleep && tbShows("special")) out.push_back({ tbWords("special", L"special"), "tile-action", "special", L"Special prompt: next turn, at a time, recurring or on a trigger" });
       if (!exited && !asleep && tbShows("refresh")) out.push_back({ tbWords("refresh", L"refresh"), "tile-action", "refresh", hasBrowser ? L"right-click: refresh " + phrase : L"" });
     } else {
-      if (exited && tbShows("restart")) out.push_back({ tbWords("restart", L"restart"), "tile-action", "restart", L"" });
+      if (exited && tbShows("restart") && !O(t, "oneRun").is_object()) out.push_back({ tbWords("restart", L"restart"), "tile-action", "restart", L"" });
       // a Gemini, Codex or Grok tile sleeps as a Claude tile does (release 41): wake while asleep; sleep once the deck says
       // its session is on disk to resume (meta sleepable)
       if ((kind == "agy" || kind == "codex" || kind == "grok") && !exited) {
@@ -1313,6 +1313,7 @@ struct SidebarPainter {
     else if (exited && O(t, "accountGone").is_object()) statusText = L"account " + W(S(O(t, "accountGone"), "id")) + L" is not in Settings";
     // a move to another account is out (meta moving: its label, 2026-12-17): its files are being compared and copied
     else if (!S(t, "moving").empty()) statusText = L"moving to " + W(S(t, "moving")) + L"\x2026";
+    else if (exited && O(t, "oneRun").is_object()) statusText = W(S(O(t, "oneRun"), "word"));   // a page's commands ran in it (deck_run.cpp)
     else if (exited) statusText = isCloud && !truthy(t, "cloudId") ? L"no cloud session made" : (O(t, "exitCode").is_null() || N(t, "exitCode") == 0) ? L"exited" : fmt(L"exited (%d)", (int)N(t, "exitCode"));
     else if (asleep) statusText = L"asleep";
     // a Grok tile says what it waits for (meta grokWaitingFor: permission / question / plan / limit)
@@ -1607,7 +1608,7 @@ struct SidebarPainter {
       if (!statusText.empty()) {
         const bool waiting = !exited && (status == "waiting" || agyState == "waiting");
         // css order: paused, exited, asleep, waiting - later wins (.t-status.paused: soft blue, a PAUSE prompt went in)
-        const Rgba sc = waiting ? kAmber : asleep ? Rgba::hex(0x6f7fa0) : exited ? kDanger : !pauseW.empty() ? Rgba::hex(0x8fb0d8) : kFaint;
+        const Rgba sc = waiting ? kAmber : asleep ? Rgba::hex(0x6f7fa0) : exited ? (truthy(O(t, "oneRun"), "ok") ? kGreen : kDanger) : !pauseW.empty() ? Rgba::hex(0x8fb0d8) : kFaint;
         tb(statusText, sx, sbase, cx + cw - sx, F(11.5f, waiting ? 600 : 400), sc, Align::Left, true);
         // .t-status's title while the tile carries the pause mark (30-tiles.js pauseTipOf): what the deck did
         if (!pauseW.empty()) zone("tile", id, RectF(sx, subY, std::min(tw(statusText, F(11.5f, waiting ? 600 : 400)), cx + cw - sx), 12), W(pauseTip(t)));
@@ -1785,7 +1786,7 @@ struct SidebarPainter {
     const json& launches = O(meta, "launches");
     const size_t nL = launches.is_array() ? launches.size() : 0;
     // (a page of text for sessions that already run, launchpages.hpp "send": its rows are to send, not to start)
-    int toStart = 0, toSend = 0; if (nL) for (auto& l : launches) { if (S(l, "kind") == "send") toSend += (int)N(l, "waiting"); else toStart += (int)N(l, "waiting"); }
+    int toStart = 0, toSend = 0, toRun = 0, nRuns = 0; if (nL) for (auto& l : launches) { if (S(l, "kind") == "send") toSend += (int)N(l, "waiting"); else if (S(l, "kind") == "run") { nRuns++; if (N(l, "waiting") > 0) toRun++; } else toStart += (int)N(l, "waiting"); }
     const float rowH = 1 + 1 + LN(12) + 1 + 1;   // border + padding 1px + a 12px line
     // the board (core/deck/board.hpp): its row is there once the board has a line (as the two rows above are there when they
     // have something); an empty board is opened from the palette, "Open the board". An always-there row would move every
@@ -1824,7 +1825,11 @@ struct SidebarPainter {
     // the sessions whose questions wait, then those with only a summary to read
     const int nAsk = (int)n - nRead;
     const std::wstring waits = !nRead ? fmt(L"%d waiting", nAsk) : nAsk ? fmt(L"%d waiting \u00b7 %d to read", nAsk, nRead) : fmt(L"%d to read", nRead);
-    const std::wstring count = guest ? (n ? waits + L" \u00b7 read-only" : std::wstring(L"read-only")) : n ? waits : nL ? (toStart && toSend ? fmt(L"%d to start \u00b7 %d to send", toStart, toSend) : toSend ? fmt(L"%d to send", toSend) : fmt(L"%d to start", toStart)) : std::wstring(L"nothing waiting");
+    std::wstring toDo;
+    for (const auto& p : { std::make_pair(toStart, L"%d to start"), std::make_pair(toSend, L"%d to send"), std::make_pair(toRun, L"%d to run") })
+      if (p.first) toDo += (toDo.empty() ? L"" : L" \u00b7 ") + fmt(p.second, p.first);
+    if (toDo.empty()) toDo = nRuns ? L"to look at" : L"0 to start";   // (a run that failed stays until it is dismissed)
+    const std::wstring count = guest ? (n ? waits + L" \u00b7 read-only" : std::wstring(L"read-only")) : n ? waits : nL ? toDo : std::wstring(L"nothing waiting");
     tbn(count, cx, base, cw, F(12, 600), none ? kFaint : kAmber, Align::Right);
     // .at-rows
     float ry = top + topH + 2;
@@ -1844,13 +1849,15 @@ struct SidebarPainter {
       const RectF r = rowBox(lid);
       const float b = ry + tbase0; float lx = cx + 1 + 2; const float rEdge = cx + cw - 1 - 2;
       const Font smF = F(11);
-      tb(L"\u25B8", lx, b, 12, F(12, 600), kAmber, Align::Left, false); lx += 12 + 6;
+      const bool runs = S(l, "kind") == "run", loud = runs && S(l, "look") != "cleanup";   // (commands nothing has checked: red, here too)
+      tb(loud ? L"!" : L"\u25B8", lx, b, 12, F(12, loud ? 700 : 600), loud ? Rgba::hex(0xff8a80) : kAmber, Align::Left, false); lx += 12 + 6;
       double built = N(l, "built"); const std::wstring age = built > 0 ? fmtAge(now - built) : L"";
       const float ageW = tw(age, smF, true);
       const bool send = S(l, "kind") == "send";
-      tb((send ? L"Send to sessions: " : L"Start sessions: ") + W(S(l, "title")) + (N(l, "waiting") > 0 ? fmt(L" (%d)", (int)N(l, "waiting")) : std::wstring(L" (look)")), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), kFg, Align::Left, true);
+      tb((runs ? loud ? L"Run commands: " : L"Clean up: " : send ? L"Send to sessions: " : L"Start sessions: ") + W(S(l, "title")) + (N(l, "waiting") > 0 ? fmt(L" (%d)", (int)N(l, "waiting")) : std::wstring(L" (look)")), lx, b, std::max(0.f, rEdge - ageW - 6 - lx), F(12), loud ? Rgba::hex(0xff8a80) : kFg, Align::Left, true);
       tbn(age, rEdge - ageW, b, ageW + 2, smF, kFaint);
-      zone("asks", lid, r, W(S(l, "run")) + fmt(send ? L" \u00b7 %d of %d sent \u00b7 click: a row per session, each with Send, Copy text and Show the text" : L" \u00b7 %d of %d started \u00b7 click: a row per session, each with Start, Copy ask and Copy rename", (int)N(l, "started"), (int)N(l, "total")));
+      if (runs) zone("asks", lid, r, loud ? L"Commands a session wrote and may not run itself. Click: read each one; nothing runs before you press Run" : L"What a session made and may not remove itself. Click: see it, and run the deck's own clean-up tool on it");
+      else zone("asks", lid, r, W(S(l, "run")) + fmt(send ? L" \u00b7 %d of %d sent \u00b7 click: a row per session, each with Send, Copy text and Show the text" : L" \u00b7 %d of %d started \u00b7 click: a row per session, each with Start, Copy ask and Copy rename", (int)N(l, "started"), (int)N(l, "total")));
       ry += rowH + 1;
     }
     if (n) for (auto& s : asks) {

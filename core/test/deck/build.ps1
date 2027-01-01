@@ -61,7 +61,7 @@ if (-not $Only -or $Only -eq 'askcards') {
 }
 # the same deck on the POSIX twin of the fakes (darwin, '/' paths, $SHELL -l): every section that runs the deck on
 # the fakes (the fixture replays are recordings made on this box, with its paths: win32 only)
-$posixSections = @('deck', 'hosting', 'options', 'remoterule', 'driverrule', 'ruling', 'server', 'onedeck', 'skills', 'grok', 'owntiles')
+$posixSections = @('deck', 'runpage', 'hosting', 'options', 'remoterule', 'driverrule', 'ruling', 'server', 'onedeck', 'skills', 'grok', 'owntiles')
 $posixExit = 0
 if (-not $Only -or $posixSections -contains $Only) { & $out @run --posix; $posixExit = $LASTEXITCODE }
 if ($winExit -ne 0 -or $posixExit -ne 0) { exit 1 }

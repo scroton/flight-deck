@@ -182,7 +182,7 @@ json D::launchView() const {
   // Approve (0.9.15) is offered where an approval can be used: a send page whose record names the session that made
   // it, in a deck where sessions may send their own pages
   const bool may = js::get(settings, "sessionsMaySend") != json(false);
-  for (json& p : out) if (js::str(js::get(p, "kind")) == "send") p["approve"] = may && js::get(p, "by").is_string();
+  for (json& p : out) if (js::str(js::get(p, "kind")) == "send") p["approve"] = may && js::get(p, "by").is_string(); else if (js::get(p, "kind") == json("run")) runMeta(p);
   return out;
 }
 
@@ -194,6 +194,7 @@ std::string D::launchStart(const json& spec) {
   const LaunchRow* row = launches->row(id, dir);
   if (!page || !row) throw std::runtime_error("that launch page, or that row of it, is not there any more");
   if (!opt.allowClaude) throw std::runtime_error("starting Claude sessions is switched off in the native local deck (allowClaude)");
+  if (page->run_) throw std::runtime_error("that page runs commands: it starts no session");
   if (page->send) throw std::runtime_error("that page is text for sessions that already run: it starts none (Send types a row's text into its session)");
   const LaunchRow r = *row;                            // (a look may replace the page while the tile starts)
   { const auto titles = launchTitles(); const auto live = titles.find(r.tile);
@@ -257,6 +258,7 @@ json D::launchAsk(const std::string& id, const std::string& dir) {
   if (!launches) throw std::runtime_error("this deck lists no launch pages");
   const LaunchRow* row = launches->row(id, dir);
   if (!row) throw std::runtime_error("that launch page, or that row of it, is not there any more");
+  if (launches->page(id)->run_) throw std::runtime_error("that page runs commands: it has no ask");
   std::string why;
   const std::string text = launches->askText(id, dir, why);
   if (text.empty()) throw std::runtime_error(why);
@@ -280,7 +282,7 @@ json D::launchSend(const std::string& id, const std::string& dir, const Tile* by
   const LaunchPage* page = launches->page(id);
   const LaunchRow* row = launches->row(id, dir);
   if (!page || !row) throw std::runtime_error("that page, or that row of it, is not there any more");
-  if (!page->send) throw std::runtime_error("that page starts new sessions: it sends nothing to one that runs");
+  if (!page->send) throw std::runtime_error(page->run_ ? "that page runs commands: it sends nothing" : "that page starts new sessions: it sends nothing to one that runs");
   if (!held) throw std::runtime_error("this deck holds no prompts");
   const LaunchRow r = *row; const bool idle = page->idle; const std::string pageTitle = page->title;
   std::string why;
@@ -446,6 +448,7 @@ json D::ctlSend(const json& raw, const std::string& me) {
     page = launches->page(pid);
   }
   if (!page) return no("no page \"" + pid + "\" is listed in this deck");
+  if (page->run_) return no("that page runs commands: only the person at the deck runs them");
   if (!page->send) return no("that page starts new sessions: only the person at the deck starts them");
   if (page->by.empty()) return no("that page's record does not say which session made it (\"by\"): only the person's Send sends it");
   if (page->by != lowerAscii(me)) return no("another session made that page: a session sends only its own");
@@ -510,6 +513,7 @@ void D::launchHeldLook() {
 
 void D::launchTick(const std::string& id, const std::string& dir, bool on) {
   if (!launches) return;
+  if (const LaunchPage* p = launches->page(id)) if (p->run_) return;   // (a page of commands has no ticks of the deck's)
   if (on) launches->markStarted(id, dir, "hand", std::string()); else launches->unmark(id, dir);
   launches->seeTiles(launchTitles());
   pushMeta();
@@ -518,6 +522,7 @@ void D::launchTick(const std::string& id, const std::string& dir, bool on) {
 void D::launchDismiss(const std::string& id) {
   if (!launches) return;
   const LaunchPage* p = launches->page(id);
+  if (p && p->run_ && runWait.count(id)) { if (runWait[id].closing) throw std::runtime_error("its session is being closed: it runs in a moment"); runWait.erase(id); launches->clearRun(id); }
   if (p) logEvent("launch", "the launch page \"" + p->title + "\" was dismissed");
   launches->dismiss(id);
   pushMeta();

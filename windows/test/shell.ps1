@@ -1427,6 +1427,64 @@ if (Want 'sendpage') {
   } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
 }
 
+# ---------------------------------------------------------------- 12a3b. a page whose button runs commands (2027-01-01; core/deck/runpage.hpp)
+# The commands are real and run in a real terminal tile of the test deck: they only write into the test's own folder.
+if (Want 'runpage') {
+  '== runpage: commands a session wrote - the red look, every command in full, a tick for each, one press runs exactly these in a tile of their own'
+  $u8 = New-Object Text.UTF8Encoding $false
+  $w = New-Temp 'runpage'; $ldir = Join-Path $w 'launch-pages'; $run = Join-Path $w 'RUN 1'; $made = Join-Path $w 'made here'; $askDir = Join-Path $w 'ask-state'; $dl = Join-Path $w 'dl'
+  New-Item -ItemType Directory -Force $ldir, (Join-Path $run '1'), (Join-Path $run '2'), (Join-Path $run 'x'), $made, $askDir, $dl | Out-Null
+  [IO.File]::WriteAllText((Join-Path $run '1\COMMAND.txt'), "New-Item -ItemType Directory -Path 'one two' | Out-Null`r`nSet-Content -LiteralPath 'one two\a.txt' -Value `"it's `"`"one`"`"`"`r`n", $u8)
+  [IO.File]::WriteAllText((Join-Path $run '2\COMMAND.txt'), "Set-Content -LiteralPath 'b.txt' -Value 'two'", $u8)
+  [IO.File]::WriteAllText((Join-Path $run 'x\COMMAND.txt'), "Write-Output 'a$([char]0x202E)b'", $u8)
+  $hm = New-Temp 'home'; $st = New-Temp 'st'
+  $rid = 'lp-aaaa1111bbbb'; $rid2 = 'lp-aaaa2222cccc'; $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $rec = @{ v = 1; id = $rid; kind = 'run'; run = $run; title = 'Move the shelf photos'; why = 'its rules keep it out of that folder'; cwd = $made; built = ($now - 120000)
+    sessions = @(@{ dir = '1'; tile = 'Make the new folder'; does = 'the photos go there'; changes = 'adds one folder with one file'; undo = 'yes: delete the folder'; checked = 'nothing of that name is there' },
+                 @{ dir = '2'; tile = 'Write the list'; does = 'the list of the photos'; changes = 'adds one file'; undo = 'yes'; checked = 'nothing of that name is there' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$rid.json"), ($rec | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $rec2 = @{ v = 1; id = $rid2; kind = 'run'; run = $run; title = 'One with a hidden character'; built = ($now - 180000); sessions = @(@{ dir = 'x'; tile = 'Write a word'; changes = 'nothing'; undo = 'nothing to undo'; checked = 'the word' }) }
+  [IO.File]::WriteAllText((Join-Path $ldir "$rid2.json"), ($rec2 | ConvertTo-Json -Depth 6 -Compress), $u8)
+  $do = "wait 2500; dump zones; shot shell-run-tile; zone asks launch:$rid2; wait 1200; ask native; ask nclick ui launch-tick 0; ask nclick ui launch-run 0; wait 400; " +
+    "zone asks launch:$rid; wait 1200; ask native; ask dump; shot shell-run-open; ask nclick ui launch-run 0; wait 500; ask nclick ui launch-tick 0; wait 300; ask nclick ui launch-run 0; wait 500; ask native; " +
+    "ask nclick ui launch-tick 1; wait 300; ask native; shot shell-run-read; ask nclick ui launch-run 0; wait 9000; shot shell-run-ran; dump zones; ask dump"
+  try {
+    $env:ASK_PAGE_STATE_DIR = $askDir; $env:ASK_PAGE_DOWNLOADS = $dl; $env:LAUNCH_PAGE_STATE_DIR = $ldir
+    $log = Run 'runpage' $do $st $hm '' -WindowShot
+    Check 'the run ended cleanly' ($log -match '(?m)^exit 0')
+    Check 'the asks tile has a row for each page' ($log -match ('(?m)^zone asks launch:' + $rid + ' ') -and $log -match ('(?m)^zone asks launch:' + $rid2 + ' '))
+    Check 'the page opens alone, and the bar says what it is' ($log -match "ask pane: mode 'launch:$rid' open 1 title 'Run commands . Move the shelf photos'")
+    Check 'it has the look for commands nothing has checked, and says so in words' ($log -match '"band":"WRITTEN BY A SESSION\. NOTHING HAS CHECKED THESE COMMANDS\."[^\n]*"calm":false')
+    Check 'the folder the commands start in stands on the page' ($log -match 'Each one starts in the folder [^"\n]*made here')
+    Check 'every command stands there in full, with what it changes, whether it can be undone and what was checked' ($log -match 'Set-Content -LiteralPath ''one two\\\\a\.txt'' -Value' -and $log -match '"Changes:","adds one folder with one file"' -and $log -match '"Can it be undone:","yes: delete the folder"' -and $log -match '"The session says it checked:","nothing of that name is there"')
+    Check 'a command with a character nobody sees: said on the page, never run' ($log -match 'Cannot be run: the command of row x is refused: it holds a character that cannot be seen \(U\+202E\)' -and $log -notmatch ('call runStart \["' + $rid2))
+    Check 'Run is off until every command is ticked as read' ($log -match '"canRun":false[^\n]*"count":"0 of 2 read"' -and $log -match '"canRun":false[^\n]*"count":"1 of 2 read"' -and $log -match '"canRun":true[^\n]*"count":"2 of 2 read"' -and ([regex]::Matches($log, 'call runStart ')).Count -eq 1)
+    Check 'the press carries the fingerprint of what was on show and the rows that were read' ($log -match ('call runStart \["' + $rid + '","[0-9a-f]{64}",\["1","2"\]\]'))
+    Check 'the commands ran, in the folder the page names, exactly as they stood' ((Test-Path (Join-Path $made 'one two\a.txt')) -and ((Get-Content (Join-Path $made 'one two\a.txt') -Raw).Trim() -eq "it's `"one`"") -and ((Get-Content (Join-Path $made 'b.txt') -Raw).Trim() -eq 'two'))
+    Check 'every row done: the page leaves the list, and its tile stands in front with the result, no restart on it' ($log -match '(?s)call runStart.*\nzone tile-close [0-9a-f-]{36} ' -and $log -notmatch 'zone tile-action [0-9a-f-]{36} \(restart\)' -and $log -match "(?s)call runStart.*ask pane: mode '' open 0 " -and $log -notmatch ('(?s)call runStart.*\nzone asks launch:' + $rid + ' '))
+    Check 'the deck keeps what became of it, and says it in its log' ((Get-Content (Join-Path $st 'local\launch-pages.json') -Raw) -match '"state": ?"done"')
+    # ---- the same pages in the WEB pane
+    $st2 = New-Temp 'st'; Remove-Item -LiteralPath (Join-Path $made 'b.txt')
+    $sel = "[...document.querySelectorAll('.ap-run')].map(s => [s.className, s.querySelector('.ap-rband').textContent, getComputedStyle(s.querySelector('.ap-rstripe')).display, s.querySelector('.ap-rgo').disabled, s.querySelectorAll('pre').length, s.querySelector('pre').textContent])"
+    $doW = "wait 2500; zone asks launch:$rid; wait 3500; ask eval - JSON.stringify($sel); wait 300; ask host document.querySelector('.ap-run .ap-rgo'); wait 400; ask host document.querySelectorAll('.ap-run .ap-rread')[0]; wait 500; ask host document.querySelectorAll('.ap-run .ap-rread')[1]; wait 500; ask eval - JSON.stringify($sel); wait 300; shot shell-run-web"
+    $logW = Run 'runpage-web' $doW $st2 $hm '--ask-pane web' -WindowShot
+    Check 'the web pane: the run ended cleanly' ($logW -match '(?m)^exit 0')
+    Check 'the web pane: the same red page, its commands in full, Run off until both are ticked, then on' ($logW -match '(?s)ask eval [^\n]*ap-run any[^\n]*WRITTEN BY A SESSION[^\n]*block[^\n]{1,4}true[^\n]{1,4}2[^\n]*one two.*ask eval [^\n]*ap-run any[^\n]*block[^\n]{1,4}false' -and $logW -notmatch 'call runStart')
+    # ---- the clean-up tool's page: the calm look. Its session has no record on this PC, so the tool itself removes nothing and says so
+    Remove-Item -LiteralPath (Join-Path $ldir "$rid.json"), (Join-Path $ldir "$rid2.json")
+    $cid = 'lp-aaaa3333dddd'; $gone = Join-Path $made 'one two'
+    $cbody = (@{ session = '11111111-aaaa-4aaa-8aaa-000000000001'; claude_pid = 0; rows = @(@{ item = @{ kind = 'folder'; path = $gone; need = 'no'; why = 'made for a try' }; what = $gone; size = '18 bytes'; commands = @("cmd /c rmdir /s /q `"$gone`""); safe = 'only this session wrote in it, no program, link or other session uses it'; rule = 'the automatic check said no' }) } | ConvertTo-Json -Depth 6)
+    $csha = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($u8.GetBytes($cbody)) | ForEach-Object { $_.ToString('x2') }); $csha = $csha.Substring(0, 16)
+    $cfile = Join-Path $run "page-$csha.json"; [IO.File]::WriteAllText($cfile, $cbody, $u8)
+    $rec3 = @{ v = 1; id = $cid; kind = 'run'; tool = 'clean-up'; run = $run; file = $cfile; sha = $csha; title = '1 thing a session made'; note = 'The work is saved. A rule stops the session from removing the last things it made itself.'; built = ($now - 60000); sessions = @(@{ dir = '1'; tile = $gone }) }
+    [IO.File]::WriteAllText((Join-Path $ldir "$cid.json"), ($rec3 | ConvertTo-Json -Depth 6 -Compress), $u8)
+    $st3 = New-Temp 'st'
+    $logC = Run 'runpage-calm' "wait 2500; zone asks launch:$cid; wait 1200; ask native; ask dump; shot shell-run-calm; ask nclick ui launch-run 0; wait 9000; dump zones; shot shell-run-calm-ran; zone asks launch:$cid; wait 900; ask native" $st3 $hm '' -WindowShot
+    Check 'the clean-up page: the calm look, no warning, nothing to tick, its own title' ($logC -match "title 'Clean up . 1 thing a session made'" -and $logC -match '"calm":true,"canRun":true' -and $logC -notmatch 'NOTHING HAS CHECKED' -and $logC -match '"Why it is safe:"' -and $logC -match '"tickLabel":""')
+    Check 'the clean-up page: the deck runs its own copy of the tool, which finds no record of that session and removes nothing' ($logC -match 'call runStart ' -and (Test-Path (Join-Path $gone 'a.txt')) -and $logC -match 'not all of it was done: its tile says which' -and (Get-Content (Join-Path $st3 'local\deck.log') -Raw) -match 'look cleanup')
+  } finally { $env:ASK_PAGE_STATE_DIR = $null; $env:ASK_PAGE_DOWNLOADS = $null; $env:LAUNCH_PAGE_STATE_DIR = $null }
+}
+
 # ---------------------------------------------------------------- 12a4. a start row for a session that is not Claude's (2026-12-28; the record's "ai")
 # A row for a Grok session and a row of a kind the deck does not know: the deck's own reason stands on the row, Start is
 # off, Copy ask works, and there is no Copy rename where the program has no /rename. What Start opens for a Gemini row

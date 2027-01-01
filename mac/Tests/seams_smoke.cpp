@@ -8,6 +8,7 @@
 #include "DeckBridgeHost.hpp"
 #include "DeckMacSeams.h"
 #include "MacSeams.hpp"
+#include "core/deck/runpage.hpp"
 
 #include <arpa/inet.h>
 #include <cstdio>
@@ -58,6 +59,25 @@ int main() {
   check("net: addresses are listed without failing", (net.ipv4Addresses(), true));
   { int code = -1; check("runCapture: stdout and the exit code", mac::runCapture("/bin/echo", { "hi" }, 3000, nullptr, &code) == "hi\n" && code == 0);
     check("runCapture: a timeout kills it and answers nothing", mac::runCapture("/bin/sleep", { "5" }, 300).empty()); }
+
+  // ---- a page's commands (core/deck/runpage.hpp): the line a run tile starts, with the real zsh, in the temp folder only
+  { const std::string rd = dir + "/run one"; files.makeDirs(rd);
+    auto go = [&](const std::vector<std::pair<std::string, std::string>>& rows, int& code) {
+      std::vector<core::runpage::Row> rs; for (auto& r : rows) { core::runpage::Row x; x.what = r.first; x.command = r.second; rs.push_back(x); }
+      const auto l = core::runpage::launch(rs, rd, false); code = -1; return mac::runCapture(l.file, l.args, 15000, nullptr, &code); };
+    int code = 0; std::string o, s;
+    o = go({ { "Make $(a) `folder`", "mkdir 'one two'\nprint -r -- \"it's \\\"one\\\" $((1+1))\" > 'one two/a.txt'" }, { "Write", "pwd > b.txt; cd /; X=1" }, { "Look", "print -r -- \"${X:-none}\" > c.txt" } }, code);
+    check("run page, zsh: every row ran: 90, and it says so", code == 90 && o.find("3 of 3 done.") != std::string::npos, std::to_string(code) + " " + o);
+    check("run page, zsh: a row's words and command are shown as they are", o.find("1 of 3: Make $(a) `folder`\n") != std::string::npos && o.find("mkdir 'one two'\n") != std::string::npos, o);
+    check("run page, zsh: quotes and blanks arrive whole", files.read(rd + "/one two/a.txt", s) && s == "it's \"one\" 2\n", s);
+    check("run page, zsh: each row starts in the page's folder, in a shell of its own", files.read(rd + "/b.txt", s) && s.find("/run one\n") != std::string::npos && files.read(rd + "/c.txt", s) && s == "none\n", s);
+    o = go({ { "a", "print x > r1.txt" }, { "b", "false\nprint x > r2.txt" }, { "c", "print x > r3.txt" } }, code);
+    check("run page, zsh: a command that fails ends its row and the rest: 102", code == 102 && files.isFile(rd + "/r1.txt") && !files.isFile(rd + "/r2.txt") && !files.isFile(rd + "/r3.txt") && o.find("The rows after it were not run.") != std::string::npos, std::to_string(code) + " " + o);
+    o = go({ { "a", "print x > s1.txt" }, { "b", "if true; then print 'open" } }, code);
+    check("run page, zsh: a row the shell cannot read: nothing runs at all: 99", code == 99 && !files.isFile(rd + "/s1.txt") && o.find("Nothing was run.") != std::string::npos, std::to_string(code) + " " + o);
+    o = go({ { "a", "cat missing.txt" } }, code); check("run page, zsh: one row, and it fails: 101", code == 101, std::to_string(code));
+    o = go({ { "a", "exit 0" }, { "b", "print x > t2.txt" } }, code); check("run page, zsh: a row that leaves before its last line is not taken for done: 101", code == 101 && !files.isFile(rd + "/t2.txt"), std::to_string(code));
+    o = go({ { "a", "print x > u1.txt" }, { "b", "break\nprint x > u2.txt" }, { "c", "print x > u3.txt" } }, code); check("run page, zsh: a break leaves no row out without a word: 102", code == 102 && files.isFile(rd + "/u1.txt") && !files.isFile(rd + "/u2.txt") && !files.isFile(rd + "/u3.txt"), std::to_string(code) + " " + o); }
 
   // ---- the Log seam: lines appended, then rotated at the cap (MacFileLog; windows/host/winseams.cpp WinFileLog)
   { const std::string lp = dir + "/log/deck.log"; files.makeDirs(dir + "/log");
