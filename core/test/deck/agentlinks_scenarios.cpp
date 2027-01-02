@@ -669,7 +669,61 @@ void testBoardWhoAgents() {
   check("board to: ...and typed to it at its prompt, as a line for it", u.p->typed().substr(n0).find(", to you, from \"Deck checks\"]") != std::string::npos && u.p->typed().substr(n0).find("hold the totals until 3 PM") != std::string::npos, json(u.p->typed().substr(n0)).dump().substr(0, 500));
 }
 
+// A Codex session changes no tile (asked for on 2027-01-01: not "move or create or close sessions without sending me a send for the
+// deck to do it", but messages and the board, yes). Its pages come out of its own folder when its sandbox refuses the deck's
+void testCodexRights() {
+  Rig r; r.opt.allowClaude = true; cxInstall(r); r.opt.launchStateDir = P("C:\\home\\.local\\state\\launch-pages");
+  r.files.put(P("C:\\state\\settings.json"), json{ { "sessionsMayManage", true } }.dump());
+  const ClientId w = r.boot();
+  const Cl c = claudeUp(r, w, "Deck checks");
+  const std::string kc = envOf(r.ptys.spawned.back(), "CLAUDE_DECK_TILE_KEY");
+  Up u = cxUp(r, w);
+  const std::string ku = envOf(r.ptys.spawned.back(), "CLAUDE_DECK_TILE_KEY"), dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](const std::string& tile, const std::string& key, json req) {
+    const std::string base = tile + ".17647958" + std::to_string(10000 + n++) + "-c0a0d1";
+    req["tile"] = tile; req["key"] = key; req["at"] = r.clock.t;
+    r.files.put(dir + base + ".request.json", req.dump()); r.advance(kLinksPollMs + 500);
+    json a = r.files.getJson(dir + base + ".result.json"); if (!a.is_object()) a = json::object();
+    for (const char* k : { "ok", "note", "error" }) if (!a.contains(k)) a[k] = nullptr;
+    return a;
+  };
+  const std::string was = str(r.tile(c.id)["title"]);
+  for (const char* op : { "end", "close", "place", "rename", "sleep", "wake" }) {
+    const json no = ask(u.id, ku, { { "op", std::string("ctl.") + op }, { "to", c.id }, { "title", "mine now" }, { "force", true } });
+    check(std::string("codex rights: ctl.") + op + " from a Codex tile is refused, also with the setting on, and it says what to do", no["ok"] == false && str(no["error"]).find("make a start page") != std::string::npos, no.dump());
+  }
+  check("codex rights: ...and nothing happened to the tile", r.tile(c.id).is_object() && str(r.tile(c.id)["title"]) == was && r.tile(c.id)["held"].empty(), r.tile(c.id).dump().substr(0, 300));
+  check("codex rights: it may look at the tiles", ask(u.id, ku, { { "op", "ctl.tiles" } })["ok"] == true);
+  const json post = ask(u.id, ku, { { "op", "board.post" }, { "for", json::array({ c.id }) }, { "text", "the totals are right" } });
+  check("codex rights: it may write to another session on the board", post["ok"] == true && str(post["note"]).find("for 1 session") != std::string::npos, post.dump());
+  check("codex rights: a Claude tile renames one as ever", ask(c.id, kc, { { "op", "ctl.rename" }, { "to", u.id }, { "title", "Totals" } })["ok"] == true && r.tile(u.id)["title"] == "Totals");
+  // ---- its pages, out of <its start folder>/.flight-deck/launch-pages
+  const std::string own = cxCwd() + P("\\.flight-deck\\launch-pages\\"), run = cxCwd() + P("\\pages\\one");
+  auto page = [&](const std::string& id, json more) { json j = { { "v", 1 }, { "id", id }, { "run", run }, { "title", "Two more" }, { "built", r.clock.t }, { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", "Checks 2" }, { "account", "claudet" } } }) } };
+    for (auto it = more.begin(); it != more.end(); ++it) j[it.key()] = it.value(); r.files.dirs.insert(fake::norm(own.substr(0, own.size() - 1))); r.files.put(own + id + ".json", j.dump()); };
+  auto listed = [&](const std::string& id) { const json L = r.fresh()["launches"]; for (const json& p : L) if (p["id"] == id) return p; return json(); };
+  r.files.put(run + P("\\1\\ASK.md"), "Check the second half.\n");
+  page("lp-own-start", json::object());
+  page("lp-own-send", { { "kind", "send" }, { "by", u.id }, { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", was }, { "session", c.id } } }) } });
+  page("lp-own-other", { { "kind", "send" }, { "by", c.id }, { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", was }, { "session", c.id } } }) } });
+  page("lp-own-run", { { "kind", "run" }, { "why", "x" }, { "sessions", json::array({ { { "order", 1 }, { "dir", "1" }, { "tile", "a" }, { "changes", "b" }, { "undo", "no" }, { "checked", "c" } } }) } });
+  page("lp-own-away", { { "run", P("C:\\home\\elsewhere") } });
+  page("lp-own-dots", { { "run", run + P("\\..\\..\\..\\elsewhere") } });
+  const size_t spawned = r.ptys.spawned.size();
+  r.advance(8000);
+  check("codex pages: a start page in its own folder is listed, and nothing starts by itself", listed("lp-own-start").is_object() && r.ptys.spawned.size() == spawned, json(r.fresh()["launches"]).dump().substr(0, 400));
+  check("codex pages: a page of commands from there is not listed", listed("lp-own-run").is_null());
+  check("codex pages: nor one whose folder lies outside the tile's start folder", listed("lp-own-away").is_null() && listed("lp-own-dots").is_null());
+  const std::string made = str(r.res(w, "newTile", json::array({ { { "kind", "claude" }, { "launch", { { "id", "lp-own-start" }, { "dir", "1" } } } } })));
+  check("codex pages: the person's Start opens the row's session", !made.empty() && r.ptys.spawned.size() == spawned + 1 && r.tile(made)["title"] == "Checks 2", r.tile(made).dump().substr(0, 300));
+  check("codex pages: a send page in the name of a tile of another folder is nobody's to send", ask(u.id, ku, { { "op", "ctl.send" }, { "page", "lp-own-other" } })["ok"] == false && ask(c.id, kc, { { "op", "ctl.send" }, { "page", "lp-own-other" } })["ok"] == false);
+  const json sent = ask(u.id, ku, { { "op", "ctl.send" }, { "page", "lp-own-send" } });
+  check("codex pages: its own send page it may send, marked as its own", sent["ok"] == true, sent.dump());
+}
+
 void testAgentLinksScenarios() {
+  scenario("codex rights", testCodexRights);
   scenario("agent sleep: typed text", testTypedAfter);
   scenario("agent sleep: codex", testCodexSleep); scenario("agent sleep: grok", testGrokSleep); scenario("agent sleep: gemini", testAgySleep);
   scenario("agent links: codex", testCodexLinks); scenario("agent links: grok", testGrokLinks);

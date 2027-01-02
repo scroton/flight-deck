@@ -135,13 +135,13 @@ enum Registries {
 // ==================================================================================================== 1. the tile menu
 /// The menu's slots, top to bottom. The names follow the Windows shell's `openTileMenu` (app.cpp:4675); a slot with no
 /// contributor shows nothing. A BLOCK is a run of sections between separators: a separator is drawn between two
-/// consecutive blocks that both have rows. `pause` and `auditors` share the "Prompts" submenu (35-groups.js).
+/// consecutive blocks that both have rows. `pause` is the "Prompts" submenu, `auditors` the "Make…" one (35-groups.js).
 enum TileMenuSection: CaseIterable {
   case ask            // its questions on an ask page, or its last answers read-only (first, as F7)
   case rename, pin, specialPrompt
   case compaction     // Prepare for compaction, End session (M11)
   case pause          // Pause / Pause until restart / Resume (inside Prompts)
-  case auditors       // Make… (Auditor, Chat, QB), Set as child of… (inside Prompts)
+  case auditors       // Make…, a line of its own (2027-01-01): Auditor, Chat, QB; rename, un-make, Set as child of…
   case connect        // Connect with…, Disconnect (M15)
   case model          // Model, Effort (M08)
   case layout         // Fill the window, Remove from layout, Open in a new window
@@ -158,7 +158,7 @@ enum TileMenuSection: CaseIterable {
     }
   }
   /// the sections that sit inside a submenu of this title (merged into one row at the first one's place)
-  var parent: String? { self == .pause || self == .auditors ? "Prompts" : nil }
+  var parent: String? { self == .pause ? "Prompts" : self == .auditors ? "Make\u{2026}" : nil }
 }
 
 /// One row of the tile menu. `submenu` set = a parent row (its `action` is ignored).
@@ -282,7 +282,11 @@ enum BuiltinMenu {
       case .make(let items): return TileMenuRow(a.label, tip: a.hint, submenu: items.map(row))
       }
     }
-    return Auditors.items(t, meta.tiles, hasRoles: meta.hasAuditorRoles, flat: false).map(row)
+    // (the line these rows stand in is "Make…" itself: the roles are its first rows, not a second menu of that name)
+    return Auditors.items(t, meta.tiles, hasRoles: meta.hasAuditorRoles, flat: false).flatMap { (a: Auditors.Item) -> [TileMenuRow] in
+      if case .make(let roles) = a.act { return roles.map(row) }
+      return [row(a)]
+    }
   }
   /// F1-F3 without the keyboard or a drag
   static func layout(_ t: Tile, _ meta: DeckMeta, _ c: DeckWindowController) -> [TileMenuRow] {

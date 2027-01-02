@@ -81,6 +81,9 @@ function commandProblem(t) {
 const str = v => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').trim();
 
 const stateDir = env => { const d = str(env.LAUNCH_PAGE_STATE_DIR); return d ? path.resolve(d.replace(/^~(?=[\\/]|$)/, os.homedir())) : path.join(os.homedir(), '.local', 'state', 'launch-pages'); };
+// where a Codex or Grok tile's sandbox lets it write, when the folder above is refused: <its start folder>/.flight-deck/launch-pages
+// (the deck sets CLAUDE_DECK_ASKS to .../.flight-deck/asks in those tiles, and reads this folder beside the other)
+const ownDir = env => { const a = str(env.CLAUDE_DECK_ASKS); return a && path.basename(path.dirname(path.resolve(a))) === '.flight-deck' ? path.join(path.dirname(path.resolve(a)), 'launch-pages') : ''; };
 // the page's id comes from its folder, so the same folder replaces its own page
 const runOf = folder => path.resolve(folder).replace(/\\/g, '/').replace(/\/+$/, '');
 const idOf = run => 'lp-' + crypto.createHash('sha1').update(run.toLowerCase(), 'utf8').digest('hex').slice(0, 12);
@@ -169,8 +172,9 @@ function main(argv, env) {
   if (args.length !== 1 || flags.length > 1 || flags.some(f => !['--check', '--certain', '--forget'].includes(f))) { console.error(USAGE); return 2; }
   const folder = path.resolve(args[0]), dir = stateDir(env);
   if (flags[0] === '--forget') {
-    const f = path.join(dir, idOf(runOf(folder)) + '.json');
-    if (fs.existsSync(f)) { fs.unlinkSync(f); console.log('the page is off the deck\'s list'); } else console.log('there was no page of that folder');
+    let gone = false;
+    for (const d of [dir, ownDir(env)]) { const f = d && path.join(d, idOf(runOf(folder)) + '.json'); if (f && fs.existsSync(f)) { fs.unlinkSync(f); gone = true; } }
+    console.log(gone ? 'the page is off the deck\'s list' : 'there was no page of that folder');
     return 0;
   }
   const p = plan(folder, env, Date.now());
@@ -185,9 +189,16 @@ function main(argv, env) {
   }
   if (flags[0] === '--check') { console.log(`fine: ${what}`); return 0; }
   for (const [d, text] of p.texts) { fs.mkdirSync(path.join(folder, d), { recursive: true }); fs.writeFileSync(path.join(folder, d, runs ? 'COMMAND.txt' : 'ASK.md'), text); }
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.${p.rec.id}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(p.rec, null, 1)); fs.renameSync(tmp, path.join(dir, p.rec.id + '.json'));
+  const put = to => { fs.mkdirSync(to, { recursive: true }); const tmp = path.join(to, `.${p.rec.id}.tmp`); fs.writeFileSync(tmp, JSON.stringify(p.rec, null, 1)); fs.renameSync(tmp, path.join(to, p.rec.id + '.json')); };
+  try { put(dir); } catch (e) {
+    const own = ownDir(env), root = own && path.dirname(path.dirname(own)), rel = own && path.relative(root, folder);
+    if (!own) throw e;
+    if (runs) { console.error(`not made: this session may not write to ${dir} (${e.code || e.message}), and the deck takes a run page from nowhere else. Say to the person, in words, what should be run and why.`); return 4; }
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) { console.error(`not made: this session may not write to ${dir} (${e.code || e.message}). The deck also takes the page from this tile's own folder, but only when the page's folder is inside ${root}: make it there.`); return 4; }
+    put(own);
+    const ignore = path.join(path.dirname(own), '.gitignore');
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+  }
   console.log(`${p.rec.id}: the asks tile lists it as "${what}". Tell the person in one line that it waits for them; nothing happens before they press.`
     + (runs ? ' Name what it runs and what cannot be undone.' + (p.rec.close ? ' When they press Run the deck closes this tile first, once you are idle: save everything now and end your turn.' : '') + ' Never run these yourself another way.' : ''));
   return 0;

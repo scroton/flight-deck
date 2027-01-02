@@ -6,7 +6,8 @@
 Prints the message the summary starts from (its time and words), what the person added while that turn ran, and the
 messages before it. Not the person, and skipped: a line from the deck's board, a message of a connected session, a send
 page's text, the deck's own notes and carry-on lines, timers, finished background tasks, another session's message, and
-/compact with the other commands that only steer the session. The request for this summary is skipped too. Answers to an
+/compact with the other commands that only steer the session. It reads a Claude session's transcript and a Gemini session's
+(a Gemini session names itself: --session-id <its conversation id>). The request for this summary is skipped too. Answers to an
 ask page are the person's word, but not a message a summary starts from: they are listed, and belong in it. Reads only. Exit 0 = found, 2 = no transcript, 3 = no such message.
 """
 import argparse
@@ -29,6 +30,8 @@ ANSWERS = re.compile(r"^(My answers are saved in (a|\d+) files?\b|ask_[\w-]+_[0-
                      r"((r\d+-)?[QC]\d+[a-z]? \([^\n]*\): [^\n]*(\n|$))+$|"
                      r"(i('ve| have)? )?answered( (it|them|(the|your) (page|ask|asks|questions?)))?[.!]?$)", re.I)
 PASTED = re.compile(r"</?pasted_content[^>]*>")
+# a Gemini session's record: what was typed stands in this tag, before what the program adds to it
+TYPED = re.compile(r"\A\s*<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
 
 
 def words(content) -> str:
@@ -53,18 +56,30 @@ def theirs(text: str, origin) -> str:
     return "" if re.match(r"^/summarize-ask\b", text) else text
 
 
+def steered(text: str) -> str:
+    """A command typed as it stands (Gemini's record has no tags for one): '' when it only steers the session."""
+    cmd = re.match(r"^/([\w:-]+)(?=\s|$)", text)
+    return "" if cmd and cmd.group(1).split(":")[-1] in STEER else text
+
+
 def messages(path: Path) -> list:
     """[(time, words, sent while a turn ran, answers to an ask page)] in the order they were sent."""
     out = []
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
-            if '"user"' not in line and '"queued_command"' not in line:
+            if '"user"' not in line and '"queued_command"' not in line and '"USER_INPUT"' not in line:
                 continue
             try:
                 d = json.loads(line)
             except ValueError:
                 continue
             if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta"):
+                continue
+            if d.get("type") == "USER_INPUT":
+                typed = TYPED.match(str(d.get("content") or "")) if d.get("source") == "USER_EXPLICIT" else None
+                text = steered(theirs(typed.group(1), "human")) if typed else ""
+                if text:
+                    out.append((d.get("created_at") or "", text, False, bool(ANSWERS.match(text))))
                 continue
             att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
             if d.get("type") == "user" and isinstance(d.get("message"), dict):
@@ -84,6 +99,9 @@ def transcript(sid: str):
     dirs = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
     dirs += [Path.home() / ".claude", *sorted(Path.home().glob(".claude-*"))]
     hits = {f for d in dirs for f in glob.glob(str(d / "projects" / "*" / f"{glob.escape(sid)}.jsonl"))}
+    if not hits:
+        name = glob.escape(sid)
+        hits = {f for d in Path.home().glob(".gemini*") for f in glob.glob(str(d / "*" / "brain" / name / ".system_generated" / "logs" / "transcript_full.jsonl"))}
     return Path(max(hits, key=os.path.getmtime)) if hits else None      # a moved session has older copies
 
 

@@ -396,10 +396,13 @@ function openTileMenu(ev, id, how = {}) {
     const cur = state.tiles.find(x => x.id === t.id) || t;   // its status at the click, not when the menu was built
     endSessionQueue(t.id, cur.status === 'busy').catch(e => console.error('[end-session]', e));
   } });
-  // Prompts: Pause / Resume / Pause until restart (30-tiles.js pauseItems), then the auditors and their children
-  // (30-tiles.js auditorItems; "Set as child of…" is a submenu of its own)
-  const prompts = [...pauseItems(t).map(p => ({ label: p.label, sub: p.sub.map(s => ({ label: s.label, run: s.run, checked: !!s.checked })) })), ...auditorItems(t, ev).map(a => ({ label: a.label, run: a.run, sub: a.sub }))];
+  // Prompts: Pause / Resume / Pause until restart (30-tiles.js pauseItems)
+  const prompts = [...pauseItems(t).map(p => ({ label: p.label, sub: p.sub.map(s => ({ label: s.label, run: s.run, checked: !!s.checked })) }))];
   if (prompts.length) items.push({ label: 'Prompts', sub: prompts });
+  // Make… beside it, a line of its own (2027-01-01: "separate from prompts"): the three roles, and all else about them
+  // (30-tiles.js auditorItems: rename, un-make, "Set as child of…")
+  const roles = auditorItems(t, ev).flatMap(a => (a.label === 'Make…' ? a.sub : [{ label: a.label, run: a.run, sub: a.sub }]));
+  if (roles.length) items.push({ label: 'Make…', sub: roles });
   // Connect with… another session, and its connections (30-tiles.js linkItems; lib/links.js)
   items.push(...linkItems(t, ev).map(l => ({ label: l.label, run: l.run, sub: l.sub, title: l.title })));
   // its questions on an ask page, or its last answers read-only (49-asks.js): the same as F7 with it selected

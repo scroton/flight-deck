@@ -2182,6 +2182,7 @@ void D::compactNudgeTick(Tile& t, double at) {
 //                             only with replace. The asking session's own tile too
 //   ctl.compact               the asking session's OWN tile: the /compact line and the carry-on, held for its next turn.
 //                             Not behind the setting: it manages no other tile (2026-12-23, below)
+// A Codex session gets ctl.tiles, ctl.compact and ctl.send only (2027-01-01).
 //   ctl.send <page> [<row>]   the asking session's OWN send page (0.9.14): its texts, each marked as that session's.
 //                             Its own setting, sessionsMaySend (deck_launch.cpp ctlSend)
 // <tile>: a tile id (8 characters of it are enough), a session id, or a tile's title (any case), when one tile answers to it.
@@ -2222,6 +2223,12 @@ json D::handleCtlRequest(const json& raw, const json& parties) {
   // ctl.send (0.9.14): the asking session's own send page, each text typed under a line that says who sent it
   // (deck_launch.cpp ctlSend). It has its own setting (sessionsMaySend, on unless turned off): it manages no tile.
   if (js::str(js::get(raw, "op")) == "ctl.send") return ctlSend(raw, js::str(who["from"]["id"]));
+  // A CODEX SESSION CHANGES NO TILE (asked for on 2027-01-01: it may not move, create or close sessions "without sending me a
+  // send for the deck to do it", but may message and post). Whatever the setting below says, and before it
+  if (js::str(who["from"]["kind"]) == "codex" && js::str(js::get(raw, "op")) != "ctl.tiles") {
+    logEvent("ctl", id8(js::str(who["from"]["id"])) + ": " + js::str(js::get(raw, "op")) + " refused: a Codex session changes no tile");
+    return no("a Codex session does not end, close, move, rename, sleep or wake a tile. New sessions: make a start page (the deck skill's scripts/deck-page.js), the person presses Start. Anything else: ask the person, in your answer or on an ask page. Messages (deck-board, deck-link, deck-ctl send) work as ever");
+  }
   if (js::get(settings, "sessionsMayManage") != json(true))
     return no("managing tiles from a session is off: the person at the deck turns it on in Settings > Tiles (\"Sessions may manage tiles\")");
   const std::string op = js::str(js::get(raw, "op")).substr(4), meId = js::str(who["from"]["id"]);

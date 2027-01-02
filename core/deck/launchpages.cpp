@@ -8,6 +8,7 @@
 #include "../session/jsutil.hpp"
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace deck { namespace core {
 
@@ -125,6 +126,16 @@ bool parsePage(const std::string& id, const json& j, LaunchPage& out) {
   return true;
 }
 json num(double v) { return v == std::floor(v) ? json((int64_t)v) : json(v); }
+// a record out of an agent's own folder (LaunchOwn): no commands, its folder inside the start folder, its maker a tile of it
+std::string plainPath(std::string p) { for (char& c : p) if (c == '\\') c = '/'; while (p.size() > 1 && p.back() == '/') p.pop_back(); return lowerAscii(p); }
+bool ownPage(const LaunchOwn& own, LaunchPage& p) {
+  const std::string run = plainPath(p.run), root = plainPath(own.root);
+  if (p.run_ || root.empty() || run.compare(0, root.size() + 1, root + "/") != 0 || (run + "/").find("/../") != std::string::npos) return false;
+  bool mine = false; for (const std::string& t : own.tiles) if (lowerAscii(t) == p.by) mine = true;
+  if (!mine) p.by.clear();
+  p.own = own.dir;
+  return true;
+}
 }  // namespace
 
 std::string launchStateDir(Files& /*files*/, Env& env) {
@@ -150,22 +161,27 @@ LaunchLook launchLookAt(Files& files, const LaunchLookPlan& plan) {
   if (plan.dir.empty()) return look;
   const FileStat ds = files.stat(plan.dir);
   look.dirThere = ds.exists && ds.isDir;
-  if (!look.dirThere) return look;
-  for (const std::string& n : files.list(plan.dir)) {
+  look.own = plan.own;
+  std::set<std::string> taken;
+  const auto lookIn = [&](const std::string& dir, int own) { for (const std::string& n : files.list(dir)) {
     if (!endsWith(n, ".json") || n[0] == '.') continue;
     const std::string id = n.substr(0, n.size() - 5);
-    if (!launchIdOk(id)) continue;
-    const std::string f = joinPath(plan.dir, n);
+    if (!launchIdOk(id) || taken.count(id)) continue;
+    const std::string f = joinPath(dir, n);
     const FileStat st = files.stat(f);
     if (!st.exists || st.isDir || st.size > kLaunchRecordMax) continue;
-    LaunchLook::File lf; lf.id = id; lf.mtimeMs = st.mtimeMs; lf.size = st.size;
+    taken.insert(id);
+    LaunchLook::File lf; lf.id = id; lf.mtimeMs = st.mtimeMs; lf.size = st.size; lf.own = own;
     const auto had = plan.known.find(id);
     if (!(had != plan.known.end() && had->second.first == st.mtimeMs && had->second.second == st.size)) {
       std::string text;
       if (files.read(f, text)) { json j = parseState(text); if (!j.is_discarded()) { lf.fresh = true; lf.data = std::move(j); } }   // mid-write: the next look reads it
     }
     look.files.push_back(std::move(lf));
-  }
+  } };
+  if (look.dirThere) lookIn(plan.dir, -1);
+  // (an agent's folder, or the .flight-deck it lies in, that is a link leads elsewhere: not read)
+  for (size_t i = 0; i < plan.own.size(); i++) if (!files.isLink(plan.own[i].dir) && !files.isLink(dirName(plan.own[i].dir)) && files.isDir(plan.own[i].dir)) lookIn(plan.own[i].dir, (int)i);
   // the rows approved ahead: is each one's text still the text that was approved? (a file that cannot be read now
   // says nothing: the next look reads it)
   for (const auto& a : plan.asks) { std::string why; const std::string t = launchAskRead(files, a.second, why); if (!t.empty()) look.askHash[a.first] = launchTextHash(t); }
@@ -249,7 +265,7 @@ void LaunchFeed::save() {
 
 std::shared_ptr<LaunchLookPlan> LaunchFeed::lookPlan() const {
   auto p = std::make_shared<LaunchLookPlan>();
-  p->dir = dir_; p->known = known_;
+  p->dir = dir_; p->known = known_; p->own = own_;
   for (const auto& kv : state_) for (const auto& ap : kv.second.approved) {
     if (ap.second.gone || kv.second.started.count(ap.first)) continue;
     const std::string f = askPath(kv.first, ap.first);
@@ -271,7 +287,7 @@ bool LaunchFeed::apply(LaunchLook& look) {
       if (r->state == "wait") clearRun(f.id);
     }
     LaunchPage p;
-    if (parsePage(f.id, f.data, p)) {
+    if (parsePage(f.id, f.data, p) && (f.own < 0 || ownPage(look.own[(size_t)f.own], p))) {
       // a page of commands built again after its run: a new page, to be read and pressed anew
       if (p.run_) { const LaunchRun* r = runOf(f.id); if (r && p.built > r->at) clearRun(f.id); }
       if (p.run_ && p.tool) p.calm = runpage::read(*files_, p, true).look == "cleanup";
@@ -282,9 +298,12 @@ bool LaunchFeed::apply(LaunchLook& look) {
   // a record that is gone: its page goes, and (the folder itself being there) what the deck kept of it
   bool forgot = false;
   for (auto it = pages_.begin(); it != pages_.end();) {
-    if (look.dirThere && !now.count(it->first)) { if (state_.erase(it->first)) forgot = true; it = pages_.erase(it); changed = true; } else ++it;
+    const std::string own = it->second.own;
+    bool there = own.empty() && look.dirThere;
+    for (const LaunchOwn& o : look.own) if (o.dir == own) there = true;
+    if (!now.count(it->first) && (there || !own.empty())) { if (there && state_.erase(it->first)) forgot = true; it = pages_.erase(it); changed = true; } else ++it;   // (its tile is gone: what was started stays remembered)
   }
-  if (look.dirThere) { known_ = std::move(now); for (const std::string& id : later) known_.erase(id); }   // (not known = read again at the next look)
+  if (look.dirThere || !look.own.empty()) { known_ = std::move(now); for (const std::string& id : later) known_.erase(id); }   // (not known = read again at the next look)
   // a row approved ahead whose text is not the approved text any more: the approval is void, and the row says so
   for (auto& kv : state_) for (auto& ap : kv.second.approved) {
     if (ap.second.gone) continue;

@@ -3620,9 +3620,11 @@ function promptsSheet(id) {
       }
     }
     if (!ch.pause && !ch.resume) h.note('Nothing to offer now: the session is already resuming or asleep.');
-    auditorRows(h, t, id);
   });
 }
+// ---- Make…, a row of its own beside Prompts (35-groups.js): the three roles, and all else about them
+const hasMakeMenu = t => canPrompt(t) && !((t.kind === 'codex' || t.kind === 'grok') && !Array.isArray(t.links));   // (a Codex or Grok tile: where the deck audits it)
+function makeSheet(id) { subSheet(id, 'Make', (h, t) => auditorRows(h, t, id)); }
 // ---------------------------------------------------------------- the Deck sheet (the desktop's palette 'deck' group + restart strip)
 // A sheet that belongs to no tile. h is the same helper set as subSheet's; `back` is where Back goes (default: the Deck sheet).
 function plainSheet(title, fill, back) {
@@ -3964,10 +3966,9 @@ function auditorParents(t) {
   return state.tiles.filter(x => x.auditor && x.id !== t.id && !x.exited
     && (qb ? x.auditor.role === 'chat' && !(x.auditor.children || []).some(c => c.id !== t.id) : x.auditor.role !== 'chat'));
 }
-// the auditor rows of the Prompts sheet
+// the rows of the Make sheet
 function auditorRows(h, t, id) {
-  if (!canPrompt(t)) return;   // a Claude, Gemini, Codex or Grok tile (30-tiles.js auditorItems; windows/src/app.cpp; release 41)
-  if ((t.kind === 'codex' || t.kind === 'grok') && !Array.isArray(t.links)) return;   // only where the deck audits them (its `links` say release 41)
+  if (!hasMakeMenu(t)) return;   // a Claude, Gemini, Codex or Grok tile (30-tiles.js auditorItems; windows/src/app.cpp; release 41)
   // the deck's answer may carry a `note` for the person (a Grok auditor asks before each file it writes): said with the toast
   const madeMsg = (r, what) => (r && typeof r.note === 'string' && r.note ? `${what}. ${r.note}` : what);
   if (t.auditor) {
@@ -3982,7 +3983,7 @@ function auditorRows(h, t, id) {
     h2.add2(label, hint, 'g3', () => h2.prompt(`${hint[0].toUpperCase()}${hint.slice(1)}.${ROLE_TAG[role] ? ` Give ${roleAsks(role)}.` : ''}`, nextAuditorString(role), roleAsks(role), `Make ${word}`, v => (role === 'auditor' ? call('makeAuditor', id, v) : call('makeAuditor', id, v, role)), r => madeMsg(r, `${word} made`))); };
   if (!t.child && !t.auditor) {
     if (!state.auditorRoles) make(h, 'auditor', 'Make auditor\u2026');   // a deck from before the roles
-    else h.add('Make\u2026', 'g3', () => subSheet(id, 'Make', h2 => { for (const [role, row] of MAKE_ROLES) make(h2, role, row); }));
+    else for (const [role, row] of MAKE_ROLES) make(h, role, row);
   }
   const auds = auditorParents(t);
   if (auds.length) h.add('Set as child of\u2026', 'g3', () => subSheet(id, 'Set as child of', h2 => {
@@ -4206,9 +4207,9 @@ function openSheet(id, mode) {
   if (canPrompt(t) && !inTerm) { const n = heldCount(t); add(n ? `Special prompt… (${n} held)` : 'Special prompt…', 'g2', () => openHoldSheet(id)); }
   if (prepVariantsOf(t).length) add('Prepare for compaction…', '', () => prepCompactSheet(id));
   if (hasEndMenu(t)) add('End session', '', () => endSessionSheet(id));
-  // Prompts: Pause / Resume and the auditors; a Codex or Grok tile only where it has a Pause or Resume text (it has no
-  // auditors), as the shell's menu leaves an empty Prompts out
+  // Prompts: Pause / Resume; a Codex or Grok tile only where it has a text for one, as the shell's menu leaves an empty Prompts out
   if (canPrompt(t) && (t.kind === 'claude' || t.kind === 'agy' || tileHasPause(t, 'pause') || tileHasPause(t, 'resume'))) add('Prompts…', '', () => promptsSheet(id));
+  if (hasMakeMenu(t)) add('Make…', '', () => makeSheet(id));
   if (linkKind(t) && Array.isArray(t.links)) add(t.links.length ? `Connect… (${t.links.length})` : 'Connect…', '', () => connectSheet(id));
   // this tile's own pins (only when the deck takes them: meta modelOption); the footer sheet's /model and /effort type into the session instead
   if (t.kind === 'claude' && state.modelOption) {

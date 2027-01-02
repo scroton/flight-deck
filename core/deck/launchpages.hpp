@@ -51,6 +51,13 @@
 // A THIRD KIND, "run": commands the person runs with one press (runpage.hpp says what it is and what guards it;
 // deck_run.cpp runs it). Only a window of this computer is shown one: a phone and a remote desk never get it.
 //
+// A CODEX OR GROK TILE'S OWN FOLDER (asked for on 2027-01-01: a Codex session opens, closes and moves no tile; it makes a page
+// for that). Its sandbox lets it write only inside its workspace, so the page tool leaves the record in
+// <the tile's start folder>/.flight-deck/launch-pages when the folder above refuses it, and the deck reads that folder of every
+// Codex and Grok tile it has (LaunchOwn). Less is taken from there: start and send pages only, never commands to run; the page's
+// own folder must be inside the tile's start folder; its maker is a tile of that folder or nobody; an id the folder above
+// has stays that folder's. A tile that is gone takes its pages off the list; what was started of them is remembered.
+//
 // PURE: files through Files, time through Clock, no timers of its own (the deck's ask scan drives it).
 #pragma once
 #include "seams.hpp"
@@ -78,10 +85,12 @@ bool launchDirOk(const std::string& dir);             // one folder name: no sep
 // One look at the folder (any thread; nothing of the feed is touched): the names, a stat of each, a read of each that changed.
 // asks (0.9.15): the rows the person approved ahead and nobody sent yet - "<page id>\n<dir>" and the row's ASK.md; the
 // look reads each and gives the hash of its text (launchTextHash), for the feed to see whether the approval still stands
-struct LaunchLookPlan { std::string dir; std::map<std::string, std::pair<double, uint64_t>> known; std::vector<std::pair<std::string, std::string>> asks; };   // id -> (mtimeMs, size)
+struct LaunchOwn { std::string dir, root; std::vector<std::string> tiles; };   // one agent folder: its launch-pages, the start folder, the tiles that run there
+struct LaunchLookPlan { std::string dir; std::vector<LaunchOwn> own; std::map<std::string, std::pair<double, uint64_t>> known; std::vector<std::pair<std::string, std::string>> asks; };   // id -> (mtimeMs, size)
 struct LaunchLook {
-  struct File { std::string id; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; json data; };
+  struct File { std::string id; double mtimeMs = 0; uint64_t size = 0; bool fresh = false; json data; int own = -1; };   // own: which of plan.own it lies in, -1 = the folder itself
   bool dirThere = false;
+  std::vector<LaunchOwn> own;                         // plan.own, as it was looked at
   std::vector<File> files;
   std::map<std::string, std::string> askHash;         // of plan.asks: those that could be read
 };
@@ -105,7 +114,8 @@ struct LaunchPage { std::string id, run, title, page, note, by; bool send = fals
   bool calm = false;   // its file passed the look "cleanup" when the record was read (the asks tile's word; the pane asks runShow)
   std::string bySession;   // the session that made it, when the record says so: `by` can hold another one by now
   std::string bad;         // the deck could not take the record as it is (a text too long, a row or a folder it does not take): said, and nothing of it is run
-  std::string file, sha, why, cwd; };
+  std::string file, sha, why, cwd;
+  std::string own; };      // the agent folder its record lies in, "" = the folder every session writes to
 // what became of a run page's press: "wait" (for its session to finish), "closing", "running", "done", "failed",
 // "stopped" (its tile was closed or started again), "lost" (the deck was closed while it ran)
 struct LaunchRun { double at = 0, endedAt = 0; std::string state, tile, note; };
@@ -114,6 +124,7 @@ class LaunchFeed {
  public:
   LaunchFeed(Files* files, Clock* clock, std::string dir, std::string stateFile);
   const std::string& dir() const { return dir_; }
+  void setOwn(std::vector<LaunchOwn> own) { own_ = std::move(own); }   // before each look
   std::shared_ptr<LaunchLookPlan> lookPlan() const;
   bool apply(LaunchLook& look);                       // true = the list changed
   // The tiles the deck has now, title -> tile id: a row whose tile exists is started ("seen"). True = something changed.
@@ -160,6 +171,7 @@ class LaunchFeed {
   void load();
   void save();
   Files* files_; Clock* clock_; std::string dir_, stateFile_;
+  std::vector<LaunchOwn> own_;
   std::map<std::string, LaunchPage> pages_;
   std::map<std::string, std::pair<double, uint64_t>> known_;
   std::map<std::string, State> state_;

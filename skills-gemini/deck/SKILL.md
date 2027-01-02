@@ -169,6 +169,8 @@ node <this skill's folder>/scripts/deck-item.js pass S28 --turn 1 --to "<tile>" 
 node <this skill's folder>/scripts/deck-item.js done S28 --turn 1 --dir ... --as ...
 ```
 
+(The skill's folder written out in full, and `BypassSandbox: true`: the run's folder is outside your workspace.)
+
 - Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit,
   push and send nothing for it.
 - `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
@@ -214,6 +216,8 @@ node <this skill's folder>/scripts/deck-page.js <folder> --check     # is the pa
 node <this skill's folder>/scripts/deck-page.js <folder>             # reads <folder>/page.json and puts the page in the asks tile
 node <this skill's folder>/scripts/deck-page.js <folder> --forget    # takes it off again
 ```
+
+(The skill's folder written out in full, and `BypassSandbox: true`: the page goes into the deck's own folder.)
 
 ```json
 { "title": "Two more for the import", "note": "why now, in a line",
@@ -277,16 +281,25 @@ Off until the person at the deck turns it on (Settings, Tiles, "Sessions may man
 and says so. For tidying up a deck when you are asked to: never on your own idea.
 
 ```
-node <bin>/deck-ctl tiles                       # every tile as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group, mine
+node <bin>/deck-ctl tiles                       # every tile as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group, mine, window, cells
 node <bin>/deck-ctl end <tile>                  # the deck's own End session prompt, held for that tile
 node <bin>/deck-ctl sleep <tile>                # also: wake <tile>
 node <bin>/deck-ctl rename <tile> 'new title'
 node <bin>/deck-ctl close <tile> [--force]      # never your own tile; a tile that is working only with --force
+node <bin>/deck-ctl place <tile> [<pane>]       # puts the tile into a pane, without selecting it (0.9.19); your own tile too
 ```
 
 `<tile>`: a tile id (8 characters are enough), a session id, or the tile's title. `mine: true` marks your own tile.
 Closing a tile ends what runs in it: close only what you were asked to close, and never with `--force` unless the
 person said that tile may be stopped mid-work.
+
+`place` with no pane takes the first free cell: the main window's, then the other windows'. It never opens a window:
+with no free cell it refuses and says so. `<pane>` is a cell number of the main window's grid, counted along the rows
+from 1 (in a grid of 3 rows of 4, cell 5 starts the second row), or cells that make a rectangle (`1,2`). A pane
+that is taken is refused, and the answer names who is there; `--replace` puts the tile there anyway, and the answer
+says who left the pane or was made smaller. Use `--replace` only when the person asked for that pane: it changes what
+they see. `node <bin>/deck-ctl tiles` gives each tile's `window` and `cells` (null: in no pane). A title that ends in a number
+goes in quotes (`node <bin>/deck-ctl place 'Desk 3'`), or the number is read as the pane.
 
 ## A skill of your own: a draft the person approves
 

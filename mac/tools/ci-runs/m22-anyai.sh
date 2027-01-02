@@ -146,7 +146,8 @@ run m22-codex-menu "log:label='Special prompt" \
 m22_count m22-codex-menu "menu-row .*arg=Prepare for compaction label='(Continue|Park|Desk|Quick)'" 4 "four variants under Prepare for compaction"
 m22_count m22-codex-menu "label='End session'" 1 "End session"
 m22_count m22-codex-menu "menu-row .*arg=Pause label='Deck restart'" 1 "Pause > Deck restart (Codex's own PAUSE text)"
-m22_count m22-codex-menu "menu-row .*arg=Make.* label='(Auditor|Chat|QB \(4\+ working sessions\))'" 3 "Make... > Auditor, Chat, QB (release 41: auditors for every kind, as (46) checks; the roles 2026-12-31)"
+m22_count m22-codex-menu "menu-row .*arg=Make.* label='(Auditor|Chat|QB \(4\+ working sessions\))'" 3 "Make... > Auditor, Chat, QB (release 41: auditors for every kind, as (46) checks; the roles 2026-12-31; a line of its own 2027-01-01)"
+m22_count m22-codex-menu "^zone menu-row .*arg=Prompts( .*)? label='(Make|Auditor|Chat|Set as child)" 0 "nothing about roles under Prompts"
 # (10) Continue: three held prompts, Codex's own, the first asking for its checkpoint and the rest waiting for it
 run m22-codex-compact "log:call holdAdd" \
   --after 1200 \

@@ -186,7 +186,7 @@ if ($legacyName) {
     $env:CLAUDE_DECK_TEST_RENAME = $null; $env:CLAUDE_DECK_SHARED_DIR = $null
     [void]$pm.WaitForExit(90000)
     $until = (Get-Date).AddSeconds(90)
-    while ((Get-Date) -lt $until -and @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($o1.dir, [StringComparison]::OrdinalIgnoreCase) }).Count) { Start-Sleep -Milliseconds 400 }
+    while ((Get-Date) -lt $until -and @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Path).StartsWith($o1.dir, [StringComparison]::OrdinalIgnoreCase) }).Count) { Start-Sleep -Milliseconds 400 }
     $mlog = Get-Content (Join-Path $stM 'local\deck.log') -Raw -ErrorAction SilentlyContinue
     $m1b = Get-Content -LiteralPath (Join-Path $o1.dir 'install-manifest.json') -Raw | ConvertFrom-Json
     Check "1 (older exe) -> migrated: the updated deck renamed itself in place; $exeName is the signed exe, nothing named $legacyName* is left" ((Test-Path -LiteralPath (Join-Path $o1.dir $exeName)) -and ((Sha (Join-Path $o1.dir $exeName)) -eq $sums[$exeName]) -and @(Get-ChildItem $o1.dir -Force | Where-Object { $_.Name -like "$legacyName*" }).Count -eq 0)

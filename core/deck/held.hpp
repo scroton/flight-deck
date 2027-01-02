@@ -88,6 +88,7 @@ class HeldPrompts {
   json add(const std::string& tileId, const json& spec);          // throws std::runtime_error with the JS's words
   bool remove(const std::string& id);
   void forgetTile(const std::string& tileId);
+  size_t boardTaken(const std::string& tileId, const std::set<std::string>& ids);   // board lines its session read or answered by itself
   json forTile(const std::string& tileId) const;                  // [pub(item)], in display order
   json list() const;
   void tick();
@@ -98,6 +99,7 @@ class HeldPrompts {
   bool due(const json& i, double now) const;
   void changed();
   void deliver(const std::string& itemId, double now);
+  void joinBoard(const std::string& itemId);                       // a Gemini tile: every board line that waits for it, one text
   bool confirmedNow(const std::string& tileId, double since = 0) const;
   void finishSent(const std::string& id, double now, bool confirmed);
   void confirm(const std::string& id, const std::string& tileId, double now, int tries);

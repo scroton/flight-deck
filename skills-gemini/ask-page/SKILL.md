@@ -19,7 +19,9 @@ this session. The Flight Deck shows the page in its asks tile; without a running
 python "<this skill's folder>/scripts/ask.py" --session-id <your conversation id> --name "<short title>" <subcommand> ...
 ```
 
-- `python3` on a Mac or Linux; on Windows `python` or `py -3` (Python 3.9 or newer, nothing to install).
+- `python3` on a Mac or Linux (Python 3.9 or newer, nothing to install). On Windows write the program's full path, called
+  PowerShell's way: `& "C:/<where Python is>/python.exe" "<this skill's folder>/scripts/ask.py" ...`. A bare `python` or
+  `py -3` there is often the Store's stub, which starts nothing (`Access is denied`, `Unable to create process`).
 - `--session-id` is your own conversation id, the uuid in your artifact folder's path (`brain/<conversation id>/`). It comes
   first, every time: without it the page belongs to nobody and the answers do not come back.
 - Run it with `BypassSandbox: true`: inside the command sandbox the state folder is hidden (exit 8, nothing done).
@@ -63,7 +65,7 @@ starred, then **the question**, one plain sentence. Before building, read each c
      bullets, `|` tables, `> ` quotes, `[text](target)`, `**bold**`, a path in backticks.
    - On lines of their own, outside a card: `TITLE <page title>`, `DROP r1-Q3`, `SUPERSEDES <page id>`, `SUNSET +30`.
 2. **Build:** `ask.py ... build <spec file>`. While anything warns it makes no page (exit 3): fix the spec, build again.
-   `--ok-warnings` only for a warning that is wrong for that card; `--no-open` when the user is away.
+   `--check` runs every check and makes nothing; `--ok-warnings` only for a warning that is wrong for that card; `--no-open` when the user is away.
 3. **Watch:** run the `watch` line it printed (`... wait <page id>`) with `run_command` and a short `WaitMsBeforeAsync` (500),
    so it goes on in the background. Every page gets its own.
 4. **Tell the user ONE line**, the one `build` printed, and end the turn. Repeat nothing from the cards.
@@ -82,6 +84,7 @@ starred, then **the question**, one plain sentence. Before building, read each c
   An approval only the user can give (a payment, a message in their name, a deletion, a release) always `waits`.
 - Open cards of your earlier pages carry into a new one by themselves. A card you REWROTE gets `replaces: r1-Q3`.
 - `build` warns when another session's page asks the same thing: open there, take it over (`replaces: <page id>:Q3` and
-  `SUPERSEDES <page id>`); answered there, act on that answer.
+  `SUPERSEDES <page id>`); answered there, act on that answer. By hand, afterwards: `supersede <old id> --by <new id>`.
+  `stale` lists pages whose session has ended. `read` answers "NOT YOURS" for another session's page and records nothing.
 - Exit 6: the user has unsent answers on the page this would replace. Wait for Done; `--force` only when they say so.
 - `drafts` shows what was typed and never sent, read-only: never act on a draft without the user's word.

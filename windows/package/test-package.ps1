@@ -679,7 +679,7 @@ $after = Real-State
 $changed = @(Compare-Object ($before -split "`n") ($after -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
 Check (-not $changed.Count) 'the real Start menu, Startup folder, %LOCALAPPDATA%\Programs, HKCU Run, the real Apps & features entries and %APPDATA%\claude-deck-native are as they were' ($changed -join '; ')
 Check (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA ('Programs\' + $DeckEdition.ProgramsDir)))) 'nothing is installed under %LOCALAPPDATA%\Programs'
-Check (-not @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Work, [StringComparison]::OrdinalIgnoreCase) }).Count) 'no exe of this test is still running'
+Check (-not @(Get-Process -Name $DeckEdition.ExeBase -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Path).StartsWith($Work, [StringComparison]::OrdinalIgnoreCase) }).Count) 'no exe of this test is still running'
 
 if (-not $Keep) { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue } else { Write-Host "kept: $Work" }
 if ($script:fail) { Write-Host "`nPACKAGE TESTS: $($script:fail) check(s) failed"; exit 1 } else { Write-Host "`nPACKAGE TESTS: all checks passed"; exit 0 }

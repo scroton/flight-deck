@@ -5851,16 +5851,21 @@ class App {
         items.push_back(es);
       }
     }
-    // Prompts (35-groups.js): Pause / Resume / Pause until restart, then the auditors and their children ("Set as child
-    // of…" a submenu of its own)
+    // Prompts (35-groups.js): Pause / Resume / Pause until restart
     std::vector<ui::MenuItem> prompts;
     for (const PauseItem& p : pauseItems(t)) {
       ui::MenuItem m = mi(p.label, nullptr);
       for (const PauseSub& s : p.sub) { const std::string fn = s.fn; const json args = s.args; m.sub.push_back(mi(s.label, [this, fn, args, none] { call(fn, args, none); }, s.checked)); }
       prompts.push_back(m);
     }
-    for (const AuditorItem& a : auditorItems(t, x, y, false)) { ui::MenuItem m = mi(a.label, a.run); m.sub = a.sub; prompts.push_back(m); }
     if (!prompts.empty()) { ui::MenuItem pm = mi(L"Prompts", nullptr); pm.sub = prompts; items.push_back(pm); }
+    // Make… beside it, a line of its own (2027-01-01: "separate from prompts"): the three roles, and all else about them
+    std::vector<ui::MenuItem> roles;
+    for (const AuditorItem& a : auditorItems(t, x, y, false)) {
+      if (a.label == L"Make\x2026") { roles.insert(roles.end(), a.sub.begin(), a.sub.end()); continue; }
+      ui::MenuItem m = mi(a.label, a.run); m.sub = a.sub; roles.push_back(m);
+    }
+    if (!roles.empty()) { ui::MenuItem rm = mi(L"Make\x2026", nullptr); rm.sub = roles; items.push_back(rm); }
     // Connect with… another session, and its connections (30-tiles.js linkItems; core/deck/links.hpp)
     for (const AuditorItem& l : linkItems(t, x, y, false)) { ui::MenuItem m = mi(l.label, l.run); m.sub = l.sub; m.tip = l.tip; items.push_back(m); }
     // Model and Effort (35-groups.js modelMenuItems; core/deck/tilemodel.hpp): this tile's own, passed as --model / --effort on every

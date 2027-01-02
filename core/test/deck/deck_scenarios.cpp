@@ -4349,6 +4349,42 @@ static void testAgyLinks() {
   check("agy links: deck-link list from the Gemini tile with its key: answered, naming the Claude tile", ok["ok"] == true && str(ok["note"]).find(lid) == 0, ok.dump());
   check("agy links: the wrong key: refused", bad["ok"] == false, bad.dump());
 }
+// Board lines for a WORKING Gemini tile wait for the end of its turn and go in as one message; one it has answered or read by
+// itself meanwhile is not typed any more (asked for on 2027-01-01: 18 lines stood one under the other in a Gemini session's own queue)
+static void testAgyBoard() {
+  Rig r; r.opt.allowClaude = true; agyInstall(r);
+  const ClientId w = r.boot();
+  const std::string g = str(r.res(w, "newTile", json::array({ { { "kind", "agy" } } })));
+  fake::Pty* p = r.ptys.last();
+  auto keyOf = [](const fake::Pty* q) { for (const auto& kv : q->spec.env) if (kv.first == "CLAUDE_DECK_TILE_KEY") return kv.second; return std::string(); };
+  const std::string kg = keyOf(p);
+  agyBorn(r, AGY_A, r.clock.t + 1500); r.advance(4100);
+  const std::string c = r.claude(w); const std::string kc = keyOf(r.ptys.last());
+  r.advance(2100);
+  const std::string dir = P("C:\\state\\links\\");
+  int n = 0;
+  auto ask = [&](const std::string& tile, const std::string& key, json req) { req["tile"] = tile; req["key"] = key; req["at"] = r.clock.t; const std::string f = dir + tile + ".17647956" + std::to_string(10000 + ++n) + "-b0b0c0.";
+    r.files.put(f + "request.json", req.dump()); r.advance(kLinksPollMs + 500); return r.files.getJson(f + "result.json"); };
+  auto post = [&](const std::string& text) { return str(ask(c, kc, { { "op", "board.post" }, { "for", json::array({ g }) }, { "text", text } })["note"]).substr(0, 6); };   // ("b-0001 is on the board...")
+  agyStatus(r, AGY_A, g, json::object()); r.advance(1500);                          // at work
+  const std::string b1 = post("first"), b2 = post("second"), b3 = post("third"), b4 = post("fourth");
+  r.advance(6000);
+  const json held = r.tile(g)["held"];
+  check("agy board: four lines for a working Gemini tile: none is typed, each waits and says for what", !b4.empty() && p->typed().find("[board") == std::string::npos && held.size() == 4 && str(held[0]["note"]).find("as one message when its turn ends") != std::string::npos, held.dump().substr(0, 400));
+  const json rep = ask(g, kg, { { "op", "board.reply" }, { "to", b2 }, { "text", "have it" } });
+  check("agy board: one it answers by itself meanwhile does not wait any more", rep["ok"] == true && r.tile(g)["held"].size() == 3, rep.dump() + r.tile(g)["held"].dump().substr(0, 300));
+  const json rd = ask(g, kg, { { "op", "board.read" }, { "id", b3 } });
+  check("agy board: nor one it reads by its id", rd["ok"] == true && r.tile(g)["held"].size() == 2, rd.dump().substr(0, 300));
+  agyStatus(r, AGY_A, g, { { "state", "idle" }, { "agentState", "idle" } });
+  r.feed(p, "\xE2\x94\x80\r\n>\r\n? for shortcuts");
+  r.advance(9000);
+  const std::string ty = p->typed(); size_t pastes = 0; for (size_t at = 0; (at = ty.find("\x1b[200~[board", at)) != std::string::npos; at++) pastes++;
+  check("agy board: its turn over, the two left go in as ONE message, the oldest first", pastes == 1 && ty.find("[board] 2 messages came while you worked, the oldest first.\n\n[board " + b1) != std::string::npos && ty.find("first") < ty.find("[board " + b4)
+    && ty.find("[board " + b2) == std::string::npos && ty.find("[board " + b3) == std::string::npos, json(ty).dump().substr(0, 600));
+  agyStatus(r, AGY_A, g, json::object()); r.advance(1500);
+  post("fifth"); const json all = ask(g, kg, { { "op", "board.read" } });
+  check("agy board: a read of the board takes what it showed out of the wait", str(all["note"]).find("fifth") != std::string::npos && [&] { for (const json& h : r.tile(g)["held"]) if (h["state"] != "sent") return false; return true; }(), all.dump().substr(0, 300) + r.tile(g)["held"].dump().substr(0, 300));
+}
 // A Gemini tile's standard error goes to a file of its own, never its pane (2026-12-11: a refused remote-control link was
 // printed over agy's UI every few seconds). The start names the file; an agy that ends with an error gets the file's tail
 // written into its pane; the refusal is noted once in the deck's log; a file past its cap is emptied.
@@ -6791,5 +6827,5 @@ void testScenarios(const std::string& fx, const std::string& root) {
   testAnyAiScenarios(root);
   testKeysScenarios();
   scenario("compact window", testCompactWindow); scenario("triggers view", testTriggersView); scenario("rename wins", testRenameWins); scenario("agent compact note", testAgentCompactNudge); scenario("compact note, a compact runs", testCompactNudgeRunning); scenario("codex present", testCodexPresent); scenario("codex restore", testCodexRestore); scenario("agent lists", testAgentLists); scenario("codex absent", testCodexAbsent); scenario("codex no-claude", testCodexNoClaude); scenario("codex pause", testCodexPause); scenario("codex blocked + prep", testCodexBlockedAndPrep); scenario("codex checkpoint", testCodexCheckpoint); scenario("codex waiting", testCodexWaiting);
-  scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
+  scenario("agy present", testAgyPresent); scenario("agy stderr", testAgyStderr); scenario("agy tile remote", testAgyRemoteTile); scenario("agy quiet + pause", testAgyQuietPause); scenario("no main account", testNoMainAccount); scenario("account rules", testAccountRulesDeck); scenario("agy links", testAgyLinks); scenario("agy board", testAgyBoard); scenario("agy move", testAgyMove); scenario("agy live", testAgyLive); scenario("agy asks", testAgyAsks); scenario("agy prompts", testAgyPrompts); scenario("agy model", testAgyModel); scenario("agy absent", testAgyAbsent); scenario("providers", testProvidersDeck); scenario("providers no agy", testProvidersNoAgy); scenario("agy no-claude", testAgyNoClaude);
 }

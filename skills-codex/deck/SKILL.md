@@ -1,6 +1,6 @@
 ---
 name: deck
-description: "Use when a Codex session in a Flight Deck tile has something to tell another session in the deck (one, several, a group, or all), gets a message that starts with [board, with [send page or with ⟦⇄ (a line or a CONNECTED or CLOSED message the deck typed to it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, shares a list of work with other sessions (takes an item, hands it to another tile or account), has a task prompt that names a deck trigger, or is asked to list, end, sleep, wake, rename or close tiles: deck-board, deck-link, deck-ctl, deck-trigger."
+description: "Use when a Codex session in a Flight Deck tile has something to tell another session in the deck (one, several, a group, or all), gets a message that starts with [board, with [send page or with ⟦⇄ (a line or a CONNECTED or CLOSED message the deck typed to it), must answer one, wants to see what other sessions posted or who is in the deck, is told to compact itself, shares a list of work with other sessions (takes an item, hands it to another tile or account), has a task prompt that names a deck trigger, or is asked to list, open, close, move, end, sleep, wake or rename tiles (the person does that, from a page it makes): deck-board, deck-link, deck-ctl, deck-trigger."
 ---
 
 # The deck's own tools for a session
@@ -27,7 +27,7 @@ Run them with your shell tool. Each is a Node script with no `.cmd`, so call it 
 | have the person run commands that a rule keeps you from | a run page (`deck-page.js`, kind `run`): they read each command and press Run. Be certain first |
 | share a list of work with other sessions: take an item, hand it on, see who has what | `node "<skill directory>/scripts/deck-item.js"` |
 | raise or clear a trigger your task prompt names | `node "<skill directory>/scripts/deck-trigger.js" <name>` |
-| list tiles, or end, sleep, wake, rename or close another tile | `deck-ctl` (off until the person turns it on) |
+| open, close, move, end, rename, sleep or wake a session | not by a command: make a page the person presses (below), or ask them |
 | propose a new skill, or a correction to one of yours | a draft in `.flight-deck/skill-drafts/<name>/` (the person installs it) |
 
 The board is the first choice for talking to another session: it needs no connection, it works across accounts and across Claude, Gemini, Codex and Grok sessions, and the person at the deck sees every line. Use a link when the person connected you to a session (a CONNECTED message came), or a session wrote to you on one: answer where you were asked. Do not open a new link for something a board line can say.
@@ -101,7 +101,7 @@ node "<skill directory>/scripts/deck-item.js" done S28 --turn 1 --dir ... --as .
 ```
 
 - Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit, push and send nothing for it.
-- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
+- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass. The deck reads that number for Claude accounts only: `check` never says it to you, so look at your own usage before a long step, tell the driver, and pass the item yourself.
 - The driver of the run also has `add` (puts an item on the list) and `move` (takes it from a holder that cannot answer).
 - Being given an item is not a permission: what you may do on it comes from the user.
 - They are plain files in the run's folder, so it works for every kind of session, and without the deck.
@@ -139,9 +139,14 @@ node "<skill directory>/scripts/deck-page.js" <folder> --forget    # takes it of
 
 ```json
 { "title": "Two more for the import", "note": "why now, in a line",
-  "sessions": [ { "tile": "IMPORT 4 Checks", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
+  "sessions": [ { "tile": "IMPORT 4 Checks", "ai": "codex", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
 ```
 
+- `"ai"` says which program the row starts. Without it the row starts a **Claude** session, whoever made the page.
+- Keep the page's folder inside the folder your session started in. The deck's own list (`~/.local/state/launch-pages`) is
+  outside your workspace; when the sandbox refuses it, the script leaves the page in your `.flight-deck/launch-pages` and the
+  deck takes it from there. No approval and no wider sandbox is needed. A run page cannot go that way: then say in words
+  what should be run, and why.
 - `account` as Settings > Accounts calls it; `"ai": "gemini"`, `"codex"` or `"grok"` for another kind of session. A
   send page has `"kind": "send"`, and `tile` is the running session's title as `deck-board who` shows it.
 - Take a folder of your own for each page. Then tell the person in one line that the page waits, and why. Making it opens
@@ -172,19 +177,21 @@ The deck types each text under a first line that says which session sent it and 
 
 **A row the person approved ahead (0.9.15).** On a page that names its maker, every row has an **Approve** button beside Send. The person reads the row's text and presses it; nothing is typed into that row's session then. The deck tells YOU, the session that made the page: one line at your idle prompt (you are woken for it), `[send page "..."] the person at the deck approved the text of row ...`, naming every row approved and not sent yet and the command that sends exactly those. The deck writes that line when they press Approve: it approves nothing but those texts, and when your task names a later moment for the send, wait for that moment. The line names the command as `deck-ctl send ...`: run it as `node <bin>/deck-ctl send ...`. When you send that row later, the deck types it as the person's own words, with no first line, and the command's answer says so for each such row. Use it for a text that has to count as the user's instruction at a moment when they are not there: build the page, tell them in one line that its rows wait for their Approve, and when the moment comes run `node <bin>/deck-ctl send <page id> --approved`. With `--approved` a row they have not approved is left alone and named in the answer; without it such a row goes at once, marked as yours. The approval is for the exact text they read: if the row's file changes afterwards the approval is void, the row is not sent, and it waits for them again. So never edit an approved text, not even to correct it: tell the person, and they read it again. Only the person's press in the deck's window approves a row: no command does, and you never ask another session to. A text over 20,000 characters cannot be approved.
 
-## Other tiles: `deck-ctl`
+## Other tiles: you look, the person acts
 
-Off until the person at the deck turns it on (Settings, Tiles, "Sessions may manage tiles"); the deck refuses otherwise and says so. For tidying up a deck when you are asked to: never on your own idea.
+`node <bin>/deck-ctl tiles` lists every tile as JSON (id, kind, title, account, folder, session, status, asleep, pinned, group,
+mine, window, cells), when the person allows it (Settings, Tiles, "Sessions may manage tiles"). That is all of `deck-ctl` that
+is yours, beside `compact` for your own tile and `send` for your own Send page.
 
-```text
-node <bin>/deck-ctl tiles                       # every tile as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group, mine
-node <bin>/deck-ctl end <tile>                  # the deck's own End session prompt, held for that tile
-node <bin>/deck-ctl sleep <tile>                # also: wake <tile>
-node <bin>/deck-ctl rename <tile> "new title"
-node <bin>/deck-ctl close <tile> [--force]      # never your own tile; a tile that is working only with --force
-```
+**A Codex session does not open, close, end, move, rename, sleep or wake a tile.** The deck refuses it, whatever that setting
+says. When one of these should happen:
 
-`<tile>`: a tile id (8 characters are enough), a session id, or the tile's title. `mine: true` marks your own tile. Closing a tile ends what runs in it: close only what you were asked to close, and never with `--force` unless the person said that tile may be stopped mid-work.
+- a new session: a start page (above). The person presses Start;
+- something a running session should do (finish, close itself): a board line to it, or a send page when it has to be the
+  person's own word;
+- anything else (close that tile, put it in another pane): ask the person, in your answer or on an ask page, with the tile's title.
+
+Messages are yours to send at any time: `deck-board`, `deck-link`, `deck-ctl send`.
 
 ## A skill of your own: a draft the person approves
 

@@ -122,6 +122,11 @@ def transcripts():
                     yield os.path.join(d, f)
 
 
+def gemini_records(sid):
+    """What a Gemini session keeps of itself, one line for each answer, result and message."""
+    return glob.glob(os.path.join(HOME, ".gemini*", "*", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl"))
+
+
 def when(stamp):
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
@@ -138,10 +143,15 @@ class Session:
     def __init__(self, sid):
         self.id, self.commands, self.told = sid, [], []
         self.scratch = None
-        self.files = [f for f in transcripts() if sid in f]
-        if not re.fullmatch(r"[0-9a-f-]{36}", sid) or not self.files:
+        known = re.fullmatch(r"[0-9a-f-]{36}", sid)
+        self.files, self.gemini = [f for f in transcripts() if sid in f] if known else [], []
+        if known and not self.files:
+            self.gemini = gemini_records(sid)
+        if not self.files and not self.gemini:
             sys.exit(f"no transcript of session {sid} on this PC: nothing can be shown to be its own, so nothing is removed")
         open_, now = {}, time.time()
+        for f in self.gemini:
+            self.read_gemini(f, now)
         for f in self.files:
             sub = os.path.basename(f) != sid + ".jsonl"
             for line in open(f, encoding="utf-8", errors="replace"):
@@ -185,6 +195,54 @@ class Session:
             else:
                 spans.append([a, b])
         self.spans = spans
+
+    def read_gemini(self, f, now):
+        """A Gemini session's record. The results of an answer's calls follow it, in their order; where the two do not match, its calls
+        prove nothing. The start folder is not in it, so only a path a command names in full counts."""
+        kinds, calls, results, tasks = {"run_command": "PowerShell", "write_file": "Write", "edit_file": "Edit"}, [], [], {}
+
+        def settle(last=False):
+            fits = len(results) == len(calls) or last and len(results) < len(calls)
+            for c, r in zip(calls, results if fits else []):
+                a, b = (re.search(rf"^{w} At: (\S+)", r[:200], re.M) for w in ("Created", "Completed"))
+                task = re.search(r"^Tool is running as a background task with task id: (\S+)", r, re.M)
+                c["start"], c["out"] = when(a[1]) if a else c["start"], flat(r[:200000])
+                if task:
+                    c["bg"], tasks[task[1]] = True, c
+                else:
+                    c["end"] = when(b[1]) if b else c["start"]
+            if not fits:
+                for c in calls:
+                    c["end"], c["tool"] = c["start"], "not known"
+            self.commands.extend(calls)
+            calls.clear()
+            results.clear()
+
+        for line in open(f, encoding="utf-8", errors="replace"):
+            try:
+                o = json.loads(line)
+                t, kind, said = when(o["created_at"]), o["type"], str(o.get("content") or "")
+            except (ValueError, KeyError, TypeError):
+                continue
+            if kind == "GENERIC":
+                results.append(said)
+                continue
+            settle()
+            if kind == "PLANNER_RESPONSE":
+                self.told.append((t, flat(said)))
+                for c in o.get("tool_calls") or []:
+                    raw = "\n".join(str(v) for v in (c.get("args") or {}).values())
+                    calls.append({"start": t, "end": now, "text": flat(raw), "raw": raw, "bg": False, "out": "", "tool": kinds.get(c.get("name"), c.get("name"))})
+            elif kind == "SYSTEM_MESSAGE" and o.get("source") == "SYSTEM":      # a background command ends here
+                for stamp, i in re.findall(r'timestamp=(\S+) sender=\S+ priority=\S+ content=Task id "([^"]+)" finished', said):
+                    if i in tasks:
+                        tasks[i]["end"] = min(tasks[i]["end"], when(stamp))
+        settle(last=True)
+        self.scratch = os.path.normpath(os.path.join(os.path.dirname(f), "..", "..", "scratch"))
+
+    def asks(self):
+        """A Gemini session has no id in its environment. It is the one that asks when its own record shows it running this tool now."""
+        return any(c["start"] > time.time() - 1800 and "clean_up.py" in c["text"] and c["tool"] == "PowerShell" for c in self.commands) if self.gemini else False
 
     def at_work(self, t):
         i = bisect.bisect_right(self.spans, [t, float("inf")]) - 1
@@ -338,10 +396,10 @@ class PC:
             me = os.environ.get("CLAUDE_CODE_SESSION_ID") or self.s.id  # cleaning up for a closed session: its own looks are no use
             self._o["claude"] = [f for f in transcripts() if self.s.id not in f and me not in f and (os.path.getmtime(f) > day or any(x in f for x in live))]
             self._o["other"] = [f for g in (r".gemini\antigravity-cli\conversations\*", r".codex*\sessions\**\*.jsonl", r".grok\sessions\**\*")
-                                for f in glob.glob(os.path.join(HOME, g), recursive=True) if os.path.isfile(f) and changed(f) > day]
+                                for f in glob.glob(os.path.join(HOME, g), recursive=True) if self.s.id not in f and os.path.isfile(f) and changed(f) > day]
         w, raw = word(key), key.encode()
         for f in self._o["other"]:
-            if changed(f) > since and any(works_with(a, b, path) for a, b in around(f, raw)):
+            if changed(f) >= since and any(works_with(a, b, path) for a, b in around(f, raw)):
                 return f"a {'Gemini' if '.gemini' in f else 'Codex or Grok'} session of the last 24 hours worked with it"
         for f in self._o["claude"]:
             if changed(f) < since:
@@ -652,7 +710,7 @@ def look(pc, it, going):
         if kind == "scratch":
             if not pc.s.scratch or flat(path) != flat(pc.s.scratch) or not os.path.isdir(path):
                 raise Stays("it is not the scratch folder this session was given")
-            born, facts["proof"] = os.stat(path).st_birthtime, "the scratch folder Claude Code gave this session, and only this one"
+            born, facts["proof"] = os.stat(path).st_birthtime, f"the scratch folder {'Gemini' if pc.s.gemini else 'Claude Code'} gave this session, and only this one"
         else:
             born, facts["proof"] = own_folder(pc, path)
         if kind == "file" and (is_link(path) or not os.path.isfile(path)) or kind == "folder" and not os.path.isdir(path):
@@ -704,13 +762,14 @@ def look(pc, it, going):
         told = pc.s.told_about(path) or (pointed[0][1] if pointed else None)
         if kind == "scratch":                                            # what the person was pointed to stays, the rest goes
             tops = {os.path.join(path, os.path.relpath(x, path).split("\\")[0]) for x, _ in pointed}
-            facts["entries"] = [x for x in (os.path.join(path, n) for n in os.listdir(path)) if x not in tops]
+            facts["entries"] = [x for x in (os.path.join(path, n) for n in os.listdir(path)) if x not in tops and not (pc.s.gemini and os.path.basename(x) == "tile-title.txt")]   # the deck reads the tile's name there
+            tops |= {os.path.join(path, "tile-title.txt")} if pc.s.gemini else set()
             facts["links"] = [x for x in facts["links"] if not any(inside(x, y) for y in tops)]
             facts["size"] = sum(n for f, n, *_ in files if not any(inside(f.replace("\\\\?\\", ""), y) for y in tops))
             if not facts["entries"]:
                 raise Stays(f"the person was pointed to all that is in it, {told}" if told else "it is empty")
-            if tops:
-                facts["proof"] += f"; what the person was pointed to stays there: {', '.join(sorted(os.path.basename(x) for x in tops))[:300]}"
+            if pointed:
+                facts["proof"] += f"; what the person was pointed to stays there: {', '.join(sorted({os.path.relpath(x, path).split(chr(92))[0] for x, _ in pointed}))[:300]}"
         elif told and not (it.get("moved_to") and copied(path, files, os.path.expanduser(it["moved_to"]))):
             raise Stays(f"the person was pointed to it {told}" + (", and the copy is not the same" if it.get("moved_to") else ""))
         check_unused(pc, path, born, going)
@@ -910,12 +969,13 @@ def still_there(it, facts):
 
 
 def still_open(pc, mine):
-    """Cleaning up for another session: nothing of it goes while it is open, whatever it is doing."""
-    return not mine and pc.s.id in pc.open_sessions()
+    """Cleaning up for another session: nothing of it goes while it is open, whatever it is doing. Whether a Gemini session is open
+    is written nowhere: one that did something in the last 24 hours counts as open."""
+    return not mine and (pc.s.id in pc.open_sessions() or any(changed(f) > time.time() - 86400 for f in pc.s.gemini))
 
 
-def is_mine(data):
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") == data["session"]
+def is_mine(s):
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") == s.id or not os.environ.get("CLAUDE_CODE_SESSION_ID") and s.asks()
 
 
 def name_of(it):
@@ -927,7 +987,7 @@ def go_through(data, really):
     pc = PC(Session(data["session"]), data.get("claude_pid", 0))
     folder = os.path.join(STATE, data["session"])
     os.makedirs(folder, exist_ok=True)
-    going, freed, count, is_open = set(), 0, {}, still_open(pc, is_mine(data))
+    going, freed, count, is_open = set(), 0, {}, still_open(pc, is_mine(pc.s))
     items = sorted(data["items"], key=lambda x: (ORDER.index(x["kind"]) if x["kind"] in ORDER else 99, -len(x.get("path", ""))))
     with open(os.path.join(folder, "log.txt"), "a", encoding="utf-8") as log:
         for it in items:
@@ -970,7 +1030,7 @@ def go_through(data, really):
 def find(sid):
     s = Session(sid)
     pid = int(os.environ.get("CLAUDE_PID") or 0) if os.environ.get("CLAUDE_CODE_SESSION_ID") == sid else 0
-    for f in [] if pid else glob.glob(os.path.join(HOME, ".claude*", "sessions", "*.json")):
+    for f in [] if pid or s.gemini else glob.glob(os.path.join(HOME, ".claude*", "sessions", "*.json")):
         try:
             o = json.load(open(f, encoding="utf-8"))
             pid = o["pid"] if o["sessionId"] == sid else pid
@@ -1006,7 +1066,7 @@ def find(sid):
     trees = [p for p in seen if os.path.isfile(os.path.join(p, ".git"))]
     keep = [os.path.join(HOME, ".local"), os.path.join(HOME, "Desktop")] + other_drives() + [x for g in (".claude*", ".gemini", ".codex*", ".grok") for x in glob.glob(os.path.join(HOME, g)) if x != SOURCES]
     if s.scratch and os.path.isdir(s.scratch) and os.listdir(s.scratch):
-        items.append({"kind": "scratch", "path": s.scratch, "proof": "the scratch folder Claude Code gave this session"})
+        items.append({"kind": "scratch", "path": s.scratch, "proof": "the scratch folder this session was given"})
     for p in sorted(seen, key=len):
         e, proof = seen[p]
         tree = p in trees
@@ -1072,7 +1132,8 @@ def find(sid):
 def page(path):
     data = json.load(open(path, encoding="utf-8"))
     pc, rows = PC(Session(data["session"]), data.get("claude_pid", 0)), []
-    if still_open(pc, is_mine(data)):
+    mine = is_mine(pc.s)
+    if still_open(pc, mine):
         print("no page: the session that made these things is open. Let it clean up itself, or close it first")
         return
     for it in [x for x in data["items"] if x.get("verdict") == "ASK"]:
@@ -1086,13 +1147,13 @@ def page(path):
     if not [x for x in rows if x["item"]["kind"] != "branch"]:
         print("no page: nothing a rule stops, or only branches (they take no room): name them in the reply")
         return
-    body = json.dumps({"session": data["session"], "claude_pid": data.get("claude_pid", 0), "own": is_mine(data), "rows": rows}, indent=1, ensure_ascii=False)
+    body = json.dumps({"session": data["session"], "claude_pid": data.get("claude_pid", 0), "own": mine, "rows": rows}, indent=1, ensure_ascii=False)
     sha = hashlib.sha256(body.encode()).hexdigest()[:16]
     folder = os.path.join(STATE, data["session"])
     out = os.path.join(folder, f"page-{sha}.json")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(body)
-    if in_deck(data, rows, out, sha):
+    if in_deck(mine and not pc.s.gemini, rows, out, sha):
         return
     line = f'python "{os.path.abspath(__file__)}" run "{out}" --sha {sha}'
     spec = ["SUMMARY", "- This session is done and its work is saved. A rule stops it from removing the last things it made itself.", "",
@@ -1107,7 +1168,7 @@ def page(path):
     print(f"{len(rows)} on the page. Its text, for the ask-page skill: {os.path.join(folder, 'page.txt')}\nThe line: {line}")
 
 
-def in_deck(data, rows, out, sha):
+def in_deck(mine, rows, out, sha):
     """In a tile of the Flight Deck the page goes into its asks tile. The deck reads the rows from the page's own file, by its
     fingerprint, and runs its own copy of this tool on it: nothing in the record can name another program or command."""
     tile = os.environ.get("CLAUDE_DECK_TILE", "").lower()
@@ -1115,7 +1176,6 @@ def in_deck(data, rows, out, sha):
         return False
     folder = os.path.dirname(out)
     i = "lp-" + hashlib.sha1(folder.replace("\\", "/").lower().encode()).hexdigest()[:12]
-    mine = is_mine(data)
     rec = {"v": 1, "id": i, "kind": "run", "tool": "clean-up", "run": folder, "file": out, "sha": sha, "by": tile, "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "close": mine, "built": int(time.time() * 1000),
            "title": f"{len(rows)} thing{'s' if len(rows) > 1 else ''} a session made", "note": "The work is saved. A rule stops the session from removing the last things it made itself.",
            "sessions": [{"order": n, "dir": str(n), "tile": x["what"][:200]} for n, x in enumerate(rows, 1)]}
@@ -1171,7 +1231,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("do", choices=("find", "check", "remove", "page", "run"))
     ap.add_argument("file", nargs="?")
-    ap.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    ap.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""), help="a Gemini session gives its conversation id")
     ap.add_argument("--sha", default="")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")

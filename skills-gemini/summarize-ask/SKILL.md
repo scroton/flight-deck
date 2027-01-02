@@ -17,7 +17,10 @@ not a hand-off: change nothing, start nothing and finish nothing while you write
 
 ## Steps
 
-1. **Find where it starts:** the last message the user wrote before this request. What they added while you worked on it
+1. **Find where it starts:** the last message the user wrote before this request. Read it from your own record, not from
+   memory (after a compaction the older messages are gone from it): `<python> "<this skill's folder>/scripts/since.py"
+   --session-id <your conversation id>`, with `BypassSandbox: true`. It prints that message, what they added since and the
+   ones before it. If it finds nothing, take the last message of theirs that you can see. What they added while you worked on it
    belongs to it. These arrive like their messages and are not theirs: a line that starts with `[board`, with
    `[send page` or with `⟦⇄` (a connected session), "A note from the deck", "Carry on: open ...", a timer, a finished
    background task, and an order to compact. **Answers to an ask page are not a message
@@ -26,7 +29,10 @@ not a hand-off: change nothing, start nothing and finish nothing while you write
 2. **Gather from the record, not from memory.** After a compaction your memory is a summary: read your state file, the
    commits, the files and the messages sent since that point. Say only what you can point at.
 3. **Write the spec** (below) in your scratch folder and build it with the ask-page skill's script, which sits beside
-   this skill: `python "<skills folder>/ask-page/scripts/ask.py" --session-id <your conversation id> build <spec.txt>`.
+   this skill, with `BypassSandbox: true` (without it: exit 8, nothing done):
+   `<python> "<skills folder>/ask-page/scripts/ask.py" --session-id <your conversation id> --name "<short title>" build <spec.txt>`.
+   `<python>` is `python3` on a Mac or Linux, and on Windows the program's full path called PowerShell's way,
+   `& "C:/<where Python is>/python.exe"`: a bare `python` or `py -3` there is often the Store's stub, which starts nothing.
 4. **End the turn with the one line `build` prints.** Do not repeat the summary in the terminal.
    If `build` prints a `watch` line, start that watch in the background first.
 5. **When something comes back:** the same `ask.py ... read <page id>`. Act on each comment and answer, then say in a line or two

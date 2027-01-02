@@ -28,6 +28,7 @@ static std::string sessionName(const std::string& tile) {
 void D::initLaunch() {
   if (opt.launchStateDir.empty()) return;
   launches.reset(new LaunchFeed(sm.files, sm.clock, opt.launchStateDir, joinPath(stateDir, "launch-pages.json")));
+  syncLaunchOwn();
   { LaunchLook look = launchLookAt(*sm.files, *launches->lookPlan()); launches->apply(look); }
   launches->seeTiles(launchTitles());
   // with the ask pages' folder, at its pace, and like it beside the main thread when the shell has a quick worker
@@ -46,8 +47,26 @@ std::map<std::string, std::string> D::launchTitles() const {
   return out;
 }
 
+// The own page folders of the Codex and Grok tiles (launchpages.hpp LaunchOwn), one entry a folder: set before each look.
+// An asleep tile counts: its page must not leave the list for a nap
+void D::syncLaunchOwn() {
+  if (!launches) return;
+  std::vector<LaunchOwn> own;
+  for (const auto& tp : tiles) {
+    const Tile& t = *tp;
+    if ((t.s.kind != "codex" && t.s.kind != "grok") || t.s.exited || t.s.cwd.empty()) continue;
+    const std::string root = sm.env->resolvePath(t.s.cwd), dir = joinPath(joinPath(root, ".flight-deck"), "launch-pages");
+    LaunchOwn* at = nullptr;
+    for (LaunchOwn& o : own) if (lowerAscii(o.dir) == lowerAscii(dir)) at = &o;
+    if (!at) { own.push_back({ dir, root, {} }); at = &own.back(); }
+    at->tiles.push_back(t.s.id);
+  }
+  launches->setOwn(std::move(own));
+}
+
 void D::launchScanTick() {
   if (!launches || launchLookOut) return;
+  syncLaunchOwn();
   const std::shared_ptr<LaunchLookPlan> plan = launches->lookPlan();
   const std::shared_ptr<LaunchLook> look = std::make_shared<LaunchLook>();
   Files* files = sm.files;
@@ -441,6 +460,7 @@ json D::ctlSend(const json& raw, const std::string& me) {
   // "no page", the deck looks itself, here and now: a few small files, and only for an id of a record's shape.
   if (!page && launchIdOk(pid)) {
     if (launchLookOut) launchLookDrop = true;          // (the look beside the main thread listed the folder before this one)
+    syncLaunchOwn();
     LaunchLook look = launchLookAt(*sm.files, *launches->lookPlan());
     bool changed = launches->apply(look);
     if (launches->seeTiles(launchTitles())) changed = true;

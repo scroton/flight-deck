@@ -116,7 +116,7 @@ json HeldPrompts::add(const std::string& tileId, const json& spec) {
   const double now = d_.now();
   json base = { { "id", d_.uuid() }, { "tileId", tileId }, { "sessionId", js::truthy(t.sessionId) ? t.sessionId : json() }, { "kind", kind }, { "text", text },
     { "createdAt", numJ(now) }, { "state", "held" }, { "tries", 0 }, { "note", nullptr } };
-  if (js::get(spec, "src") == "board") base["src"] = "board";
+  if (js::get(spec, "src") == "board") { base["src"] = "board"; if (js::get(spec, "lines").is_array()) base["lines"] = js::get(spec, "lines"); }   // (lines: their ids, for boardTaken)
   if (js::get(spec, "spaced") == true && (kind == "next" || kind == "typed")) base["spaced"] = true;
   auto n = [&](const char* k) { return js::toNumber(spec.is_object() && spec.contains(k) ? spec[k] : json(std::nan(""))); };
   if (kind == "timed") {
@@ -169,6 +169,40 @@ bool HeldPrompts::remove(const std::string& id) {
   items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const json& i) { return js::get(i, "id") == id; }), items_.end());
   if (items_.size() != before) changed();
   return items_.size() != before;
+}
+// Board lines its session has seen by itself meanwhile (deck-board read, or a reply to one): what waits of them is not typed
+// any more. A text of several lines goes only when all of them were seen.
+size_t HeldPrompts::boardTaken(const std::string& tileId, const std::set<std::string>& ids) {
+  const size_t before = items_.size();
+  items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const json& i) {
+    const json& l = js::get(i, "lines");
+    if (js::get(i, "tileId") != tileId || !l.is_array() || l.empty() || (js::get(i, "state") != "held" && js::get(i, "state") != "due")) return false;
+    for (const json& x : l) if (!x.is_string() || !ids.count(x.get<std::string>())) return false;
+    return true; }), items_.end());
+  if (items_.size() != before) changed();
+  return before - items_.size();
+}
+// The board lines that wait for the same Gemini tile, oldest first, joined into `i`, which goes in now: ONE text, one turn
+// (tick: they waited for its turn to end). TEXT_MAX holds for the whole; what does not fit waits for the next time.
+static bool boardWait(const json& i) { return js::get(i, "src") == "board" && js::get(i, "kind") == "typed"; }
+void HeldPrompts::joinBoard(const std::string& id) {
+  json* ip = find(id); if (!ip || !boardWait(*ip)) return;
+  const json tileId = js::get(*ip, "tileId");
+  std::vector<const json*> rest;
+  for (const json& x : items_) if (&x != ip && js::get(x, "tileId") == tileId && boardWait(x) && (js::get(x, "state") == "held" || js::get(x, "state") == "due")) rest.push_back(&x);
+  std::stable_sort(rest.begin(), rest.end(), [&](const json* a, const json* b) { return sortKey(*a) < sortKey(*b); });
+  std::string text = js::str(js::get(*ip, "text")); json lines = js::get(*ip, "lines").is_array() ? js::get(*ip, "lines") : json::array();
+  std::set<std::string> in; size_t n = 1;
+  for (const json* x : rest) {
+    const std::string more = text + "\n\n" + js::str(js::get(*x, "text"));
+    if (deck::session::utf16Length(more) > TEXT_MAX - 100) break;
+    text = more; n++; in.insert(js::str(js::get(*x, "id")));
+    if (js::get(*x, "lines").is_array()) for (const json& l : js::get(*x, "lines")) lines.push_back(l);
+  }
+  if (in.empty()) return;
+  (*ip)["text"] = "[board] " + std::to_string(n) + " messages came while you worked, the oldest first.\n\n" + text;
+  if (!lines.empty()) (*ip)["lines"] = lines;
+  items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const json& x) { return in.count(js::str(js::get(x, "id"))) > 0; }), items_.end());
 }
 void HeldPrompts::forgetTile(const std::string& tileId) {
   const size_t before = items_.size();
@@ -279,6 +313,11 @@ void HeldPrompts::tick() {
       else if (t.status == "asleep") reason = "the session is asleep";
       else if (t.status == "nostatus") reason = "Gemini reports no status (agy's statusLine bridge is not running)";
       else if (t.status != "busy" && t.status != "idle" && t.status != "shell") reason = "the session is " + t.status;
+      // A BOARD LINE FOR A WORKING GEMINI TILE waits for the end of its turn (asked for on 2027-01-01, after 18 lines stood one under
+      // the other in a Gemini session's own queue): agy takes typed text one message a turn, each a turn of its own. Here they
+      // wait together and go in as one message (joinBoard).
+      else if (t.kind == "agy" && t.status == "busy" && js::get(i, "src") == "board" && !(t.turnOverAt > 0 && t.turnOverAt > t.lastInputAt && now - t.turnOverAt >= TURN_OVER_SETTLE))
+        reason = "the session is busy: what waits from the board goes in as one message when its turn ends";
     }
     // BUSY, BUT ITS OWN TURN IS OVER (lib/queue.js turnOver; 2026-12-15): Claude Code says busy for as long as a
     // background agent of the session runs, also when the session is back at its prompt. Its transcript says when its
@@ -332,6 +371,7 @@ void HeldPrompts::tick() {
       waiting.insert(tileId);
       dirty = true; continue;
     }
+    if (t.kind == "agy") joinBoard(id);
     deliver(id, now);
     taken.insert(tileId);
     dirty = true;

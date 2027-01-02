@@ -562,6 +562,7 @@ struct Deck::Impl {
   bool launchLookDrop = false;             // the look that is out is older than ctlSend's own look: its answer is not applied
   void initLaunch();
   void launchScanTick();
+  void syncLaunchOwn();                    // the Codex and Grok tiles' own page folders join the look
   std::map<std::string, std::string> launchTitles() const;
   json launchView() const;
   std::string launchStart(const json& spec);   // newTile { launch: { id, dir } }: the row's tile, started and given its ask

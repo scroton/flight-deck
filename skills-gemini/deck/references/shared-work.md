@@ -44,7 +44,7 @@ Two things fix that, in this order: **claim first**, and **tell on the fast chan
 
 The claim decides who has an item. A message only makes it quick.
 
-- **`deck-board post --to "<tile>" "TAKE S28, turn 2: read <file>"`** first. It crosses accounts and kinds of session
+- **`node <bin>/deck-board post --to '<tile>' 'TAKE S28, turn 2: read <file>'`** first. It crosses accounts and kinds of session
   and reaches a working Claude session between two of its steps, normally within seconds.
 - Two Claude sessions of one account: `SendMessage` is as quick.
 - **Not `deck-link` for this:** it waits for the end of the turn, or until the turn has run ten minutes.

@@ -1083,11 +1083,11 @@ It works for Claude, Gemini, Codex and Grok sessions, on the phone and in a remo
 
 ### 3.14 One session that runs others: Auditor, QB, Chat
 
-Right-click a session's tile, **Prompts ▸ Make… ▸** and pick what it is to be (or Ctrl+Shift+P: **Make auditor…**,
+Right-click a session's tile, **Make… ▸** and pick what it is to be (or Ctrl+Shift+P: **Make auditor…**,
 **Make chat…**, **Make QB (4+ working sessions)…**). The deck asks for a name, renames the tile and types that role's
 instructions into it. For a QB and a chat it asks for the run's name: `ORDERS` makes the tiles `ORDERS · QB` and
 `ORDERS · Chat`. The three share one mechanism: the session has a folder of its own (an inbox), other sessions are its
-**children** (right-click one, **Prompts ▸ Set as child of… ▸**), and a file `to-<n>.md` it writes there is typed
+**children** (right-click one, **Make… ▸ Set as child of… ▸**), and a file `to-<n>.md` it writes there is typed
 into child n at its idle prompt as your own message (`to-<n>.now.md`: at once, into its turn).
 
 | | what it does | its children |

@@ -22,11 +22,14 @@ not a hand-off: change nothing, start nothing and finish nothing while you write
    `[send page` or with `⟦⇄` (a connected session), "A note from the deck", "Carry on: open ...", a timer, a finished
    background task, and an order to compact. **Answers to an ask page are not a message
    either:** go back past them, and say in the summary what they answered and what you did with it. If they name another
-   start ("since this morning"), use theirs.
+   start ("since this morning"), use theirs. If a compaction took that message from you and no record gives it back, start
+   from the earliest point you can prove, and say on the page which point that is and what is missing.
 2. **Gather from the record, not from memory.** After a compaction your memory is a summary: read your state file, the
    commits, the files and the messages sent since that point. Say only what you can point at.
 3. **Write the spec** (below) as UTF-8 and build it with the ask-page skill's `scripts/render_page.py`, which sits beside
-   this skill, exactly as that skill says for a tile or outside one.
+   this skill, exactly as that skill says for a tile or outside one. For a second summary in the same session give the
+   `--session-id` the first one returned and the next `--round`: without them it counts as another session's, and the
+   older summary stays open beside it.
 4. **End the turn with one line** that says the summary is there and where: in a Flight Deck tile, the deck's asks tile;
    else the link to the page. Do not repeat the summary in the conversation.
 5. **When something comes back**, read the answers file as the ask-page skill says. An area's answer has `"note": true`:

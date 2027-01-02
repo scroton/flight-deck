@@ -109,7 +109,7 @@ function Start-Deck($i, [string]$exePath, [string]$tag, [bool]$hook, [string]$ru
 function Wait-Children($i) {
   $until = (Get-Date).AddSeconds(90)
   while ((Get-Date) -lt $until) {
-    $kids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($i.dir, [StringComparison]::OrdinalIgnoreCase) })
+    $kids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Path).StartsWith($i.dir, [StringComparison]::OrdinalIgnoreCase) })
     if (-not $kids.Count) { return }
     Start-Sleep -Milliseconds 400
   }
@@ -156,7 +156,7 @@ try {
     Check "deck.log has a [rename] line: $step" ($log -match ('\[rename\] ' + $step))
   }
   Check 'the new exe was started with the same arguments (it took its shot) and waited for the old process' (Test-Path -LiteralPath $r.png)
-  Check 'no deck process of that install is left running' (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($m1.dir, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0)
+  Check 'no deck process of that install is left running' (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Path).StartsWith($m1.dir, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0)
 
   '== M2. a second start of the migrated deck: nothing more happens'
   $n0 = (RenameLines $m1).Count

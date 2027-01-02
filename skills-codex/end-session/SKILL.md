@@ -21,6 +21,8 @@ Update the existing authorized task record as applicable. Include results, paths
 
 Do not send messages, publish, commit, install, change settings, widen access, copy private account data or start unrelated work. Never save secrets. A close request grants no extra permissions.
 
+**What this session made on the computer** (a worktree, a test server, a temporary folder) is not removed here: from inside the sandbox you cannot see which other programs use a thing, so you cannot show that nobody needs it. Write down what you create when you create it: its full path, or the process with its id and start time. At the close, stop only processes you can still identify that way, and name the rest once under "Left for you", with its path and whether the work in it is saved. Never name anything whose maker you would have to guess.
+
 ## 3. Preserve learning at the right scope
 
 Check only the relevant editable sources. Follow workspace authoring guidance. Keep task progress separate from lasting instructions.
