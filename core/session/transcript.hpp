@@ -12,6 +12,7 @@
 #include "replay.hpp"          // Utf8Decoder
 #include "../third_party/nlohmann/json.hpp"
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <utility>
@@ -63,6 +64,10 @@ class TranscriptTail {
   void ingest(const std::string& line, double now);   // one whole line, without its '\n'
 
   const TailFacts& facts() const { return f_; }
+  // DID THIS TEXT REACH THE SESSION? A prompt whose record came in at or after `since` (ms, two seconds of slack) and that
+  // holds the start of `text` (white space counted alike; the newest 64 prompts are kept, their first 400 characters).
+  // core/deck/held.cpp asks it for a row whose session was not seen to turn busy (lib/transcript.js tookPrompt).
+  bool tookPrompt(const std::string& text, double since) const;
   std::optional<std::string> aiTitle, customTitle;
   // A BRANCH CLAUDE CODE NAMED BY ITSELF (seen 2026-12-07). Its account-switch dialog carries a session on as a branch:
   // a new session id whose copied records say `forkedFrom`, with a custom-title made of the first prompt it finds plus
@@ -91,6 +96,7 @@ class TranscriptTail {
   void setUltracode(bool on, const nlohmann::json& rec);
   void retitle();
 
+  std::deque<std::pair<double, std::string>> prompts_;   // (tookPrompt)
   TailFacts f_;
   std::string branchBase_;
   Utf8Decoder decoder_;

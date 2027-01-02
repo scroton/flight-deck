@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -18,7 +20,12 @@ static const double TYPING_QUIET = 4000.0;       // a line the deck types waits 
                                                  // a board reply landed in the middle of the sentence its person was typing into a Gemini tile)
 static const double TURN_OVER_SETTLE = 3000.0;   // a busy session's own turn has been over this long before a held prompt goes in
 static const double SPACED_GAP = 3000.0;         // between two texts of start / send pages, whatever their sessions (held.hpp)
-static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); failed / "typed?" until removed
+static const double SENT_KEEP = 60 * 1000.0;        // a clean send stays listed this long (a minute since 2026-12-07; ten before); a failed one until removed
+// MORE THAN FIVE FINISHED ROWS ON ONE TILE (2027-01-02, of a list of "typed?" rows: "can we have these disappear faster if
+// there are more than 5?"): the newest five keep their time; of the older ones a clean send goes after 10 seconds, one the
+// deck could not confirm after a minute. A failed one never went in: it stays until removed, whatever the number.
+static const size_t SENT_MANY = 5;
+static const double SENT_KEEP_MANY = 10 * 1000.0;
 static const size_t TEXT_MAX = 20000;
 static const int DAY = 24 * 60;
 
@@ -271,9 +278,35 @@ std::string HeldPrompts::checkpointHold(json& i, const HeldTile& t, double now) 
   return "not sent: " + why;
 }
 
+// WHAT BECOMES OF A ROW WHOSE TEXT WENT IN. The deck looks once, three seconds after Enter, whether the session turned busy;
+// a big session is slower than that, or was busy and took the line between two steps. Found 2027-01-02: 152 of 152 such
+// rows on one deck had reached their sessions, some days before, and each waited for a cross. So the session's own record
+// is asked on every tick, and a row it proves is a clean send from when it was typed: an old one goes at once.
+bool HeldPrompts::sweepSent(double now) {
+  bool dirty = false;
+  std::map<std::string, std::vector<double>> byTile;
+  for (json& i : items_) {
+    if (js::get(i, "state") != "sent") continue;
+    const std::string tileId = js::str(js::get(i, "tileId"));
+    if (js::truthy(js::get(i, "note")) && d_.took && d_.took(tileId, js::str(js::get(i, "text")), num(js::get(i, "sentAt")))) { i["note"] = nullptr; dirty = true; }
+    byTile[tileId].push_back(num(js::get(i, "doneAt")));
+  }
+  for (auto& t : byTile) std::sort(t.second.begin(), t.second.end(), std::greater<double>());
+  const size_t before = items_.size();
+  items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const json& i) {
+    if (js::get(i, "state") != "sent") return false;
+    const bool clean = !js::truthy(js::get(i, "note"));
+    const double doneAt = num(js::get(i, "doneAt")), age = now - doneAt;
+    if (clean && age > SENT_KEEP) return true;
+    const std::vector<double>& all = byTile[js::str(js::get(i, "tileId"))];
+    return all.size() > SENT_MANY && doneAt < all[SENT_MANY - 1] && age > (clean ? SENT_KEEP_MANY : SENT_KEEP);
+  }), items_.end());
+  return dirty || items_.size() != before;
+}
+
 void HeldPrompts::tick() {
   const double now = d_.now();
-  bool dirty = false;
+  bool dirty = sweepSent(now);
   std::set<std::string> taken;
   for (const json& i : items_) if (js::get(i, "state") == "sending") taken.insert(js::str(js::get(i, "tileId")));
   std::set<std::string> waiting;   // tiles with an earlier prompt of this pass still held (a prompt after a compaction never overtakes one)
@@ -289,10 +322,7 @@ void HeldPrompts::tick() {
     json* ip = find(id); if (!ip) continue;
     json& i = *ip;
     const std::string state = js::str(js::get(i, "state"));
-    if (state == "sent" || state == "failed") {
-      if (state == "sent" && !js::truthy(js::get(i, "note")) && now - num(js::get(i, "doneAt")) > SENT_KEEP) { items_.erase(items_.begin() + (ip - &items_[0])); dirty = true; }
-      continue;
-    }
+    if (state == "sent" || state == "failed") continue;   // (sweepSent)
     if (state == "sending") continue;
     if (!due(i, now)) continue;
     const std::string tileId = js::str(js::get(i, "tileId"));

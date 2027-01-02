@@ -329,6 +329,24 @@ static bool dotUltracode(const std::string& out, const char* tail) {
   return false;
 }
 
+// the first `max` bytes of a text, each run of blanks and line ends one blank (lib/transcript.js promptHead)
+static std::string promptHead(const std::string& text, size_t max) {
+  std::string out; bool gap = false;
+  for (const char c : text) {
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { gap = !out.empty(); continue; }
+    if (out.size() >= max) break;
+    if (gap) { out += ' '; gap = false; }
+    out += c;
+  }
+  return out;
+}
+bool TranscriptTail::tookPrompt(const std::string& text, double since) const {
+  const std::string head = promptHead(text, 80);
+  if (head.empty()) return false;
+  for (const auto& p : prompts_) if (p.first >= since - 2000 && p.second.find(head) != std::string::npos) return true;
+  return false;
+}
+
 void TranscriptTail::ingest(const std::string& line, double now) {
   if (utf16Length(line) < 2) return;
   if (startsWith(line, "\xEF\xBB\xBF")) return;              // JSON.parse refuses a BOM; nlohmann would skip it
@@ -346,6 +364,7 @@ void TranscriptTail::ingest(const std::string& line, double now) {
       const json& ts = t == "attachment" ? orElse(get(get(rec, "attachment"), "timestamp"), get(rec, "timestamp")) : get(rec, "timestamp");
       const double at = ts.is_string() ? dateParse(str(ts)) : kNaN;
       f_.lastPromptKind = promptKind(*p); f_.lastPromptAt = (std::isnan(at) || at == 0) ? now : at;
+      prompts_.emplace_back(*f_.lastPromptAt, promptHead(*p, 400)); if (prompts_.size() > 64) prompts_.pop_front();
     }
   }
   if (t == "ai-title") {

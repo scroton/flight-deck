@@ -1681,7 +1681,7 @@ struct SidebarPainter {
         else if (hk == "triggered") when = L"⚑ " + W(S(i, "trigger"));
         else when = fmtHeldTime(N(i, "at"), now);
         const bool standing = hk == "recurring" || hk == "triggered";
-        const std::wstring stateText = hs == "sending" ? L"typing" : hs == "due" ? L"waiting" : hs == "sent" ? (truthy(i, "note") ? L"check" : L"sent") : hs == "failed" ? L"failed" : standing ? L"on" : L"held";
+        const std::wstring stateText = hs == "sending" ? L"typing" : hs == "due" ? L"waiting" : hs == "sent" ? (truthy(i, "note") ? L"arrived?" : L"sent") : hs == "failed" ? L"failed" : standing ? L"on" : L"held";
         const Rgba stateC = hs == "due" || (hs == "sent" && truthy(i, "note")) ? kAmber : hs == "sent" ? kGreen : hs == "failed" ? kDanger : kFaint;
         const float hbase = hy + baseIn(13, 10);
         const float inner = cw;                                        // padding 0 2 inside the bled box

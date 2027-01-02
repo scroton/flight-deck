@@ -24,6 +24,9 @@
 //                - it is a link, holds a link, or the installed copy is one
 //                - it is larger than a skill is (files, bytes, depth)
 //                - there is no skills folder for the kind on this computer
+// A Gemini session reads its start folder's own <folder>/.agents/skills/<name> before the installed skill of that name. Where
+// there is such a copy, an install changes nothing for the sessions of that folder, so the list, the text to read and the answer
+// to Install all say so and name the file (`own`; 2027-01-02). The deck does not write that file: it belongs to the folder.
 // A folder without a SKILL.md is not a draft yet (a session may be writing it) and is not named at all.
 //
 // PURE: files through the Files seam only, so it may run beside the deck's thread (seams.hpp Worker).
@@ -54,6 +57,7 @@ struct Draft {
   std::map<std::string, skills::File> files;                           // by its path in the draft, '/' between folders
   std::vector<TileRef> tiles;
   size_t bytes = 0;
+  std::string own;                                                     // a Gemini draft: the start folder's own copy of this skill (.agents/skills), which a session there reads first; "" = none
 };
 
 bool nameOk(const std::string& name);                                  // a plain skill name: a letter or digit, then letters, digits, - and _ (64 at most)

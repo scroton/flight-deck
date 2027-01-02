@@ -215,9 +215,10 @@ def main():
     parser.add_argument("--session-id", default=None)
     parser.add_argument("--session-name", default="local")
     parser.add_argument("--round", type=int, default=1)
+    parser.add_argument("--offline", action="store_true", help="in a deck tile too: write into the given directory, not into the tile's folder")
     args = parser.parse_args()
     deck_dir, tile = os.environ.get("CLAUDE_DECK_ASKS", ""), os.environ.get("CLAUDE_DECK_TILE", "")
-    in_deck = bool(deck_dir and tile)
+    in_deck = bool(deck_dir and tile) and not args.offline
     sid = args.session_id or secrets.token_hex(16)
     name = re.sub(r"[^A-Za-z0-9-]", "-", args.session_name) if in_deck else args.session_name
     try:

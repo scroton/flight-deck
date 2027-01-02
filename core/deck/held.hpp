@@ -72,6 +72,8 @@ struct HeldDeps {
   std::function<HeldCheckpoint(const std::string& tileId, double askedAt)> checkpoint;   // asked while the tile is idle
   std::function<void(const std::string& tileId, const std::string& line)> said;           // a line for the deck's log (a dropped series)
   std::function<bool(const std::string& tileId)> lost;            // nothing that was typed has reached its session (a Gemini conversation with nothing in it); unset = never
+  // the session's own record holds this text, typed at or after `since` (a Claude tile's transcript: TranscriptTail::tookPrompt); unset = never
+  std::function<bool(const std::string& tileId, const std::string& text, double since)> took;
   std::function<void()> onChange;
   std::function<void(double ms, std::function<void()>)> later;    // setTimeout
   double confirmMs = 3000;                                        // 0 = deliver + confirm at once (tests)
@@ -99,6 +101,7 @@ class HeldPrompts {
   bool due(const json& i, double now) const;
   void changed();
   void deliver(const std::string& itemId, double now);
+  bool sweepSent(double now);                                      // finished rows: proved, or gone by age and number (true = something changed)
   void joinBoard(const std::string& itemId);                       // a Gemini tile: every board line that waits for it, one text
   bool confirmedNow(const std::string& tileId, double since = 0) const;
   void finishSent(const std::string& id, double now, bool confirmed);

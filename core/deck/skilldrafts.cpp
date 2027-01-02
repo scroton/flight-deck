@@ -242,6 +242,11 @@ std::vector<Draft> find(const std::vector<Source>& sources, const skills::Shippe
       d.hash = hashAll(d);
       if (!bad.empty()) { d.state = "refused"; d.why = bad; }
       else stateOf(d, shipped, targets, files);
+      if (s.kind == "gemini" && nameOk(n)) {               // (the folder's own copy is read before the installed one, unless it is the draft's text already)
+        const std::string f = joinPath(joinPath(joinPath(joinPath(dirName(dirName(s.dir)), ".agents"), "skills"), n), "SKILL.md");
+        std::string text; const auto md2 = d.files.find("SKILL.md");
+        if (files.isFile(f) && !(files.read(f, text) && md2 != d.files.end() && md2->second.hash == skills::hashOf(text))) d.own = f;
+      }
       out.push_back(std::move(d));
     }
   }
@@ -257,8 +262,9 @@ json listOf(const std::vector<Draft>& drafts) {
     std::string line = d.name + " (" + wordOf(d.kind) + (from.empty() ? std::string() : ", from " + from) + "): ";
     line += d.state == "new" ? "a new skill" : d.state == "changes" ? "changes the installed skill" : d.state == "same" ? "the same as the installed skill" : "cannot be installed: " + d.why;
     if (d.state != "refused") line += ", " + std::to_string(d.files.size()) + (d.files.size() == 1 ? " file, " : " files, ") + bytesWord(d.bytes);
+    if (d.state != "refused" && !d.own.empty()) line += ". Sessions in its folder go on with the folder's own copy: " + d.own;
     out.push_back({ { "kind", d.kind }, { "name", d.name }, { "dir", d.dir }, { "state", d.state }, { "why", d.why }, { "hash", d.hash },
-      { "files", d.files.size() }, { "bytes", d.bytes }, { "tiles", tiles }, { "line", line } });
+      { "files", d.files.size() }, { "bytes", d.bytes }, { "tiles", tiles }, { "own", d.own }, { "line", line } });
   }
   return out;
 }
@@ -291,6 +297,7 @@ std::string review(const Draft& d, const std::vector<skills::Target>& targets, F
     : "IT CANNOT BE INSTALLED: " + d.why + ".\n";
   const std::vector<skills::Item> items = d.state == "refused" ? std::vector<skills::Item>() : itemsOf(d, targets, files);
   for (const skills::Item& i : items) if (!i.shared) o += "It would go to: " + i.path + (i.state == "missing" ? "" : i.state == "same" ? "  (the same text is there)" : "  (replaces what is there; that copy is kept)") + "\n";
+  if (d.state != "refused" && !d.own.empty()) o += "\nTHE FOLDER HAS A COPY OF ITS OWN: " + d.own + "\nA Gemini session there reads that file before an installed skill of the same name. Install does not change it: replace that file, or remove it.\n";
   o += "\nA skill is a standing instruction: every later " + wordOf(d.kind) + " session reads it and may act on it.\n";
   o += "Nothing is installed until you press Install in Settings > Providers > Deck skills. Discard removes the draft.\n";
   o += "\nFiles: ";
@@ -345,7 +352,7 @@ json install(const Draft& d, const std::vector<skills::Target>& targets, const s
   if (!kept.empty()) said += " The copy it replaced is kept in " + kept[0].get<std::string>() + (kept.size() > 1 ? " (and " + std::to_string(kept.size() - 1) + " more beside it)." : ".");
   if (!failed.empty()) { said += " Could not be written: "; for (size_t n = 0; n < failed.size(); n++) said += (n ? ", " : "") + failed[n].get<std::string>(); said += ". The draft stays."; }
   else if (ok && !cleared) said += " The draft could not be removed from the session's folder.";
-  else if (ok) said += " A session of that kind sees it from its next start.";
+  else if (ok) said += d.own.empty() ? std::string(" A session of that kind sees it from its next start.") : " A session in the draft's own folder does not see it: it reads " + d.own + " first.";
   return { { "ok", ok }, { "installed", installed }, { "kept", kept }, { "failed", failed }, { "cleared", cleared }, { "said", said } };
 }
 

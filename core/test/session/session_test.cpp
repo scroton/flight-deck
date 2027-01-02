@@ -353,6 +353,22 @@ static void testMeta(const std::string& dir) {
   }
 }
 
+// did this text reach the session (TranscriptTail::tookPrompt; test/pause-unit.js has the same cases for lib/transcript.js)
+static void testTook() {
+  const double T0 = 1767268800000.0;                        // 2026-01-01T12:00:00Z
+  auto rec = [](const char* type, const char* time, const std::string& text) {
+    return json{ { "type", type }, { "timestamp", std::string("2026-01-01T12:") + time + "Z" }, { "message", { { "role", type }, { "content", text } } } }.dump(); };
+  const std::string head = "[board b-0012, to you, from \"Auditor 1\"]", rest = "   READY #412, and a second line of the same text that makes it longer than eighty characters";
+  const std::string line = head + "\n" + rest;
+  TranscriptTail t;
+  t.ingest(rec("assistant", "00:01", line), T0);
+  check("took: a text the session wrote itself is no proof", !t.tookPrompt(line, T0));
+  t.ingest(rec("user", "00:05", "<pasted_content id=\"1\">\n" + head + "\r\n" + rest + "\n</pasted_content>"), T0);
+  check("took: the prompt is there, its line ends and its tag aside", t.tookPrompt(line, T0 + 4000) && t.tookPrompt(line, T0 + 6000));
+  check("took: not one from before it was typed, not another line, not an empty text", !t.tookPrompt(line, T0 + 60000) && !t.tookPrompt("[board b-0013, to you, from \"Auditor 1\"]", T0) && !t.tookPrompt("  ", T0));
+  for (int k = 0; k < 64; k++) t.ingest(rec("user", "01:00", "prompt " + std::to_string(k)), T0);
+  check("took: the newest 64 prompts are kept", !t.tookPrompt(line, T0) && t.tookPrompt("prompt 0", T0) && t.tookPrompt("prompt 63", T0));
+}
 int main(int argc, char** argv) {
   const std::string dir = argc > 1 ? argv[1] : "core/test/fixtures/session";
   const std::string only = argc > 2 ? argv[2] : "";
@@ -364,6 +380,7 @@ int main(int argc, char** argv) {
     m.reset(); m.track("\x1b[?10030h\x1b[?1003;h\x1b[?;1006h\x1b[?1000$h\x1b[?1002"); check("modes: a number that only starts like one is not it; an empty place in the list is passed over; a cut or foreign sequence sets nothing", m.on(1003) && m.on(1006) && !m.on(1000) && !m.on(1002), tohex(m.prefix()));
   }
   if (only.empty() || only == "transcript") testTranscript(dir);
+  if (only.empty() || only == "transcript") testTook();
   if (only.empty() || only == "livestate") testLive(dir);
   if (only.empty() || only == "meta") testMeta(dir);
   if (only.empty() || only == "stateline") testStateLine(dir);

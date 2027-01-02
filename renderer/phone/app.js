@@ -3414,7 +3414,7 @@ function endSessionQueue(id) {
 // the words for a held prompt's state; a standing one (recurring, triggered) that waits reads "on", not "held"
 function heldStateWord(i) {
   const standing = i.kind === 'recurring' || i.kind === 'triggered';
-  return i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting' : i.state === 'sent' ? (i.note ? 'check' : 'sent') : i.state === 'failed' ? 'failed' : standing ? 'on' : 'held';
+  return i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting' : i.state === 'sent' ? (i.note ? 'arrived?' : 'sent') : i.state === 'failed' ? 'failed' : standing ? 'on' : 'held';
 }
 const heldCount = t => (t.held || []).filter(h => h.state !== 'sent' && h.state !== 'failed').length;
 // what Pause / Pause until restart / Resume may be offered for a tile (30-tiles.js pauseItems, the same conditions)

@@ -549,7 +549,9 @@ sessions running in the Dock; Cmd+Q quits and asks first.
   it is new or changes an installed skill. **Read it** opens the whole text in a window of its own; for a change the
   differing lines are at the end. **Install** appears once you pressed Read it, and installs exactly the text that was
   shown: into every skills folder of that kind, with the copy it replaces kept in the deck's own folder
-  (`skill-drafts/replaced`). **Discard** removes the draft and keeps a copy (`skill-drafts/discarded`). A draft is
+  (`skill-drafts/replaced`). A Gemini session reads a skill of its start folder (`.agents/skills`) before an installed
+  one of the same name: where there is one, the deck says so and names the file to change.
+  **Discard** removes the draft and keeps a copy (`skill-drafts/discarded`). A draft is
   refused, with the reason in its line, when it has one of the deck's own names, is or holds a link, has no `name:`
   and `description:` at the top of its `SKILL.md`, or is larger than a skill is (40 files, 256 KB each). Why it works
   this way: a skill is a standing instruction for every later session of that kind, so nothing lasting goes in
@@ -1252,7 +1254,12 @@ when the session is idle at its prompt. A session that is busy, still starting, 
 question (a menu, a permission, the trust prompt) is never typed into; the prompt waits, the row
 says why, and after six hours past its time it gives up and says so. The send is confirmed by the
 session turning busy; a prompt the deck typed that got no
-reaction is marked `check` (until 0.9.19: "typed?") so you look.
+reaction is marked `arrived?` (0.9.20 to 0.9.22: `check`; before: "typed?"): the deck typed it and could not see it arrive.
+
+**When a row goes by itself.** A text that went in stays listed for a minute. An `arrived?` row of a Claude session
+becomes a plain one as soon as the session's own record shows the text. With more than five such rows on one tile the
+newest five keep their time; of the older ones a plain row goes after 10 seconds and an `arrived?` row after a minute. A
+text that was never typed (`failed`) stays until you press its cross.
 
 From 0.9.20 a row also says where a line came from: `brd` is a line from the board (3.8), `lnk` a message from a session
 connected with this one. A connected session's message had no row before; it has one while it waits and for a minute after it

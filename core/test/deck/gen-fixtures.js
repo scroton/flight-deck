@@ -247,6 +247,7 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
     const deps = { file, confirmMs: 0, tileById: id => tiles[id] || null, statusOf: t => t.status, recentOutput: t => t.recent || '',
       said: (t, line) => { said.push([t.id, line]); },   // the deck's log lines (a prompt that waits long, one that is dropped)
       write: (t, d) => { writes.push([t.id, d]); if (d === '\r' && t.busyOnEnter) t.status = 'busy'; },   // busyOnEnter: the send is confirmed
+      took: (t, text) => (t.took || []).includes(text),   // the session's own record holds the text
       lost: t => !!t.lost,   // a Gemini tile whose conversation is empty: what was typed never reached it
       noteInput: t => { t.noted = (t.noted || 0) + 1; if (t.stampInput) t.lastInputAt = clock; },   // stampInput: the deck's own typing is the tile's newest input
       turnOverAt: t => t.turnOverAt == null ? null : t.turnOverAt, compactedAt: t => t.compactedAt == null ? null : t.compactedAt, lastInputAt: t => t.lastInputAt || 0, triggerRisenAt: nm => risen[nm] || 0, onChange: () => { changes++; } };
@@ -394,7 +395,7 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'risen', name: 'ci_green', at: 0 }, { op: 'tick', now: 700300 }, { op: 'risen', name: 'ci_green', at: 800000 }, { op: 'tick', now: 800100, tileId: 't2' },
       { op: 'add', now: 800200, tileId: 't1', spec: { kind: 'next', text: 'second for the same tile' } }, { op: 'tick', now: 2000 + 20 * 60000 + 800000 },
     ]),
-    scenario('sent-rows-clear', [   // a clean send clears after a minute (2026-12-07; ten since 12-03); failed and "typed?" stay until removed
+    scenario('sent-rows-clear', [   // a clean send clears after a minute (2026-12-07; ten since 12-03); a failed one stays until removed
       { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2' } },
       { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'next', text: 'goes in cleanly' } },
       { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'next', text: 'typed, never confirmed' } },
@@ -405,6 +406,23 @@ const { PhoneServer, clipMessage, remoteMeta } = phoneLib;
       { op: 'tick', now: 1500 + 6 * H + 1, tileId: 't2' },
       { op: 'tick', now: 2000 + 30 * H, tileId: 't2' }, { op: 'reload' }, { op: 'tick', now: 2000 + 60 * H, tileId: 't2' },
       { op: 'remove', qid: 'id-2' }, { op: 'remove', qid: 'id-3' },
+    ]),
+    scenario('sent-rows-proved', [   // a row the deck could not confirm: the session's own record proves it; an old one goes at once, a fresh one when its minute is over (2027-01-02)
+      { op: 'tile', id: 't1', tile: { ...idle } }, { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'typed', text: 'a line for you' } },
+      { op: 'tick', now: 2000, tileId: 't1' }, { op: 'tick', now: 200000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, took: ['another line'] } }, { op: 'tick', now: 201000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, took: ['a line for you'] } }, { op: 'tick', now: 202000, tileId: 't1' },
+      { op: 'add', now: 300000, tileId: 't1', spec: { kind: 'typed', text: 'a fresh one' } }, { op: 'tick', now: 301000, tileId: 't1' },
+      { op: 'tile', id: 't1', tile: { ...idle, took: ['a fresh one'] } }, { op: 'tick', now: 303000, tileId: 't1' }, { op: 'tick', now: 361001, tileId: 't1' },
+    ]),
+    scenario('sent-rows-many', [   // more than five finished rows on one tile: the older ones go sooner, the newest five and another tile's keep their time, a failed one stays
+      { op: 'tile', id: 't1', tile: { ...idle } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2' } },
+      { op: 'add', now: 1000, tileId: 't2', spec: { kind: 'typed', text: 'the other tile' } },
+      { op: 'add', now: 1000, tileId: 't1', spec: { kind: 'typed', text: 'the oldest' } }, { op: 'tick', now: 1000 },
+      ...[2, 3, 4, 5, 6, 7].flatMap(k => [{ op: 'add', now: k * 1000, tileId: 't1', spec: { kind: 'typed', text: 'line ' + k } }, { op: 'tick', now: k * 1000, tileId: 't1' }]),
+      { op: 'tile', id: 't1', tile: { ...idle, took: ['the oldest', 'line 2', 'line 7'] } }, { op: 'tick', now: 8000, tileId: 't1' }, { op: 'tick', now: 12001, tileId: 't1' },
+      { op: 'tick', now: 61000, tileId: 't1' }, { op: 'tick', now: 62001, tileId: 't1' }, { op: 'tick', now: 63001, tileId: 't1' }, { op: 'tick', now: 68001, tileId: 't1' },
+      { op: 'tick', now: 900000, tileId: 't1' }, { op: 'tick', now: 900000, tileId: 't2' },
     ]),
     scenario('spaced', [   // the rows of a start or send page: one text after the other, whatever their sessions; a prompt of the person's own does not wait for them
       { op: 'tile', id: 't1', tile: { ...idle, busyOnEnter: true } }, { op: 'tile', id: 't2', tile: { ...idle, sessionId: 's2', busyOnEnter: true } }, { op: 'tile', id: 't3', tile: { ...idle, sessionId: 's3', busyOnEnter: true } },

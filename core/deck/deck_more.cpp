@@ -257,6 +257,12 @@ void D::initMore() {
     return c;
   };
   hd.said = [this](const std::string& id, const std::string& line) { logEvent("prompts", id8(id) + ": " + line); };
+  hd.took = [this](const std::string& id, const std::string& text, double since) {
+    Tile* t = tileById(id);
+    if (!t || t->s.kind != "claude" || !t->tail || tailUnread(*t)) return false;
+    if (text.rfind("/compact", 0) == 0) return t->tail->facts().compactedAt.value_or(0) >= since && since > 0;   // (a command leaves no prompt record: the compaction itself says it)
+    return t->tail->tookPrompt(text, since);
+  };
   hd.lost = [this](const std::string& id) { Tile* t = tileById(id); return t && agyLost(*t); };
   // a BUSY Codex tile, Codex's own queue switched on (row 3.9, release 41): Prepare for compaction's first prompt (its
   // checkpoint ask) and End session's go through `codex queue` at once; a prompt of the person's own waits as ever

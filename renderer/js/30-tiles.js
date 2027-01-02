@@ -598,7 +598,7 @@ function renderHeld(t, box) {
   box.hidden = !items.length && !mail.length;
   for (const m of mail) box.appendChild(auditorMailRow(m));
   for (const i of items) {
-    const row = document.createElement('div'); row.className = `held-row ${i.state === 'sent' && i.note ? 'due' : i.state}`;   // ("check" is something to look at: amber)
+    const row = document.createElement('div'); row.className = `held-row ${i.state === 'sent' && i.note ? 'due' : i.state}`;   // ("arrived?" is something to look at: amber)
     const when = document.createElement('span'); when.className = 'held-when'; when.textContent = heldWhen(i);
     when.title = i.src === 'board' ? 'a line from the deck\'s board' : i.src === 'link' ? 'a message from a connected session' : i.kind === 'timed' ? new Date(i.at).toLocaleString() : `${i.kind} prompt`;
     const text = document.createElement('span'); text.className = 'held-text';
@@ -608,7 +608,7 @@ function renderHeld(t, box) {
     // recurring/triggered never end; show them as "on" when idle-waiting
     const standing = i.kind === 'recurring' || i.kind === 'triggered';
     st.textContent = i.state === 'sending' ? 'typing' : i.state === 'due' ? 'waiting'
-      : i.state === 'sent' ? (i.note ? 'check' : 'sent') : i.state === 'failed' ? 'failed'
+      : i.state === 'sent' ? (i.note ? 'arrived?' : 'sent') : i.state === 'failed' ? 'failed'
       : standing ? 'on' : 'held';
     if (i.note) st.title = i.note;
     const x = document.createElement('button'); x.className = 'held-x'; x.textContent = '×'; x.title = 'forget this prompt';

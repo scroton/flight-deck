@@ -101,7 +101,7 @@ node "<skill directory>/scripts/deck-item.js" done S28 --turn 1 --dir ... --as .
 ```
 
 - Take an item before you read yourself into it. `NOT YOURS` = do not start it. `STOP` = it changed hands: commit, push and send nothing for it.
-- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass.
+- `PASS IT ON` = 80% of your account's 5-hour window is used: finish the step, push, write the state file, pass. The deck reads that number for Claude accounts only: `check` never says it to you. Your own credits can end in the middle of a step, and then nothing more runs until they come back: write the state file before a long step, tell the driver, and pass the item yourself.
 - The driver of the run also has `add` (puts an item on the list) and `move` (takes it from a holder that cannot answer).
 - Being given an item is not a permission: what you may do on it comes from the user.
 - They are plain files in the run's folder, so it works for every kind of session, and without the deck.
@@ -139,11 +139,15 @@ node "<skill directory>/scripts/deck-page.js" <folder> --forget    # takes it of
 
 ```json
 { "title": "Two more for the import", "note": "why now, in a line",
-  "sessions": [ { "tile": "IMPORT 4 Checks", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
+  "sessions": [ { "tile": "IMPORT 4 Checks", "ai": "grok", "account": "work", "does": "checks the totals", "text": "The whole first prompt." } ] }
 ```
 
-- `account` as Settings > Accounts calls it; `"ai": "gemini"`, `"codex"` or `"grok"` for another kind of session. A
+- `"ai"` says which program the row starts (`"grok"`, `"gemini"`, `"codex"`). Without it the row starts a **Claude**
+  session, whoever made the page. `account` as Settings > Accounts calls it. A
   send page has `"kind": "send"`, and `tile` is the running session's title as `deck-board who` shows it.
+- The page goes into the deck's own folder (`~/.local/state/launch-pages`), outside your start folder: in ask mode your
+  person is asked for that one command. Where a sandbox refuses it (a Mac, Linux), `--check` can pass and making it still
+  fail: write down what the page would have held and say so.
 - Take a folder of your own for each page. Then tell the person in one line that the page waits, and why. Making it opens
   and sends nothing. `--help` has the rest.
 
@@ -177,7 +181,8 @@ The deck types each text under a first line that says which session sent it and 
 Off until the person at the deck turns it on (Settings, Tiles, "Sessions may manage tiles"); the deck refuses otherwise and says so. For tidying up a deck when you are asked to: never on your own idea.
 
 ```text
-node <bin>/deck-ctl tiles                       # every tile as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group, mine
+node <bin>/deck-ctl tiles                       # every tile as JSON: id, kind, title, account, folder, session, status, asleep, pinned, group, mine, window, cells
+node <bin>/deck-ctl place <tile> [<pane>]       # puts the tile into a pane, without selecting it (0.9.19); your own tile too
 node <bin>/deck-ctl end <tile>                  # the deck's own End session prompt, held for that tile
 node <bin>/deck-ctl sleep <tile>                # also: wake <tile>
 node <bin>/deck-ctl rename <tile> "new title"
@@ -185,6 +190,14 @@ node <bin>/deck-ctl close <tile> [--force]      # never your own tile; a tile th
 ```
 
 `<tile>`: a tile id (8 characters are enough), a session id, or the tile's title. `mine: true` marks your own tile. Closing a tile ends what runs in it: close only what you were asked to close, and never with `--force` unless the person said that tile may be stopped mid-work.
+
+`place` with no pane takes the first free cell: the main window's, then the other windows'. It never opens a window:
+with no free cell it refuses and says so. `<pane>` is a cell number of the main window's grid, counted along the rows
+from 1 (in a grid of 3 rows of 4, cell 5 starts the second row), or cells that make a rectangle (`1,2`). A pane
+that is taken is refused, and the answer names who is there; `--replace` puts the tile there anyway, and the answer
+says who left the pane or was made smaller. Use `--replace` only when the person asked for that pane: it changes what
+they see. `node <bin>/deck-ctl tiles` gives each tile's `window` and `cells` (null: in no pane). A title that ends in a number
+goes in quotes (`node <bin>/deck-ctl place 'Desk 3'`), or the number is read as the pane.
 
 ## A skill of your own: a draft the person approves
 
@@ -212,6 +225,12 @@ draft waits, and what it is for.
 ## What a Grok tile does not have
 
 - `deck-tile-model` changes a Claude tile's model: it is not for you.
+- **On Windows no sandbox holds you**: Grok's own guide says nothing enforces a profile there. What you are told to leave
+  alone is left alone because you were told so, and the question before each command is the only check. With
+  always-approve on, nobody sees a command before it runs: then read only what the task names, and ask in your reply
+  before anything that deletes, overwrites, installs, signs in or sends.
+- There is no `bash` in a Windows tile: your commands run in PowerShell. Quote a path with spaces, and put `&` before a
+  quoted program path.
 
 ## When a command refuses (exit codes of `deck-board`, `deck-link` and `deck-ctl`)
 

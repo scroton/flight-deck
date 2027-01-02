@@ -38,6 +38,32 @@ const sd::Draft* named(const std::vector<sd::Draft>& ds, const std::string& name
 std::string stateOf(const std::vector<sd::Draft>& ds, const std::string& name) { const sd::Draft* d = named(ds, name); return d ? d->state + (d->why.empty() ? "" : ": " + d->why) : "(none)"; }
 bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 
+// A Gemini start folder with a copy of its own of the drafted skill (.agents/skills): a session there reads that one first, so
+// the list, the text to read and the answer to Install say so; the folder's file is never written
+void testFolderCopy() {
+  F f; ship(f); f.makeDirs(at(HOME + "\\.gemini\\config\\skills"));
+  const std::string root = at(HOME + "\\gem"), D = at(HOME + "\\gem\\.flight-deck\\skill-drafts"), mine = at(HOME + "\\gem\\.agents\\skills\\counts\\SKILL.md");
+  f.put(joinPath(joinPath(D, "counts"), "SKILL.md"), md("counts", "New.\n"));
+  f.put(joinPath(joinPath(D, "plain"), "SKILL.md"), md("plain"));
+  f.put(mine, md("counts", "Old.\n"));
+  const std::vector<sd::Source> src = { { D, "gemini", { { "t3", "Counts" } } } };
+  const sk::Shipped s = sk::shipped(at(ROOT), f);
+  std::vector<sd::Draft> ds = sd::find(src, s, targets(), f);
+  const sd::Draft* c = named(ds, "counts"); const sd::Draft* o = named(ds, "plain");
+  check("drafts: a folder's own copy of a Gemini skill is named with the draft, and only there", c && o && c->state == "new" && c->own == mine && o->own.empty(), c ? c->own : "(none)");
+  if (!c || !o) return;
+  const json l = sd::listOf(ds);
+  std::string lc, lo; for (const json& x : l) (x["name"] == "counts" ? lc : lo) = x["line"].get<std::string>();
+  check("drafts: ...its line says which copy the folder's sessions go on with", has(lc, "go on with the folder's own copy: " + mine) && !has(lo, "own copy"), lc + " | " + lo);
+  check("drafts: ...and the text to read says that Install does not change it", has(sd::review(*c, targets(), f), "THE FOLDER HAS A COPY OF ITS OWN: " + mine) && !has(sd::review(*o, targets(), f), "COPY OF ITS OWN"));
+  const json r = sd::install(*c, targets(), at(KEEP), "20270102-020000", f);
+  check("drafts: ...Install writes the installed folder, not the folder's own file, and says what that means", r["ok"] == true && has(r["said"].get<std::string>(), "does not see it: it reads " + mine) && f.get(mine) == md("counts", "Old.\n")
+    && f.get(at(HOME + "\\.gemini\\config\\skills\\counts\\SKILL.md")) == md("counts", "New.\n"), r.dump());
+  f.put(joinPath(joinPath(D, "counts"), "SKILL.md"), md("counts", "Old.\n"));
+  ds = sd::find(src, s, targets(), f);
+  check("drafts: a folder's copy that is the draft's text already needs no word", named(ds, "counts") && named(ds, "counts")->own.empty());
+}
+
 void testFind() {
   F f; ship(f);
   f.makeDirs(at(HOME + "\\.codex\\skills")); f.makeDirs(at(HOME + "\\.codex-two\\skills"));
@@ -252,5 +278,5 @@ void testDeckDrafts() {
 }  // namespace
 
 void testSkillDrafts() {
-  testFind(); testInstall(); testNeverThrough(); testDeckDrafts();
+  testFolderCopy(); testFind(); testInstall(); testNeverThrough(); testDeckDrafts();
 }

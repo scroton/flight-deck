@@ -115,7 +115,7 @@ enum Held {
     for i in t.held {
       let kind = i.str("kind"), st = i.str("state"), note = i.str("note"), text = i.str("text")
       let standing = kind == "recurring" || kind == "triggered"        // these never end: "on" while idle-waiting
-      let word = st == "sending" ? "typing" : st == "due" ? "waiting" : st == "sent" ? (note.isEmpty ? "sent" : "check") : st == "failed" ? "failed" : standing ? "on" : "held"
+      let word = st == "sending" ? "typing" : st == "due" ? "waiting" : st == "sent" ? (note.isEmpty ? "sent" : "arrived?") : st == "failed" ? "failed" : standing ? "on" : "held"
       let tone: Tone = st == "due" || (st == "sent" && !note.isEmpty) ? .due : st == "sent" ? .sent : st == "failed" ? .failed : .plain
       var whenTip = "\(kind) prompt"
       if i.str("src") == "board" { whenTip = "a line from the deck's board" } else if i.str("src") == "link" { whenTip = "a message from a connected session" }
