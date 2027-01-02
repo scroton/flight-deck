@@ -19,6 +19,11 @@ constexpr size_t kMaxBuffered = 4 * 1024 * 1024;    // MAX_BUFFERED
 std::string clipMessage(const std::string& text, int lines);
 // every tile's lastText clipped to the preview it feeds (a desk: the wider of the two previews)
 json remoteMeta(const json& meta, bool desk);
+// A PHONE's copy: remoteMeta less what its page never draws. It is sent whole at every change (every 2 s on a busy deck), so
+// what it holds is what a phone on a slow line waits for: the board's 200 newest lines (the page has no board) and the
+// whole text of each FINISHED prompt (the page shows its first line) were 365 of some 420 KB (measured 2027-01-02).
+constexpr size_t kPhoneSentChars = 200;
+json phoneMeta(const json& meta);
 // A desk's copy: `mirror` per tile is what THAT desk must render at — null when it drives (it shows the tile,
 // the driver is not `desk`, no phone has it), else the pty's real size while it shows the tile.
 json deskMeta(const json& meta, const std::set<std::string>& shown, bool hidden, const std::function<bool(const std::string&)>& phoneWatching);

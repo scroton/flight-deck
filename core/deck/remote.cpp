@@ -45,6 +45,26 @@ json remoteMeta(const json& meta, bool desk) {
   return out;
 }
 
+json phoneMeta(const json& meta) {
+  json out = remoteMeta(meta, false);
+  if (!out.is_object()) return out;
+  out.erase("board");
+  auto ts = out.find("tiles");
+  if (ts == out.end() || !ts->is_array()) return out;
+  for (json& t : *ts) {
+    auto h = t.is_object() ? t.find("held") : t.end();
+    if (!t.is_object() || h == t.end() || !h->is_array()) continue;
+    for (json& i : *h) {
+      if (!i.is_object() || js::str(js::get(i, "state")) != "sent") continue;
+      auto x = i.find("text");
+      if (x == i.end() || !x->is_string()) continue;
+      const std::string& s = x->get_ref<const std::string&>();
+      *x = js::sliceUnits(s.substr(0, s.find('\n')), kPhoneSentChars);
+    }
+  }
+  return out;
+}
+
 json deskMeta(const json& meta, const std::set<std::string>& shown, bool hidden, const std::function<bool(const std::string&)>& phoneWatching) {
   if (!meta.is_object() || !js::get(meta, "tiles").is_array()) return meta;
   const json& d = js::get(js::get(meta, "settings"), "driver");

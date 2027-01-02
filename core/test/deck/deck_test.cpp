@@ -36,6 +36,16 @@ static void testRemote(const std::string& fx) {
     const json got = deskMeta(c["meta"], shown, c["hidden"].get<bool>(), [&](const std::string& id) { return phone.count(id) > 0; }, rule);
     check("deskMeta #" + std::to_string(i++), got == c["out"], got.dump());
   }
+  // a phone's copy: no board, a finished prompt by its first line only; everything else as remoteMeta has it
+  { const std::string longer(900, 'x');
+    const json m = { { "now", 1 }, { "board", { { "lines", json::array({ { { "text", longer } } }) } } }, { "settings", json::object() }, { "tiles", json::array({
+      { { "id", "a" }, { "lastText", "hi" }, { "held", json::array({ { { "state", "sent" }, { "text", "first line\nsecond " + longer }, { "note", "typed" } }, { { "state", "sent" }, { "text", longer } },
+        { { "state", "held" }, { "text", "one\ntwo " + longer } }, { { "state", "failed" }, { "text", "one\ntwo " + longer } } }) } }, { { "id", "b" } } }) } };
+    const json p = phoneMeta(m); const json& h = p["tiles"][0]["held"];
+    check("phoneMeta: a phone is not sent the board's lines (its page has no board)", !p.contains("board") && p["now"] == 1 && p["tiles"].size() == 2 && p["tiles"][1] == m["tiles"][1]);
+    check("phoneMeta: a finished prompt goes by its first line, at most 200 characters", h[0]["text"] == "first line" && h[0]["note"] == "typed" && str(h[1]["text"]).size() == kPhoneSentChars, h[0].dump());
+    check("phoneMeta: a prompt that waits or failed keeps its whole text", h[2] == m["tiles"][0]["held"][2] && h[3] == m["tiles"][0]["held"][3]);
+    check("phoneMeta: no tiles, no object: as it came", phoneMeta(json()) == json() && phoneMeta({ { "x", 1 } }) == json{ { "x", 1 } }); }
   // metaKey: the clock is not part of what makes two metas the same; anything else is
   const json a = { { "now", 1 }, { "tiles", json::array({ { { "id", "a" } } }) } }, b = { { "now", 999 }, { "tiles", json::array({ { { "id", "a" } } }) } }, c = { { "now", 1 }, { "tiles", json::array({ { { "id", "b" } } }) } };
   check("metaKey ignores the clock", metaKey(a, "x", "y") == metaKey(b, "x", "y"));

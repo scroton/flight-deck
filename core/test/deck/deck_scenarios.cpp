@@ -749,6 +749,7 @@ void testClients() {
   // ---- a phone
   const ClientId ph = r.deck->addRemote();
   check("phone: the hello is its boot: init with home, platform, a meta", r.out[ph].size() == 1 && r.out[ph][0]["t"] == "init" && r.out[ph][0]["home"] == P("C:\\home") && r.out[ph][0]["meta"]["tiles"].size() == 2 && r.out[ph][0].contains("assets") && r.out[ph][0].contains("pageKey"));
+  check("phone: its hello leaves out the board, which its page never shows; a desk's socket is given it", !r.out[ph][0]["meta"].contains("board") && [&] { const ClientId dk = r.deck->addRemote(true); const bool has = r.out[dk][0]["meta"].contains("board"); r.deck->removeClient(dk); return has; }());
   r.send(ph, { { "t", "shown" }, { "ids", { a } }, { "hidden", false } });
   r.send(ph, { { "t", "layout" }, { "layout", { { a, { 1 } } } } });
   check("phone: the window messages are ignored from a client that is not a desk", r.tile(a)["shownBy"].empty() && r.tile(a)["inWindow"].is_null());

@@ -1060,7 +1060,7 @@ void D::sendRemoteMeta(const json& whole) {
       m = deskMetaFor(desk, *c);
       key = metaKey(m, js::get(ex, "assets"), js::get(ex, "build"));
     } else {
-      if (!hasPhone) { phone = remoteMeta(meta, false); phoneKey = metaKey(phone, js::get(ex, "assets"), js::get(ex, "build")); hasPhone = true; }
+      if (!hasPhone) { phone = phoneMeta(meta); phoneKey = metaKey(phone, js::get(ex, "assets"), js::get(ex, "build")); hasPhone = true; }
       m = phone; key = phoneKey;
     }
     if (c->hasMetaKey && key == c->metaKey && at - c->metaAt < kMetaKeepaliveMs) continue;
@@ -3423,7 +3423,9 @@ ClientId Deck::addRemote(bool viaDesk) {
   d->clients.push_back(std::move(c));
   // lib/phone.js onSocket: the hello carries a whole meta, so the tick right after it need not repeat it
   const json ex = d->extras();
-  const json meta = remoteMeta(d->forRemotes(d->collectMeta()), false);
+  // (a desk may need the board: its page is given the whole of it; a phone is not)
+  const json whole = d->forRemotes(d->collectMeta());
+  const json meta = viaDesk ? remoteMeta(whole, false) : phoneMeta(whole);
   json hello = { { "t", "init" }, { "home", d->home }, { "meta", meta }, { "platform", d->publicPlatform() } };
   for (auto it = ex.begin(); it != ex.end(); ++it) hello[it.key()] = it.value();
   if (d->send(id, hello)) if (Client* again = d->clientById(id)) { again->hasMetaKey = true; again->metaKey = metaKey(meta, js::get(ex, "assets"), js::get(ex, "build")); again->metaAt = d->now(); }
